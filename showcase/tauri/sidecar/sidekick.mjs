@@ -1939,7 +1939,7 @@ async function removeVoiceKey(id = tts().id) {
 
 // A key for Fish Audio or Gemini: checked, saved, and that service is then the one that speaks.
 // note(text, bad, problem): typed into the panel or the setup guide, so how it went shows there too, next to the field.
-const KEY_STORE = MAC ? 'Keychain' : LINUX ? 'keyring' : '';
+const KEY_STORE = MAC ? $k('Keychain') : LINUX ? $k('keyring') : '';
 async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = null, note = null } = {}) {
   const t = TTS[provider];
   if (!t) return;

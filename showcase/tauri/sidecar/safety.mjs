@@ -548,7 +548,10 @@ export function checkLink(url) {
 }
 
 /** A yes from the user, typed or spoken. */
-export const isYes = (text) => /^\s*(y|yes|yeah|yep|yup|ok|okay|sure|go|go ahead|do it|run it|allow|confirm)\b/i.test(String(text ?? ''));
+export const isYes = (text) => /^\s*(y|yes|yeah|yep|yup|ok|okay|sure|go|go ahead|do it|run it|allow|confirm)\b/i.test(String(text ?? ''))
+  || SIM.test(String(text ?? ''));
+// The same in Portuguese: plain yeses only, and "pode" just as the whole answer ("pode parar" isn't one).
+const SIM = /^\s*(?:(?:s|sim|permitir|permito|confirmar|confirmo|autorizo|pode (?:sim|ir|fazer))(?![\p{L}\p{N}])|pode\s*[.!]?\s*$)/iu;
 
 // ---------- drawing on screen ----------
 

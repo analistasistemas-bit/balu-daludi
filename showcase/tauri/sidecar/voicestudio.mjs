@@ -7,6 +7,7 @@
 // - VoiceStudio has no cancel request: stopping closes the socket, which ends the stream (and the rest of the reply).
 // - It never falls back to anything else: a failure is reported (onError, with a reason) and the reply stays text.
 // Loopback calls need no key. The address: JARVIS_VOICESTUDIO_URL (loopback only), else 127.0.0.1:3900.
+import { $k, $t } from './i18n.mjs';
 
 export const STUDIO_DEFAULT_URL = 'http://127.0.0.1:3900';
 export const STUDIO_RATE = 24000;
@@ -28,14 +29,14 @@ export function studioUrl(env = process.env) {
 
 // What the user reads when it isn't working, by reason.
 export const STUDIO_MESSAGES = {
-  offline: 'Run VoiceStudio first.',
-  starting: 'VoiceStudio is still starting up. Give it a moment, then press Check again.',
-  other: "Something else is answering on VoiceStudio's port, not VoiceStudio.",
-  engine: "VoiceStudio's voice engine isn't ready",
-  voice: "That VoiceStudio voice isn't there anymore. Pick another one on the Speaking page.",
-  error: 'VoiceStudio ran into a problem',
-  timeout: 'VoiceStudio took too long to answer.',
-  closed: 'VoiceStudio closed the connection.',
+  offline: $k('Run VoiceStudio first.'),
+  starting: $k('VoiceStudio is still starting up. Give it a moment, then press Check again.'),
+  other: $k("Something else is answering on VoiceStudio's port, not VoiceStudio."),
+  engine: $k("VoiceStudio's voice engine isn't ready"),
+  voice: $k("That VoiceStudio voice isn't there anymore. Pick another one on the Speaking page."),
+  error: $k('VoiceStudio ran into a problem'),
+  timeout: $k('VoiceStudio took too long to answer.'),
+  closed: $k('VoiceStudio closed the connection.'),
 };
 
 /**
@@ -45,23 +46,23 @@ export const STUDIO_MESSAGES = {
 export async function studioStatus({ fetchImpl = fetch, base = studioUrl(), timeout = 3000 } = {}) {
   let r;
   try { r = await fetchImpl(`${base}/health`, { signal: AbortSignal.timeout(timeout) }); }
-  catch { return { ok: false, reason: 'offline', message: STUDIO_MESSAGES.offline }; }
+  catch { return { ok: false, reason: 'offline', message: $t(STUDIO_MESSAGES.offline) }; }
   // Every VoiceStudio response says so in this header; anything else on the port isn't it.
-  if (!r.headers.get('x-omnivoice-backend')) return { ok: false, reason: 'other', message: STUDIO_MESSAGES.other };
+  if (!r.headers.get('x-omnivoice-backend')) return { ok: false, reason: 'other', message: $t(STUDIO_MESSAGES.other) };
   const health = await r.json().catch(() => ({}));
-  if (r.status === 503 || health.status === 'starting') return { ok: false, reason: 'starting', message: STUDIO_MESSAGES.starting };
-  if (!r.ok) return { ok: false, reason: 'error', message: `${STUDIO_MESSAGES.error} (HTTP ${r.status}).` };
+  if (r.status === 503 || health.status === 'starting') return { ok: false, reason: 'starting', message: $t(STUDIO_MESSAGES.starting) };
+  if (!r.ok) return { ok: false, reason: 'error', message: `${$t(STUDIO_MESSAGES.error)} (HTTP ${r.status}).` };
 
   let engines;
   try { engines = await (await fetchImpl(`${base}/engines/tts`, { signal: AbortSignal.timeout(timeout) })).json(); }
-  catch { return { ok: false, reason: 'error', message: `${STUDIO_MESSAGES.error}: it didn't say which engine it uses.` }; }
+  catch { return { ok: false, reason: 'error', message: $t`${$t(STUDIO_MESSAGES.error)}: it didn't say which engine it uses.` }; }
   const row = (engines?.backends ?? []).find((b) => b.id === engines?.active);
   // Its built-in engine is called "VoiceStudio (k2-fsa/OmniVoice, …)": name the model then, not the app again.
   let engineName = row?.display_name ? String(row.display_name).replace(/\s*\(.*\)\s*$/, '') : engines?.active ?? null;
   if (engineName === 'VoiceStudio' && engines?.active_model) engineName = String(engines.active_model).split('/').pop();
   const base0 = { engine: engines?.active ?? null, engineName, version: health.version ?? null };
   if (!row || row.available === false) {
-    return { ...base0, ok: false, reason: 'engine', message: `${STUDIO_MESSAGES.engine}${engineName ? ` (${engineName})` : ''}${row?.reason ? `: ${String(row.reason).slice(0, 160)}` : ''}. Pick or install an engine in VoiceStudio, then press Check again.` };
+    return { ...base0, ok: false, reason: 'engine', message: $t`${$t(STUDIO_MESSAGES.engine)}${engineName ? ` (${engineName})` : ''}${row?.reason ? `: ${String(row.reason).slice(0, 160)}` : ''}. Pick or install an engine in VoiceStudio, then press Check again.` };
   }
   let voices = [];
   try {
@@ -77,7 +78,7 @@ export async function studioStatus({ fetchImpl = fetch, base = studioUrl(), time
 export const plain = (text) => String(text ?? '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
 
 const fail = (reason, detail, heard) => {
-  const msg = STUDIO_MESSAGES[reason] ?? STUDIO_MESSAGES.error;
+  const msg = $t(STUDIO_MESSAGES[reason] ?? STUDIO_MESSAGES.error);
   const withDetail = detail && (reason === 'error' || reason === 'engine');
   const e = new Error(withDetail ? `${msg}: ${String(detail).slice(0, 200)}` : /[.!?]$/.test(msg) ? msg : `${msg}.`);
   e.reason = reason; e.heard = heard;

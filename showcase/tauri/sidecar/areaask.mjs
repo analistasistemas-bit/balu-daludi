@@ -1,4 +1,5 @@
 // Asking about an area in Classic: a ⌃⌥A crop, or a circle drawn with the highlight keys while nothing was said yet.
+import { $t } from './i18n.mjs';
 
 /** How long the mic waits hands-free for the question about the area. */
 export const LISTEN_MS = 12_000;
@@ -18,11 +19,11 @@ export async function listenThenAsk({ pending, drop, voice, listen, ask, enqueue
     if (!pending()) return 'spoken';
     pending().waitingVoice = false;
   }
-  const q = await ask({ placeholder: 'What about this?' });
+  const q = await ask({ placeholder: $t('What about this?') });
   const s = pending();
   if (!s) return 'spoken'; // already sent by voice
   drop();
   if (q === null) return 'dropped';
-  enqueue(q.trim() || 'What is this? Explain it simply.', { image: s.image });
+  enqueue(q.trim() || $t('What is this? Explain it simply.'), { image: s.image });
   return 'typed';
 }

@@ -3,8 +3,9 @@
 // - prose is spoken; list lines ("- ", "1. "), quotes ("> ", drafts), headings, tables, code blocks and the
 //   "Sources:" line are for the screen only (lists and drafts show on screen, never read out).
 // - markdown, links, URLs, emoji, file paths and long code are dropped from what's said.
+import { $k, $t } from './i18n.mjs';
 const SENTENCE_END = /[.!?…]+["'”’)\]]*(?=\s)/g;
-const SCREEN_ONLY = /^\s*(?:[-*•+]\s|\d{1,2}[.)]\s|>|#{1,6}\s|\||sources?\s*:)/i;
+const SCREEN_ONLY = /^\s*(?:[-*•+]\s|\d{1,2}[.)]\s|>|#{1,6}\s|\||(?:sources?|fontes?)\s*:)/i;
 const LONG = 220; // speak a run-on sentence in pieces rather than wait for its end
 
 // Fish Audio S2 voice cues: [chuckling], [warm], [break]… shape how a line is said (tested on the JARVIS voice:
@@ -112,19 +113,19 @@ export class CueFilter {
 }
 
 const SUPERSCRIPT = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
-const power = (minus, n) => (minus ? ` to the power of minus ${n} ` : n === '2' ? ' squared ' : n === '3' ? ' cubed ' : ` to the power of ${n} `);
+const power = (minus, n) => (minus ? $t` to the power of minus ${n} ` : n === '2' ? $t(' squared ') : n === '3' ? $t(' cubed ') : $t` to the power of ${n} `);
 const MATH_WORDS = [
-  [/(?<=\d)\s*°\s*C\b/g, ' degrees Celsius'], [/(?<=\d)\s*°\s*F\b/g, ' degrees Fahrenheit'], [/°/g, ' degrees'],
-  [/÷/g, ' divided by '], [/[×✕]/g, ' times '], [/(?<=\d)\s*[*·⋅]\s*(?=\d)/g, ' times '], [/−/g, ' minus '],
-  [/±/g, ' plus or minus '], [/∛/g, ' the cube root of '], [/√/g, ' the square root of '],
-  [/≈/g, ' is about '], [/≠/g, ' is not equal to '], [/≤/g, ' is less than or equal to '], [/≥/g, ' is greater than or equal to '],
-  [/π/g, ' pi '], [/∞/g, ' infinity '], [/½/g, ' one half '], [/¼/g, ' one quarter '], [/¾/g, ' three quarters '],
+  [/(?<=\d)\s*°\s*C\b/g, $k(' degrees Celsius')], [/(?<=\d)\s*°\s*F\b/g, $k(' degrees Fahrenheit')], [/°/g, $k(' degrees')],
+  [/÷/g, $k(' divided by ')], [/[×✕]/g, $k(' times ')], [/(?<=\d)\s*[*·⋅]\s*(?=\d)/g, $k(' times ')], [/−/g, $k(' minus ')],
+  [/±/g, $k(' plus or minus ')], [/∛/g, $k(' the cube root of ')], [/√/g, $k(' the square root of ')],
+  [/≈/g, $k(' is about ')], [/≠/g, $k(' is not equal to ')], [/≤/g, $k(' is less than or equal to ')], [/≥/g, $k(' is greater than or equal to ')],
+  [/π/g, $k(' pi ')], [/∞/g, $k(' infinity ')], [/½/g, $k(' one half ')], [/¼/g, $k(' one quarter ')], [/¾/g, $k(' three quarters ')],
 ];
 // Voices read raw maths symbols oddly (3² or ÷), so they are said as words (#120).
 function mathWords(s) {
   s = s.replace(/(⁻)?([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (_, m, d) => power(m, [...d].map((c) => SUPERSCRIPT[c]).join('')))
     .replace(/(?<=[\p{L}\p{N})])\^(-)?(\d+)/gu, (_, m, n) => power(m, n));
-  for (const [re, word] of MATH_WORDS) s = s.replace(re, word);
+  for (const [re, word] of MATH_WORDS) s = s.replace(re, $t(word));
   return s;
 }
 
@@ -210,7 +211,7 @@ export class SpeechText {
         const nl = this.buf.indexOf('\n');
         const head = (nl < 0 ? this.buf : this.buf.slice(0, nl)).trimStart();
         // Not enough of the line yet to know what kind it is ("1" could become "1. ").
-        const maybeSources = head && 'sources:'.startsWith(head.toLowerCase().replace(/\s+$/, ''));
+        const maybeSources = head && ['sources:', 'fontes:'].some((w) => w.startsWith(head.toLowerCase().replace(/\s+$/, '')));
         if (nl < 0 && !all && (maybeSources || (head.length < 9 && !/[\p{L}]{3}/u.test(head)))) return;
         this.atLineStart = false;
         if (/^```|^~~~/.test(head)) { this.fence = !this.fence; this.skip = true; }

@@ -5,6 +5,7 @@ import {
   DEFAULT_LOCAL_ENDPOINTS, LOCAL_API_KEY_PLACEHOLDER, clearRuntimeModels, localAuthStorageKey, parseLocalModelId, probeEndpoint,
   registerRuntimeModels, toModelInfo,
 } from '@kenkaiiii/gg-core';
+import { $t } from './i18n.mjs';
 
 export const OLLAMA = DEFAULT_LOCAL_ENDPOINTS.find((e) => e.id === 'ollama');
 export const OLLAMA_KEY = localAuthStorageKey(OLLAMA.id);
@@ -48,11 +49,11 @@ export function serverUrl(text) {
 export function newServer(saved, { label, baseUrl, images } = {}) {
   const list = Array.isArray(saved) ? saved.filter(okServer) : [];
   const name = String(label ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
-  if (!name) return { error: 'Give the server a name.' };
+  if (!name) return { error: $t('Give the server a name.') };
   const url = serverUrl(baseUrl);
-  if (!url) return { error: 'That address doesn\'t look right. It should start with http:// or https://, like http://127.0.0.1:8080/v1' };
-  if (list.length >= MAX_SERVERS) return { error: `You can add up to ${MAX_SERVERS} servers. Remove one first.` };
-  if (list.some((s) => s.baseUrl === url)) return { error: 'That server is already on the list.' };
+  if (!url) return { error: $t('That address doesn\'t look right. It should start with http:// or https://, like http://127.0.0.1:8080/v1') };
+  if (list.length >= MAX_SERVERS) return { error: $t`You can add up to ${MAX_SERVERS} servers. Remove one first.` };
+  if (list.some((s) => s.baseUrl === url)) return { error: $t('That server is already on the list.') };
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'server';
   const taken = new Set([...BUILT_IN, ...list].map((s) => s.id));
   let id = base;
@@ -98,18 +99,18 @@ export async function syncLocal(auth, servers, { windows, probe } = {}) {
 
 /** What to say when a server is connected but none of its models can be used. `short`: one line, for its row. */
 export function noModelsNote(server, all, short = false) {
-  if (short) return server.id === 'ollama' ? 'None can see images. Try: ollama pull qwen3-vl:8b'
-    : server.id === 'lmstudio' ? 'None can see images. Get Qwen3-VL 8B in LM Studio.'
-    : all ? 'None marked as seeing images. Re-add to change.' : 'No models served.';
-  if (server.id === 'ollama') return "None of Ollama's models can see images. Get one with: ollama pull qwen3-vl:8b";
-  if (server.id === 'lmstudio') return all ? 'None of the models in LM Studio can see images. Download a vision model in LM Studio (Qwen3-VL 8B is a good start).' : 'LM Studio has no models yet. Download a vision model in LM Studio (Qwen3-VL 8B is a good start).';
-  return all ? `${server.label} didn't say its models can see images. If they can, remove it and add it again with "Its models can see images" on.` : `${server.label} isn't serving any models.`;
+  if (short) return server.id === 'ollama' ? $t('None can see images. Try: ollama pull qwen3-vl:8b')
+    : server.id === 'lmstudio' ? $t('None can see images. Get Qwen3-VL 8B in LM Studio.')
+    : all ? $t('None marked as seeing images. Re-add to change.') : $t('No models served.');
+  if (server.id === 'ollama') return $t("None of Ollama's models can see images. Get one with: ollama pull qwen3-vl:8b");
+  if (server.id === 'lmstudio') return all ? $t('None of the models in LM Studio can see images. Download a vision model in LM Studio (Qwen3-VL 8B is a good start).') : $t('LM Studio has no models yet. Download a vision model in LM Studio (Qwen3-VL 8B is a good start).');
+  return all ? $t`${server.label} didn't say its models can see images. If they can, remove it and add it again with "Its models can see images" on.` : $t`${server.label} isn't serving any models.`;
 }
 
 /** Why a server that's connected isn't answering, in plain words. */
 export const downNote = (server, reason) => (/rejected the API key/.test(reason ?? '')
-  ? `${server.label} rejected the key. Remove it and add it again with the right key.`
-  : `${server.label} isn't running${server.custom ? ` at ${server.baseUrl}` : ''}.`);
+  ? $t`${server.label} rejected the key. Remove it and add it again with the right key.`
+  : $t`${server.label} isn't running${server.custom ? $t` at ${server.baseUrl}` : ''}.`);
 
 /** What to tell the user when a server serves too small a context, else ''. */
 // Lite mode (#73) sends far less each time, so half the memory is enough.
@@ -118,9 +119,9 @@ export const contextNote = (window, server = OLLAMA, lite = false) => {
   const min = lite ? LITE_MIN_CONTEXT : MIN_CONTEXT, need = `${min / 1024}k`;
   if (!window || window >= min) return '';
   const k = Math.round(window / 1024);
-  if (server.id === 'ollama') return `Ollama gives this model only ${k}k tokens of memory, too little for me to work well. In Ollama's settings, set Context length to ${need} or more (or start it with OLLAMA_CONTEXT_LENGTH=${min}), then pick the model again.`;
-  if (server.id === 'lmstudio') return `LM Studio gives this model only ${k}k tokens of memory (or hasn't loaded it yet), too little for me to work well. In LM Studio, load it with Context Length set to ${need} or more, then pick the model again.`;
-  return `${server.label} says this model has only ${k}k tokens of memory (or didn't say), too little for me to work well. Start it with a context of ${need} or more, then pick the model again.`;
+  if (server.id === 'ollama') return $t`Ollama gives this model only ${k}k tokens of memory, too little for me to work well. In Ollama's settings, set Context length to ${need} or more (or start it with OLLAMA_CONTEXT_LENGTH=${min}), then pick the model again.`;
+  if (server.id === 'lmstudio') return $t`LM Studio gives this model only ${k}k tokens of memory (or hasn't loaded it yet), too little for me to work well. In LM Studio, load it with Context Length set to ${need} or more, then pick the model again.`;
+  return $t`${server.label} says this model has only ${k}k tokens of memory (or didn't say), too little for me to work well. Start it with a context of ${need} or more, then pick the model again.`;
 };
 // A model's size from its name ("qwen3.5:9b", "gemma-4-e4b-it", "llama-3.2-3B-instruct"), in billions; null when the
 // name doesn't say. Small (9B or less) is when Lite mode is suggested.

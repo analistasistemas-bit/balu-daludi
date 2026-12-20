@@ -2,6 +2,7 @@
 // what happened and what to do. The raw error never reaches the screen: it goes to the activity log and to Copy
 // details. Causes Jarvis doesn't recognise keep their area's code in the line, so a report can be traced.
 import { redact } from './diagnostics.mjs';
+import { $k, $t } from './i18n.mjs';
 
 /** The longest a line may be. */
 export const MAX_LINE = 60;
@@ -20,85 +21,85 @@ const AREAS = {
   'sign-in': {
     guide: true,
     code: 'E10',
-    unknown: () => "Sign-in didn't work (E10). Try again.",
+    unknown: () => $t("Sign-in didn't work (E10). Try again."),
     known: [
-      ['E11', /cancell?ed|AbortError/i, () => 'Sign-in cancelled.'],
-      ['E12', (e, s) => e?.name === 'ChatGPTPlanNotEnabledError' || /plan use isn't enabled|access_denied/i.test(s), () => "Your ChatGPT plan can't be used here. Use an API key."],
-      ['E13', /invalid_grant/i, (c) => `${c.who} sign-in didn't finish. Try again.`, true],
-      ['E14', /invalid_client|different app registration|didn't finish registering/i, (c) => `${c.who} setup didn't finish. Try again.`, true],
-      ['E15', /didn't come back from the browser|closed without a callback|No callback URL|Could not complete the sign-in|local sign-in listener/i, (c) => `${c.who} didn't come back from the browser. Try again.`],
-      ['E16', /different ChatGPT account/i, () => 'That was a different ChatGPT account. Try again.'],
-      ['E17', /ID token|signing keys|state mismatch|no authorization code|missing tokens/i, (c) => `${c.who}'s answer looked wrong. Try again.`, true],
-      ['E18', /sign-in didn't finish/i, (c) => `${c.who} sign-in didn't finish. Try again.`],
-      ['E19', DISK_FULL, () => 'Not enough disk space to sign in. Free some up.'],
-      ['E1A', NET, (c) => `Can't reach ${c.who}. Check your internet.`],
+      ['E11', /cancell?ed|AbortError/i, () => $t('Sign-in cancelled.')],
+      ['E12', (e, s) => e?.name === 'ChatGPTPlanNotEnabledError' || /plan use isn't enabled|access_denied/i.test(s), () => $t("Your ChatGPT plan can't be used here. Use an API key.")],
+      ['E13', /invalid_grant/i, (c) => $t`${c.who} sign-in didn't finish. Try again.`, true],
+      ['E14', /invalid_client|different app registration|didn't finish registering/i, (c) => $t`${c.who} setup didn't finish. Try again.`, true],
+      ['E15', /didn't come back from the browser|closed without a callback|No callback URL|Could not complete the sign-in|local sign-in listener/i, (c) => $t`${c.who} didn't come back from the browser. Try again.`],
+      ['E16', /different ChatGPT account/i, () => $t('That was a different ChatGPT account. Try again.')],
+      ['E17', /ID token|signing keys|state mismatch|no authorization code|missing tokens/i, (c) => $t`${c.who}'s answer looked wrong. Try again.`, true],
+      ['E18', /sign-in didn't finish/i, (c) => $t`${c.who} sign-in didn't finish. Try again.`],
+      ['E19', DISK_FULL, () => $t('Not enough disk space to sign in. Free some up.')],
+      ['E1A', NET, (c) => $t`Can't reach ${c.who}. Check your internet.`],
     ],
   },
   reply: {
     code: 'E20',
-    unknown: () => 'Something went wrong (E20). Ask me again.',
+    unknown: () => $t('Something went wrong (E20). Ask me again.'),
     known: [
-      ['E21', /Claude Code is updating/i, () => 'Claude Code is updating. Ask me again in a minute.'],
-      ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => `My ${c.who} login stopped working. Sign in again.`, false, 'model'],
-      ['E23', /insufficient_quota|credit balance|billing|payment required|\b402\b/i, () => 'This account is out of credit. Top up or switch model.', false, 'model'],
-      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, () => "I've hit this model's usage limit. Pick another model.", false, 'model'],
-      ['E25', /context.{0,20}(?:length|window)|prompt is too long|too many tokens|maximum context|exceeds the available context/i, () => 'This chat got too long. Start a new one.'],
-      ['E26', /model_not_found|model.{0,40}(?:not found|does not exist|not available|not supported)/i, () => "That model isn't available. Pick another one.", false, 'model'],
+      ['E21', /Claude Code is updating/i, () => $t('Claude Code is updating. Ask me again in a minute.')],
+      ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => $t`My ${c.who} login stopped working. Sign in again.`, false, 'model'],
+      ['E23', /insufficient_quota|credit balance|billing|payment required|\b402\b/i, () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],
+      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, () => $t("I've hit this model's usage limit. Pick another model."), false, 'model'],
+      ['E25', /context.{0,20}(?:length|window)|prompt is too long|too many tokens|maximum context|exceeds the available context/i, () => $t('This chat got too long. Start a new one.')],
+      ['E26', /model_not_found|model.{0,40}(?:not found|does not exist|not available|not supported)/i, () => $t("That model isn't available. Pick another one."), false, 'model'],
       // A model on this computer (Ollama, LM Studio) that didn't load or ran out of memory (#107). Before E28: Ollama's
       // "timed out waiting for llama runner to start" isn't the internet.
-      ['E2A', /failed to load model|error loading model|model (?:is )?unloaded|no models? (?:are )?loaded|llama runner|requires more system memory|out of (?:video |device )?memory|insufficient memory/i, () => "The model didn't load. Check its app or pick a smaller one.", false, 'model'],
-      ['E27', /overloaded|\b5(?:0[0234]|29)\b|service unavailable|bad gateway|internal server error/i, (c) => `${c.who} is having trouble right now. Try again soon.`],
-      ['E28', NET, (c) => `Can't reach ${c.who}. Check your internet.`],
+      ['E2A', /failed to load model|error loading model|model (?:is )?unloaded|no models? (?:are )?loaded|llama runner|requires more system memory|out of (?:video |device )?memory|insufficient memory/i, () => $t("The model didn't load. Check its app or pick a smaller one."), false, 'model'],
+      ['E27', /overloaded|\b5(?:0[0234]|29)\b|service unavailable|bad gateway|internal server error/i, (c) => $t`${c.who} is having trouble right now. Try again soon.`],
+      ['E28', NET, (c) => $t`Can't reach ${c.who}. Check your internet.`],
       // The provider's own filter cut the answer off (Anthropic: "Output blocked by content filtering policy").
-      ['E29', /content.?filter|content (?:management )?policy|blocked by .{0,30}(?:filter|policy)/i, (c) => `${c.who}'s filter stopped that answer. Ask another way.`],
+      ['E29', /content.?filter|content (?:management )?policy|blocked by .{0,30}(?:filter|policy)/i, (c) => $t`${c.who}'s filter stopped that answer. Ask another way.`],
     ],
   },
   key: {
     guide: true,
     code: 'E30',
-    unknown: () => "That key didn't save (E30). Try again.",
+    unknown: () => $t("That key didn't save (E30). Try again."),
     known: [
-      ['E31', /secret-tool isn't installed/i, () => 'Install secret-tool (libsecret), then try again.'],
-      ['E32', /keyring|keychain|could not protect the key|secret service/i, (c) => (c.store ? `${c.store} didn't save the key. Try again.` : "The key didn't save safely. Try again."), true],
-      ['E33', /\b40[13]\b|unauthori[sz]ed|(?:invalid|incorrect|bad).{0,6}(?:api.?)?key|refused/i, () => "That key didn't work. Copy it again and retry."],
-      ['E34', DISK_FULL, () => 'Not enough disk space to save the key. Free some up.'],
-      ['E35', NO_ACCESS, () => "The key didn't save to disk. Try again.", true],
-      ['E36', NET, () => "Can't check the key. Check your internet."],
+      ['E31', /secret-tool isn't installed/i, () => $t('Install secret-tool (libsecret), then try again.')],
+      ['E32', /keyring|keychain|could not protect the key|secret service/i, (c) => (c.store ? $t`${c.store} didn't save the key. Try again.` : $t("The key didn't save safely. Try again.")), true],
+      ['E33', /\b40[13]\b|unauthori[sz]ed|(?:invalid|incorrect|bad).{0,6}(?:api.?)?key|refused/i, () => $t("That key didn't work. Copy it again and retry.")],
+      ['E34', DISK_FULL, () => $t('Not enough disk space to save the key. Free some up.')],
+      ['E35', NO_ACCESS, () => $t("The key didn't save to disk. Try again."), true],
+      ['E36', NET, () => $t("Can't check the key. Check your internet.")],
     ],
   },
   update: {
     code: 'E40',
-    unknown: () => "The update didn't work (E40). Try again later.",
+    unknown: () => $t("The update didn't work (E40). Try again later."),
     known: [
-      ['E41', /signature|minisign/i, () => "The update didn't pass its safety check. Try again later.", true],
-      ['E42', DISK_FULL, () => 'Not enough disk space for the update. Free some up.'],
-      ['E43', NO_ACCESS, () => "I couldn't replace the app. Reinstall it from GitHub.", true],
-      ['E44', /valid release JSON|platform .{0,40}not found|\b404\b/i, () => "Couldn't check for updates. Check your internet."],
-      ['E45', NET, () => "The update didn't download. Check your internet."],
+      ['E41', /signature|minisign/i, () => $t("The update didn't pass its safety check. Try again later."), true],
+      ['E42', DISK_FULL, () => $t('Not enough disk space for the update. Free some up.')],
+      ['E43', NO_ACCESS, () => $t("I couldn't replace the app. Reinstall it from GitHub."), true],
+      ['E44', /valid release JSON|platform .{0,40}not found|\b404\b/i, () => $t("Couldn't check for updates. Check your internet.")],
+      ['E45', NET, () => $t("The update didn't download. Check your internet.")],
     ],
   },
   hearing: {
     code: 'E50',
-    unknown: () => "I couldn't hear that (E50). Try again.",
+    unknown: () => $t("I couldn't hear that (E50). Try again."),
     known: [
-      ['E51', /onnx|parakeet|voice model|model (?:file|load|missing|not found)/i, () => "My voice model didn't load. Restart Jarvis.", true],
-      ['E52', NET, () => 'Speech recognition needs the internet. Try again.'],
+      ['E51', /onnx|parakeet|voice model|model (?:file|load|missing|not found)/i, () => $t("My voice model didn't load. Restart Jarvis."), true],
+      ['E52', NET, () => $t('Speech recognition needs the internet. Try again.')],
     ],
   },
   screen: {
     code: 'E60',
-    unknown: () => "That screenshot didn't work (E60). Try again.",
+    unknown: () => $t("That screenshot didn't work (E60). Try again."),
     known: [
-      ['E61', /screen recording|not authori[sz]ed|permission|denied/i, () => 'I need Screen Recording permission for that.'],
-      ['E62', /timed? ?out|didn't answer/i, () => 'The screenshot took too long. Try again.'],
+      ['E61', /screen recording|not authori[sz]ed|permission|denied/i, () => $t('I need Screen Recording permission for that.')],
+      ['E62', /timed? ?out|didn't answer/i, () => $t('The screenshot took too long. Try again.')],
     ],
   },
   diagnostics: {
     code: 'E70',
-    unknown: () => "The diagnostics file didn't save (E70). Try again.",
+    unknown: () => $t("The diagnostics file didn't save (E70). Try again."),
     known: [
-      ['E71', DISK_FULL, () => 'Not enough disk space for the diagnostics file.'],
-      ['E72', NO_ACCESS, () => "I couldn't write the diagnostics file there."],
+      ['E71', DISK_FULL, () => $t('Not enough disk space for the diagnostics file.')],
+      ['E72', NO_ACCESS, () => $t("I couldn't write the diagnostics file there.")],
     ],
   },
 };
@@ -106,13 +107,14 @@ export const AREA_NAMES = Object.keys(AREAS);
 
 // A name for a line (a provider, the key store): ours, but anything that isn't one short plain phrase is left out.
 const name = (v, fallback) => (typeof v === 'string' && /^[A-Za-z][\w .()-]{0,23}$/.test(v) ? v : fallback);
+const THE_AI = $k('the AI');
 const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // A long name would wrap the row: say the line without one.
 const limit = (a, copy) => (!a.guide ? MAX_LINE : copy ? GUIDE_LINKED : GUIDE_LINE);
 const fitter = (ctx) => {
-  const c = { who: name(ctx.who, 'the AI'), store: name(ctx.store, '') };
-  return (line, max) => { const t = line(c); return upper(t.length <= max ? t : line({ who: 'the AI', store: '' })); };
+  const c = { who: name(ctx.who, $t(THE_AI)), store: $t(name(ctx.store, '')) };
+  return (line, max) => { const t = line(c); return upper(t.length <= max ? t : line({ who: $t(THE_AI), store: '' })); };
 };
 
 const FIELDS = ['code', 'reason', 'status', 'detail', 'returning', 'retried', 'callbackToExchangeMs'];

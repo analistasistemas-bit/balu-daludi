@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { $t } from './i18n.mjs';
 
 export const SUBDIR = 'Jarvis Sync';
 export const OLD_SUBDIR = 'Roamies Sync'; // a folder set up before the rename
@@ -49,7 +50,7 @@ export function unseal(key, box, aad) {
  * folder was set up with).
  */
 export async function prepareFolder(dir, passphrase) {
-  if (String(passphrase ?? '').length < MIN_PASSPHRASE) return { error: `The passphrase needs at least ${MIN_PASSPHRASE} characters.` };
+  if (String(passphrase ?? '').length < MIN_PASSPHRASE) return { error: $t`The passphrase needs at least ${MIN_PASSPHRASE} characters.` };
   const sub = subdirOf(dir), file = path.join(sub, HEADER);
   await fs.mkdir(sub, { recursive: true });
   const read = async () => { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; } };
@@ -59,10 +60,10 @@ export async function prepareFolder(dir, passphrase) {
     const fresh = { version: 1, kdf: 'scrypt', salt: salt.toString('base64'), check: seal(key, CHECK, 'check') };
     try { await fs.writeFile(file, JSON.stringify(fresh), { flag: 'wx', mode: 0o600 }); return { key }; } catch { head = await read(); }
   }
-  if (head?.version !== 1 || head.kdf !== 'scrypt' || typeof head.salt !== 'string') return { error: 'The sync folder was set up by a newer Jarvis, or its sync.json is damaged.' };
+  if (head?.version !== 1 || head.kdf !== 'scrypt' || typeof head.salt !== 'string') return { error: $t('The sync folder was set up by a newer Jarvis, or its sync.json is damaged.') };
   const key = deriveKey(passphrase, Buffer.from(head.salt, 'base64'));
   try { if ([CHECK, OLD_CHECK].includes(unseal(key, head.check, 'check'))) return { key }; } catch { /* wrong passphrase */ }
-  return { error: "That isn't the passphrase this sync folder was set up with. Use the same one as on your other computer." };
+  return { error: $t("That isn't the passphrase this sync folder was set up with. Use the same one as on your other computer.") };
 }
 export const TOMB_DAYS = 60;
 const MAX_FILE = 5 * 1024 * 1024;
@@ -181,8 +182,8 @@ export function checkFolder(raw, home = os.homedir()) {
   if (!d) return { ok: false, why: 'empty' };
   if (d === '~' || d.startsWith('~/') || d.startsWith('~\\')) d = path.join(home, d.slice(1));
   d = path.resolve(d);
-  if (d === path.resolve(home) || d === path.parse(d).root) return { ok: false, why: 'Pick the synced folder itself (like iCloud Drive or OneDrive), not your whole home folder.' };
-  try { if (!statSync(d).isDirectory()) return { ok: false, why: 'That\'s a file, not a folder.' }; } catch { return { ok: false, why: 'I can\'t find that folder on this computer.' }; }
+  if (d === path.resolve(home) || d === path.parse(d).root) return { ok: false, why: $t('Pick the synced folder itself (like iCloud Drive or OneDrive), not your whole home folder.') };
+  try { if (!statSync(d).isDirectory()) return { ok: false, why: $t('That\'s a file, not a folder.') }; } catch { return { ok: false, why: $t('I can\'t find that folder on this computer.') }; }
   return { ok: true, dir: d };
 }
 

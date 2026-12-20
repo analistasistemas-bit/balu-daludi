@@ -8,18 +8,19 @@
 //   {kind:'live', turn:true}    she's answering: the listening bubble makes way for her reply
 // The helper hears {type:'live_capture', on} (through send) to start and stop the call's mic.
 import { APP_NAME } from './identity.mjs';
+import { $k, $t } from './i18n.mjs';
 import { toolLog } from './safety.mjs';
 
 const ERRORS = {
-  key: 'Live mode needs a Gemini key. Add one on the Speaking page in Settings, or switch to Classic.',
-  quota: 'Gemini Live is out of quota for now. Switch to Classic to keep talking?',
-  network: "I couldn't reach Gemini Live. Check the internet, or switch to Classic.",
-  dropped: 'The Live call dropped. Switch to Classic to keep talking?',
-  mic: "I can't use the microphone for the Live call. Switch to Classic?",
-  mic_permission: `macOS isn't letting me use the microphone for the Live call. Turn on ${APP_NAME} in the Privacy settings I just opened, or switch to Classic.`,
+  key: $k('Live mode needs a Gemini key. Add one on the Speaking page in Settings, or switch to Classic.'),
+  quota: $k('Gemini Live is out of quota for now. Switch to Classic to keep talking?'),
+  network: $k("I couldn't reach Gemini Live. Check the internet, or switch to Classic."),
+  dropped: $k('The Live call dropped. Switch to Classic to keep talking?'),
+  mic: $k("I can't use the microphone for the Live call. Switch to Classic?"),
+  mic_permission: $k('macOS isn\'t letting me use the microphone for the Live call. Turn on {0} in the Privacy settings I just opened, or switch to Classic.'),
 };
-export const liveErrorText = (reason) => ERRORS[reason] ?? ERRORS.dropped;
-export const SWITCH_TO_CLASSIC = 'Switch to Classic';
+export const liveErrorText = (reason) => $t(ERRORS[reason] ?? ERRORS.dropped, APP_NAME);
+export const SWITCH_TO_CLASSIC = $k('Switch to Classic'); // shown with $t; the answer comes back as 'yes' or null, not as a label
 // ponytail: how long held draw marks wait for her voice before drawing anyway (a walkthrough step waiting for a click
 // gets no voice until after it). A guess: needs a calibration pass on a real call, with a real mic and speakers.
 export const DRAW_HOLD_MS = 5000;
@@ -139,7 +140,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         if (e.state === 'closed') return; // closed() runs once, from hangUp or the error
         if (e.state !== 'connecting') { ready = true; for (const [d, m] of pending.splice(0)) brain?.pushImage(d, m); }
         if (e.state === 'listening') { capture(true); flushDraws(); if (turn && !speechId) endTurn(); }
-        if (e.state !== 'speaking') ui({ kind: 'live', state: e.state, hint: e.state === 'listening' ? `Live · Listening… ${typeof hangUpHint === 'function' ? hangUpHint() : hangUpHint}`.trim() : undefined });
+        if (e.state !== 'speaking') ui({ kind: 'live', state: e.state, hint: e.state === 'listening' ? $t`Live · Listening… ${typeof hangUpHint === 'function' ? hangUpHint() : hangUpHint}`.trim() : undefined });
         return;
       case 'audio':
         stats.voice++;
@@ -231,7 +232,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   async function fail(reason, message) {
     if (brain) { hangUp(reason); log('live_error', { reason, message: String(message ?? '').slice(0, 200) }); }
-    const yes = await ask({ placeholder: liveErrorText(reason), choices: [SWITCH_TO_CLASSIC, 'Not now'] });
+    const yes = await ask({ placeholder: liveErrorText(reason), choices: [$t(SWITCH_TO_CLASSIC), $t('Not now')] });
     if (yes) toClassic();
   }
 
@@ -245,7 +246,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       if (opening) return hangUp('tap');
       const me = ++call;
       opening = true;
-      ui({ kind: 'live', state: 'connecting', hint: 'Live · Connecting…' });
+      ui({ kind: 'live', state: 'connecting', hint: $t('Live · Connecting…') });
       let b;
       try { b = await makeBrain((e) => onEvent(me, e)); } catch (err) {
         if (me !== call) return;
