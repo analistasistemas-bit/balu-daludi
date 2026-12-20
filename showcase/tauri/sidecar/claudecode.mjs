@@ -351,8 +351,11 @@ function sdkOptions(o, resume, link) {
     settingSources: [],
     strictMcpConfig: true,
     mcpServers: { [MCP_SERVER]: bridge.config },
+    // Ours are pre-approved and dontAsk denies anything else. Their safety checks (BLOCK/ASK, the yes/no, actions
+    // off) run inside each tool's execute (tools.mjs), which the bridge calls, not in a permission callback. No
+    // canUseTool: next to bare allowedTools the SDK never calls it and warns (CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
     allowedTools: bridge.allowedTools(),
-    canUseTool: async (name, toolInput) => (name.startsWith(TOOL_PREFIX) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Jarvis.` }),
+    permissionMode: 'dontAsk',
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
     env: o.env,

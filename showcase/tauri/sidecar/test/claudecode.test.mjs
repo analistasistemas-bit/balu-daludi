@@ -75,7 +75,10 @@ assert.deepEqual(o.tools, [], 'none of Claude Code\'s own tools');
 assert.deepEqual(o.allowedTools, ['mcp__gg__read_file']);
 assert.equal(o.cwd, '/home/me'); assert.equal(o.pathToClaudeCodeExecutable, '/bin/claude'); assert.deepEqual(o.env, { A: '1' });
 assert.equal(o.effort, 'low'); assert.equal(o.maxTurns, 24); assert.equal(o.resume, undefined, 'a fresh session');
-assert.deepEqual((await o.canUseTool('Bash', {})).behavior, 'deny', 'anything not ours is denied');
+assert.equal(o.permissionMode, 'dontAsk', 'anything not pre-approved (not ours) is denied');
+assert.ok(o.allowedTools.every((n) => n.startsWith('mcp__gg__')), 'only our bridge tools are pre-approved');
+assert.deepEqual(o.settingSources, [], 'no settings files add allow rules'); assert.equal(o.strictMcpConfig, true, 'no other MCP servers');
+assert.equal(o.canUseTool, undefined, 'no canUseTool: next to bare allowedTools the SDK never calls it (CLAUDE_SDK_CAN_USE_TOOL_SHADOWED)');
 const sent = calls.inputs[0].message.content.map((p) => p.text).join('\n');
 assert.match(sent, /<conversation_so_far>[\s\S]*User: hi[\s\S]*Assistant: hello!/, 'a fresh session is seeded with the history');
 assert.match(sent, /<live-state>now<\/live-state>\n\nwhat is in a\.txt\?$/, 'the pending turn carries the live block');
@@ -209,4 +212,51 @@ console.log('claudecode ok');
 {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.dependencies['@anthropic-ai/claude-agent-sdk'], CLAUDE_CODE_MANIFEST.sdkVersion, `@anthropic-ai/claude-agent-sdk must stay on ${CLAUDE_CODE_MANIFEST.sdkVersion}, the version gg-core's Claude Code is pinned to`);
+}
+
+// The real SDK's check on these options: no CLAUDE_SDK_CAN_USE_TOOL_SHADOWED warning (it runs before Claude Code is
+// started, so a missing executable is enough). The same check with a canUseTool added does warn, so it's live.
+{
+  const { query: sdkQuery } = await import('@anthropic-ai/claude-agent-sdk');
+  const codes = [], origEmit = process.emitWarning;
+  process.emitWarning = (msg, opts) => void codes.push(opts?.code ?? String(msg)); // recorded, kept out of the log
+  const tryOptions = async (extra) => {
+    const q = sdkQuery({ prompt: (async function* () {})(), options: { ...o, ...extra, pathToClaudeCodeExecutable: '/nonexistent/claude', abortController: new AbortController(), stderr: () => {} } });
+    q.close?.();
+    await new Promise((r) => setTimeout(r, 20));
+    return codes.splice(0).filter((c) => c === 'CLAUDE_SDK_CAN_USE_TOOL_SHADOWED');
+  };
+  try {
+    assert.deepEqual(await tryOptions({}), [], 'our options don\'t shadow a canUseTool');
+    assert.deepEqual(await tryOptions({ canUseTool: async () => ({ behavior: 'allow' }) }), ['CLAUDE_SDK_CAN_USE_TOOL_SHADOWED'], 'the SDK check is the one that warned on the Mac');
+  } finally { process.emitWarning = origEmit; }
+}
+
+// Safety on the Claude path: a tool call through the bridge runs the same tool (tools.mjs) as gg's Agent does, so a
+// BLOCK command is refused without asking and an ASK one waits for the user's yes (here a no: nothing runs).
+{
+  const { createTools } = await import('../tools.mjs');
+  const asked = [], noop = () => {};
+  const { tools } = createTools({ allowActions: () => true, ui: noop, ask: async (q) => { asked.push(q.placeholder); return "Don't allow"; }, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
+  const runCommand = tools.find((t) => t.name === 'run_command');
+  const replies = [];
+  async function* risky(ctx) {
+    await ctx.nextInput();
+    yield { type: 'system', subtype: 'init', session_id: 'sess-safe' };
+    for (const [id, command] of [['toolu_block', 'sudo rm -rf /'], ['toolu_ask', 'rm -rf ~/jarvis-claude-bridge-test']]) {
+      yield { type: 'assistant', parent_tool_use_id: null, message: { id: `m_${id}`, model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'mcp__gg__run_command', input: { command } }] } };
+      const r = await ctx.rpc('tools/call', { name: 'run_command', arguments: { command }, _meta: { 'claudecode/toolUseId': id } });
+      replies.push(r.result);
+      yield { type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: r.result.content }] } };
+    }
+    yield { type: 'assistant', parent_tool_use_id: null, message: { id: 'm_end', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Done.' }] } };
+    yield { type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 'sess-safe' };
+  }
+  const safe = new ClaudeCodeAgent({ model: 'm', system: 's', tools: [runCommand], executable: '/bin/claude', cwd: '/', env: {}, query: fakeQuery(risky).query, onRateLimit: () => {} });
+  for await (const _ of agentEvents(safe.prompt('clean up'))) { /* drain */ }
+  assert.equal(replies.length, 2);
+  assert.ok(replies[0].isError && /^Blocked for safety:/.test(replies[0].content[0].text), 'a BLOCK command through the bridge is blocked');
+  assert.equal(asked.length, 1, 'BLOCK never asks; ASK asks once');
+  assert.match(asked[0], /^Run `rm -rf ~\/jarvis-claude-bridge-test`\?/, 'the ASK command is put to the user');
+  assert.ok(replies[1].isError && /said no, so the command didn't run/.test(replies[1].content[0].text), 'a no stops the ASK command');
 }
