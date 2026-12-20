@@ -1,6 +1,7 @@
 // Errors as people see them: one short line, never the raw error; the raw error only in Copy details, scrubbed. Run: npm test
 import assert from 'node:assert/strict';
 import { AREA_NAMES, GUIDE_LINE, GUIDE_LINKED, MAX_LINE, detailsText, everyLine, explain } from '../errors.mjs';
+import { I18N } from '../i18n.mjs';
 
 // ---- every line, under every name it might carry: short, one line, plain words
 const NAMES = [undefined, 'ChatGPT', 'Claude', 'OpenAI', 'Anthropic', 'Kimi (Moonshot)', 'Xiaomi (MiMo)', 'Hugging Face', 'A Provider With A Very Long Name Indeed', '{"x":1}\n<b>"hi"</b> 500'];
@@ -22,7 +23,9 @@ for (const who of NAMES) for (const store of STORES) {
 assert.deepEqual([MAX_LINE, GUIDE_LINE, GUIDE_LINKED], [60, 55, 41]);
 assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics']);
 const lines = everyLine({ who: 'ChatGPT' });
-assert.equal(new Set(lines.map((l) => l.code)).size, lines.length, 'each cause has its own code');
+// E24 has a second wording for Google's free tier; every other cause has its own code.
+assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 1, 'each cause has its own code');
+assert.deepEqual(lines.filter((l) => l.code === 'E24').length, 2);
 for (const l of lines) assert.match(l.code, /^E[1-7][0-9A-F]$/);
 
 // ---- a cause Jarvis doesn't know: the area's code in the line, and Copy details offered
@@ -75,6 +78,8 @@ assert.match(typed.raw, /reason=invalid_grant status=400 detail=Invalid authoriz
 // ---- known causes, by area
 const fetchFailed = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND auth.openai.com'), { code: 'ENOTFOUND' }) });
 const planOff = Object.assign(new Error("ChatGPT plan use isn't enabled for GG Coder. Allow Use your ChatGPT plan, or add an OpenAI API key."), { name: 'ChatGPTPlanNotEnabledError' });
+// What Google sends on the free tier once its daily requests are used up.
+const GEMINI_FREE = 'Gemini API error (429): {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/usage?tab=rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash\\nPlease retry in 38.418529s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"location":"global","model":"gemini-3.8-flash"},"quotaValue":"20"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"38s"}]}}';
 const CASES = [
   ['sign-in', planOff, 'ChatGPT', "Your ChatGPT plan can't be used here. Use an API key."],
   ['sign-in', fetchFailed, 'ChatGPT', "Can't reach ChatGPT. Check your internet."],
@@ -90,6 +95,13 @@ const CASES = [
   ['reply', new Error('Not logged in'), 'OpenAI', 'My OpenAI login stopped working. Sign in again.'],
   ['reply', new Error('429 Too Many Requests: rate limit reached'), 'OpenAI', "I've hit this model's usage limit. Pick another model."],
   ['reply', new Error('You exceeded your current quota (insufficient_quota)'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
+  // Google's free tier: a 429 that mentions billing is a limit for now, not an empty account. OpenAI's 429 with
+  // insufficient_quota, a low credit balance and a 402 still are.
+  ['reply', new Error(GEMINI_FREE), 'Gemini', "Google's free limit ran out. Use Claude or try again later."],
+  ['reply', new Error('429 You exceeded your current quota, please check your plan and billing details. {"error":{"type":"insufficient_quota","code":"insufficient_quota"}}'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
+  ['reply', new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), 'Anthropic', 'This account is out of credit. Top up or switch model.'],
+  ['reply', new Error('402 Payment Required: insufficient balance, top up your account'), 'Kimi (Moonshot)', 'This account is out of credit. Top up or switch model.'],
+  ['reply', new Error('Gemini API error (429): {"error":{"code":429,"message":"Quota exceeded for metric: generate_content_paid_tier_input_token_count","status":"RESOURCE_EXHAUSTED"}}'), 'Gemini', "I've hit this model's usage limit. Pick another model."],
   ['reply', new Error('529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), 'Anthropic', 'Anthropic is having trouble right now. Try again soon.'],
   ['reply', new Error('prompt is too long: 250000 tokens > 200000 maximum'), 'Anthropic', 'This chat got too long. Start a new one.'],
   ['reply', new Error('The model `gpt-9` does not exist or you do not have access to it.'), 'OpenAI', "That model isn't available. Pick another one."],
@@ -122,6 +134,17 @@ const CASES = [
   ['diagnostics', Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }), 'x', 'Not enough disk space for the diagnostics file.'],
   ['diagnostics', Object.assign(new Error("EACCES: permission denied, open '/Users/jane/Downloads/jarvis-diagnostics.log'"), { code: 'EACCES' }), 'x', "I couldn't write the diagnostics file there."],
 ];
+// Google's free tier, by code and in both languages; the real out-of-credit causes stay E23.
+{
+  const g = explain('reply', new Error(GEMINI_FREE), { who: 'Gemini' });
+  assert.deepEqual([g.code, g.where], ['E24', 'model']);
+  I18N.set('pt-BR');
+  assert.equal(explain('reply', new Error(GEMINI_FREE)).text, 'O limite grátis do Google acabou. Use o Claude ou aguarde.');
+  I18N.set('en');
+  for (const m of ['Your credit balance is too low', '429 insufficient_quota: You exceeded your current quota, check your plan and billing details', 'Request failed with status 402', 'billing account is disabled']) {
+    assert.equal(explain('reply', new Error(m)).code, 'E23', m);
+  }
+}
 for (const [area, err, who, text, store] of CASES) {
   const p = explain(area, err, { who, store });
   assert.equal(p.text, text, `${area}: ${String(err?.message ?? err).slice(0, 60)}`);

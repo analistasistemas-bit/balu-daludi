@@ -13,6 +13,10 @@ export const GUIDE_LINKED = 41;
 
 const NET = /fetch failed|network|ENOTFOUND|EAI_AGAIN|ECONNRE(?:SET|FUSED)|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR|socket hang up|timed? ?out|error sending request|dns error|connection (?:refused|reset|closed)/i;
 const DISK_FULL = /ENOSPC|no space left|os error 28|disk full|not enough (?:disk )?space/i;
+// Out of money for real (OpenAI's insufficient_quota comes on a 429 too), versus a quota that comes back.
+const NO_CREDIT = /insufficient_quota|credit balance|payment required|\b402\b|\btop.?up\b|out of credits?/i;
+const QUOTA_HIT = /\b429\b|RESOURCE_EXHAUSTED|exceeded your current quota|free[_ ]?tier/i;
+const FREE_TIER = /free[_ ]?tier/i;
 const NO_ACCESS = /EACCES|EPERM|EROFS|permission denied|operation not permitted|read-only|os error (?:13|30)\b/i;
 
 // Each cause: [code, how to spot it (in the error's summary, or from the error itself), the line, offer Copy details].
@@ -41,7 +45,9 @@ const AREAS = {
     known: [
       ['E21', /Claude Code is updating/i, () => $t('Claude Code is updating. Ask me again in a minute.')],
       ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => $t`My ${c.who} login stopped working. Sign in again.`, false, 'model'],
-      ['E23', /insufficient_quota|credit balance|billing|payment required|\b402\b/i, () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],
+      // Google's free tier says "check your plan and billing details" on a 429: a limit for now, not an empty account.
+      ['E24', (e, s) => FREE_TIER.test(s) && !NO_CREDIT.test(s), () => $t("Google's free limit ran out. Use Claude or try again later."), false, 'model'],
+      ['E23', (e, s) => NO_CREDIT.test(s) || (/billing/i.test(s) && !QUOTA_HIT.test(s)), () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],
       ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, () => $t("I've hit this model's usage limit. Pick another model."), false, 'model'],
       ['E25', /context.{0,20}(?:length|window)|prompt is too long|too many tokens|maximum context|exceeds the available context/i, () => $t('This chat got too long. Start a new one.')],
       ['E26', /model_not_found|model.{0,40}(?:not found|does not exist|not available|not supported)/i, () => $t("That model isn't available. Pick another one."), false, 'model'],

@@ -487,6 +487,7 @@ globalThis.JARVIS_PT_BR = {
   "Go ahead without asking first. Blocked steps stay blocked.": "Faço sem perguntar antes. O que é bloqueado continua bloqueado.",
   "Google sign-in was removed. Add a Gemini API key from Google AI Studio instead.": "O login do Google foi removido. Adicione uma chave de API do Gemini, criada no Google AI Studio.",
   "Google's best voice quality, with more feeling in it.": "A melhor qualidade de voz do Google, com mais emoção.",
+  "Google's free limit ran out. Use Claude or try again later.": "O limite grátis do Google acabou. Use o Claude ou aguarde.",
   "Google's voices: pick one of 30. Billed to your Google AI Studio account.": "As vozes do Google: escolha uma das 30. Cobrado na sua conta do Google AI Studio.",
   "Got a {0} key?": "Tem uma chave? ({0})",
   "Got it": "Entendi",

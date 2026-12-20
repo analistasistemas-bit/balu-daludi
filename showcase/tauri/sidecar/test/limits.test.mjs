@@ -52,6 +52,17 @@ assert.equal(resetAt(null, 'resets at 5:15 pm', now), new Date(2026, 10, 16, 17,
 assert.equal(resetAt(null, 'resets 1am', now), new Date(2026, 10, 17, 1, 0).getTime(), 'a time already past is tomorrow');
 assert.equal(resetAt(null, 'resets 12am', now), new Date(2026, 10, 17, 0, 0).getTime());
 assert.equal(resetAt(null, 'nothing useful here', now), null);
+// Google's free tier: a 429 that mentions billing is a limit, back at its retryDelay. Real lack of credit stays credit.
+{
+  const free = 'Gemini API error (429): {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"95s"}]}}';
+  assert.deepEqual(limitFrom(err(free, { statusCode: 429 }), now), { kind: 'limit', until: now + 95_000 });
+  assert.equal(resetAt(null, 'Please retry in 38.5s.', now), now + 38_500);
+  assert.equal(limitFrom(err('429 You exceeded your current quota, please check your plan and billing details.', { code: 'insufficient_quota' }), now).kind, 'credit', "OpenAI's 429 without money");
+  assert.equal(limitFrom(err('Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing'), now).kind, 'credit');
+  assert.equal(limitFrom(err('Payment failed', { status: 402 }), now).kind, 'credit');
+  assert.equal(limitFrom(err('Not enough balance. Top up to continue.'), now).kind, 'credit');
+  assert.equal(limitFrom(err('billing account disabled'), now).kind, 'credit');
+}
 // Kept sane: at least 30 s, at most a day
 assert.equal(limitFrom(err('429 try again in 1s'), now).until, now + 30_000);
 assert.equal(limitFrom(err('429 resets in 90 hours'), now).until, now + 24 * HOUR);
