@@ -302,50 +302,131 @@ pub fn whole_match(m: &str, text: &str, q: &str) -> bool {
 }
 
 // Clicks that delete, pay, send or sign out run only when the sidecar has asked the user ("confirmed").
-// Kept in sync with RISKY_CLICK in sidecar/safety.mjs (its regex, written out).
-fn risky_words() -> Vec<String> {
-    let mut v: Vec<String> = [
-        "delete", "remove", "erase", "destroy", "wipe", "reset", "deactivate", "unsubscribe", "pay", "purchase", "buy", "checkout", "check out",
-        "send", "transfer", "withdraw", "uninstall", "empty trash", "discard", "sign out", "log out", "logout", "format", "revoke", "publish",
-        "eliminar", "borrar", "pagar", "comprar", "enviar", "cerrar sesion", "cerrar sesión", "supprimer", "effacer", "payer", "acheter", "envoyer",
-        "se deconnecter", "se déconnecter", "deconnexion", "déconnexion", "loschen", "löschen", "entfernen", "bezahlen", "kaufen", "senden",
-        "abmelden", "excluir", "apagar", "terminar sessao", "terminar sessão", "elimina", "cancella", "paga", "acquista", "invia", "esci",
-        "verwijderen", "betalen", "kopen", "verzenden", "uitloggen", "afmelden", "padam", "hapus", "bayar", "beli", "hantar", "kirim",
-        "log keluar", "nyahlanggan",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    for who in ["", "my ", "your "] {
-        v.push(format!("close {who}account"));
-    }
-    for who in ["", "my ", "your ", "the "] {
-        for what in ["subscription", "plan", "membership", "account", "order"] {
-            v.push(format!("cancel {who}{what}"));
-        }
-    }
-    for who in ["", "the ", "your "] {
-        v.push(format!("place {who}order"));
-    }
-    for what in ["payment", "order", "purchase", "transfer"] {
-        v.push(format!("confirm {what}"));
-    }
-    v
-}
+// RISKY_CLICK in sidecar/safety.mjs, word for word, minus the lookarounds on "sair" and "formatar" (checked in code:
+// this crate has no regex). risky() reads it itself: groups, [classes], ?, \s+ and |. A test holds the two equal.
+const RISKY_RE: &str = concat!(
+    r"delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|",
+    r"unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|",
+    r"send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|",
+    r"(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|",
+    r"confirmar\s+(?:a\s+)?exclus[aã]o|esvaziar\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?lix(?:o|eira)|",
+    r"limpar\s+tudo|sair|formatar|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|",
+    r"redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|",
+    r"enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|",
+    r"entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|",
+    r"betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan",
+);
+// Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
+const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
+const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
 const RISKY_CJK: &[&str] = &[
     "删除", "刪除", "移除", "清空", "支付", "付款", "购买", "購買", "发送", "發送", "退出登录", "登出", "注销", "削除", "消去", "支払", "購入", "送信", "ログアウト", "退会",
     "삭제", "결제", "구매", "전송", "보내기", "로그아웃",
 ];
 
+enum Re {
+    Set(Vec<char>),
+    Ws,
+    Alt(Vec<Vec<Re>>),
+    Opt(Box<Re>),
+}
+// The branches of a pattern written in the subset above (up to the `)` that closes the group it's in).
+fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
+    let (mut alts, mut seq) = (vec![], vec![]);
+    while let Some(c) = p.next() {
+        let atom = match c {
+            '|' => {
+                alts.push(std::mem::take(&mut seq));
+                continue;
+            }
+            ')' => break,
+            '(' => {
+                if p.peek() == Some(&'?') {
+                    p.nth(1); // (?:
+                }
+                Re::Alt(re_parse(p))
+            }
+            '[' => Re::Set(p.by_ref().take_while(|&c| c != ']').collect()),
+            '\\' => {
+                p.nth(1); // \s+, the only escape used
+                Re::Ws
+            }
+            '?' => {
+                let a = seq.pop().expect("? after something");
+                Re::Opt(Box::new(a))
+            }
+            c => Re::Set(vec![c]),
+        };
+        seq.push(atom);
+    }
+    alts.push(seq);
+    alts
+}
+// Every place `seq` can end when it starts at i.
+fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
+    let Some((first, rest)) = seq.split_first() else { return out.push(i) };
+    let mut here = vec![];
+    match first {
+        Re::Set(cs) => here.extend(l.get(i).filter(|c| cs.contains(c)).map(|_| i + 1)),
+        Re::Ws => here.extend((i..l.len()).take_while(|&j| l[j].is_whitespace()).map(|j| j + 1)),
+        Re::Alt(bs) => bs.iter().for_each(|b| re_ends(b, l, i, &mut here)),
+        Re::Opt(a) => {
+            here.push(i);
+            re_ends(std::slice::from_ref(&**a), l, i, &mut here);
+        }
+    }
+    here.sort_unstable();
+    here.dedup();
+    here.into_iter().for_each(|j| re_ends(rest, l, j, out));
+}
+fn re_ends_all(alts: &[Vec<Re>], l: &[char], i: usize) -> Vec<usize> {
+    let mut out = vec![];
+    alts.iter().for_each(|b| re_ends(b, l, i, &mut out));
+    out
+}
+
+// Lowercased, with the accents the pattern spells composed as NFC does ("e" + U+0301 is "é"): no Unicode tables here,
+// so only these marks on Latin letters (enough for every word in RISKY_RE).
+fn composed_lower(s: &str) -> Vec<char> {
+    const MARKS: [(char, &str, &str); 6] = [
+        ('\u{300}', "aeinouwy", "àèìǹòùẁỳ"),
+        ('\u{301}', "acegiklmnoprsuwyz", "áćéǵíḱĺḿńóṕŕśúẃýź"),
+        ('\u{302}', "aceghijosuwyz", "âĉêĝĥîĵôŝûŵŷẑ"),
+        ('\u{303}', "aeinouvy", "ãẽĩñõũṽỹ"),
+        ('\u{308}', "aehiotuwxy", "äëḧïöẗüẅẍÿ"),
+        ('\u{327}', "cdeghklnrst", "çḑȩģḩķļņŗşţ"),
+    ];
+    let mut out: Vec<char> = vec![];
+    for c in s.to_lowercase().chars() {
+        let mark = MARKS.iter().find(|m| m.0 == c);
+        match (mark, out.last_mut()) {
+            (Some((_, base, done)), Some(last)) if base.contains(*last) => *last = done.chars().nth(base.chars().position(|b| b == *last).unwrap()).unwrap(),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn risky(s: &str) -> bool {
+    use std::sync::OnceLock;
+    static RES: OnceLock<[Vec<Vec<Re>>; 3]> = OnceLock::new();
+    let [main, sair_not, formatar_not] = RES.get_or_init(|| [RISKY_RE, SAIR_NOT, FORMATAR_NOT].map(|p| re_parse(&mut p.chars().peekable())));
     if RISKY_CJK.iter().any(|w| s.contains(w)) {
         return true;
     }
-    let l: Vec<char> = s.to_lowercase().chars().collect();
-    risky_words().iter().any(|w| {
-        let p: Vec<char> = w.chars().collect();
-        (0..(l.len() + 1).saturating_sub(p.len())).any(|i| {
-            l[i..i + p.len()] == p[..] && (i == 0 || !l[i - 1].is_alphabetic()) && l.get(i + p.len()).is_none_or(|c| !c.is_alphabetic())
+    let l = composed_lower(s);
+    let letter = |j: usize| l.get(j).is_some_and(|c| c.is_alphabetic());
+    let before = |alts: &[Vec<Re>], j: usize| re_ends_all(alts, &l, j).into_iter().any(|k| !letter(k));
+    (0..l.len()).filter(|&i| i == 0 || !letter(i - 1)).any(|i| {
+        re_ends_all(main, &l, i).into_iter().any(|e| {
+            let w: String = l[i..e].iter().collect();
+            !letter(e)
+                && match w.as_str() {
+                    // (?<!\p{L}[^\p{L}]sair): not the second word ("Salvar e sair").
+                    "sair" => !(i >= 2 && letter(i - 2)) && !before(sair_not, e),
+                    "formatar" => !before(formatar_not, e),
+                    _ => true,
+                }
         })
     })
 }
@@ -840,5 +921,61 @@ mod tests {
     fn self_test_passes() {
         let bad: Vec<_> = super::self_test().into_iter().filter(|c| !c.1).map(|c| c.0).collect();
         assert!(bad.is_empty(), "failed: {bad:?}");
+    }
+
+    // The labels of sidecar/test/confirm-pt.test.mjs, as typed, in capitals and with accents decomposed.
+    fn cases(s: &str) -> Vec<String> {
+        let nfd: String = s.chars().flat_map(|c| match c {
+            'á' => vec!['a', '\u{301}'], 'ã' => vec!['a', '\u{303}'], 'ç' => vec!['c', '\u{327}'], 'é' => vec!['e', '\u{301}'],
+            'ê' => vec!['e', '\u{302}'], 'ó' => vec!['o', '\u{301}'], 'õ' => vec!['o', '\u{303}'],
+            c => vec![c],
+        }).collect();
+        vec![s.to_string(), s.to_uppercase(), nfd.clone(), nfd.to_uppercase()]
+    }
+    const RISKY: &[&str] = &[
+        "Deletar", "Remover", "Excluir", "Apagar", "Enviar", "Finalizar compra", "Finalizar pedido", "Fechar pedido", "Fazer pedido", "Confirmar pagamento",
+        "Confirmar pedido", "Confirmar o pedido", "Confirmar compra", "Confirmar transferência", "Confirmar transferencia", "Publicar", "Postar", "Transferir",
+        "Sacar", "Sair", " Sair\u{2026} ", "Sair da conta", "Sair da minha conta", "Sair de todas as contas", "Encerrar sessão", "Encerrar sessao",
+        "Encerrar a sessão", "Encerrar todas as outras sessões", "Terminar sessão", "Encerrar conta", "Encerrar sua conta", "Excluir conta",
+        "Excluir a minha conta", "Fechar conta", "Desativar conta", "Desativar", "Cancelar assinatura", "Cancelar a assinatura", "Cancelar meu plano",
+        "Cancelar plano", "Cancelar conta", "Cancelar pedido", "Cancelar seu pedido", "Cancelar inscrição", "Cancelar inscricao", "Desinstalar",
+        "Esvaziar Lixo", "Esvaziar o Lixo\u{2026}", "Esvaziar Lixeira", "Descartar", "Redefinir", "Formatar", "Formatar disco", "Limpar tudo", "Revogar",
+        "Desconectar", "Cancelar\u{a0} assinatura", "Sair do Google", "Sair do grupo", "SAIR DO WHATSAPP",
+        "Delete", "Delete account", "Format", "Close my account", "Cancel subscription", "Place order", "Send", "Transfer", "Sign out", "Reset",
+        "Empty Trash", "Publish",
+    ];
+    const SAFE: &[&str] = &[
+        "Formatar texto", "Formatar o texto", "Sair da tela cheia", "Salvar e sair", "Publicações", "Publicação", "Remetente", "Transferências", "Cancelar",
+        "Fechar", "Encerrar", "Finalizar", "Confirmar", "Configurações", "Redefinição", "Formato", "Pagamentos", "Minha conta", "Sessão", "Pedidos",
+        "Assinaturas", "Settings", "Information", "Sender", "Formatting", "Sair do modo de edição", "Sair da apresentação",
+    ];
+
+    #[test]
+    fn risky_labels_match_the_sidecar() {
+        for l in RISKY {
+            for t in cases(l) {
+                assert!(super::risky(&t), "{t:?} asks first");
+            }
+        }
+        for l in SAFE {
+            for t in cases(l) {
+                assert!(!super::risky(&t), "{t:?} doesn't ask");
+            }
+        }
+        // Decomposed by hand, not by the helper above.
+        for t in ["Encerrar sessa\u{303}o", "CONFIRMAR TRANSFERE\u{302}NCIA", "Cancelar inscric\u{327}a\u{303}o", "Lo\u{308}schen"] {
+            assert!(super::risky(t), "{t:?} asks first");
+        }
+    }
+
+    // RISKY_RE is RISKY_CLICK, word for word, once its lookarounds are put back.
+    #[test]
+    fn risky_pattern_is_the_sidecars() {
+        let js = include_str!("../../../sidecar/safety.mjs");
+        let line = js.lines().find_map(|l| l.strip_prefix("export const RISKY_CLICK = /")).expect("RISKY_CLICK in safety.mjs");
+        let ours = super::RISKY_RE
+            .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
+            .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
+        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}/iu;", super::RISKY_CJK.join("|")));
     }
 }
