@@ -81,11 +81,12 @@ const bothOf = (abs) => { const r = realOf(abs); return samePath(r, abs) ? [abs]
 
 // Buttons that delete, pay, send or sign out: Sidekick needs the user's yes before clicking one,
 // even if it was asked to "show" it. Kept in sync with RISKY in hands/main.swift.
-export const RISKY_CLICK = /(?:^|[^\p{L}])(delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|terminar sess[aã]o|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃/iu;
-export const isRiskyClick = (label) => RISKY_CLICK.test(String(label ?? ''));
+// Order matters: the longer Portuguese labels come before their bare verb ("excluir conta" is its own kind, not "excluir").
+export const RISKY_CLICK = /(?:^|[^\p{L}])(delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|confirmar\s+(?:a\s+)?exclus[aã]o|esvaziar\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?lix(?:o|eira)|limpar\s+tudo|sair(?<!\p{L}[^\p{L}]sair)(?!\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)(?!\p{L}))|formatar(?!\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)(?!\p{L}))|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃/iu;
+export const isRiskyClick = (label) => RISKY_CLICK.test(String(label ?? '').normalize('NFC'));
 // Which kind of risky click a label is ("Delete post" → "delete"), so one yes can cover the same kind and no other.
 export function riskyKind(label) {
-  const m = RISKY_CLICK.exec(String(label ?? ''));
+  const m = RISKY_CLICK.exec(String(label ?? '').normalize('NFC'));
   return m ? (m[1] ?? m[0]).toLowerCase().replace(/\s+/g, ' ') : null;
 }
 
@@ -555,11 +556,11 @@ export function checkLink(url) {
   return verdict(SAFE);
 }
 
-/** A yes from the user, typed or spoken. */
-export const isYes = (text) => /^\s*(y|yes|yeah|yep|yup|ok|okay|sure|go|go ahead|do it|run it|allow|confirm)\b/i.test(String(text ?? ''))
-  || SIM.test(String(text ?? ''));
-// The same in Portuguese: plain yeses only, and "pode" just as the whole answer ("pode parar" isn't one).
-const SIM = /^\s*(?:(?:s|sim|permitir|permito|confirmar|confirmo|autorizo|pode (?:sim|ir|fazer))(?![\p{L}\p{N}])|pode\s*[.!]?\s*$)/iu;
+/** A yes from the user, typed or spoken: it starts with one and nothing in it says no, stop or wait. In doubt it's a no. */
+export const isYes = (text) => { const t = String(text ?? '').normalize('NFC'); return YES.test(t) && !NO.test(t); };
+// "pode" (you may) and "go" only as the whole answer: "pode ir embora" and "go away" aren't yeses.
+const YES = /^\s*(?:(?:y|yes|yeah|yep|yup|ok|okay|sure|go ahead|go for it|do it|run it|allow|confirm|s|sim|permitir|permito|confirmar|confirmo|autorizo)(?![\p{L}\p{N}'’])|(?:go|pode(?:,?\s+(?:sim|ir|fazer))?)[\s.!…]*$)/iu;
+const NO = /(?<![\p{L}\p{N}])(?:n|n[aã]o|nunca|jamais|nada|nem|nenhum(?:a)?|p[aá]ra|pare|parar|esper[ae]|esperar|cancel\p{L}*|negativo|embora|outra coisa|no|not|nope|never|nothing|none|stop|wait|cannot|(?:do|does|did|ca|wo)nt|\p{L}+n['’‘ʼ´`]t|go (?:away|back)|something else|mas|por[eé]m|exceto|menos|deix[ae]|depois|esque[cç]\p{L}*|desist\p{L}*|but|except|unless|later|forget|hold|skip|abort)(?![\p{L}\p{N}])/iu;
 
 // ---------- drawing on screen ----------
 
