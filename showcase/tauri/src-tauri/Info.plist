@@ -14,16 +14,16 @@
     <string>en</string>
   </array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Jarvis - Daludi escuta enquanto você segura o atalho de fala.</string>
+  <string>Balu - Daludi escuta enquanto você segura o atalho de fala.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Jarvis - Daludi transforma o que você fala em texto, no seu Mac.</string>
+  <string>Balu - Daludi transforma o que você fala em texto, no seu Mac.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Jarvis - Daludi lê arquivos da sua Mesa quando você pede.</string>
+  <string>Balu - Daludi lê arquivos da sua Mesa quando você pede.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Jarvis - Daludi lê arquivos da pasta Documentos quando você pede.</string>
+  <string>Balu - Daludi lê arquivos da pasta Documentos quando você pede.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Jarvis - Daludi lê arquivos da pasta Downloads quando você pede.</string>
+  <string>Balu - Daludi lê arquivos da pasta Downloads quando você pede.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Jarvis - Daludi olha a sua tela quando você pede.</string>
+  <string>Balu - Daludi olha a sua tela quando você pede.</string>
 </dict>
 </plist>

@@ -4,7 +4,7 @@
 //
 // in:  {type:'menu', id} {type:'answer', id, text} {type:'ui_ready'}
 // out: {type:'menu', items} {type:'ui', msg} {type:'overlays', ids}
-import { CONFIG_PATH, DATA_DIR, JARVIS_DIR } from './datadir.mjs';
+import { CONFIG_PATH, DATA_DIR, JARVIS_DIR, OLD_DATA_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { codexModels, probeCodex, resolveCodex } from './codex.mjs';
@@ -269,7 +269,7 @@ async function voiceKey(id) {
   const shared = id === 'gemini' ? await brainGeminiKey() : null;
   return shared ? [shared, 'shared'] : [null, false];
 }
-const secrets = createSecrets({ hands: process.env.JARVIS_HANDS || '', dataDir: DATA_DIR });
+const secrets = createSecrets({ hands: process.env.JARVIS_HANDS || '', dataDir: DATA_DIR, oldDataDir: OLD_DATA_DIR });
 let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.

@@ -78,6 +78,10 @@ for (const k of ['authFile', 'mcpAuthFile', 'claudeCodeDir', 'claudeCodeConfigDi
     const file = path.join(home, d, f), st = fs.statSync(file); return `${d}/${f} ${st.mtimeMs} ${st.isFile() ? fs.readFileSync(file, 'utf8') : ''}`;
   })).sort();
   const before = list();
+  // This app's own folders from before its rename (migrate.mjs): copied before the run uses them, and kept.
+  const { OLD } = await import('../migrate.mjs');
+  const ours = { [`${OLD.folder}/Data/old-marker.txt`]: 'data from before', [`${OLD.login}/old-marker.txt`]: 'sign-in from before' };
+  for (const [f, text] of Object.entries(ours)) { fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true }); fs.writeFileSync(path.join(home, f), text); }
   const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_HANDS: '' };
   for (const k of Object.keys(env)) if (/^(JARVIS_DATA_DIR|LOCALAPPDATA)$|_API_KEY$|^(ANTHROPIC|GEMINI|GOOGLE|OPENAI)_/.test(k)) delete env[k];
   // IDENTITY_SIDECAR: the bundle instead of the source (node test/identity.test.mjs after npm run build).
@@ -104,6 +108,9 @@ for (const k of ['authFile', 'mcpAuthFile', 'claudeCodeDir', 'claudeCodeConfigDi
   assert.ok(!/Original/.test(fs.readFileSync(settings, 'utf8')));
   const made = fs.readdirSync(home).filter((n) => !['Jarvis', 'Roamies', '.gg'].includes(n)).sort();
   for (const n of [APP_FOLDER, LOGIN_FOLDER]) assert.ok(made.includes(n), `${n} in ${made}`);
+  for (const [f, text] of Object.entries(ours)) assert.equal(fs.readFileSync(path.join(home, f), 'utf8'), text, `${f} kept`);
+  assert.equal(fs.readFileSync(path.join(home, APP_FOLDER, 'Data', 'old-marker.txt'), 'utf8'), 'data from before', 'the old data folder copied in');
+  assert.equal(fs.readFileSync(path.join(home, LOGIN_FOLDER, 'old-marker.txt'), 'utf8'), 'sign-in from before', 'the old sign-in folder copied in');
   console.log(`identity: a real run made ${made.join(', ')} and left the original's alone`);
 }
 console.log('identity tests: passed');

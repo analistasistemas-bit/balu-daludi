@@ -1,7 +1,7 @@
 /* What macOS says when it asks for a permission, in Brazilian Portuguese. Same keys as Info.plist. */
-"NSMicrophoneUsageDescription" = "Jarvis - Daludi escuta enquanto você segura o atalho de fala.";
-"NSSpeechRecognitionUsageDescription" = "Jarvis - Daludi transforma o que você fala em texto, no seu Mac.";
-"NSDesktopFolderUsageDescription" = "Jarvis - Daludi lê arquivos da sua Mesa quando você pede.";
-"NSDocumentsFolderUsageDescription" = "Jarvis - Daludi lê arquivos da pasta Documentos quando você pede.";
-"NSDownloadsFolderUsageDescription" = "Jarvis - Daludi lê arquivos da pasta Downloads quando você pede.";
-"NSScreenCaptureUsageDescription" = "Jarvis - Daludi olha a sua tela quando você pede.";
+"NSMicrophoneUsageDescription" = "Balu - Daludi escuta enquanto você segura o atalho de fala.";
+"NSSpeechRecognitionUsageDescription" = "Balu - Daludi transforma o que você fala em texto, no seu Mac.";
+"NSDesktopFolderUsageDescription" = "Balu - Daludi lê arquivos da sua Mesa quando você pede.";
+"NSDocumentsFolderUsageDescription" = "Balu - Daludi lê arquivos da pasta Documentos quando você pede.";
+"NSDownloadsFolderUsageDescription" = "Balu - Daludi lê arquivos da pasta Downloads quando você pede.";
+"NSScreenCaptureUsageDescription" = "Balu - Daludi olha a sua tela quando você pede.";

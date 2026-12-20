@@ -1,14 +1,17 @@
 // The user's own API keys (Fish Audio), kept the safest way each system offers:
 // - macOS: the login keychain, through the signed jarvis-hands helper (secret-get/-set/-delete). Encrypted,
 //   locked with their Mac login, readable without a prompt only by that helper.
-// - Windows: DPAPI (encrypted for this Windows user only), stored in ~/Jarvis/Data/secrets.json.
+// - Windows: DPAPI (encrypted for this Windows user only), stored in secrets.json in the app's Data folder.
 // - Linux: the desktop's keyring (GNOME Keyring, KWallet or KeePassXC, through the Secret Service), with secret-tool.
 // The secret travels on stdin/stdout, never in a command line. There's no plain-text fallback: if the safe
 // store fails, the key isn't saved. JARVIS_DATA_DIR test runs without the helper use a file in that folder.
+// Keys saved before the app's rename are under its old identifier (OLD.id, migrate.mjs) or in its old Data folder:
+// a key the store doesn't have is looked up there and, if found, saved again under the new one. The old one is kept.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { APP_ID, APP_NAME } from './identity.mjs';
+import { OLD } from './migrate.mjs';
 
 const NAME = /^[a-z0-9-]{1,40}$/;
 
@@ -39,19 +42,61 @@ export function retryLoad(load, { delays = [30_000, 60_000, 120_000, 300_000, 60
 
 const lastJson = (s) => { try { return JSON.parse(String(s).trim().split('\n').pop() || '{}'); } catch { return {}; } };
 
-/** A secret store for this machine. `exec` is runInput (tests swap it). */
-export function createSecrets({ platform = process.platform, hands = '', dataDir = '', exec = runInput } = {}) {
+/** `store`, reading a key it doesn't have with `readOld` (the old identity's) and keeping a copy. Each name is looked
+ *  up there once: the names done are kept in `doneFile` (in memory only without one), so a key removed here doesn't
+ *  come back from the old store, and a missing one doesn't ask the old store again. A failed old read is no key, and
+ *  is tried again next time; a failed copy still gives the key. */
+const withOld = (store, readOld, doneFile = '') => {
+  let done = null;
+  const load = async () => {
+    if (!done) done = new Set(await fs.readFile(doneFile, 'utf8').then(JSON.parse).catch(() => []).then((a) => (Array.isArray(a) ? a : [])));
+    return done;
+  };
+  const mark = async (name) => {
+    const d = await load();
+    if (d.has(name)) return;
+    d.add(name);
+    if (doneFile) {
+      await fs.mkdir(path.dirname(doneFile), { recursive: true }).then(() => fs.writeFile(doneFile, JSON.stringify([...d]), { mode: 0o600 })).catch(() => {});
+    }
+  };
+  return {
+    ...store,
+    async get(name) {
+      const v = await store.get(name);
+      if (v != null) return v;
+      if ((await load()).has(name)) return null;
+      let old;
+      try { old = await readOld(name); } catch { return null; }
+      if (old == null || old === '') { await mark(name); return null; }
+      await store.set(name, old).catch(() => {});
+      await mark(name);
+      return old;
+    },
+    async delete(name) {
+      await store.delete(name);
+      await mark(name);
+    },
+  };
+};
+
+/** A secret store for this machine. `exec` is runInput (tests swap it). `oldDataDir`: the Data folder from before the
+ *  rename (Windows keeps its sealed keys there). */
+export function createSecrets({ platform = process.platform, hands = '', dataDir = '', oldDataDir = '', exec = runInput } = {}) {
   const check = (name) => { if (!NAME.test(name)) throw new Error('bad secret name'); };
+  const doneFile = dataDir ? path.join(dataDir, 'keys-from-before.json') : '';
 
   if (platform === 'darwin' && hands) {
-    return {
+    // The helper's own service is compiled in (build.rs); `--service` reads (only reads) the old one.
+    const read = async (name, service) => {
+      check(name);
+      const r = lastJson((await exec(hands, ['secret-get', name, ...(service ? ['--service', service] : [])])).stdout);
+      if (!r.ok) throw new Error(r.error || 'keychain unavailable');
+      return r.found ? r.value : null;
+    };
+    return withOld({
       kind: 'keychain',
-      async get(name) {
-        check(name);
-        const r = lastJson((await exec(hands, ['secret-get', name])).stdout);
-        if (!r.ok) throw new Error(r.error || 'keychain unavailable');
-        return r.found ? r.value : null;
-      },
+      get: (name) => read(name),
       async set(name, value) {
         check(name);
         const r = lastJson((await exec(hands, ['secret-set', name], value)).stdout);
@@ -62,7 +107,7 @@ export function createSecrets({ platform = process.platform, hands = '', dataDir
         const r = lastJson((await exec(hands, ['secret-delete', name])).stdout);
         if (!r.ok) throw new Error(r.error || 'keychain unavailable');
       },
-    };
+    }, (name) => read(name, OLD.id), doneFile);
   }
 
   // Encrypted blobs (Windows) or, in test runs only, plain values: one JSON file, owner-only.
@@ -91,32 +136,33 @@ export function createSecrets({ platform = process.platform, hands = '', dataDir
       if (r.code !== 0 || !out) throw new Error('Windows could not protect the key');
       return out;
     };
-    return fileStore(
-      path.join(dataDir, 'secrets.json'),
-      (v) => dpapi("[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($i),$null,'CurrentUser'))", v),
-      (b) => dpapi("[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($i),$null,'CurrentUser'))", b),
-      'dpapi',
-    );
+    const seal = (v) => dpapi("[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($i),$null,'CurrentUser'))", v);
+    const unseal = (b) => dpapi("[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($i),$null,'CurrentUser'))", b);
+    const store = fileStore(path.join(dataDir, 'secrets.json'), seal, unseal, 'dpapi');
+    if (!oldDataDir || path.resolve(oldDataDir) === path.resolve(dataDir)) return store;
+    const old = fileStore(path.join(oldDataDir, 'secrets.json'), seal, unseal, 'dpapi');
+    return withOld(store, (name) => old.get(name), doneFile);
   }
 
   if (platform === 'linux') {
-    const attrs = (name) => ['service', APP_ID, 'account', name];
+    const attrs = (name, service = APP_ID) => ['service', service, 'account', name];
     // secret-tool missing, or no keyring answering on the session bus: say which, so it can be fixed.
     const problem = (r) => {
       if (r.code === -1 && /ENOENT/.test(r.stderr)) return 'secret-tool isn\'t installed (it comes in libsecret-tools on Debian and Ubuntu, libsecret on Fedora and Arch)';
       const why = String(r.stderr || '').trim().split('\n').pop().slice(0, 160);
       return `the keyring didn't answer${why ? ` (${why})` : ''}; a keyring app such as GNOME Keyring or KWallet needs to be running`;
     };
-    return {
+    const lookup = async (name, service) => {
+      check(name);
+      const r = await exec('secret-tool', ['lookup', ...attrs(name, service)]);
+      if (r.code === 0) return r.stdout || null;
+      // Not found: exit 1 with nothing said. Anything said is a keyring that couldn't be reached.
+      if (r.code === 1 && !String(r.stderr).trim()) return null;
+      throw new Error(problem(r));
+    };
+    return withOld({
       kind: 'keyring',
-      async get(name) {
-        check(name);
-        const r = await exec('secret-tool', ['lookup', ...attrs(name)]);
-        if (r.code === 0) return r.stdout || null;
-        // Not found: exit 1 with nothing said. Anything said is a keyring that couldn't be reached.
-        if (r.code === 1 && !String(r.stderr).trim()) return null;
-        throw new Error(problem(r));
-      },
+      get: (name) => lookup(name),
       async set(name, value) {
         check(name);
         const r = await exec('secret-tool', ['store', '--label', `${APP_NAME}: ${name}`, ...attrs(name)], value);
@@ -127,7 +173,7 @@ export function createSecrets({ platform = process.platform, hands = '', dataDir
         const r = await exec('secret-tool', ['clear', ...attrs(name)]);
         if (r.code !== 0 && String(r.stderr).trim()) throw new Error(problem(r));
       },
-    };
+    }, (name) => lookup(name, OLD.id), doneFile);
   }
 
   if (process.env.JARVIS_DATA_DIR) return fileStore(path.join(dataDir, 'test-secrets.json'), (v) => v, (v) => v, 'test-file');

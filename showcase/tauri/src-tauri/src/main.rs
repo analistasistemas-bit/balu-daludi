@@ -6,6 +6,7 @@
 #[cfg(target_os = "macos")]
 mod fullscreen;
 mod i18n;
+mod migrate;
 #[cfg(target_os = "linux")]
 mod linux;
 mod sidecar;
@@ -1967,6 +1968,12 @@ fn main() {
             id => to_sidecar(app, &json!({ "type": "menu", "id": id })),
         })
         .setup(|app| {
+            // First, before the settings are read here or a helper's log makes the new folder (migrate.rs). Here and not
+            // at the top of main: a second launch has quit by now (single instance), so only one copy runs.
+            if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) {
+                let base = std::env::var_os("JARVIS_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home.clone());
+                migrate::old_folders(&base, &home);
+            }
             if let Some(home) = std::env::var_os("JARVIS_DATA_DIR").or_else(|| std::env::var_os("HOME")).or_else(|| std::env::var_os("USERPROFILE")) {
                 i18n::load(&data_root(std::path::Path::new(&home)).join("Data").join("settings.json"));
             }

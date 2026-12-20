@@ -1518,6 +1518,9 @@ func runGuide(_ rest: [String]) -> Never {
 // login, and readable without a prompt only by this signed helper. A secret comes in on stdin and goes out on
 // stdout, never in arguments (other processes can read those).
 let secretService = appID
+// The services the app's keys were kept under before it was renamed: `secret-get <name> --service <one of these>`
+// reads (only reads) one there, so the sidecar can save it again under secretService (secrets.mjs, migrate.mjs).
+let oldSecretServices = ["br.daludi.jarvis"]
 func secretName(_ i: Int) -> String {
     guard args.count > i, args[i].range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil else { fail("bad secret name") }
     return args[i]
@@ -2238,6 +2241,10 @@ case "guide":
 
 case "secret-get":
     var q = secretQuery(secretName(1))
+    if args.count > 2 {
+        guard args.count == 4, args[2] == "--service", oldSecretServices.contains(args[3]) else { fail("bad secret service") }
+        q[kSecAttrService as String] = args[3]
+    }
     q[kSecReturnData as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitOne
     var item: CFTypeRef?

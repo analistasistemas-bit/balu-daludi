@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Jarvis - Daludi",
+  "productName": "Balu - Daludi",
   "version": "1.0.0",
-  "identifier": "br.daludi.jarvis",
+  "identifier": "br.daludi.balu",
   "build": {
     "frontendDist": "../dist"
   },
