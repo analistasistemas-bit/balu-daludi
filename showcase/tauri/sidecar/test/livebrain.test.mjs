@@ -53,7 +53,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'livebrain-'));
   assert.deepEqual(read.parametersJsonSchema.required, ['path']);
   assert.ok(read.description.startsWith('Read a text file.'));
   assert.equal(decls.find((d) => d.name === 'web_search').behavior, 'NON_BLOCKING');
-  assert.equal(decls.find((d) => d.name === 'read_file').behavior, undefined);
+  assert.equal(decls.find((d) => d.name === 'read_file').behavior, 'BLOCKING', 'gemini-live-1 is NON_BLOCKING unless told');
+  assert.ok(decls.every((d) => d.behavior === (SLOW_TOOLS.has(d.name) ? 'NON_BLOCKING' : 'BLOCKING')));
   JSON.stringify(decls); // plain data, sendable as is
   assert.ok(SLOW_TOOLS.has('take_screenshot'));
 }
@@ -69,13 +70,13 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'livebrain-'));
   brain.stop();
 }
 
-{ // Her reply follows the language they speak (English when unsure), so an English call never gets a Spanish or Chinese reply.
+{ // Her reply follows the language they speak (Brazilian Portuguese when unsure), so an English call never gets a Spanish or Chinese reply.
   const { tools } = createTools({ ...base, ask: async () => null });
   const { t, brain } = setup({ tools, voice: 'Charon' });
   await brain.start();
   const { config } = t.calls[0].params;
   assert.match(config.systemInstruction, /reply in the language they're speaking/i);
-  assert.match(config.systemInstruction, /not sure, use English/i);
+  assert.match(config.systemInstruction, /not sure, use Brazilian Portuguese\./);
   assert.match(config.systemInstruction, /keep that one language for the whole call/i);
   assert.match(config.systemInstruction, /never switch because a bit of audio was unclear/i);
   assert.match(config.systemInstruction, /only when they clearly switch themselves/i);
@@ -85,8 +86,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'livebrain-'));
 }
 
 { // A chosen speech language (Voice settings) is named in the prompt, read on every connect; the voice is untouched.
-  // Native-audio Live models pick their language from the conversation and the system instruction (Live API guide), so
-  // no speechConfig.languageCode is sent.
+  // It's also sent as speechConfig.languageCode, which gemini-live-1 speaks in (Live API guide, "Change voice and language").
   const { tools } = createTools({ ...base, ask: async () => null });
   let lang = 'ar-SA';
   const { t, brain } = setup({ tools, voice: 'Charon', speechLang: () => lang });
@@ -94,12 +94,20 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'livebrain-'));
   let { config } = t.calls[0].params;
   assert.match(config.systemInstruction, /set their language to Arabic \(Saudi Arabia\)/);
   assert.equal(config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Charon');
-  assert.equal(config.speechConfig.languageCode, undefined);
+  assert.equal(config.speechConfig.languageCode, 'ar-SA');
+  assert.match(config.systemInstruction, /not sure, use Arabic \(Saudi Arabia\)\./);
   brain.stop();
   lang = 'auto';
   await brain.start();
   ({ config } = t.calls[1].params);
   assert.doesNotMatch(config.systemInstruction, /set their language/i, 'back to auto: read again on the next connect');
+  assert.equal(config.speechConfig.languageCode, undefined);
+  brain.stop();
+  lang = 'pt-BR';
+  await brain.start();
+  ({ config } = t.calls[2].params);
+  assert.deepEqual(config.speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }, languageCode: 'pt-BR' });
+  assert.match(config.systemInstruction, /set their language to Brazilian Portuguese: reply in it/);
   brain.stop();
 }
 

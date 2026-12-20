@@ -37,11 +37,22 @@ const b64 = (x) => (typeof x === 'string' ? x : Buffer.from(x.buffer ?? x, x.byt
 /** A value, or a function returning it (read each time). */
 export const val = (x) => (typeof x === 'function' ? x() : x);
 
+// The voice and the language it speaks, as the Live API takes them: speechConfig.languageCode is a BCP-47 locale
+// ('pt-BR'). Left out, gemini-live-1 speaks its prebuilt voices as en-US
+// (aistudio.google.com/docs/live-api/capabilities#change-voice-and-language).
+const speechConfigOf = (voice, lang) => {
+  const speech = {
+    ...(voice ? { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } : {}),
+    ...(lang && lang !== 'auto' ? { languageCode: lang } : {}),
+  };
+  return Object.keys(speech).length ? { speechConfig: speech } : {};
+};
+
 /**
- * key, systemInstruction and tools may be values or functions (read again on every connect, so a reconnect gets
- * fresh context). connect defaults to the real Gemini socket for the key.
+ * key, languageCode ('auto': none sent), systemInstruction and tools may be values or functions (read again on every
+ * connect, so a reconnect gets fresh context). connect defaults to the real Gemini socket for the key.
  */
-export function createLive({ emit, key, model = DEFAULT_LIVE_MODEL, voice, systemInstruction = '', tools, connect }) {
+export function createLive({ emit, key, model = DEFAULT_LIVE_MODEL, voice, languageCode, systemInstruction = '', tools, connect }) {
   let session = null, gen = 0, handle = null, stopped = true, tries = 0;
   let turn = 0, audioOut = false, heard = '', said = '';
   let userTurn = true; // the next words heard start a new turn of theirs
@@ -67,7 +78,7 @@ export function createLive({ emit, key, model = DEFAULT_LIVE_MODEL, voice, syste
 
   const config = () => ({
     responseModalities: ['AUDIO'],
-    ...(voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } : {}),
+    ...speechConfigOf(voice, val(languageCode)),
     systemInstruction: val(systemInstruction),
     ...(val(tools) ? { tools: val(tools) } : {}),
     inputAudioTranscription: {},

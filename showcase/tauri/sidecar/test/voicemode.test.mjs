@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_VOICE_MODE, DEFAULT_LIVE_MODEL, voiceModeOf, setVoiceMode, liveVoiceOf, setLiveVoice } from '../voicemode.mjs';
+import { DEFAULT_VOICE_MODE, DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, voiceModeOf, setVoiceMode, liveVoiceOf, setLiveVoice } from '../voicemode.mjs';
 import { GEMINI_VOICES } from '../gemini.mjs';
 
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
@@ -12,7 +12,7 @@ assert.equal(DEFAULT_VOICE_MODE, 'classic');
 assert.equal(voiceModeOf({}), 'classic');
 assert.equal(voiceModeOf({ voiceMode: 'banana' }), 'classic');
 assert.equal(voiceModeOf({ voiceMode: 'live' }), 'live');
-assert.equal(DEFAULT_LIVE_MODEL, 'gemini-3.8-live');
+assert.equal(DEFAULT_LIVE_MODEL, 'gemini-live-1');
 
 // Picking a mode sets it; a bad pick changes nothing and says so.
 const c = {};
@@ -39,6 +39,10 @@ const side = src('../sidekick.mjs'), panel = src('../../../panel/panel.js');
 assert.match(side, /voiceMode: DEFAULT_VOICE_MODE/);
 assert.match(side, /liveVoice: null/);
 assert.match(side, /liveModel: DEFAULT_LIVE_MODEL/);
+assert.equal(DEFAULT_SPEECH_LANG, 'pt-BR');
+assert.match(side, /speechLang: DEFAULT_SPEECH_LANG/, 'talking is Brazilian Portuguese until another is picked');
+assert.match(side, /'pt-BR'/);
+assert.match(side, /speechLang: speechLangId \}\)/, 'the Live call gets that language');
 const branch = side.match(/\/\^voicemode_\(classic\|live\)\$\/\.test\(id\)\)[^\n]*/)?.[0] ?? '';
 assert.match(branch, /switchVoiceMode\(id\.slice\(10\)\)/, 'the menu pick goes through switchVoiceMode');
 const sw = side.slice(side.indexOf('function switchVoiceMode(mode)'), side.indexOf('\n}\n', side.indexOf('function switchVoiceMode(mode)')));

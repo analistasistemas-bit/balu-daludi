@@ -14,7 +14,7 @@ process.env.JARVIS_DATA_DIR = path.join(TMP, 'data');
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const { z } = await import('zod');
-const { createLiveBrain, LIVE_GUIDANCE } = await import('../livebrain.mjs');
+const { createLiveBrain, liveGuidance } = await import('../livebrain.mjs');
 const { createLiveCall } = await import('../livecall.mjs');
 const { memoryFacts, oneAtATime } = await import('../brain.mjs');
 const S = await import('../store.mjs');
@@ -141,6 +141,6 @@ const setup = (tools = []) => {
   assert.match(block, /about themselves[^\n]*not already in what you know about them[^\n]*look in the second brain first[^\n]*_context\/index\.md[^\n]*before ever saying you don't know/);
   fs.mkdirSync(path.join(TMP, 'Plain'));
   assert.match(secondBrainBlock(path.join(TMP, 'Plain')), /look in the second brain first[^\n]*search_files/, 'no index: search it');
-  assert.match(LIVE_GUIDANCE, /never say you don't know something about them before looking/i, 'the call says it too');
+  assert.match(liveGuidance(), /never say you don't know something about them before looking/i, 'the call says it too');
 }
 console.log('livememory ok');
