@@ -66,12 +66,15 @@ for (const f of ['panel/index.html', 'onboarding/index.html', 'desktop.html']) {
 // The native side's: t("…") and tf("…", …) in Rust; the helpers' Swift texts come from lists there.
 const rust = path.join(show, 'tauri/src-tauri/src');
 for (const f of fs.readdirSync(rust).filter((x) => x.endsWith('.rs'))) {
-  for (const m of read(path.join(rust, f)).matchAll(/\b(?:i18n::)?(?:tf?|k)\(\s*"((?:[^"\\]|\\.)*)"/g)) used.set(JSON.parse(`"${m[1]}"`), f);
+  for (const m of read(path.join(rust, f)).split('#[cfg(test)]')[0].matchAll(/\b(?:i18n::)?(?:tf?|k)\(\s*"((?:[^"\\]|\\.)*)"/g)) used.set(JSON.parse(`"${m[1]}"`), f);
 }
 const missing = [...used].filter(([k]) => !Object.hasOwn(DICT, k) && /[A-Za-z]{2}/.test(k.replace(/\{\d+\}/g, '')));
 assert.deepEqual(missing, [], 'every text in the code has its Portuguese one');
 const native = [read(path.join(show, 'tauri/src-tauri/hands/main.swift')), ...fs.readdirSync(rust).map((f) => read(path.join(rust, f)))].join('\n');
-const extra = Object.keys(DICT).filter((k) => !used.has(k) && !native.includes(JSON.stringify(k).slice(1, -1)));
+// Tauri's own menu bar: its labels come from Tauri (main.rs app_menu puts them in the app's language), so no file here has them.
+const TAURI_MENU = ['About {0}', 'Services', 'Hide {0}', 'Hide Others', 'Quit {0}', 'File', 'Close Window', 'Edit', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Toggle Full Screen', 'Window', 'Minimize', 'Zoom', 'Help'];
+assert.deepEqual(TAURI_MENU.filter((k) => !Object.hasOwn(DICT, k)), [], 'every label of the menu bar has its Portuguese one');
+const extra = Object.keys(DICT).filter((k) => !used.has(k) && !TAURI_MENU.includes(k) && !native.includes(JSON.stringify(k).slice(1, -1)));
 assert.deepEqual(extra, [], 'no text in the dictionary that nothing uses');
 // Both versions take the same values, so none goes missing in one language.
 const slots = (s) => [...new Set(s.match(/\{\d+\}/g) ?? [])].sort().join();

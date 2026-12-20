@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createSpeaker, BEATS, bundledBeats, PROVIDERS, trimSilence, voiceProblemText } from '../speaker.mjs';
+import { createSpeaker, BEATS, BEATS_PT, bundledBeats, PROVIDERS, trimSilence, voiceProblemText } from '../speaker.mjs';
 import { FISH_MODELS } from '../fish.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -297,6 +297,27 @@ console.log('speaker beat variety: passed');
   const r = sp.start();
   assert.equal(r.beat(), true);
   assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, rate: 24000, pcm: clip.pcm });
+}
+{ // In Portuguese the beats are its own: never an English one, kept under their own name, and for a voice whose beats
+  // ship with the app (in English only) none are bought.
+  assert.ok(BEATS_PT.length >= 10 && !BEATS_PT.some((b) => BEATS.includes(b)), 'none is also an English one');
+  const { I18N } = await import('../i18n.mjs'), was = I18N.lang;
+  const clip = { rate: 44100, pcm: 'AAAA' }, writes = [];
+  const mk = (bundled, out = []) => ({ out, sp: createSpeaker({ emit: (m) => out.push(m), FishVoiceImpl: FakeVoice, account: async () => ({ ok: true, credit: 5 }), bundled, beatStore: { read: () => null, write: (n) => writes.push(n) } }) });
+  try {
+    I18N.set('pt-BR');
+    let from = made.length;
+    const shipped = mk(() => new Map(BEATS.map((b) => [b, clip])));
+    shipped.sp.setKey('k'); await tick(); await tick(); await tick();
+    assert.equal(made.length, from, 'nothing bought'); assert.equal(shipped.sp.ready, 0);
+    assert.equal(shipped.sp.start().beat(), false, 'and no English clip'); assert.equal(shipped.out.filter((m) => m.pcm).length, 0);
+    shipped.sp.stop?.();
+    from = made.length;
+    const own = mk(() => null); own.sp.setKey('k'); await tick(); await tick(); await tick();
+    for (let i = 0; i < BEATS_PT.length; i++) { const w = made.at(-1); assert.deepEqual(w.said, [BEATS_PT[i]]); w.onAudio(new Uint8Array([i, 0])); w.onEnd(); await tick(); await tick(); }
+    await tick();
+    assert.equal(own.sp.ready, BEATS_PT.length); assert.equal(writes.length, 1); assert.match(writes[0], /\.pt-BR$/);
+  } finally { I18N.set(was); }
 }
 { // Every look's voice has every beat recorded, in both paid models (re-run beats/make.mjs after changing BEATS).
   const side = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');

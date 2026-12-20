@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { $k, $t, I18N } from './i18n.mjs';
 import { APP_FOLDER } from './identity.mjs';
 import { askedLine, exactWords, userWordsBlock, withWords } from './quote.mjs';
 import { jarvisRoot } from './store.mjs';
@@ -70,6 +71,19 @@ export function liveAgentsText(list, { now = Date.now(), userName = 'The user' }
   return `Agents (your background helpers, newest first; ids are for tell_agent, stop_agent, answer_agent and agent_report):\n${shown.map(line).join('\n')}`;
 }
 
+// Why an agent stopped, for the screen: the reason is kept in English (the chat reads it, and it's saved), shown in the
+// app's language.
+const REASONS = [
+  [/^Used all its (\d+) turns$/, (n) => $t`Used all its ${n} turns`],
+  [/^It crashed \((.*)\)$/, (code) => $t`It crashed (${code})`],
+  [/^Codex can't use the model (.+?) on this account\./, (model) => $t`Codex can't use the model ${model} on this account. Pick another Codex model on the Subagents page.`],
+  [/^Codex stopped: (.*)$/s, (why) => $t`Codex stopped: ${$t(why)}`],
+];
+export function reasonShown(reason) {
+  for (const [re, say] of REASONS) { const m = re.exec(reason ?? ''); if (m) return say(m[1]); }
+  return $t(reason);
+}
+
 // ---------- the inbox: news the chat hasn't passed on yet ----------
 /** Untold news (asks first, then oldest first). old: it ended before this launch, so it's only mentioned when they
  *  next talk, never announced. Agents from before `told` existed count as told. */
@@ -102,7 +116,7 @@ export function canNudge(s = {}) {
   return !s.busy && !s.queued && !s.barOpen && !s.voice && !s.saidPending && !s.autoListen && !s.asking && !s.onboarding && !s.intro && !s.loggingIn
     && Number.isFinite(s.quietMs) && s.quietMs >= 1500;
 }
-const fallbackLine = (items) => items.map((i) => (i.kind === 'ask' ? `${i.title} is waiting for your yes: ${i.question}` : i.kind === 'failed' ? `${i.title} couldn't finish: ${i.reason}` : `Done: ${i.outcome}`)).join(' ');
+const fallbackLine = (items) => items.map((i) => (i.kind === 'ask' ? $t`${i.title} is waiting for your yes: ${i.question}` : i.kind === 'failed' ? $t`${i.title} couldn't finish: ${reasonShown(i.reason)}` : $t`Done: ${i.outcome}`)).join(' ');
 /** Passing the news on. tick (every second): one system turn for every fresh item once canNudge passes, or with no
  *  model, a plain line. along: what rides on their own message (old news too). started: a news turn began, so its
  *  items count as told however it goes. stir: something changed, so the quiet clock restarts. */
@@ -260,9 +274,9 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const agents = new Map(), procs = new Map();
   const running = () => [...agents.values()].filter((a) => a.state === 'working' || a.state === 'waiting');
   const pub = (a) => ({
-    id: a.id, title: a.title, type: a.type, sub: a.subLabel ?? null, state: a.state, step: a.step ?? '', tool: a.tool ?? null, started: a.started, ended: a.ended ?? null,
+    id: a.id, title: a.title, type: a.type, sub: $t(a.subLabel ?? null), state: a.state, step: a.step ?? '', tool: a.tool ?? null, started: a.started, ended: a.ended ?? null,
     workMs: a.workMs + (a.state === 'working' && a.workFrom ? now() - a.workFrom : 0), live: a.state === 'working',
-    ask: a.ask ? { question: a.ask.question } : null, reason: a.reason ?? null,
+    ask: a.ask ? { question: a.ask.question } : null, reason: reasonShown(a.reason) ?? null,
     result: a.result ? { outcome: a.result.outcome, needs_you: a.result.needs_you, files: a.result.files.map((f) => ({ name: f.name, rel: f.rel, what: f.what, dir: !!f.dir })),
       place: a.result.place ? { kind: a.result.place.kind, name: a.result.place.name } : null } : null,
   });
@@ -292,13 +306,14 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       const a = await fs.promises.readFile(path.join(dirOf, name, '.agent.json'), 'utf8').then(JSON.parse, () => null);
       if (!a?.id || agents.has(a.id) || !AGENT_TYPES.includes(a.type)) continue;
       Object.assign(a, { dir: path.join(dirOf, name), folder: name, ask: null, workFrom: null });
-      if (a.state === 'working' || a.state === 'waiting') { a.state = 'stopped'; a.reason = 'Jarvis closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
+      if (a.state === 'working' || a.state === 'waiting') { a.state = 'stopped'; a.reason = $k('Jarvis closed'); a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
       if (now() - (a.ended ?? a.started ?? 0) < 30 * 24 * 3600_000) agents.set(a.id, a);
     }
   })().catch((e) => log('agents_load', { error: String(e.message) }));
 
   const newId = () => { for (;;) { const id = `a${Math.random().toString(36).slice(2, 5)}`; if (!agents.has(id)) return id; } };
-  const actionsOff = 'File edits and commands are switched off, and agents need them. Tell the user to turn on "Allow File Edits & Commands" if they want one.';
+  // Read by the chat; a scheduled job that couldn't start shows it on its row ($t there).
+  const actionsOff = $k('File edits and commands are switched off, and agents need them. Tell the user to turn on "Allow File Edits & Commands" if they want one.');
 
   async function start({ type, title, brief, inputs = [], deliver_to: deliverTo, continue: cont, returns, model: modelName, subagent, scheduled = false } = {}) {
     await loaded;
@@ -382,7 +397,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   }
 
   function spawn(a, startMsg) {
-    const child = fork(runner, [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'advanced', env: { ...process.env, JARVIS_AGENT: a.id } });
+    const child = fork(runner, [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'advanced', env: { ...process.env, JARVIS_AGENT: a.id, JARVIS_LANG: I18N.lang } });
     const p = { child, beat: now(), event: now(), end: null, stopping: null, kill: null };
     procs.set(a.id, p);
     for (const s of [child.stdout, child.stderr]) s?.on('data', (d) => process.stderr.write(`[agent ${a.id}] ${d}`));
@@ -453,7 +468,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     }
   }
 
-  function stop(id, { state = 'stopped', reason = 'Stopped by you' } = {}) {
+  function stop(id, { state = 'stopped', reason = $k('Stopped by you') } = {}) {
     const a = agents.get(String(id)), p = procs.get(String(id));
     if (!a || !p) return false;
     if (p.stopping) return true;
@@ -468,9 +483,9 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     for (const a of running()) {
       const p = procs.get(a.id);
       if (!p || p.stopping) continue;
-      if (pub(a).workMs > LIMITS.workMs) stop(a.id, { state: 'failed', reason: 'Took longer than 30 minutes' });
-      else if (t - p.beat > LIMITS.beatMs) stop(a.id, { state: 'failed', reason: 'Froze (no heartbeat for a minute)' });
-      else if (a.state === 'working' && t - p.event > LIMITS.stuckMs) stop(a.id, { state: 'failed', reason: 'Got stuck (nothing happened for 3 minutes)' });
+      if (pub(a).workMs > LIMITS.workMs) stop(a.id, { state: 'failed', reason: $k('Took longer than 30 minutes') });
+      else if (t - p.beat > LIMITS.beatMs) stop(a.id, { state: 'failed', reason: $k('Froze (no heartbeat for a minute)') });
+      else if (a.state === 'working' && t - p.event > LIMITS.stuckMs) stop(a.id, { state: 'failed', reason: $k('Got stuck (nothing happened for 3 minutes)') });
     }
   }
   const watch = setInterval(check, 5000);
@@ -587,7 +602,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed.
     sync: () => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); },
     setAllow: (on) => { for (const p of procs.values()) if (p.child.connected) p.child.send({ t: 'allow', on: !!on }); },
-    stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: 'Jarvis closed' }); },
+    stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: $k('Jarvis closed') }); },
   };
 }
 

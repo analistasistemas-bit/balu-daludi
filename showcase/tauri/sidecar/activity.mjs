@@ -1,47 +1,49 @@
 // What Jarvis is doing and has done, in plain words, for the panel: "Reading notes.md" while a tool runs,
 // then "Read notes.md" in the recent list. Only names a file, app or site,
 // never a path, a command or what was typed.
+import { $t } from './i18n.mjs';
+
 // Either slash, whatever the OS: a Windows path must never show in full on a Mac, or the other way round.
-const base = (p) => String(p ?? '').split(/[\\/]+/).filter(Boolean).at(-1) || 'a folder';
-const host = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return 'a page'; } };
+const base = (p) => String(p ?? '').split(/[\\/]+/).filter(Boolean).at(-1) || $t('a folder');
+const host = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return $t('a page'); } };
 const short = (s, n = 28) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 const appOf = (t) => { t = String(t ?? '').trim(); return !t || t === 'screen' || t === 'front' || t.startsWith('window:') ? '' : short(t, 20); };
 
 // [while it runs, once it's done] for a tool call; null for the ones that aren't worth a line.
 export function describe(name, args = {}) {
   switch (name) {
-    case 'take_screenshot': { const a = appOf(args.target); return a ? [`Looking at ${a}`, `Looked at ${a}`] : ['Looking at your screen', 'Looked at your screen']; }
-    case 'list_windows': return ['Checking your windows', 'Checked your windows'];
-    case 'read_window': { const a = appOf(args.target); return a ? [`Reading ${a}`, `Read ${a}`] : ['Reading a window', 'Read a window']; }
-    case 'act_in_app': { const a = appOf(args.target); return a ? [`Working in ${a}`, `Worked in ${a}`] : ['Working in an app', 'Worked in an app']; }
-    case 'draw': return (args.beats ?? []).length ? ['Drawing on your screen', 'Drew on your screen'] : ['Changing the drawing', 'Changed the drawing'];
-    case 'see_photo': return args.url ? [`Looking at a picture on ${host(args.url)}`, `Looked at a picture on ${host(args.url)}`] : ['Looking at a picture', 'Looked at a picture'];
-    case 'read_file': return [`Reading ${short(base(args.path))}`, `Read ${short(base(args.path))}`];
-    case 'list_files': return [`Looking in ${short(base(args.dir))}`, `Looked in ${short(base(args.dir))}`];
-    case 'search_files': return ['Searching your files', 'Searched your files'];
-    case 'write_file': return [`Saving ${short(base(args.path))}`, `Saved ${short(base(args.path))}`];
-    case 'run_command': return ['Running a command', 'Ran a command'];
-    case 'web_fetch': return [`Opening ${host(args.url)}`, `Read ${host(args.url)}`];
-    case 'web_search': return ['Searching the web', 'Searched the web'];
-    case 'remember_commitment': return ['Adding a reminder', 'Added a reminder'];
-    case 'update_commitment': return ['Updating a reminder', 'Updated a reminder'];
-    case 'forget_fact': return ['Forgetting it', 'Forgot it'];
-    case 'start_focus': return ['Starting a focus block', 'Started a focus block'];
-    case 'stop_focus': return ['Ending the focus block', 'Ended the focus block'];
-    case 'snooze_reminder': return ['Snoozing a reminder', 'Snoozed a reminder'];
-    case 'use_skill': return [`Following ${short(args.name)}`, `Followed ${short(args.name)}`];
-    case 'save_skill': return [`Learning ${short(args.name)}`, `Learned: ${short(args.name)}`];
-    case 'forget_skill': return ['Forgetting a skill', 'Forgot a skill'];
-    case 'add_connection': return args.name ? [`Connecting ${short(args.name)}`, `Connected ${short(args.name)}`] : ['Checking connections', 'Checked connections'];
-    case 'remove_connection': return [`Removing ${short(args.name)}`, `Removed ${short(args.name)}`];
-    case 'connection_tools': return [`Checking ${short(args.server)}`, `Checked ${short(args.server)}`];
-    case 'use_connection': return [`Using ${short(args.server)}`, `Used ${short(args.server)}`];
-    case 'schedule_job': return [`Scheduling ${short(args.title)}`, `Scheduled ${short(args.title)}`];
-    case 'update_job': return args.action === 'run_now' ? ['Starting a job', 'Started a job'] : ['Updating a job', 'Updated a job'];
+    case 'take_screenshot': { const a = appOf(args.target); return a ? [$t`Looking at ${a}`, $t`Looked at ${a}`] : [$t('Looking at your screen'), $t('Looked at your screen')]; }
+    case 'list_windows': return [$t('Checking your windows'), $t('Checked your windows')];
+    case 'read_window': { const a = appOf(args.target); return a ? [$t`Reading ${a}`, $t`Read ${a}`] : [$t('Reading a window'), $t('Read a window')]; }
+    case 'act_in_app': { const a = appOf(args.target); return a ? [$t`Working in ${a}`, $t`Worked in ${a}`] : [$t('Working in an app'), $t('Worked in an app')]; }
+    case 'draw': return (args.beats ?? []).length ? [$t('Drawing on your screen'), $t('Drew on your screen')] : [$t('Changing the drawing'), $t('Changed the drawing')];
+    case 'see_photo': return args.url ? [$t`Looking at a picture on ${host(args.url)}`, $t`Looked at a picture on ${host(args.url)}`] : [$t('Looking at a picture'), $t('Looked at a picture')];
+    case 'read_file': return [$t`Reading ${short(base(args.path))}`, $t`Read ${short(base(args.path))}`];
+    case 'list_files': return [$t`Looking in ${short(base(args.dir))}`, $t`Looked in ${short(base(args.dir))}`];
+    case 'search_files': return [$t('Searching your files'), $t('Searched your files')];
+    case 'write_file': return [$t`Saving ${short(base(args.path))}`, $t`Saved ${short(base(args.path))}`];
+    case 'run_command': return [$t('Running a command'), $t('Ran a command')];
+    case 'web_fetch': return [$t`Opening ${host(args.url)}`, $t`Read ${host(args.url)}`];
+    case 'web_search': return [$t('Searching the web'), $t('Searched the web')];
+    case 'remember_commitment': return [$t('Adding a reminder'), $t('Added a reminder')];
+    case 'update_commitment': return [$t('Updating a reminder'), $t('Updated a reminder')];
+    case 'forget_fact': return [$t('Forgetting it'), $t('Forgot it')];
+    case 'start_focus': return [$t('Starting a focus block'), $t('Started a focus block')];
+    case 'stop_focus': return [$t('Ending the focus block'), $t('Ended the focus block')];
+    case 'snooze_reminder': return [$t('Snoozing a reminder'), $t('Snoozed a reminder')];
+    case 'use_skill': return [$t`Following ${short(args.name)}`, $t`Followed ${short(args.name)}`];
+    case 'save_skill': return [$t`Learning ${short(args.name)}`, $t`Learned: ${short(args.name)}`];
+    case 'forget_skill': return [$t('Forgetting a skill'), $t('Forgot a skill')];
+    case 'add_connection': return args.name ? [$t`Connecting ${short(args.name)}`, $t`Connected ${short(args.name)}`] : [$t('Checking connections'), $t('Checked connections')];
+    case 'remove_connection': return [$t`Removing ${short(args.name)}`, $t`Removed ${short(args.name)}`];
+    case 'connection_tools': return [$t`Checking ${short(args.server)}`, $t`Checked ${short(args.server)}`];
+    case 'use_connection': return [$t`Using ${short(args.server)}`, $t`Used ${short(args.server)}`];
+    case 'schedule_job': return [$t`Scheduling ${short(args.title)}`, $t`Scheduled ${short(args.title)}`];
+    case 'update_job': return args.action === 'run_now' ? [$t('Starting a job'), $t('Started a job')] : [$t('Updating a job'), $t('Updated a job')];
     case 'open': {
       const t = String(args.target ?? '');
       const what = /^https?:\/\//i.test(t) ? host(t) : short(base(t));
-      return [`Opening ${what}`, `Opened ${what}`];
+      return [$t`Opening ${what}`, $t`Opened ${what}`];
     }
     default: return null;
   }
@@ -56,12 +58,12 @@ export function createActivity({ max = 12, now = () => Date.now() } = {}) {
     recent,
     asked(text) { add('ask', short(text, 80)); },
     // A drawing handed part of the work on: said in the list like anything else it did.
-    handoff(task) { add('did', `Handed off: ${short(task, 60)}`); },
+    handoff(task) { add('did', $t`Handed off: ${short(task, 60)}`); },
     // A skill the learning pass kept, so nothing is learned silently.
-    learned(name, updated = false) { add('did', `${updated ? 'Improved' : 'Learned'}: ${short(name, 60)}`); },
+    learned(name, updated = false) { add('did', updated ? $t`Improved: ${short(name, 60)}` : $t`Learned: ${short(name, 60)}`); },
     // Every tool is tracked, even ones with no line, so stopped() can say which never finished.
     start(id, name, args) { const d = describe(name, args); running.set(id, d); return d?.[0] ?? null; },
-    end(id, isError) { const d = running.get(id); running.delete(id); if (d) add(isError ? 'bad' : 'did', isError ? `Couldn't finish: ${d[1].charAt(0).toLowerCase()}${d[1].slice(1)}` : d[1]); },
+    end(id, isError) { const d = running.get(id); running.delete(id); if (d) add(isError ? 'bad' : 'did', isError ? $t`Couldn't finish: ${d[1].charAt(0).toLowerCase() + d[1].slice(1)}` : d[1]); },
     // What it's doing right now (the newest tool still running), or null.
     doing() { return [...running.values()].filter(Boolean).at(-1)?.[0] ?? null; },
     // The request ended: the ids of tools that never reported back (it was cancelled mid-call).

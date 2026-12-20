@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_VOICE, FISH_MODELS, FREE_MODEL, FishVoice, RATE, fishAccount } from './fish.mjs';
 import { StudioVoice, studioStatus } from './voicestudio.mjs';
 import { cueFeel } from './speech.mjs';
+import { $t, I18N } from './i18n.mjs';
 import { GEMINI_DEFAULT_VOICE, GEMINI_MODEL, GEMINI_MODELS, GEMINI_PITCH, GEMINI_RATE, GeminiVoice, geminiAccount } from './gemini.mjs';
 
 // The services that can speak. models: priciest first, the pick and the ones after it are tried in turn; pick:
@@ -45,6 +46,11 @@ export const BEATS = [
   'Checking.', "Let's see.", 'Sure thing.', 'Coming up.', 'Sec.', 'One moment.', 'Bear with.', 'Hmm, okay.', 'Got you.', 'Right, sec.',
   'Sure, sec.', 'Okay, sec.', 'Roger.', 'Yep.', 'Yep, sec.', 'Two secs.', 'Hold tight.', 'Mm-hmm.', 'Will do.', 'Righto.',
   'Moment.', 'Okay, checking.', 'Sure, checking.', 'Okie-dokie.',
+];
+// The same in Portuguese. None is the same text as an English one, so kept and shipped beats never mix languages.
+export const BEATS_PT = [
+  'Um segundo.', 'Só um segundo.', 'Deixa comigo.', 'Já vejo.', 'Certo.', 'Um instante.', 'Só um instante.', 'Pode deixar.', 'Beleza.', 'Claro.',
+  'Tá bom.', 'Vamos ver.', 'Deixa eu ver.', 'Já vou.', 'Um momento.', 'Só um minuto.', 'Entendi.', 'Combinado.', 'Já olho.', 'Perfeito.',
 ];
 const RECENT = 8; // a beat isn't picked again until this many others have played
 const PREWARM_MS = 20_000; // a socket opened ahead of a reply that nothing takes is closed after this
@@ -76,29 +82,34 @@ export function bundledBeats(dir = path.join(path.dirname(fileURLToPath(import.m
 // What the overlay says when a reply's voice fails (onProblem's argument): the service's own reason when there is one.
 export const voiceWhy = (message) => String(message ?? '').replace(/^(Gemini|Fish Audio):\s*/, '').replace(/[.\s]+$/, '');
 export function voiceProblemText(what, name) {
-  if (what === 'key') return `My ${name} key isn't working, so replies are text for now.`;
+  if (what === 'key') return $t`My ${name} key isn't working, so replies are text for now.`;
   const why = typeof what === 'string' ? voiceWhy(what) : '';
-  return why ? `My voice isn't working right now: ${why}. Replies are text for now.` : "My voice isn't working right now, so replies are text for now.";
+  return why ? $t`My voice isn't working right now: ${why}. Replies are text for now.` : $t("My voice isn't working right now, so replies are text for now.");
 }
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = null, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
   let key = null, voice = P.defaultVoice, pref = P.pick ?? P.models[0], model = pref, seq = 0, current = null, checking = null;
   // The pick and the cheaper ones after it (models run from priciest to free).
   const chain = () => P.models.slice(Math.max(0, P.models.indexOf(pref)));
-  let beats = new Map(), recent = [], warming = null; // phrase → [base64 PCM], for the current key, voice and model
+  let beats = new Map(), recent = [], warming = null, warmedLang = null; // phrase → [base64 PCM], for the current key, voice and model
+  // The beats in the app's language. The ones shipped with the app are in English only.
+  const phrases = () => beatPhrases ?? (I18N.lang === 'en' ? BEATS : BEATS_PT);
+  // A voice whose beats ship with the app costs nothing for them in English; in another language they'd have to be bought,
+  // so they're left out (only ones already kept play) until they're recorded too (beats/make.mjs).
+  const unrecorded = (vo, mo) => !beatPhrases && I18N.lang !== 'en' && !!bundled(vo, mo);
   let prewarmed = null; // Fish's socket opened ahead of a reply (prewarm), for the key, voice and model it was opened with
   // A random beat, not one of the last few: one that's already made if there is one, so it plays instantly.
   const shipped = () => bundled(voice, model);
   const ready = (p) => beats.has(p) || !!shipped()?.has(p);
   const pickBeat = () => {
-    const fresh = beatPhrases.filter((p) => !recent.includes(p));
-    const pool = [fresh.filter(ready), beatPhrases.filter(ready), fresh, beatPhrases].find((x) => x.length);
-    const phrase = pool?.[Math.floor(Math.random() * pool.length)] ?? BEATS[0];
-    recent = [...recent, phrase].slice(-Math.min(RECENT, Math.max(0, beatPhrases.length - 1)));
+    const all = phrases(), fresh = all.filter((p) => !recent.includes(p));
+    const pool = [fresh.filter(ready), all.filter(ready), fresh, all].find((x) => x.length);
+    const phrase = pool?.[Math.floor(Math.random() * pool.length)] ?? (I18N.lang === 'en' ? BEATS : BEATS_PT)[0];
+    recent = [...recent, phrase].slice(-Math.min(RECENT, Math.max(0, all.length - 1)));
     return phrase;
   };
 
@@ -107,17 +118,18 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
   // credit, or too many requests): the next account check starts it again.
   function warm() {
     if (warming) return warming;
-    const k = key, vo = voice, mo = model, p = P;
-    const same = () => key === k && voice === vo && model === mo && P === p;
-    const name = `${p.id}.${vo}.${mo}`.replace(/[^\w.-]/g, '_');
+    const k = key, vo = voice, mo = model, p = P, lang = warmedLang = I18N.lang, list = phrases();
+    const same = () => key === k && voice === vo && model === mo && P === p && I18N.lang === lang;
+    const name = `${p.id}.${vo}.${mo}${lang === 'en' ? '' : `.${lang}`}`.replace(/[^\w.-]/g, '_');
     const mine = warming = (async () => {
       if (p.warmDelay) await new Promise((r) => { setTimeout(r, p.warmDelay).unref?.(); });
       if (!same()) return;
       const kept = await Promise.resolve().then(() => beatStore?.read(name)).catch(() => null);
       if (!same()) return;
-      for (const [phrase, pcm] of Object.entries(kept?.beats ?? {})) if (beatPhrases.includes(phrase) && typeof pcm === 'string' && !beats.has(phrase)) beats.set(phrase, [pcm]);
+      for (const [phrase, pcm] of Object.entries(kept?.beats ?? {})) if (list.includes(phrase) && typeof pcm === 'string' && !beats.has(phrase)) beats.set(phrase, [pcm]);
+      if (unrecorded(vo, mo)) return;
       let made = 0, failed = 0;
-      for (const phrase of beatPhrases) {
+      for (const phrase of list) {
         if (!same() || failed >= 3) break;
         if (beats.has(phrase) || bundled(vo, mo)?.has(phrase)) continue; // kept, or shipped with the app
         const chunks = await new Promise((done) => {
@@ -129,7 +141,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
         failed = 0;
         if (same()) { beats.set(phrase, [trimSilence(Buffer.concat(chunks), p.rate).toString('base64')]); made++; }
       }
-      if (made && same()) await Promise.resolve().then(() => beatStore?.write(name, { rate: p.rate, beats: Object.fromEntries([...beats].map(([phrase, c]) => [phrase, c.join('')])) })).catch(() => {});
+      if (made && same()) await Promise.resolve().then(() => beatStore?.write(name, { rate: p.rate, beats: Object.fromEntries([...beats].filter(([phrase]) => list.includes(phrase)).map(([phrase, c]) => [phrase, c.join('')])) })).catch(() => {});
     })().finally(() => {
       if (warming !== mine) return; // the service was changed: its own key starts this again
       warming = null;
@@ -286,6 +298,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
   function start() {
     if (localOn) return startLocal();
     if (!key) return null;
+    if (warmedLang && warmedLang !== I18N.lang) warm(); // the app's language changed: its own beats
     stopAll();
     const id = `s${++seq}`, said = [];
     let ended = false, tries = 0, v = null, heard = false, done = false, beat = false, t0 = Date.now();
@@ -303,6 +316,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       /** Something slow is starting: a short beat, unless it's already said something. */
       beat() {
         if (done || beat || said.length || heard) return false;
+        if (unrecorded(voice, model) && !phrases().some(ready)) return false;
         beat = true;
         const phrase = pickBeat(), shippedBeat = shipped()?.get(phrase), chunks = beats.get(phrase);
         if (!shippedBeat && !chunks) { me.say(phrase); return true; }
@@ -416,7 +430,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     get localVoice() { return localVoice; },
     get local() { return local; },
     checkLocal,
-    get ready() { return beats.size + beatPhrases.filter((p) => !beats.has(p) && shipped()?.has(p)).length; },
+    get ready() { return phrases().filter(ready).length; },
     get model() { return model; },
     get on() { return localOn || !!key; },
     check,

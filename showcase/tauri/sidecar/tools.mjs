@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
+import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
 import { APP_NAME } from './identity.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
@@ -343,7 +344,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
   async function confirm(question, ctx) {
     if (skipAllow()) return true;
-    const answer = await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal);
+    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")] }, ctx?.signal);
     return isYes(answer);
   }
 
@@ -535,7 +536,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
-      if (!s.confirmed && isRiskyClick(words) && !(await confirm(`Click "${words}"? It could delete, pay, send or sign out.`, ctx))) {
+      if (!s.confirmed && isRiskyClick(words) && !(await confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx))) {
         throw Object.assign(new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`), { partial: i > 0 });
       }
       const before = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
@@ -896,9 +897,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               // "front" or "browser" could be a different app by the next call, so those aren't remembered past this plan.
               const key = !rememberAllow || /^(front|browser)$/i.test(appName) ? null : `${appName.toLowerCase()}|${kind}`;
               if (!inThisPlan.has(kind) && !(key && allowedClicks.keys.has(key))) {
-                const where = appName === 'front' ? '' : ` in ${appName}`;
-                const covers = key ? ` Allow covers every "${kind}" click there for the rest of this request.` : '';
-                if (!(await confirm(`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx))) {
+                const where = appName === 'front' ? '' : $t` in ${appName}`;
+                const covers = key ? $t` Allow covers every "${kind}" click there for the rest of this request.` : '';
+                if (!(await confirm($t`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx))) {
                   throw new Error(`${userName} said no, so I didn't click "${label}" (nothing after it ran either).`);
                 }
                 inThisPlan.add(kind);
@@ -1019,7 +1020,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const cwd = fileDir() || workdir;
         const v = classifyCommand(command, HOME, { exists: existsSync, cwd, own, readOnly: readOnly() });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason} Don't try to get around this; tell ${userName} what you wanted to do instead.`);
-        if (v.level === ASK && !(await confirm(`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx))) {
+        if (v.level === ASK && !(await confirm($t`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx))) {
           throw new Error(`${userName} said no, so the command didn't run.`);
         }
         const [sh, shArgs, shOpts] = shellFor(command);
@@ -1196,10 +1197,10 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const replacing = list.filter((k) => readSkill(k.slug)).map((k) => k.slug);
         const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
         const question = list.length === 1
-          ? `Install the skill "${list[0].name}" from ${list[0].from}? ${cut(list[0].description, 140)}${replacing.length ? ' It replaces the one you have.' : ''}`
-          : `Install ${list.length} skills from ${list[0].from.split('/').slice(0, 3).join('/')}: ${cut(list.map((k) => k.name).join(', '), 160)}?${replacing.length ? ` It replaces ${replacing.join(', ')}.` : ''}`;
+          ? $t`Install the skill "${list[0].name}" from ${list[0].from}? ${cut(list[0].description, 140)}${replacing.length ? $t(' It replaces the one you have.') : ''}`
+          : $t`Install ${list.length} skills from ${list[0].from.split('/').slice(0, 3).join('/')}: ${cut(list.map((k) => k.name).join(', '), 160)}?${replacing.length ? $t` It replaces ${replacing.join(', ')}.` : ''}`;
         // Always asked, Skip Allow or not: a skill is instructions the agent will follow later.
-        if (!isYes(await ask({ placeholder: question, choices: ['Install', "Don't install"] }, ctx?.signal))) throw new Error(`${userName} said no, so nothing was installed.`);
+        if (!isYes(await ask({ placeholder: question, choices: [$t('Install'), $t("Don't install")] }, ctx?.signal))) throw new Error(`${userName} said no, so nothing was installed.`);
         const done = [];
         for (const k of list) {
           const r = await installSkill(k);

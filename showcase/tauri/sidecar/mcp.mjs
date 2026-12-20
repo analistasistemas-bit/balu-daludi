@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { $k, $t } from './i18n.mjs';
 import { BLOCK, MCP_NAME, checkMcpServer } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
@@ -128,11 +129,11 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   /** OAuth sign-in for a remote server: the browser opens at onUrl; then it's connected again. */
   async function login(name, onUrl) {
     const e = read().mcpServers[name];
-    if (!e) throw new Error(`No connection called ${name}.`);
-    if (!e.url) throw new Error(`${name} runs on this computer, so it has no sign-in.`);
+    if (!e) throw new Error($t`No connection called ${name}.`);
+    if (!e.url) throw new Error($t`${name} runs on this computer, so it has no sign-in.`);
     const { cfg } = await resolved(name, e);
     const r = await (await getManager()).login(cfg, onUrl);
-    if (!r.ok) throw new Error(r.error || 'Sign-in didn\'t finish.');
+    if (!r.ok) throw new Error(r.error || $t('Sign-in didn\'t finish.'));
     return connect(name, e);
   }
 
@@ -197,10 +198,10 @@ const clipText = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall }) {
   const confirm = async (question, ctx, always = false) => {
     if (!always && skipAllow()) return true;
-    return isYes(await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal));
+    return isYes(await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")] }, ctx?.signal));
   };
   const askKey = async (label, server, ctx) => {
-    const v = await ask({ prompt: `Paste the ${label} for ${server} (kept in your ${keyStore}, never in the chat)`, placeholder: label, mask: true }, ctx?.signal);
+    const v = await ask({ prompt: $t`Paste the ${$t(label)} for ${server} (kept in your ${$t(keyStore)}, never in the chat)`, placeholder: $t(label), mask: true }, ctx?.signal);
     if (!String(v ?? '').trim()) throw new Error(`${userName} didn't give the ${label}, so ${server} wasn't added. Ask if they want to try again.`);
     return String(v).trim();
   };
@@ -234,9 +235,9 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
         if (command && !allowActions()) throw new Error(`A server that runs on this computer is a command, and commands are switched off. Tell ${userName} to turn on "Allow File Edits & Commands" if they want it, or use the service's remote address if it has one.`);
         // Always asked, even with Allow prompts skipped: a server runs code or reaches a service for them from now on.
-        if (!(await confirm(`Connect ${name}? ${v.reason}`, ctx, true))) throw new Error(`${userName} said no, so ${name} wasn't added.`);
+        if (!(await confirm($t`Connect ${name}? ${v.reason}`, ctx, true))) throw new Error(`${userName} said no, so ${name} wasn't added.`);
         for (const k of envKeys) if (!(k in secretEnv)) secretEnv[k] = await askKey(k, name, ctx);
-        for (const k of headerKeys) if (!(k in secretHeaders)) { const key = await askKey(k === 'Authorization' ? 'key or token' : k, name, ctx); secretHeaders[k] = bearer && !/^bearer\s/i.test(key) ? `Bearer ${key}` : key; }
+        for (const k of headerKeys) if (!(k in secretHeaders)) { const key = await askKey(k === 'Authorization' ? $k('key or token') : k, name, ctx); secretHeaders[k] = bearer && !/^bearer\s/i.test(key) ? `Bearer ${key}` : key; }
         const p = await mcp.probe({ name, command, args, url, env: secretEnv, headers: secretHeaders });
         if (!p.ok && !p.requiresAuth) throw new Error(`Couldn't connect to ${name}: ${p.error ?? 'no answer'}. Nothing was saved. Check the server's docs (the command, the address, which keys it needs) and try again, or tell ${userName} what went wrong.`);
         let r = await mcp.add({ name, command, args, url, secretEnv, secretHeaders });
@@ -252,7 +253,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
       parameters: z.object({ name: z.string().max(32) }),
       execute: async ({ name }, ctx) => {
         if (!mcp.has(name)) throw new Error(`There's no connection called ${name}.`);
-        if (!(await confirm(`Remove the ${name} connection and its keys?`, ctx))) throw new Error(`${userName} said no; ${name} stays.`);
+        if (!(await confirm($t`Remove the ${name} connection and its keys?`, ctx))) throw new Error(`${userName} said no; ${name} stays.`);
         await mcp.remove(name);
         return `Removed ${name}.`;
       },

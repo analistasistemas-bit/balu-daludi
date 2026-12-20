@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
+import { LANG } from './windowlang.mjs';
 
 const ROOT = new URL('../../../panel/', import.meta.url);
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -17,6 +18,7 @@ const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitiv
 const sent = [];
 const capture = (...a) => { const s = a.map(String).join(' '); const m = s.match(/^\[preview\] would send (.*)$/); if (m) sent.push(JSON.parse(m[1])); };
 const page = {
+  ...LANG,
   matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis: noop,
   requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
   location: { search: '?tab=secondbrain' }, navigator: { platform: 'MacIntel', userAgent: 'Macintosh' },

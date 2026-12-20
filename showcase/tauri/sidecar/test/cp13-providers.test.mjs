@@ -69,7 +69,8 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
   const ac = new AbortController();
   const p = signInWithClaudeCode(auth, callbacks([]), claudeOpts(ac.signal));
   setTimeout(() => ac.abort(), 100);
-  await assert.rejects(p, /cancelled/i);
+  // Either: gg-core's own words, or the plain AbortError when the cancel lands just before the CLI starts.
+  await assert.rejects(p, (e) => /cancelled/i.test(e.message) || e.name === 'AbortError');
   assert.equal(await auth.hasClaudeCodeLogin(), false);
 }
 
@@ -99,7 +100,7 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
 const codex = { bin: process.execPath, args: [fakeCodex] };
 // The Codex models a slot can run on are the ones the probe found on the account (codex debug models), as offered.
 assert.match(side, /const crewRunnable = \(p, id\) => \(p === 'codex' \? codexState\.ok && codexModels\(codexState\)\.some\(\(m\) => m\.id === id\) : runnableSpec\(p, id\)\);/, 'mirrors sidekick crewRunnable');
-assert.match(side, /codex: \{ \.\.\.codexState, models: codexModels\(codexState\) \}/, 'the Subagents page offers the same models');
+assert.match(side, /codex: \{ \.\.\.codexState, reason: \$t\(codexState\.reason\), models: codexModels\(codexState\) \}/, 'the Subagents page offers the same models');
 const crewRunnable = (st) => (p, id) => (p === 'codex' ? st.ok && codexModels(st).some((m) => m.id === id) : false);
 const crewCfg = { builder: 'codex:gpt-5.5', scout: 'codex:gpt-bogus' };
 {

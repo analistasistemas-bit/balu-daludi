@@ -23,6 +23,8 @@ assert.match(answerTurn(2, 'Ken', 'I make videos'), /\n\nKen said: I make videos
 for (const s of ['skip', 'Skip.', 'stop', 'stop asking', "let's skip", 'skip this', 'please skip', 'cancel', 'skip for now!']) assert.ok(wantsSkip(s), s);
 // Real answers that only look like opting out go to the model instead.
 for (const s of ['nope', 'no', 'no thanks', 'pass', 'not now', 'later', 'I build apps', 'I stop by the gym after work', 'skipping rope is my hobby', 'later this year I launch', '']) assert.ok(!wantsSkip(s), s);
+for (const t of ['pular', 'Pula isso.', 'vamos pular', 'parar']) assert.ok(wantsSkip(t), t);
+for (const t of ['para mim é café', 'pular corda é meu hobby', 'sair mais cedo do trabalho']) assert.ok(!wantsSkip(t), t);
 assert.ok(endsChat('Sure, we can stop. I am here whenever you need me.'), 'no question: the chat is over');
 assert.ok(!endsChat('Nice! What do you use most?'));
 assert.match(answerNote(1, 'Ken'), /SKIPPING.*no question.*REQUESTS.*save nothing/s);

@@ -3,6 +3,7 @@
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import nodePath from 'node:path';
+import { $t } from './i18n.mjs';
 import { APP_FOLDER, LOGIN_FOLDER } from './identity.mjs';
 // Rules work on forward-slash paths everywhere, so a Windows path (C:\Users\ken\.ssh) meets the same checks.
 const path = nodePath.posix;
@@ -147,7 +148,7 @@ export function checkWrite(p, home, { exists = false, own = null, readOnly = [] 
     const o = norm(own, home), ro = realOf(o), within = (a) => [o, ro].some((d) => a === d || a.startsWith(d + '/'));
     if (all.every(within)) return { ...verdict(SAFE), path: abs };
   }
-  if (exists) return { ...verdict(ASK, `Overwrite ${r || abs}?`), path: abs };
+  if (exists) return { ...verdict(ASK, $t`Overwrite ${r || abs}?`), path: abs };
   return { ...verdict(SAFE), path: abs };
 }
 
@@ -194,21 +195,28 @@ function program(ws) {
   }
   return { name: slash(ws[i] ?? '').split('/').pop().replace(/\.(exe|com|bat|cmd)$/i, ''), args: ws.slice(i + 1), assigns };
 }
+// checkWrite's refusal where it's only asked about (making a folder elsewhere): the same words, in the app's language.
+function shownWhy({ reason }) {
+  const guarded = /^(.*) is a protected file \(keys, settings, startup scripts or an app\), so I won't write to it\.$/s.exec(reason);
+  if (guarded) return $t`${guarded[1]} is a protected file (keys, settings, startup scripts or an app), so I won't write to it.`;
+  const outside = /^I only write files inside your home folder, not (.*)\.$/s.exec(reason);
+  return outside ? $t`I only write files inside your home folder, not ${outside[1]}.` : reason;
+}
 // "Read-only" programs that still write a file named in their arguments, or run another program they're given.
 // Said why, or null when the arguments are harmless.
 function sideEffect(name, args) {
   const plain = args.filter((a) => !a.startsWith('-')), flag = (re) => args.some((a) => re.test(a));
-  if (name === 'sort' && flag(/^(-o.*|--output(=.*)?)$/)) return '`sort -o` writes a file.';
-  if (name === 'uniq' && plain.length >= 2) return '`uniq` with two files writes the second one.';
-  if (name === 'xxd' && (flag(/^-r/) || plain.length >= 2)) return '`xxd` here writes a file.';
-  if (name === 'tree' && flag(/^-o/)) return '`tree -o` writes a file.';
-  if (name === 'file' && flag(/^-C$/)) return '`file -C` writes a file.';
-  if ((name === 'less' || name === 'more') && flag(/^(-[oO].*|--log-file(=.*)?|--LOG-FILE(=.*)?)$/)) return '`less` here writes a log file.';
-  if (name === 'man' && flag(/^(-[PHt].*|--pager(=.*)?|--html(=.*)?)$/)) return '`man` here runs another program.';
-  if ((name === 'rg' || name === 'ag') && flag(/^(--pre(-glob)?(=.*)?|--pager(=.*)?|--search-zip|-z)$/)) return `\`${name}\` here runs another program on each file.`;
-  if (name === 'fd' && flag(/^(-x|-X|--exec(-batch)?(=.*)?)$/)) return '`fd` here runs a command on each file.';
-  if (name === 'sysctl' && (flag(/^-w$/) || plain.some((a) => a.includes('=')))) return '`sysctl` here changes system settings.';
-  if (name === 'git' && flag(/^--(output|ext-diff|textconv)(=.*)?$/)) return '`git` here writes a file or runs a diff program.';
+  if (name === 'sort' && flag(/^(-o.*|--output(=.*)?)$/)) return $t('`sort -o` writes a file.');
+  if (name === 'uniq' && plain.length >= 2) return $t('`uniq` with two files writes the second one.');
+  if (name === 'xxd' && (flag(/^-r/) || plain.length >= 2)) return $t('`xxd` here writes a file.');
+  if (name === 'tree' && flag(/^-o/)) return $t('`tree -o` writes a file.');
+  if (name === 'file' && flag(/^-C$/)) return $t('`file -C` writes a file.');
+  if ((name === 'less' || name === 'more') && flag(/^(-[oO].*|--log-file(=.*)?|--LOG-FILE(=.*)?)$/)) return $t('`less` here writes a log file.');
+  if (name === 'man' && flag(/^(-[PHt].*|--pager(=.*)?|--html(=.*)?)$/)) return $t('`man` here runs another program.');
+  if ((name === 'rg' || name === 'ag') && flag(/^(--pre(-glob)?(=.*)?|--pager(=.*)?|--search-zip|-z)$/)) return $t`\`${name}\` here runs another program on each file.`;
+  if (name === 'fd' && flag(/^(-x|-X|--exec(-batch)?(=.*)?)$/)) return $t('`fd` here runs a command on each file.');
+  if (name === 'sysctl' && (flag(/^-w$/) || plain.some((a) => a.includes('=')))) return $t('`sysctl` here changes system settings.');
+  if (name === 'git' && flag(/^--(output|ext-diff|textconv)(=.*)?$/)) return $t('`git` here writes a file or runs a diff program.');
   return null;
 }
 
@@ -318,7 +326,7 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
   if (['rd', 'rmdir', 'del', 'erase'].includes(name) && /\/s\b/i.test(joined)) {
     const t = args.filter((a) => !a.startsWith('/'));
     if (!t.length || t.some((x) => { const a = norm(x.replace(/[\\/]\*(\.\*)?$/, ''), home); return a === home || /^[a-z]:\/?$/i.test(a) || path.dirname(a) === path.dirname(home) || /\/(Desktop|Documents|Downloads)$/i.test(a); })) return verdict(BLOCK, 'that would delete a whole folder like your home, Desktop or Documents.');
-    return verdict(ASK, 'This deletes folders and everything inside them.');
+    return verdict(ASK, $t('This deletes folders and everything inside them.'));
   }
   if (pipeIn && SHELLS.has(name)) return verdict(BLOCK, `piping into \`${name}\` runs code that hasn't been checked (like a downloaded script).`);
   if (SHELLS.has(name) && /(^|\s)-(c|e)\b/.test(joined) && !READ_ONLY_SUB[name]?.test(joined)) {
@@ -337,14 +345,14 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
       return abs === '/' || abs === home || path.dirname(abs) === '/' || abs === path.join(home, 'Library') || abs === path.join(home, 'Desktop') || abs === path.join(home, 'Documents') || abs === path.join(home, 'Downloads') || /^\$(HOME|\{HOME\})\/?$/.test(t) || t === '..' || t === '../' || t === '~/' || t === '*';
     });
     if (broad || (recursive && targets.some((t) => t.includes('*')))) return verdict(BLOCK, '`rm` on a whole folder like your home, Desktop or Documents would delete too much.');
-    return verdict(ASK, recursive ? 'This deletes folders and everything inside them.' : 'This deletes files.');
+    return verdict(ASK, recursive ? $t('This deletes folders and everything inside them.') : $t('This deletes files.'));
   }
   if ((name === 'chmod' || name === 'chown') && /(^|\s)-[a-zA-Z]*R/.test(joined)) {
     const t = args.filter((a) => !a.startsWith('-')).slice(1);
     if (t.some((x) => { const a = norm(x, home); return a === '/' || a === home || path.dirname(a) === '/'; })) return verdict(BLOCK, `changing permissions on all of ${t.join(' ')} could lock you out of your files.`);
   }
   if (name === 'mv' && args.filter((a) => !a.startsWith('-')).some((t) => { const a = norm(t, home); return a === home || a === '/' || path.dirname(a) === '/'; })) return verdict(BLOCK, '`mv` of your whole home folder or a system folder would break the Mac.');
-  if (name === 'git' && /\bpush\b.*(\s--force\b|\s-f\b|\s\+)/.test(joined)) return verdict(ASK, 'Force-pushing can erase work on the remote.');
+  if (name === 'git' && /\bpush\b.*(\s--force\b|\s-f\b|\s\+)/.test(joined)) return verdict(ASK, $t('Force-pushing can erase work on the remote.'));
   if (name === 'npm' && /\b(publish|unpublish|deprecate|owner|token|adduser|login)\b/.test(joined)) return verdict(ASK);
   // Walking the whole home folder (find ~, grep -r ~, du ~) trips macOS privacy prompts for Music, Photos, iCloud and other apps.
   if (['find', 'fd', 'grep', 'egrep', 'rg', 'ag', 'du', 'tree', 'ls'].includes(name)) {
@@ -355,7 +363,7 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
       const v = checkRead(a, home, { recursive });
       if (v.level !== SAFE) return verdict(v.level, v.reason);
     }
-    if (name === 'find' && /\s-(delete|exec|execdir|ok|okdir|fprint\w*)\b/.test(' ' + joined)) return verdict(ASK, '`find` here also changes or runs things.');
+    if (name === 'find' && /\s-(delete|exec|execdir|ok|okdir|fprint\w*)\b/.test(' ' + joined)) return verdict(ASK, $t('`find` here also changes or runs things.'));
   }
   // Any path that looks like a secret, in any command, means no: also where a symlink leads, and every file a
   // wildcard would match (~/.ss*/id_* matches no rule as written, but the shell turns it into ~/.ssh/id_rsa).
@@ -367,7 +375,7 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
     if (isSecret(t)) return verdict(BLOCK, `${t} holds passwords or keys, so I never touch it.`);
     if (/[*?[]/.test(t)) {
       const hits = globHits(t, home, cwd);
-      if (hits === null) return verdict(ASK, `I can't tell which files ${t} would match.`);
+      if (hits === null) return verdict(ASK, $t`I can't tell which files ${t} would match.`);
       if (hits.some(isSecret)) return verdict(BLOCK, `${t} matches files with passwords or keys, so I never touch it.`);
     }
   }
@@ -375,7 +383,7 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
   if (name === 'mkdir') {
     for (const a of pathArgs.filter((x) => !x.startsWith('-'))) {
       const w = checkWrite(a, home, { own: opts.own, readOnly: opts.readOnly });
-      if (w.level === BLOCK) return w.path.startsWith(slash(home) + '/') || /^\/(private\/)?tmp\//.test(w.path) ? verdict(BLOCK, w.reason) : verdict(ASK, w.reason);
+      if (w.level === BLOCK) return w.path.startsWith(slash(home) + '/') || /^\/(private\/)?tmp\//.test(w.path) ? verdict(BLOCK, w.reason) : verdict(ASK, shownWhy(w));
     }
     return verdict(SAFE);
   }
@@ -390,7 +398,7 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
     if (sub && !sub.test(joined.trim())) return verdict(ASK);
     const side = sideEffect(name, args);
     if (side) return verdict(ASK, side);
-    if (prog.assigns) return verdict(ASK, 'Setting environment variables can change what that program runs.');
+    if (prog.assigns) return verdict(ASK, $t('Setting environment variables can change what that program runs.'));
     return verdict(SAFE);
   }
   return verdict(ASK);
@@ -434,7 +442,7 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
   if (/:\s*\(\s*\)\s*\{.*:\s*\|\s*:.*\}/.test(s)) return verdict(BLOCK, 'That is a fork bomb.');
   if (/\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b/.test(s) || /\bbase64\s+(-d|--decode|-D)\b[^|]*\|\s*(ba|z)?sh\b/.test(s)) return verdict(BLOCK, 'Downloading a script and running it straight away skips every check.');
   const parts = splitCommand(s);
-  if (!parts) return verdict(ASK, "I couldn't read that command clearly.");
+  if (!parts) return verdict(ASK, $t("I couldn't read that command clearly."));
   let level = SAFE, reason = '';
   // The folder each part runs in, so relative paths after a cd are checked where they really point. null: unknown.
   let cwd = start ? norm(start, home) : home;
@@ -442,7 +450,7 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
     let v = checkSimple(p.text, p.pipeIn, home, cwd ?? home, { own, readOnly });
     // Where it runs can't be told (cd into a wildcard or a variable): with read-only folders, nothing that changes.
     if (cwd == null && readOnly?.length && v.level !== SAFE) return verdict(BLOCK, `${READ_ONLY_REASON} I can't tell which folder that runs in, so I won't change anything there.`);
-    if (cwd == null && v.level === SAFE) v = verdict(ASK, "I can't tell which folder that runs in.");
+    if (cwd == null && v.level === SAFE) v = verdict(ASK, $t("I can't tell which folder that runs in."));
     // In a read-only folder only the looking commands run: anything that may change things is refused there.
     if (v.level !== BLOCK && v.level !== SAFE && cwd != null && inReadOnly(cwd, home, readOnly)) return verdict(BLOCK, READ_ONLY_REASON);
     for (const r of redirectTargets(p.text)) {
@@ -622,14 +630,14 @@ export function checkMcpServer({ name, command, args = [], url } = {}) {
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return verdict(BLOCK, 'A remote server needs an https address (plain http only on this computer).');
     const host = u.hostname.replace(/^\[|\]$/g, '');
     if (!local && (PRIVATE_HOST.test(u.hostname) || ((/^[\d.]+$/.test(host) || host.includes(':')) && isPrivateAddress(host)))) return verdict(BLOCK, `${u.hostname} is on your local network; only public servers or this computer.`);
-    return verdict(ASK, `Connect to ${u.origin}${u.pathname === '/' ? '' : u.pathname}`);
+    return verdict(ASK, $t`Connect to ${u.origin}${u.pathname === '/' ? '' : u.pathname}`);
   }
   const all = [String(command), ...(Array.isArray(args) ? args : []).map(String)];
   if (all.some((a) => /[;&|`$<>\n\r]|\$\(/.test(a))) return verdict(BLOCK, 'The command has shell symbols in it (; & | ` $ < >); give the program and its arguments plainly.');
   const prog = slash(command).split('/').pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '');
   if (MCP_NO_RUN.has(prog)) return verdict(BLOCK, `${prog} can run anything, so it can't start a connection. Use the server's own command (npx, uvx, docker or its program).`);
   if (all.slice(1).some((a) => INLINE_CODE.has(a.toLowerCase()))) return verdict(BLOCK, 'Inline code in the arguments is blocked; use the server\'s own package or program.');
-  return verdict(ASK, `Run ${all.join(' ').slice(0, 300)}`);
+  return verdict(ASK, $t`Run ${all.join(' ').slice(0, 300)}`);
 }
 
 // Verbs that act on the world: a tool named like this always asks, whatever the server says about it.
@@ -641,7 +649,7 @@ const snake = (s) => String(s ?? '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').repl
  *  "Skip Allow prompts" doesn't skip it. */
 export function checkMcpCall({ name, annotations } = {}) {
   const a = annotations ?? {};
-  if (a.destructiveHint === true || MCP_RISKY.test(snake(name))) return { ...verdict(ASK, 'It can change, send or delete things.'), always: true };
+  if (a.destructiveHint === true || MCP_RISKY.test(snake(name))) return { ...verdict(ASK, $t('It can change, send or delete things.')), always: true };
   if (a.readOnlyHint === true) return verdict(SAFE);
-  return { ...verdict(ASK, "The server doesn't say it only reads."), always: false };
+  return { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false };
 }

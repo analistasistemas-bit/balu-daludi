@@ -2,18 +2,19 @@
 // prompt through send_agent's `subagent` argument; the specialist runs as an ordinary background agent (agents.mjs) on
 // the model chosen for it, with its role in front of the brief. Pure pieces here; the launch is in agents.mjs and the
 // settings in sidekick.mjs. A specialist with no model picked is not part of the crew.
+import { $k } from './i18n.mjs';
 import { isChitchat, jobKinds, parseSpec } from './route.mjs';
 
 export const SUBAGENTS = [
-  { id: 'scout', label: 'Scout', type: 'researcher', hint: 'Web research.',
+  { id: 'scout', label: $k('Scout'), type: 'researcher', hint: $k('Web research.'),
     role: 'You are the Scout: you find things out. Search widely, open the sources, cross-check, and report what is true with where it came from. Say plainly what you could not confirm.' },
-  { id: 'builder', label: 'Builder', type: 'maker', hint: 'Code, pages and scripts.',
+  { id: 'builder', label: $k('Builder'), type: 'maker', hint: $k('Code, pages and scripts.'),
     role: 'You are the Builder: you make working things. Write the code or page, run it, fix what breaks, and hand back something that works rather than a plan.' },
-  { id: 'writer', label: 'Writer', type: 'maker', hint: 'Documents, slides and copy.',
+  { id: 'writer', label: $k('Writer'), type: 'maker', hint: $k('Documents, slides and copy.'),
     role: 'You are the Writer: you produce finished text. Match the tone and length asked for, keep every name, number and quote as given, and hand back the finished piece.' },
-  { id: 'reviewer', label: 'Reviewer', type: 'researcher', hint: 'Checks work for mistakes.',
+  { id: 'reviewer', label: $k('Reviewer'), type: 'researcher', hint: $k('Checks work for mistakes.'),
     role: 'You are the Reviewer: you check work. Read it carefully, run what can be run, and report real problems first, with where they are and how to fix them. Do not rewrite what is fine.' },
-  { id: 'tidier', label: 'Tidier', type: 'organizer', hint: 'Sorts, renames and moves files.',
+  { id: 'tidier', label: $k('Tidier'), type: 'organizer', hint: $k('Sorts, renames and moves files.'),
     role: 'You are the Tidier: you put files in order. Propose one clear structure, move and rename with care, never delete, and say what went where.' },
 ];
 export const SUBAGENT_IDS = SUBAGENTS.map((s) => s.id);

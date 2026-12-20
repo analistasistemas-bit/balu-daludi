@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { $k, $t } from './i18n.mjs';
 import { APP_FOLDER } from './identity.mjs';
 
 export const RULES_MAX = 6000;
@@ -19,13 +20,13 @@ export function checkSecondBrain(raw, home) {
   let d = String(raw ?? '').trim().replace(/^["']|["']$/g, '');
   if (!d) return { ok: false, why: 'empty' };
   if (d === '~' || d.startsWith('~/') || d.startsWith('~\\')) d = path.join(home, d.slice(1));
-  if (!path.isAbsolute(d)) return { ok: false, why: 'Give the full path of the folder, like ~/Documents/Notes.' };
+  if (!path.isAbsolute(d)) return { ok: false, why: $t('Give the full path of the folder, like ~/Documents/Notes.') };
   d = path.resolve(d);
   let real, h;
-  try { if (!statSync(d).isDirectory()) return { ok: false, why: "That's a file, not a folder." }; real = realpathSync(d); } catch { return { ok: false, why: "I can't find that folder on this computer." }; }
+  try { if (!statSync(d).isDirectory()) return { ok: false, why: $t("That's a file, not a folder.") }; real = realpathSync(d); } catch { return { ok: false, why: $t("I can't find that folder on this computer.") }; }
   try { h = realpathSync(home); } catch { h = path.resolve(home); }
-  if (real === h) return { ok: false, why: 'Pick the second brain folder itself, not your whole home folder.' };
-  if (!real.startsWith(h + path.sep)) return { ok: false, why: 'The second brain folder has to be inside your home folder.' };
+  if (real === h) return { ok: false, why: $t('Pick the second brain folder itself, not your whole home folder.') };
+  if (!real.startsWith(h + path.sep)) return { ok: false, why: $t('The second brain folder has to be inside your home folder.') };
   return { ok: true, dir: d };
 }
 
@@ -53,12 +54,12 @@ export function rulesOf(dir) {
 // Each place the setting names, with its default folder name (looked for in root in any letter case, and made by
 // "Create a new one") and the one-line role the prompt gives it.
 export const LOCATIONS = [
-  { key: 'root', label: 'Root' },
-  { key: 'raw', label: 'Raw evidence', name: '_raw', role: 'raw evidence, unedited: the proof. Read and cite it; never change it' },
-  { key: 'context', label: 'Context (wiki)', name: '_context', also: ['wiki'], role: 'memory and the wiki: summarised context, notes and decisions. Memory, not proof' },
-  { key: 'research', label: 'Research', name: '_research', role: 'research write-ups built from the context' },
-  { key: 'projects', label: 'Projects', name: 'projects', role: 'projects, each self-contained with its own rules' },
-  { key: 'agents', label: 'Agents folder', name: '.agents', role: 'agent files; its skills/ folder holds skills (how-tos), listed beside your own' },
+  { key: 'root', label: $k('Root') },
+  { key: 'raw', label: $k('Raw evidence'), name: '_raw', role: 'raw evidence, unedited: the proof. Read and cite it; never change it' },
+  { key: 'context', label: $k('Context (wiki)'), name: '_context', also: ['wiki'], role: 'memory and the wiki: summarised context, notes and decisions. Memory, not proof' },
+  { key: 'research', label: $k('Research'), name: '_research', role: 'research write-ups built from the context' },
+  { key: 'projects', label: $k('Projects'), name: 'projects', role: 'projects, each self-contained with its own rules' },
+  { key: 'agents', label: $k('Agents folder'), name: '.agents', role: 'agent files; its skills/ folder holds skills (how-tos), listed beside your own' },
 ];
 export const KEYS = LOCATIONS.map((l) => l.key);
 export const SUBS = KEYS.slice(1);
@@ -90,11 +91,11 @@ const inside = (p, dir) => p.startsWith(dir + path.sep);
 export function checkLocation(raw, home) {
   const d = fullPath(raw, home);
   if (d === '') return { ok: false, why: 'empty' };
-  if (d == null) return { ok: false, why: 'Give the full path of the folder, like ~/Documents/Notes.' };
-  try { if (!statSync(d).isDirectory()) return { ok: false, why: "That's a file, not a folder." }; } catch {}
+  if (d == null) return { ok: false, why: $t('Give the full path of the folder, like ~/Documents/Notes.') };
+  try { if (!statSync(d).isDirectory()) return { ok: false, why: $t("That's a file, not a folder.") }; } catch {}
   const real = realOf(d), h = homeOf(home);
-  if (real === h) return { ok: false, why: 'Pick a folder in it, not your whole home folder.' };
-  if (!inside(real, h)) return { ok: false, why: 'It has to be inside your home folder.' };
+  if (real === h) return { ok: false, why: $t('Pick a folder in it, not your whole home folder.') };
+  if (!inside(real, h)) return { ok: false, why: $t('It has to be inside your home folder.') };
   return { ok: true, dir: d };
 }
 
@@ -155,7 +156,7 @@ export function checkForm(form = {}, home, { create = false } = {}) {
     let there = false;
     try { there = statSync(c.dir).isDirectory(); } catch {}
     out[k] = { path: c.dir, status: there ? 'found' : create ? 'will create' : 'missing' };
-    if (k !== 'root' && root && !inside(c.dir, root) && c.dir !== root) out[k].warn = "Outside the root folder. That's fine while it's in your home folder.";
+    if (k !== 'root' && root && !inside(c.dir, root) && c.dir !== root) out[k].warn = $t("Outside the root folder. That's fine while it's in your home folder.");
   }
   if (!create && out.root.status === 'found' && root) { const r = checkSecondBrain(root, home); if (!r.ok) out.root = { path: root, status: 'bad', why: r.why }; }
   return { status: out, found };
@@ -212,9 +213,9 @@ export function createBrain(locations, home) {
   const l = { root: '' };
   for (const k of KEYS) {
     const typed = String(locations?.[k] ?? '').trim();
-    if (!typed) { if (k === 'root') return { ok: false, why: 'Choose where to make it and give it a name.' }; l[k] = ''; continue; }
+    if (!typed) { if (k === 'root') return { ok: false, why: $t('Choose where to make it and give it a name.') }; l[k] = ''; continue; }
     const c = checkLocation(typed, home);
-    if (!c.ok) return { ok: false, why: `${LOC[k].label}: ${c.why}` };
+    if (!c.ok) return { ok: false, why: `${$t(LOC[k].label)}: ${c.why}` };
     l[k] = c.dir;
   }
   const made = [], kept = [];
@@ -232,7 +233,7 @@ export function createBrain(locations, home) {
       if (ownRules && f === path.join(l.root, 'AGENTS.md')) { kept.push(ownRules); continue; }
       try { writeFileSync(f, text, { flag: 'wx' }); made.push(f); } catch (e) { if (e.code === 'EEXIST') kept.push(f); else throw e; }
     }
-  } catch (e) { return { ok: false, why: `I couldn't make it: ${e.message}`, made }; }
+  } catch (e) { return { ok: false, why: $t`I couldn't make it: ${e.message}`, made }; }
   return { ok: true, locations: l, made, kept };
 }
 
@@ -307,20 +308,20 @@ export function brainLayout(b) {
   const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
   const out = [];
   const add = (key, label, p, role) => { if (p && isDir(p)) out.push({ key, label, path: p, dir: true, role }); };
-  add('raw', 'raw', l.raw, LOC.raw.role);
-  add('context', 'context', l.context, LOC.context.role);
+  add('raw', $k('raw'), l.raw, LOC.raw.role);
+  add('context', $k('context'), l.context, LOC.context.role);
   const wiki = l.context ? finder(l.context)('wiki', true) : null;
-  if (wiki && wiki !== l.context) add('wiki', 'wiki', wiki, 'the wiki: the summarised context, by topic');
-  add('research', 'research', l.research, LOC.research.role);
-  add('projects', 'projects', l.projects, LOC.projects.role);
+  if (wiki && wiki !== l.context) add('wiki', $k('wiki'), wiki, 'the wiki: the summarised context, by topic');
+  add('research', $k('research'), l.research, LOC.research.role);
+  add('projects', $k('projects'), l.projects, LOC.projects.role);
   const skills = l.skills || (l.agents ? finder(l.agents)('skills', true) : null);
-  add('skills', 'skills', skills, 'skills (how-tos), listed beside your own');
+  add('skills', $k('skills'), skills, 'skills (how-tos), listed beside your own');
   const rules = rulesOf(l.root);
   if (rules) out.push({ key: 'rules', path: path.join(l.root, rules.file), dir: false, role: 'rules for agents working here' });
   for (const f of FILES) { const hit = l[f.in] ? finder(l[f.in])(f.at, false) : null; if (hit) out.push({ key: f.key, path: hit, dir: false, role: f.role }); }
   // No wiki folder of its own: the context is the wiki (that's what its owner calls it).
   const ctx = out.find((x) => x.key === 'context');
-  if (ctx && !out.some((x) => x.key === 'wiki')) ctx.label = 'context (wiki)';
+  if (ctx && !out.some((x) => x.key === 'wiki')) ctx.label = $k('context (wiki)');
   else if (ctx) ctx.role = 'memory: summarised context, notes and decisions. Memory, not proof';
   return out;
 }

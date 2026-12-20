@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AgentStream } from '@kenkaiiii/gg-agent';
 import { createToolBridge } from './claudecode.mjs';
+import { $k } from './i18n.mjs';
 
 export const MCP_SERVER = 'jarvis';
 // The models offered when this Codex can't say which ones the account has (codex-rs/models-manager/models.json,
@@ -34,8 +35,8 @@ const FEATURES_OFF = ['shell_tool', 'unified_exec', 'view_image', 'multi_agent',
 // CommonJS for `node -e`; argv's last entry is the socket.
 const RELAY = 'const s=require("net").connect(process.argv.at(-1));process.stdin.pipe(s);s.pipe(process.stdout);s.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0))';
 
-const NOT_FOUND = 'Codex CLI not found. Install it: npm i -g @openai/codex';
-const SIGNED_OUT = 'Codex is signed out. Run codex login in a terminal.';
+const NOT_FOUND = $k('Codex CLI not found. Install it: npm i -g @openai/codex');
+const SIGNED_OUT = $k('Codex is signed out. Run codex login in a terminal.');
 
 // Newline-delimited JSON from a stream's chunks: onMessage gets each line that parses, blank or broken lines are skipped.
 const ndjson = (onMessage) => {
@@ -92,7 +93,7 @@ export function codexError(text, model) {
     return `Codex can't use the model ${model} on this account. Pick another Codex model on the Subagents page.`;
   }
   if (/not logged in|not signed in|codex login|401|unauthori[sz]ed/i.test(t)) return SIGNED_OUT;
-  return `Codex stopped: ${t.slice(-300) || 'it exited without a reason'}`;
+  return `Codex stopped: ${t.slice(-300) || $k('it exited without a reason')}`;
 }
 
 // write: Codex's own file edits (apply_patch) may land in its folder (-C) and nowhere else: not /tmp, not $TMPDIR,

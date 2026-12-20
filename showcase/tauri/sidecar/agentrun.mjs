@@ -13,6 +13,7 @@ import { CodexAgent } from './codex.mjs';
 import { agentEvents } from './agentstream.mjs';
 import { createTools } from './tools.mjs';
 import { guardTools } from './loopguard.mjs';
+import { $k } from './i18n.mjs';
 import { agentSystem, checkFinish, steersAfterTurn, toolsFor } from './agents.mjs';
 
 // stdout isn't the app's protocol here, but the sidecar only reads stderr from this process.
@@ -123,7 +124,7 @@ async function run({ agent: a, model: md, content }) {
       ...common, provider: md.provider, maxTurnExtensions: 0, baseUrl: md.baseUrl, transportSessionId: a.id ? `jarvis-agent-${a.id}` : undefined,
       resolveCredentials: async () => {
         const c = await request({ t: 'creds' });
-        if (!c?.apiKey) throw new Error(c?.error || 'No sign-in for this model.');
+        if (!c?.apiKey) throw new Error(c?.error || $k('No sign-in for this model.'));
         return { apiKey: c.apiKey, ...(c.accountId !== undefined ? { accountId: c.accountId } : {}) };
       },
     });
@@ -147,5 +148,5 @@ async function run({ agent: a, model: md, content }) {
   while (queued.length && !outOfTurns) await once(queued.splice(0).join('\n'));
   if (!result && !outOfTurns) await once('(You stopped without calling finish. Call finish now with what you made. If you couldn\'t make it, finish with an outcome that says so in plain words.)');
   if (result) return end(true);
-  end(false, outOfTurns ? `Used all its ${common.maxTurns} turns` : 'Ended without a result');
+  end(false, outOfTurns ? `Used all its ${common.maxTurns} turns` : $k('Ended without a result'));
 }

@@ -1,5 +1,6 @@
 import { CUE } from './speech.mjs';
 import { EMOTES } from './reply.mjs';
+import { $t } from './i18n.mjs';
 
 // The get-to-know-you chat after setup: a fixed opener, two questions
 // that grow out of the answers, then a fixed last one. Each answer goes to the model with a hidden note saying
@@ -8,7 +9,7 @@ export const QUESTIONS = 4;
 const NOTE = '[Getting to know you: a note from the app, not typed by the user]';
 
 // me: its own name, its look's (JARVIS, Sarah…).
-export const opener = (name, me = 'JARVIS') => `Hi ${name}, I'm ${me}! I'm here to help you get things done and keep you on track, whatever you're going for. I'm just curious about you, so I've got four quick questions. What are you working on these days?`;
+export const opener = (name, me = 'JARVIS') => $t`Hi ${name}, I'm ${me}! I'm here to help you get things done and keep you on track, whatever you're going for. I'm just curious about you, so I've got four quick questions. What are you working on these days?`;
 
 const RULES = (name) => `This is a short, relaxed get-to-know-you chat; ${name} just set you up. Be a curious friend who happens to be a little pixel creature on their screen, not an interviewer or a coach. You want the general shape of their days: what they do, what they're working on or learning, the apps and projects they live in (by name), and ONE real goal in their words (a launch, a number, a deadline, a thing they want to exist; doing their job well is a full answer, never push for a bigger dream). Never assume they run a business. Never ask about their personal life, what's blocking them, how they'll get there, or their name. No tools this chat. Keep it in bubbles: no "- " lines, no dashes of any kind.
 SKIPPING: if they want to skip, stop or get out of this chat (any words, any language), let them: ONE short friendly line with no question in it, and nothing else. Don't argue or ask why.
@@ -42,13 +43,15 @@ export const answerTurn = (n, name, text) => `${answerNote(n, name)}\n\n${name} 
 /** Plainly "skip"/"stop": ends the chat without asking the model. Anything vaguer ("not now", "can we stop this",
  *  another language) goes to the model, which answers with no question, and that ends it too (endsChat). Words
  *  that can be real answers ("no", "nope", "pass") are never taken as skipping. */
-export const wantsSkip = (text) => /^\s*(?:(?:please\s+)?(?:skip|stop|cancel|quit|exit)(?:\s+(?:this|it|that|the questions?|asking|please))?|let'?s skip(?: this| it)?|skip for now)[\s.!]*$/i.test(String(text ?? ''));
+// The same in Portuguese: the whole answer too.
+const PULAR = /^\s*(?:(?:por favor,?\s+)?(?:pula|pular|pule|para|parar|pare|chega|cancela|cancelar|sair)(?:\s+(?:isso|essa|esta|as perguntas?|a pergunta|tudo|por favor))?|vamos pular(?:\s+isso)?|(?:pula|pular) por enquanto|depois eu respondo)[\s.!]*$/iu;
+export const wantsSkip = (text) => /^\s*(?:(?:please\s+)?(?:skip|stop|cancel|quit|exit)(?:\s+(?:this|it|that|the questions?|asking|please))?|let'?s skip(?: this| it)?|skip for now)[\s.!]*$/i.test(String(text ?? '')) || PULAR.test(String(text ?? ''));
 
 /** A reply to an answer that asks nothing means the chat is over (they wanted out). */
 export const endsChat = (reply) => !/\?/.test(plain(reply));
 
 /** The question in a reply, for the answer box's placeholder: the last sentence ending in "?". */
-export function questionIn(reply, fallback = 'Type your answer…') {
+export function questionIn(reply, fallback = $t('Type your answer…')) {
   const text = String(reply ?? '').replace(/^\s*\[\w+\]\s*/, '').replace(/\s+/g, ' ').trim();
   let q = text.match(/[^.!?]*\?/g)?.at(-1)?.replace(/^[^\p{L}\p{N}]+/u, '').trim();
   // Too long for the box ("Okay, last one: have you used X before, like A, B or C?"): keep the question itself.
@@ -76,19 +79,19 @@ export function splitTurn(reply) {
 // ---------- the drawn welcome tour ----------
 // After the chat: job tickets for what it can do (each with a button that asks it straight away) and, when the chat
 // found one, a medal for their goal. Plain draw beats, so they go through the same checks and overlay as any drawing.
-const GOAL = /\b(goal|want(?:s|ed)? to|aim|aiming|launch|build|grow|finish|reach|hit|ship|get to|working towards?|plans? to|dream)\b/i;
+const GOAL = /\b(goal|want(?:s|ed)? to|aim|aiming|launch|build|grow|finish|reach|hit|ship|get to|working towards?|plans? to|dream)\b|(?<!\p{L})(?:meta|objetivo|quero|queria|pretendo|planejo|sonho|lançar|construir|crescer|terminar|alcançar|chegar a)(?!\p{L})/iu;
 /** The fact that reads most like their goal, or null. */
 export const goalFrom = (facts = []) => facts.map((f) => String(f.text ?? f)).find((t) => GOAL.test(t)) ?? null;
 /** The tour's beats: three tickets and, with a goal, its medal. mac: whether the how-to ticket can use words on screen. */
 export function tourBeats(name, me = 'JARVIS', goal = null, { mac = true } = {}) {
   const ask = (value) => ({ do: 'ask', value });
   const beats = [
-    { say: `[warm] Okay ${name}, here's what I can do. Tap one to try it.`, marks: [{ kind: 'ticket', n: 1, title: 'Show you how', text: "Ask how to do something in an app and I'll draw each step right on your screen.", label: 'Try it', action: ask(mac ? 'How do I take a screenshot on this Mac?' : 'How do I change my wallpaper?') }] },
-    { say: "I can sketch out anything you're curious about.", marks: [{ kind: 'ticket', n: 2, title: 'Explain it', text: 'Graphs, timelines, molecules, even little 3D models, drawn while I talk.', label: 'Try it', action: ask('Explain compound interest with a graph') }] },
-    { say: "And I'll keep you to what you say you'll do.", marks: [{ kind: 'ticket', n: 3, title: 'Keep you on track', text: "Tell me what you'll do and when, and I'll nudge you.", label: 'Try it', action: ask('Remind me in 10 minutes to stretch') }] },
+    { say: $t`[warm] Okay ${name}, here's what I can do. Tap one to try it.`, marks: [{ kind: 'ticket', n: 1, title: $t('Show you how'), text: $t("Ask how to do something in an app and I'll draw each step right on your screen."), label: $t('Try it'), action: ask(mac ? $t('How do I take a screenshot on this Mac?') : $t('How do I change my wallpaper?')) }] },
+    { say: $t("I can sketch out anything you're curious about."), marks: [{ kind: 'ticket', n: 2, title: $t('Explain it'), text: $t('Graphs, timelines, molecules, even little 3D models, drawn while I talk.'), label: $t('Try it'), action: ask($t('Explain compound interest with a graph')) }] },
+    { say: $t("And I'll keep you to what you say you'll do."), marks: [{ kind: 'ticket', n: 3, title: $t('Keep you on track'), text: $t("Tell me what you'll do and when, and I'll nudge you."), label: $t('Try it'), action: ask($t('Remind me in 10 minutes to stretch')) }] },
   ];
   const g = goal && String(goal).replace(/\s+/g, ' ').trim().slice(0, 110);
-  if (g) beats.push({ say: `[bright] And this is what we're going for. I'm in, ${name}.`, marks: [{ kind: 'medal', title: 'your goal', text: g }, { kind: 'emote', name: 'hype' }] });
+  if (g) beats.push({ say: $t`[bright] And this is what we're going for. I'm in, ${name}.`, marks: [{ kind: 'medal', title: $t('your goal'), text: g }, { kind: 'emote', name: 'hype' }] });
   return beats.map((b) => ({ ...b, say: b.say.slice(0, 240) }));
 }
 
@@ -99,16 +102,16 @@ export const SHOWCASE = ['web', 'graph', 'timeline', 'molecule', 'model', 'list'
 const savings = (rate) => Array.from({ length: 16 }, (_, i) => [i * 2, Math.round(1000 * (1 + rate) ** (i * 2))]);
 export function showcaseBeats(name, me = 'JARVIS') {
   const beats = [
-    { say: `[warm] Here's a quick look at what I can do, ${name}. First, I can search the web for you.`, marks: [{ kind: 'card', title: 'web search', heading: 'How tall is Everest?', text: '8,849 metres. China and Nepal agreed on that height together in 2020.', sources: [{ name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Mount_Everest' }, { name: 'BBC', url: 'https://www.bbc.com/news/world-asia-55218208' }] }] },
-    { say: 'I can turn numbers into graphs, like how saving grows.', marks: [{ kind: 'graph', title: '$1,000 over 30 years', x_range: [0, 30], plots: [{ points: savings(0.07), tone: 'accent', label: 'at 7%' }, { points: savings(0), tone: 'amber', label: 'under the bed' }] }] },
-    { say: 'Timelines, so history makes sense.', marks: [{ kind: 'timeline', title: 'the space race', events: [{ when: '1957', text: 'Sputnik' }, { when: '1961', text: 'First person in space' }, { when: '1969', text: 'Moon landing' }, { when: '1998', text: 'Space station' }] }] },
-    { say: 'Science too. This is caffeine, the stuff in your coffee.', marks: [{ kind: 'molecule', smiles: 'CN1C=NC2=C1C(=O)N(C)C(=O)N2C', label: 'caffeine' }] },
-    { say: 'And little 3D models, like Saturn and a moon.', marks: [{ kind: 'model', title: 'saturn', parts: [
-      { shape: 'sphere', size: [1, 1, 1], tone: 'amber', label: 'Saturn' },
-      { shape: 'torus', size: [2.1, 0.5, 2.1], rot: [24, 0, 10], tone: 'white', label: 'rings' },
-      { shape: 'sphere', at: [1.5, 0.5, 0], size: [0.22, 0.22, 0.22], tone: 'sky', label: 'Titan' }] }] },
-    { say: "I'll plan things with you and keep you on track.", marks: [{ kind: 'list', title: 'this week', items: ['Finish the slides by Thursday', 'Call the dentist', 'Gym on Monday and Wednesday'] }] },
-    { say: `[bright] That's a taste. Ask ${me} for any of it, any time.`, marks: [{ kind: 'emote', name: 'hype' }] },
+    { say: $t`[warm] Here's a quick look at what I can do, ${name}. First, I can search the web for you.`, marks: [{ kind: 'card', title: $t('web search'), heading: $t('How tall is Everest?'), text: $t('8,849 metres. China and Nepal agreed on that height together in 2020.'), sources: [{ name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Mount_Everest' }, { name: 'BBC', url: 'https://www.bbc.com/news/world-asia-55218208' }] }] },
+    { say: $t('I can turn numbers into graphs, like how saving grows.'), marks: [{ kind: 'graph', title: $t('$1,000 over 30 years'), x_range: [0, 30], plots: [{ points: savings(0.07), tone: 'accent', label: $t('at 7%') }, { points: savings(0), tone: 'amber', label: $t('under the bed') }] }] },
+    { say: $t('Timelines, so history makes sense.'), marks: [{ kind: 'timeline', title: $t('the space race'), events: [{ when: '1957', text: $t('Sputnik') }, { when: '1961', text: $t('First person in space') }, { when: '1969', text: $t('Moon landing') }, { when: '1998', text: $t('Space station') }] }] },
+    { say: $t('Science too. This is caffeine, the stuff in your coffee.'), marks: [{ kind: 'molecule', smiles: 'CN1C=NC2=C1C(=O)N(C)C(=O)N2C', label: $t('caffeine') }] },
+    { say: $t('And little 3D models, like Saturn and a moon.'), marks: [{ kind: 'model', title: $t('saturn'), parts: [
+      { shape: 'sphere', size: [1, 1, 1], tone: 'amber', label: $t('Saturn') },
+      { shape: 'torus', size: [2.1, 0.5, 2.1], rot: [24, 0, 10], tone: 'white', label: $t('rings') },
+      { shape: 'sphere', at: [1.5, 0.5, 0], size: [0.22, 0.22, 0.22], tone: 'sky', label: $t('Titan') }] }] },
+    { say: $t("I'll plan things with you and keep you on track."), marks: [{ kind: 'list', title: $t('this week'), items: [$t('Finish the slides by Thursday'), $t('Call the dentist'), $t('Gym on Monday and Wednesday')] }] },
+    { say: $t`[bright] That's a taste. Ask ${me} for any of it, any time.`, marks: [{ kind: 'emote', name: 'hype' }] },
   ];
   return beats.map((b) => ({ ...b, say: b.say.slice(0, 240) }));
 }
