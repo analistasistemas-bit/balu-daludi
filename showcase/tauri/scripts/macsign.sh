@@ -17,6 +17,10 @@
 #   macsign.sh check [--strict] <App.app>
 #                                  warns about the app or any helper whose requirement doesn't name the certificate;
 #                                  with --strict it also exits 1
+#   macsign.sh check-bundle <bundle>/macos <productName> [--strict]
+#                                  check on this build's "<productName>.app" only: any other .app there (left by an
+#                                  older build, e.g. under an old name) is listed and ignored, never deleted; no
+#                                  "<productName>.app" at all fails
 set -euo pipefail
 
 MACSIGN_LOCAL_NAME="Daludi Balu Local"
@@ -98,6 +102,26 @@ macsign_check() {
   return 0
 }
 
+# After `cargo tauri build`: the check on this build's app only. Older bundles under other names stay where they are.
+macsign_check_bundle() {
+  local strict="" a dir="" name="" app other ignored=""
+  for a in "$@"; do
+    if [ "$a" = "--strict" ]; then strict="--strict"; elif [ -z "$dir" ]; then dir="$a"; else name="$a"; fi
+  done
+  [ -n "$dir" ] && [ -n "$name" ] || { echo "usage: macsign.sh check-bundle <bundle>/macos <productName> [--strict]" >&2; return 2; }
+  dir="${dir%/}"; app="$dir/$name.app"
+  for other in "$dir"/*.app; do
+    [ -d "$other" ] && [ "$other" != "$app" ] || continue
+    ignored="${ignored:+$ignored, }\"$(basename "$other")\""
+  done
+  [ -z "$ignored" ] || echo "macsign: not checking $ignored in $dir (not this build's app, left as is)"
+  if [ ! -d "$app" ]; then
+    echo "macsign: the build finished but made no \"$name.app\" in $dir (productName in tauri.conf.json)" >&2
+    return 1
+  fi
+  macsign_check ${strict:+"$strict"} "$app"
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   cmd="${1:-}"; [ $# -gt 0 ] && shift
   case "$cmd" in
@@ -105,6 +129,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     sha1) macsign_sha1 "${1:-}" ;;
     codesign) macsign_codesign "$@" ;;
     check) macsign_check "$@" ;;
-    *) echo "usage: macsign.sh identity | sha1 <identity> | codesign <args…> | check [--strict] <App.app>" >&2; exit 2 ;;
+    check-bundle) macsign_check_bundle "$@" ;;
+    *) echo "usage: macsign.sh identity | sha1 <identity> | codesign <args…> | check [--strict] <App.app> | check-bundle <bundle>/macos <productName> [--strict]" >&2; exit 2 ;;
   esac
 fi

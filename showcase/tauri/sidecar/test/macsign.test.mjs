@@ -121,17 +121,61 @@ echo "designated => identifier \\"br.daludi.balu.$b\\" and certificate leaf = H\
   assert.match(r.stderr, /jarvis-hands\nWARNING: its designated requirement doesn't name the certificate: \(not signed\)/);
   assert.equal(check([path.join(tmp, 'nope.app')], {}).status, 1);
 
+  // check-bundle: only this build's "<productName>.app". A stale ad-hoc "Jarvis - Daludi.app" from an older build sits
+  // beside it in bundle/macos/: listed, not checked, not deleted.
+  const bundleMac = path.join(tmp, 'target/release/bundle/macos');
+  const mkApp = (name, bins) => {
+    const d = path.join(bundleMac, name, 'Contents/MacOS');
+    fs.mkdirSync(d, { recursive: true });
+    for (const f of bins) fs.writeFileSync(path.join(d, f), '', { mode: 0o755 });
+    return path.dirname(path.dirname(d));
+  };
+  const cur = mkApp('Balu - Daludi.app', ['balu-daludi', 'jarvis-hands', 'jarvis-voice', 'jarvis-node']);
+  const stale = mkApp('Jarvis - Daludi.app', ['jarvis-old']);
+  const staleBad = { STUB_BAD: 'Jarvis - Daludi.app:jarvis-old' };
+  const checkBundle = (args, extra) => sh(MACSIGN, ['check-bundle', ...args], extra);
+  assert.equal(check(['--strict', stale], staleBad).status, 1, 'the stale app alone would fail strict');
+  r = checkBundle([bundleMac, 'Balu - Daludi', '--strict'], staleBad);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '', 'the stale app is not checked');
+  assert.equal(r.stdout.match(/^signature ok: /gm).length, 5, 'the current app and its 4 binaries');
+  assert.ok(!/signature ok: jarvis-old/.test(r.stdout));
+  assert.match(r.stdout, /^macsign: not checking "Jarvis - Daludi\.app" in .*\(not this build's app, left as is\)$/m);
+  assert.ok(fs.existsSync(path.join(stale, 'Contents/MacOS/jarvis-old')), 'the stale app is left untouched');
+  assert.equal(checkBundle([`${bundleMac}/`, 'Balu - Daludi'], staleBad).status, 0, 'ad-hoc build (--warn): same');
+  // The current app with a cdhash requirement while a certificate is in use: fails (only --warn passes).
+  r = checkBundle([bundleMac, 'Balu - Daludi', '--strict'], { STUB_BAD: 'Balu - Daludi.app' });
+  assert.equal(r.status, 1, 'strict: the current app ad-hoc fails');
+  assert.match(r.stderr, /WARNING: .*Balu - Daludi\.app\nWARNING: its designated requirement doesn't name the certificate: cdhash H"/);
+  assert.ok(!/Jarvis/.test(r.stderr));
+  r = checkBundle([bundleMac, 'Balu - Daludi'], { STUB_BAD: 'jarvis-voice' });
+  assert.equal(r.status, 0, 'ad-hoc build: warns only');
+  assert.match(r.stderr, /jarvis-voice\nWARNING: /);
+  // A successful build that left no "<productName>.app": a clear failure, even with other apps there.
+  r = checkBundle([bundleMac, 'Other Name', '--strict'], {});
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /made no "Other Name\.app" in .*bundle\/macos \(productName in tauri\.conf\.json\)/);
+  assert.equal(checkBundle([bundleMac, 'Other Name'], {}).status, 1, 'missing fails without --strict too');
+  assert.equal(checkBundle([bundleMac], {}).status, 2, 'usage');
+  assert.ok(fs.existsSync(cur) && fs.existsSync(stale), 'no bundle deleted');
+
   // ---------- build.sh ----------
   assert.ok(!/Jarvis Self-Signed/.test(BUILD), 'the old certificate name is gone');
   assert.match(BUILD, /"\$MACSIGN" identity/);
   assert.match(BUILD, /export PATH="\$SHIM:\$PATH"/);
-  assert.match(BUILD, /"\$MACSIGN" check --strict "\$APP"/);
+  // The check after the build: this build's "<productName>.app" (from tauri.conf.json) only, not every .app there.
+  assert.match(BUILD, /PRODUCT_NAME="\$\(node -p "require\('\.\/tauri\.conf\.json'\)\.productName"\)"/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(TAURI, 'src-tauri/tauri.conf.json'), 'utf8')).productName, 'Balu - Daludi');
+  assert.match(BUILD, /BUNDLE="target\/\$\{TARGET:\+\$TARGET\/\}release\/bundle"/);
+  assert.match(BUILD, /"\$MACSIGN" check-bundle "\$BUNDLE\/macos" "\$PRODUCT_NAME" --strict\n/);
+  assert.match(BUILD, /else "\$MACSIGN" check-bundle "\$BUNDLE\/macos" "\$PRODUCT_NAME"; fi/);
+  assert.ok(!/\/macos\/\*\.app/.test(BUILD), 'no loop over every .app in bundle/macos');
   const off = BUILD.match(/if \[ -z "\$\{TAURI_SIGNING_PRIVATE_KEY:-\}" \]; then\n\s*UPDATER_OFF=\(--config '([^']+)'\)/);
   assert.ok(off, 'no key: the build turns the updater files off');
   assert.deepEqual(JSON.parse(off[1]), { bundle: { createUpdaterArtifacts: false } });
   assert.match(BUILD, /cargo tauri build \$\{TAURI_BUNDLES:\+--bundles \$TAURI_BUNDLES\} \$\{UPDATER_OFF\[@\]\+"\$\{UPDATER_OFF\[@\]\}"\} "\$@"/);
   // The signing and the check run before nothing else touches the bundle: the check comes after `cargo tauri build`.
-  assert.ok(BUILD.indexOf('export PATH="$SHIM:$PATH"') < BUILD.indexOf('cargo tauri build') && BUILD.indexOf('cargo tauri build') < BUILD.indexOf('check --strict'));
+  assert.ok(BUILD.indexOf('export PATH="$SHIM:$PATH"') < BUILD.indexOf('cargo tauri build') && BUILD.indexOf('cargo tauri build') < BUILD.indexOf('check-bundle'));
 
   // ---------- mac-signing-setup.sh, against a pretend macOS ----------
   const home = path.join(tmp, 'home'), state = path.join(tmp, 'state');

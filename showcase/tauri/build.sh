@@ -55,6 +55,8 @@ if [ "$(uname)" = "Darwin" ]; then
   # By SHA-1, so a duplicate certificate isn't ambiguous; by name when Tauri imports APPLE_CERTIFICATE itself (it checks it).
   if [ -n "${APPLE_CERTIFICATE:-}" ]; then export APPLE_SIGNING_IDENTITY="$SIGN_ID"; else export APPLE_SIGNING_IDENTITY="${DALUDI_SIGN_SHA1:-$SIGN_ID}"; fi
   DALUDI_APP_ID="$(node -p "require('./tauri.conf.json').identifier")"
+  # The check after the build looks at "<productName>.app" only: bundle/macos/ can still hold apps from older builds.
+  PRODUCT_NAME="$(node -p "require('./tauri.conf.json').productName")"
   export DALUDI_SIGN_SHA1 DALUDI_APP_ID DALUDI_REAL_CODESIGN="${DALUDI_REAL_CODESIGN:-/usr/bin/codesign}"
   SHIM="$(mktemp -d)"; trap 'rm -rf "$SHIM"' EXIT
   printf '#!/bin/bash\nexec "%s" codesign "$@"\n' "$MACSIGN" > "$SHIM/codesign"; chmod +x "$SHIM/codesign"
@@ -72,9 +74,8 @@ fi
 cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} ${UPDATER_OFF[@]+"${UPDATER_OFF[@]}"} "$@"
 if [ -n "$SIGN_CHECK" ]; then
   BUNDLE="target/${TARGET:+$TARGET/}release/bundle"
-  for APP in "$BUNDLE"/macos/*.app; do
-    [ -d "$APP" ] || continue
-    if [ "$SIGN_CHECK" = "--strict" ]; then "$MACSIGN" check --strict "$APP"; else "$MACSIGN" check "$APP"; fi
-  done
+  # This build's app only; another .app there (an older build, e.g. "Jarvis - Daludi.app") is listed, not checked, not deleted.
+  if [ "$SIGN_CHECK" = "--strict" ]; then "$MACSIGN" check-bundle "$BUNDLE/macos" "$PRODUCT_NAME" --strict
+  else "$MACSIGN" check-bundle "$BUNDLE/macos" "$PRODUCT_NAME"; fi
   echo "Built in showcase/tauri/src-tauri/$BUNDLE: macos/ (.app${TAURI_SIGNING_PRIVATE_KEY:+, .app.tar.gz, .app.tar.gz.sig}) and dmg/"
 fi
