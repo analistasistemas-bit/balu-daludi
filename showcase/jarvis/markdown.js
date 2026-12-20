@@ -74,7 +74,7 @@
         lead = true;
         continue;
       }
-      const src = /^\**sources?\**\s*:\s*(.*)$/i.exec(trimmed);
+      const src = /^\**(?:sources?|fontes?)\**\s*:\s*(.*)$/i.exec(trimmed);
       if (src) { endPara(); out.push({ t: 'src', c: inline(src[1]) }); i++; continue; }
       const head = /^(#{1,6})\s+(.*?)\s*#*$/.exec(trimmed);
       if (head) { endPara(); out.push({ t: 'h', level: head[1].length, c: inline(head[2]) }); lead = true; i++; continue; }

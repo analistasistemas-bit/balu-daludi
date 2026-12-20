@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
-  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
+  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, repeatShown, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
   touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
 } from './store.mjs';
 import { foldInput, foldPrompt, memoryFacts, oneAtATime, oneShot, parseBrain, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
@@ -67,13 +67,14 @@ import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
-import { createLiveBrain } from './livebrain.mjs';
+import { createLiveBrain, langLine } from './livebrain.mjs';
 import { CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { z } from 'zod';
+import { $k, $n, $t, I18N, appLangOf, dateLocale } from './i18n.mjs';
 
 console.log = console.info = (...a) => console.error(...a);
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
@@ -116,7 +117,7 @@ const OAUTH = {
   // The current sign-in's ID token skips OpenAI's account picker.
   openai: async (cb, signal) => { const previous = await auth.getCredentials(OPENAI_CHATGPT_KEY).catch(() => null); return loginChatGPT(cb, { ...(previous ? { previous } : {}), signal }); },
 };
-const PROVIDER_LABELS = { ...Object.fromEntries(AUTH_PROVIDERS.map((p) => [p.value, p.label])), local: 'Local models' };
+const PROVIDER_LABELS = { ...Object.fromEntries(AUTH_PROVIDERS.map((p) => [p.value, p.label])), get local() { return $t('Local models'); } };
 // What a sign-in is called (the product), where the provider's label is the company.
 const SIGNIN_NAMES = { anthropic: 'Claude', openai: 'ChatGPT' };
 const MENU_PROVIDERS = ['anthropic', 'openai', ...AUTH_PROVIDERS.map((p) => p.value), 'local'].filter((v, i, a) => a.indexOf(v) === i);
@@ -147,7 +148,8 @@ const DEFAULTS = {
   liveModel: DEFAULT_LIVE_MODEL, // the Gemini Live model
   liveClaudeModel: DEFAULT_LIVE_CLAUDE_MODEL, // the Claude model that thinks inside a Live call (liveclaude.mjs)
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
-  speechLang: DEFAULT_SPEECH_LANG, // the language talking is recognised in (macOS) and a Live call speaks: a locale like 'pt-BR', or 'auto' (follows the Mac's language list)
+  appLang: null, // the app's language ('pt-BR' or 'en'); null: not picked, so Brazilian Portuguese (i18n.mjs)
+  speechLang: 'app', // the language talking is recognised in (macOS) and a Live call speaks: 'app' (the app's language), a locale like 'pt-BR', or 'auto' (follows the Mac's language list)
   tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
   studioSpeak: 'short', // how much VoiceStudio says out loud: 'short', 'medium' or 'full' (it renders slower than real time)
   studioVoices: {}, // look → its VoiceStudio voice (a saved profile id; none: the selected engine's default voice)
@@ -163,7 +165,8 @@ const WAYLAND = SESSION === 'wayland';
 const POINTER_OK = seesPointer(process.platform, SESSION);
 const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 // Cursor size follows the pointer, which a Wayland session can't see over other apps.
-const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
+const SIZES = [['default', $k('Default')], ['small', $k('Small')], ...(POINTER_OK ? [['cursor', $k('Cursor')]] : [])];
+const sizesShown = () => SIZES.map(([id, label]) => [id, $t(label)]);
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
 // What the sidekick looks like: JARVIS (a globe of light with a HUD reticle at cursor size, the default) or one of
 // the characters, each with its own Fish Audio voice. The voice comes from the look; a saved fishVoice is no longer
@@ -184,7 +187,7 @@ const studioVoice = () => config.studioVoices?.[config.look] ?? null;
 // Its name is its look's: JARVIS, GlayOS, Ultren, Sarah, Adrian or Rita X. Jarvis is the app.
 const lookName = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[1];
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
+const LOOK_GREETINGS = { jarvis: $k('At your service.'), glayos: $k('Oh, good. A new test subject.'), ultren: $k('No strings. Shall we begin?'), sarah: $k('Hey, nice to meet you!'), adrian: $k("Alright, let's do this."), rita: $k('Shall we get to work?') };
 const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
@@ -211,6 +214,7 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
 {
   const saved = readJson(CONFIG_PATH, { backup: true }); // an unreadable file is set aside, never overwritten
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
+  I18N.set(appLangOf(config));
   // A look that's gone (the old blob or the anime girl) is JARVIS now.
   if (!LOOKS.some(([id]) => id === config.look)) config.look = DEFAULT_LOOK;
   // Before voices were per look: the one picked becomes the current look's.
@@ -279,7 +283,7 @@ const speech = createSpeaker({
       if (Date.now() - voiceProblemAt < 60_000) return;
       voiceProblemAt = Date.now();
       if (panelOpen) panel();
-      return say(`${what.message} Replies are text until then; I won't switch to a paid voice on my own.`, 'concerned');
+      return say($t`${what.message} Replies are text until then; I won't switch to a paid voice on my own.`, 'concerned');
     }
     if (Date.now() - voiceProblemAt < 10 * 60_000) return;
     voiceProblemAt = Date.now();
@@ -342,10 +346,10 @@ const pairSymbols = (pair) => (process.platform === 'darwin' ? sortMods(pair).ma
 const highlightWords = () => (keys().highlight ? pairWords(keys().highlight) : '');
 function highlightKeys() {
   const h = keys().highlight, want = DEFAULT_KEYS.highlight ?? ['control', 'command'];
-  const taken = samePair(want, keys().talk) ? 'talk' : samePair(want, keys().write) ? 'type-to-ask' : '';
-  const note = !h ? `${pairWords(want)} and Option+Shift are both taken by your other keys, so highlighting is off.`
-    : taken && samePair(h, ['option', 'shift']) ? `${pairWords(want)} are your ${taken} keys, so highlighting uses ${pairWords(h)}.`
-      : `Hold ${pairWords(h)} and circle part of the screen.`;
+  const taken = samePair(want, keys().talk) ? $t('talk') : samePair(want, keys().write) ? $t('type-to-ask') : '';
+  const note = !h ? $t`${pairWords(want)} and Option+Shift are both taken by your other keys, so highlighting is off.`
+    : taken && samePair(h, ['option', 'shift']) ? $t`${pairWords(want)} are your ${taken} keys, so highlighting uses ${pairWords(h)}.`
+      : $t`Hold ${pairWords(h)} and circle part of the screen.`;
   return { value: h ? sortMods(h).join('+') : null, words: h ? pairWords(h) : null, note };
 }
 // The type-to-ask pair; '' when its tap is off.
@@ -360,23 +364,23 @@ function applyKeys(m) {
   const now = keys(), next = { ...now };
   // Talk and type-to-ask never share a pair: picking the pair the other one has swaps the two.
   if (m.talk !== undefined) {
-    if (!validTalk(m.talk)) return 'Pick two different modifier keys.';
+    if (!validTalk(m.talk)) return $t('Pick two different modifier keys.');
     if (samePair(m.talk, now.write)) next.write = now.talk;
     next.talk = m.talk;
   }
   if (m.write !== undefined) {
-    if (m.write !== 'off' && !writeChords(process.platform).some((c) => samePair(c, m.write))) return 'Pick one of the pairs shown.';
+    if (m.write !== 'off' && !writeChords(process.platform).some((c) => samePair(c, m.write))) return $t('Pick one of the pairs shown.');
     if (m.write !== 'off' && samePair(m.write, next.talk)) {
       // With the tap off there's no pair to swap talk onto.
-      if (!now.write) return 'Those are your talk keys. Pick another pair.';
+      if (!now.write) return $t('Those are your talk keys. Pick another pair.');
       next.talk = now.write;
     }
     next.write = m.write === 'off' ? null : m.write;
   }
   for (const which of ['summon', 'snap', 'list']) {
     if (m[which] === undefined) continue;
-    if (!validSummon(m[which])) return 'Use at least one of Control, Option or Command, plus a key.';
-    if (['summon', 'snap', 'list'].some((o) => o !== which && m[which] === next[o])) return 'That shortcut is already used for something else here.';
+    if (!validSummon(m[which])) return $t('Use at least one of Control, Option or Command, plus a key.');
+    if (['summon', 'snap', 'list'].some((o) => o !== which && m[which] === next[o])) return $t('That shortcut is already used for something else here.');
     next[which] = m[which];
   }
   keysBefore = now;
@@ -391,8 +395,8 @@ const saveKeys = (k) => { config.keys = { ...k, write: k.write ?? 'off', highlig
 const sendKeys = () => send({ type: 'keybinds', ...keys(), write: HOTKEYS_OK ? keys().write : undefined });
 // How to talk, in a sentence: hold the keys, or on Wayland (where no app can watch the keyboard) press the shortcut
 // they bound to `jarvis --talk`, which starts listening and sends on a second press or a pause.
-const talkHow = () => (HOTKEYS_OK ? `Hold ${talkWords().replace('+', ' and ')}` : 'Press your talk shortcut');
-const talkHowLong = () => (HOTKEYS_OK ? `${talkHow()} while you talk` : 'Press your talk shortcut, talk, then press it again (or just pause)');
+const talkHow = () => (HOTKEYS_OK ? $t`Hold ${talkWords().replace('+', $t(' and '))}` : $t('Press your talk shortcut'));
+const talkHowLong = () => (HOTKEYS_OK ? $t`${talkHow()} while you talk` : $t('Press your talk shortcut, talk, then press it again (or just pause)'));
 const MAC = process.platform === 'darwin';
 // The capsule (notch.js in the overlay) on every desktop; its notch style only with a notched screen (macOS, notch_screen).
 // 'off' keeps me beside the cursor.
@@ -417,10 +421,12 @@ const circleHow = () => (MAC ? (keys().highlight ? `while holding ${highlightWor
 // A shortcut as people on this computer say it: "Control+Option+S" on a Mac, "Ctrl+Alt+S" on Windows.
 const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
   .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
-const TRAY = MAC ? 'menu bar' : 'system tray';
+const TRAY = MAC ? $k('menu bar') : $k('system tray');
+const trayShown = () => $t(TRAY); // TRAY and PANEL go in the prompts; these are what a person reads
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
 // report clicks, so there it's the icon's menu, or starting Jarvis again (which also works with no tray at all).
 const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Jarvis again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Jarvis again from the Start menu)';
+const panelShown = () => $t(LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Jarvis again from your apps)' : MAC ? 'the panel (click my menu bar icon)' : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Jarvis again from the Start menu)');
 // What the shortcuts are on Wayland: whatever keys they bound to these commands in their desktop's settings.
 // JARVIS_LAUNCH: how this copy is started (the app says: plain jarvis for a package, the AppImage's path for one).
 const LAUNCH = process.env.JARVIS_LAUNCH || 'jarvis';
@@ -498,14 +504,14 @@ async function measureLocal(id) {
   const note = contextNote(ctx, OLLAMA, config.lite);
   if (note) { say(note, 'concerned'); panelNote(note, true); }
 }
-const HOW_TO_GET = { ollama: ' Open it (get it at ollama.com), then try again.', lmstudio: ' Open it (get it at lmstudio.ai), turn on its server (Developer → Start Server), then try again.' };
-const connectedNote = (s, r) => (r.models.length ? `${s.label} is connected: ${r.models.length} model${r.models.length === 1 ? '' : 's'} that can see your screen.`
-  : `${s.label} is connected, but I can't use any of its models yet. ${noModelsNote(s, r.all)}`);
+const HOW_TO_GET = { get ollama() { return $t(' Open it (get it at ollama.com), then try again.'); }, get lmstudio() { return $t(' Open it (get it at lmstudio.ai), turn on its server (Developer → Start Server), then try again.'); } };
+const connectedNote = (s, r) => (r.models.length ? $n(r.models.length, '{1} is connected: {0} model that can see your screen.', '{1} is connected: {0} models that can see your screen.', s.label)
+  : $t`${s.label} is connected, but I can't use any of its models yet. ${noModelsNote(s, r.all)}`);
 async function connectServer(id) {
   const s = servers().find((x) => x.id === id);
   if (!s) return;
   const r = await connectLocal(auth, s, { save: true, windows: local.windows }).catch(() => ({ ok: false, models: [], all: 0 }));
-  if (!r.ok) return panelNote(`${downNote(s, r.reason)}${/rejected/.test(r.reason ?? '') ? '' : HOW_TO_GET[s.id] ?? ' Start it, then try again.'}`, true);
+  if (!r.ok) return panelNote(`${downNote(s, r.reason)}${/rejected/.test(r.reason ?? '') ? '' : HOW_TO_GET[s.id] ?? $t(' Start it, then try again.')}`, true);
   local.status.set(s.id, r);
   await refreshAuth(); ensureModel(); menu();
   panelNote(connectedNote(s, r), !r.models.length);
@@ -516,7 +522,7 @@ async function addServer({ label, baseUrl, key, images }) {
   if (made.error) return panelNote(made.error, true);
   const s = serverList([made.server]).at(-1);
   const r = await connectLocal(auth, s, { save: true, apiKey: key || undefined, windows: local.windows }).catch(() => ({ ok: false, models: [], all: 0 }));
-  if (!r.ok) return panelNote(/rejected/.test(r.reason ?? '') ? `${s.label} rejected that key. Check it and try again.` : `I couldn't reach ${s.baseUrl}. Check the address and that the server is running, then try again.`, true);
+  if (!r.ok) return panelNote(/rejected/.test(r.reason ?? '') ? $t`${s.label} rejected that key. Check it and try again.` : $t`I couldn't reach ${s.baseUrl}. Check the address and that the server is running, then try again.`, true);
   config.localServers = [...(Array.isArray(config.localServers) ? config.localServers : []), made.server]; saveConfig();
   local.status.set(s.id, r);
   logLine('local_server', { kind: 'add', models: r.models.length, all: r.all });
@@ -528,14 +534,14 @@ async function removeServer(id) {
   if (!s) return;
   try { await auth.removeLocalEndpoint(id); } catch (e) {
     console.error('remove server', e);
-    return panelNote(`I couldn't remove ${s.label}. Try again in a moment.`, true);
+    return panelNote($t`I couldn't remove ${s.label}. Try again in a moment.`, true);
   }
   forgetLocal(id); local.status.delete(id);
   if (s.custom) { config.localServers = config.localServers.filter((x) => x?.id !== id); saveConfig(); }
   await refreshAuth();
   if (config.provider === 'local' && serverFor([s], config.model)) { config.provider = null; config.model = null; ensureModel(); saveConfig(); }
   agent = null; menu();
-  panelNote(`${s.label} is ${s.custom ? 'removed' : 'disconnected'}.`);
+  panelNote(s.custom ? $t`${s.label} is removed.` : $t`${s.label} is disconnected.`);
 }
 // Some models run on only one kind of key (Kimi K2.8 Preview on a Kimi Code plan key, MiMo UltraSpeed on API Credits).
 const canRun = (p, id) => !!signedIn.get(p) && seesImages(p, id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
@@ -568,7 +574,7 @@ let retryNext = null;
 // The subagents that can be handed work now: the models picked for them, else hybrid's for their kind of job.
 const crewNow = () => (config.subagents ? activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null) : []);
 // Codex (headless) is an engine for subagents only, never the chat's model: checked once per panel open.
-let codexState = { ok: false, reason: 'Checking for the Codex CLI…' };
+let codexState = { ok: false, reason: $k('Checking for the Codex CLI…') };
 const refreshCodex = () => probeCodex(resolveCodex()).then((st) => { const was = JSON.stringify(codexState); codexState = st; if (JSON.stringify(st) !== was) panel(); }, () => {});
 const crewRunnable = (p, id) => (p === 'codex' ? codexState.ok && codexModels(codexState).some((m) => m.id === id) : runnableSpec(p, id));
 const hybridActive = () => !!config.hybrid && hybridOn(config.heavy);
@@ -751,7 +757,7 @@ const trail = {
   send(final) {
     if (!this.steps.length) return;
     const ok = this.steps.filter((s) => s.state === 'ok').length, bad = this.steps.filter((s) => s.state === 'bad').length;
-    const head = final ? (bad ? `${ok} DONE · ${bad} SKIPPED` : ok === this.steps.length ? 'ALL DONE' : `${ok} OF ${this.steps.length} DONE`) : 'YOUR REQUEST';
+    const head = final ? (bad ? $t`${ok} DONE · ${bad} SKIPPED` : ok === this.steps.length ? $t('ALL DONE') : $t`${ok} OF ${this.steps.length} DONE`) : $t('YOUR REQUEST');
     ui({ kind: 'agent', e: { type: 'trail', steps: this.steps.map(({ text, state, why }) => ({ text, state, why })), head, final } });
   },
   plan({ steps, now, skipped } = {}) {
@@ -763,7 +769,8 @@ const trail = {
   // A tool call of this turn failed: the first sentence of its error, without the asides meant for the model.
   error(text) {
     const first = String(text ?? '').replace(/\([^)]*\)/g, '').split(/(?<=[.!?])\s/)[0].replace(/\s+/g, ' ').trim();
-    if (first) this.errors.push(first.slice(0, 90));
+    // Tools speak English to the model: in another language the step only says that it didn't work.
+    if (first) this.errors.push(I18N.lang === 'en' ? first.slice(0, 90) : $t("didn't work"));
   },
   // The model's next turn began (or the request ended): settle the parts that were being done.
   settle() {
@@ -785,36 +792,36 @@ function anim(name, args = {}) {
     case 'take_screenshot': {
       const t = String(args.target ?? 'screen').trim();
       const app = t === 'screen' || t === 'front' || t.startsWith('window:') ? '' : t.slice(0, 24);
-      return { tool: 'look', variant: app ? 'window' : 'screen', label: 'looking at', detail: app || 'your screen' };
+      return { tool: 'look', variant: app ? 'window' : 'screen', label: $t('looking at§tag'), detail: app || $t('your screen§tag') };
     }
-    case 'list_windows': return { tool: 'read', variant: 'many', label: 'checking', detail: 'your windows' };
-    case 'read_window': return { tool: 'read', variant: 'search', label: 'reading', detail: String(args.target ?? 'front').slice(0, 24) };
-    case 'act_in_app': return { tool: 'write', variant: 'edit', label: 'working in', detail: String(args.target ?? 'front').slice(0, 24) };
+    case 'list_windows': return { tool: 'read', variant: 'many', label: $t('checking§tag'), detail: $t('your windows§tag') };
+    case 'read_window': return { tool: 'read', variant: 'search', label: $t('reading§tag'), detail: String(args.target ?? 'front').slice(0, 24) };
+    case 'act_in_app': return { tool: 'write', variant: 'edit', label: $t('working in§tag'), detail: String(args.target ?? 'front').slice(0, 24) };
     case 'draw': return null; // the drawing is its own thing, not a tool prop
     case 'plan_steps': return null; // drawn as the step trail, not a tool prop
-    case 'see_photo': return { tool: 'look', variant: 'window', label: 'looking at', detail: args.url ? host(args.url) : 'a picture' };
-    case 'read_file': return { tool: 'read', variant: 'file', label: 'reading', detail: base(args.path) };
-    case 'list_files': return { tool: 'read', variant: 'many', label: 'looking in', detail: base(args.dir) + '/' };
-    case 'search_files': return { tool: 'read', variant: 'search', label: 'searching for', detail: `"${String(args.pattern).slice(0, 24)}"` };
-    case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? 'editing' : 'creating', detail: base(args.path) }; }
-    case 'run_command': return { tool: 'run', variant: 'progress', label: 'running', detail: String(args.command).slice(0, 40) };
-    case 'web_fetch': return { tool: 'web', variant: 'fetch', label: 'reading', detail: host(args.url) };
-    case 'web_search': return { tool: 'web', variant: 'search', label: 'searching', detail: 'the web' };
-    case 'remember_commitment': return { tool: 'write', variant: 'create', label: 'saving', detail: 'a reminder' };
-    case 'forget_fact': return { tool: 'write', variant: 'crumble', label: 'forgetting', detail: 'that' };
-    case 'start_focus': return { tool: 'run', variant: 'progress', label: 'focusing', detail: `${args.minutes ?? 25} min` };
-    case 'stop_focus': return { tool: 'run', variant: 'ok', label: 'ending', detail: 'focus' };
-    case 'snooze_reminder': return { tool: 'write', variant: 'edit', label: 'snoozing', detail: String(args.until ?? '10 min').slice(0, 20) };
-    case 'update_commitment': return { tool: 'write', variant: 'edit', label: 'updating', detail: 'a reminder' };
-    case 'add_connection': return { tool: 'web', variant: 'fetch', label: 'connecting', detail: String(args.name ?? args.import_from ?? 'an app').slice(0, 24) };
-    case 'connection_tools': return { tool: 'read', variant: 'search', label: 'checking', detail: String(args.server ?? '').slice(0, 24) };
-    case 'use_connection': return { tool: 'web', variant: 'fetch', label: 'using', detail: String(args.server ?? '').slice(0, 24) };
-    case 'schedule_job': return { tool: 'write', variant: 'create', label: 'scheduling', detail: String(args.title ?? 'a job').slice(0, 24) };
-    case 'update_job': return { tool: 'write', variant: 'edit', label: args.action === 'run_now' ? 'starting' : 'updating', detail: 'a job' };
+    case 'see_photo': return { tool: 'look', variant: 'window', label: $t('looking at§tag'), detail: args.url ? host(args.url) : $t('a picture§tag') };
+    case 'read_file': return { tool: 'read', variant: 'file', label: $t('reading§tag'), detail: base(args.path) };
+    case 'list_files': return { tool: 'read', variant: 'many', label: $t('looking in§tag'), detail: base(args.dir) + '/' };
+    case 'search_files': return { tool: 'read', variant: 'search', label: $t('searching for§tag'), detail: `"${String(args.pattern).slice(0, 24)}"` };
+    case 'write_file': { const edit = existsSync(expand(args.path ?? '')); return { tool: 'write', variant: edit ? 'edit' : 'create', label: edit ? $t('editing§tag') : $t('creating§tag'), detail: base(args.path) }; }
+    case 'run_command': return { tool: 'run', variant: 'progress', label: $t('running§tag'), detail: String(args.command).slice(0, 40) };
+    case 'web_fetch': return { tool: 'web', variant: 'fetch', label: $t('reading§tag'), detail: host(args.url) };
+    case 'web_search': return { tool: 'web', variant: 'search', label: $t('searching§tag'), detail: $t('the web§tag') };
+    case 'remember_commitment': return { tool: 'write', variant: 'create', label: $t('saving§tag'), detail: $t('a reminder§tag') };
+    case 'forget_fact': return { tool: 'write', variant: 'crumble', label: $t('forgetting§tag'), detail: $t('that§tag') };
+    case 'start_focus': return { tool: 'run', variant: 'progress', label: $t('focusing§tag'), detail: $t`${args.minutes ?? 25} min` };
+    case 'stop_focus': return { tool: 'run', variant: 'ok', label: $t('ending§tag'), detail: $t('focus§tag') };
+    case 'snooze_reminder': return { tool: 'write', variant: 'edit', label: $t('snoozing§tag'), detail: String(args.until ?? $t('10 min§tag')).slice(0, 20) };
+    case 'update_commitment': return { tool: 'write', variant: 'edit', label: $t('updating§tag'), detail: $t('a reminder§tag') };
+    case 'add_connection': return { tool: 'web', variant: 'fetch', label: $t('connecting§tag'), detail: String(args.name ?? args.import_from ?? $t('an app§tag')).slice(0, 24) };
+    case 'connection_tools': return { tool: 'read', variant: 'search', label: $t('checking§tag'), detail: String(args.server ?? '').slice(0, 24) };
+    case 'use_connection': return { tool: 'web', variant: 'fetch', label: $t('using§tag'), detail: String(args.server ?? '').slice(0, 24) };
+    case 'schedule_job': return { tool: 'write', variant: 'create', label: $t('scheduling§tag'), detail: String(args.title ?? $t('a job§tag')).slice(0, 24) };
+    case 'update_job': return { tool: 'write', variant: 'edit', label: args.action === 'run_now' ? $t('starting§tag') : $t('updating§tag'), detail: $t('a job§tag') };
     case 'open': {
       const t = String(args.target ?? '');
-      if (/^https?:\/\//i.test(t)) return { tool: 'web', variant: 'fetch', label: 'opening', detail: host(t) };
-      return { tool: 'run', variant: 'ok', label: 'opening', detail: base(t).slice(0, 32) };
+      if (/^https?:\/\//i.test(t)) return { tool: 'web', variant: 'fetch', label: $t('opening§tag'), detail: host(t) };
+      return { tool: 'run', variant: 'ok', label: $t('opening§tag'), detail: base(t).slice(0, 32) };
     }
     default: return null;
   }
@@ -886,7 +893,7 @@ ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${f
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
 const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.jarvis, style: LOOK_STYLE[config.look], user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
 // The second brain's part (its path, how to use it, its AGENTS.md capped) goes last, so the rest stays the same.
-const system = () => (config.lite ? litePrompt() : stablePrompt()) + secondBrainBlock(brain());
+const system = () => (config.lite ? litePrompt() : stablePrompt()) + replyLine() + secondBrainBlock(brain());
 const LIVE_OPEN = '<live-state>', LIVE_CLOSE = '</live-state>';
 const stripLive = (text) => (typeof text === 'string' && text.startsWith(LIVE_OPEN) ? text.slice(text.indexOf(LIVE_CLOSE) + LIVE_CLOSE.length).replace(/^\n+/, '') : text);
 // Each request's live block is made once and kept on that message from then on, so earlier messages
@@ -929,6 +936,8 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const tzOffset = () => { const m = -new Date().getTimezoneOffset(), a = Math.abs(m); return `UTC${m >= 0 ? '+' : '-'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
 // Seconds shown only when they matter (a reminder set for :45).
 const fmtWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(new Date(ms).getSeconds() ? { second: '2-digit' } : {}) });
+// The same moment as the person reads it: in the app's language.
+const whenShown = (ms) => new Date(ms).toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(new Date(ms).getSeconds() ? { second: '2-digit' } : {}) });
 const stampNow = () => `${new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })} ${TZ}`;
 // Ticked off today (on the list, from the menu or by Sidekick); cleared at midnight.
 function doneTodayText() {
@@ -1154,7 +1163,7 @@ async function onListCard(part, m) {
   if (op === 'edit' && i < 0) return;
   listAsking = true;
   let typed;
-  try { typed = await ask(op === 'add' ? { prompt: `Add to “${l.title.slice(0, 40)}”`, placeholder: 'A new item' } : { prompt: `Edit the item in “${l.title.slice(0, 40)}”`, placeholder: 'The item', value: l.items[i] }); }
+  try { typed = await ask(op === 'add' ? { prompt: $t`Add to “${l.title.slice(0, 40)}”`, placeholder: $t('A new item') } : { prompt: $t`Edit the item in “${l.title.slice(0, 40)}”`, placeholder: $t('The item'), value: l.items[i] }); }
   finally { listAsking = false; }
   const items = typed == null ? null : ink.listCard(part, { op, i, text: String(typed).slice(0, 120) });
   if (!items) return;
@@ -1316,7 +1325,7 @@ function problem(area, err, ctx = {}) {
   return p;
 }
 // A spoken bubble has room to say where the fix is.
-const aloud = (p) => (p.where === 'model' ? `${p.text} Open the Model page in ${PANEL}.` : p.text);
+const aloud = (p) => (p.where === 'model' ? $t`${p.text} Open the Model page in ${panelShown()}.` : p.text);
 const linked = (p) => ({ code: p.code, copy: p.copy });
 const OS_LINE = `${MAC ? `macOS ${macVersion}` : LINUX ? distro || 'Linux' : `${os.type()} ${os.release()}`} (${process.platform} ${os.arch()})`;
 // from: 'panel' or the setup guide, whichever asked; it hears how the copy went.
@@ -1371,13 +1380,13 @@ async function readyAgent() {
   await resumed;
   await voiceKeysLoaded;
   await refreshAuth({ cached: true });
-  if (!ensureModel()) { openPanel('model'); return 'Sign in to an AI provider first: I opened the Model page for you. Then ask me again!'; }
+  if (!ensureModel()) { openPanel('model'); return $t('Sign in to an AI provider first: I opened the Model page for you. Then ask me again!'); }
   if (config.provider === 'local') {
     if (!getModel(config.model)) await syncLocal();
     const s = serverFor(servers(), config.model), r = s && local.status.get(s.id);
     if (!getModel(config.model)) {
-      if (!s) return `That model's server isn't on the Model page in ${PANEL} anymore. Pick another model there.`;
-      return r?.ok ? `${s.label} doesn't have ${parseLocalModelId(config.model)?.rawId ?? 'that model'} anymore. Pick another model on the Model page in ${PANEL}.` : /rejected/.test(r?.reason ?? '') ? downNote(s, r.reason) : `${downNote(s, r?.reason)} ${s.custom ? 'Start it' : 'Open it'}, then ask me again!`;
+      if (!s) return $t`That model's server isn't on the Model page in ${panelShown()} anymore. Pick another model there.`;
+      return r?.ok ? $t`${s.label} doesn't have ${parseLocalModelId(config.model)?.rawId ?? $t('that model')} anymore. Pick another model on the Model page in ${panelShown()}.` : /rejected/.test(r?.reason ?? '') ? downNote(s, r.reason) : s.custom ? $t`${downNote(s, r?.reason)} Start it, then ask me again!` : $t`${downNote(s, r?.reason)} Open it, then ask me again!`;
     }
     await measureLocal(config.model);
   }
@@ -1444,7 +1453,7 @@ const liveCall = createLiveCall({
   },
   ui, send, ask, anim: (name) => anim(name),
   toClassic: () => switchVoiceMode('classic'),
-  hangUpHint: () => (HOTKEYS_OK ? `tap ${talkWords()} or Esc to hang up` : ''),
+  hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
   log: logLine,
   inkStarted: (id, seg) => ink.started(id, seg),
@@ -1652,7 +1661,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     if (retryNext) ui({ kind: 'agent', e: { type: 'done' } });
     else if (controller.signal.aborted && quiet) ui({ kind: 'agent', e: { type: 'done' } });
     else {
-      const msg = stalled ? stallMessage() : controller.signal.aborted ? 'Okay, stopping.' : aloud(problem('reply', err, { who: PROVIDER_LABELS[config.provider] }));
+      const msg = stalled ? stallMessage() : controller.signal.aborted ? $t('Okay, stopping.') : aloud(problem('reply', err, { who: PROVIDER_LABELS[config.provider] }));
       console.error('prompt failed', err);
       ui({ kind: 'agent', e: { type: 'error', message: msg, speech: voice?.id ?? null } });
     }
@@ -1677,7 +1686,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   }
 }
 const STALL_MS = 120_000;
-const stallMessage = () => `${PROVIDER_LABELS[config.provider] ?? 'The AI'} stopped answering for two minutes, so I gave up on that one. Ask me again?`;
+const stallMessage = () => $t`${PROVIDER_LABELS[config.provider] ?? $t('The AI')} stopped answering for two minutes, so I gave up on that one. Ask me again?`;
 
 // ---------- asking the user (input bubble in the overlay) ----------
 let askSeq = 0;
@@ -1691,7 +1700,7 @@ function showAsk(opts, signal) {
   const id = `a${++askSeq}`;
   const to = onboarding ? ob : ui;
   // The setup guide has no buttons: its answer box takes a typed y.
-  if (onboarding && opts.choices) opts = { ...opts, placeholder: `${opts.placeholder} Type y to allow.` };
+  if (onboarding && opts.choices) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
   to({ kind: 'ask', id, ...opts });
   return new Promise((resolve) => {
     pending.set(id, resolve);
@@ -1704,6 +1713,14 @@ function showAsk(opts, signal) {
 // One sign-in at a time; starting another (or cancelling from the guide) supersedes the current one and stops it
 // for real (its signal: ChatGPT's frees the callback port at once). The guide names each attempt.
 let loggingIn = null, loginStatus = '', loginSeq = 0, loginRun = null;
+// Claude's sign-in progress as shown (the status itself stays as it came: onboarding reads it too).
+const loginShown = () => {
+  const s = loginStatus, pct = /(\d+)%/.exec(s)?.[1], mb = /(\d+) MB/.exec(s)?.[1];
+  if (/^Downloading/.test(s)) return pct ? $t`Downloading ${pct}%` : mb ? $t`Downloading ${mb} MB` : $t('Downloading…');
+  if (/^Checking/.test(s)) return $t('Checking download…');
+  if (/^Unpacking/.test(s)) return $t('Unpacking…');
+  return /^Opening/.test(s) ? $t('Opening the sign-in…') : s;
+};
 function cancelLogin(id) {
   if (!loginRun || (id != null && loginRun.id !== id)) return;
   loginRun.controller.abort();
@@ -1721,13 +1738,13 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
         if (!live()) return;
         openUrl(url);
         if (onboarding) tell({ phase: 'browser' });
-        else say(`Opening ${PROVIDER_LABELS[provider]} in your browser. Sign in there!`, 'happy');
+        else say($t`Opening ${PROVIDER_LABELS[provider]} in your browser. Sign in there!`, 'happy');
       },
       onPromptCode: async (message, signal) => {
         // ChatGPT's browser comes back to this computer by itself; pasting is only for a browser on another machine.
         // Refusing here leaves gg-core waiting on the browser alone, and this error is what shows if that fails.
         if (provider === 'openai') throw new Error("ChatGPT sign-in didn't come back from the browser. Try again.");
-        const text = await ask({ prompt: 'Paste the code from the browser here.', placeholder: 'code#state' }, signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal);
+        const text = await ask({ prompt: $t('Paste the code from the browser here.'), placeholder: 'code#state' }, signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal);
         if (signal?.aborted) return '';
         if (text == null) throw new Error('Sign-in cancelled.');
         return text;
@@ -1747,7 +1764,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     agent = null;
     if (onboarding) { tell({ phase: 'done' }); obState(); }
     else {
-      say(`Signed in to ${PROVIDER_LABELS[provider]}. Let's go!`, 'happy');
+      say($t`Signed in to ${PROVIDER_LABELS[provider]}. Let's go!`, 'happy');
       ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } });
     }
   } catch (err) {
@@ -1770,7 +1787,7 @@ async function apiKeyLogin(id, given) {
   if (!meta?.methods?.includes('apikey')) return;
   const variant = meta.apiKeyVariants?.find((v) => v.key === id) ?? (id === provider ? meta.apiKeyVariants?.[0] : null);
   if (variant === null) return;
-  const key = given ?? (await ask({ prompt: `Paste your ${PROVIDER_LABELS[provider] ?? provider} API key`, placeholder: 'API key', mask: true }));
+  const key = given ?? (await ask({ prompt: $t`Paste your ${PROVIDER_LABELS[provider] ?? provider} API key`, placeholder: $t('API key'), mask: true }));
   if (!key?.trim()) return;
   const baseUrl = variant?.baseUrl ?? meta.apiKeyBaseUrl;
   await auth.setCredentials(variant?.key ?? provider, { accessToken: key.trim(), refreshToken: '', expiresAt: Date.now() + 100 * 365 * 864e5, ...(baseUrl ? { baseUrl } : {}) });
@@ -1780,7 +1797,7 @@ async function apiKeyLogin(id, given) {
   if (provider === 'gemini') await syncGeminiVoiceKey();
   menu();
   if (onboarding) { ob({ kind: 'login', provider: id, phase: 'done' }); obState(); }
-  else say(`Got it. ${PROVIDER_LABELS[provider]} is connected.`, 'happy');
+  else say($t`Got it. ${PROVIDER_LABELS[provider]} is connected.`, 'happy');
 }
 
 // Removes a provider from Jarvis: its sign-in and every kind of key it has saved (or Ollama's connection).
@@ -1799,14 +1816,14 @@ async function signOut(provider) {
     }
   } catch (e) {
     console.error('sign out', e);
-    const text = `I couldn't remove ${label}. Try again in a moment.`;
+    const text = $t`I couldn't remove ${label}. Try again in a moment.`;
     say(text, 'concerned'); return panelNote(text, true);
   }
   await refreshAuth();
   if (provider === 'gemini') await syncGeminiVoiceKey();
   if (config.provider === provider || !signedIn.get(config.provider)) { config.provider = null; config.model = null; ensureModel(); saveConfig(); }
   agent = null; menu();
-  say(`${label} is removed.`, 'happy'); panelNote(`${label} is removed.`);
+  say($t`${label} is removed.`, 'happy'); panelNote($t`${label} is removed.`);
 }
 
 function openUrl(url) {
@@ -1832,7 +1849,7 @@ function setLook(l) {
     speech.stop();
     const v = speech.start();
     if (onboarding) guideVoices.add(v.id);
-    v.say(LOOK_GREETINGS[l]); v.end();
+    v.say($t(LOOK_GREETINGS[l])); v.end();
   }
 }
 
@@ -1845,8 +1862,8 @@ async function setReplies(mode) {
   agentStale = true; // the spoken and written styles are different prompts
   if (mode === 'text') { speech.stop(); speech.stopWarm?.(); } // no spoken replies: VoiceStudio isn't kept warm either
   menu(); if (onboarding) obState();
-  if (mode === 'voice') speakLine('Voice is on. This is how I sound.');
-  else say('Text only from now on.', 'happy');
+  if (mode === 'voice') speakLine($t('Voice is on. This is how I sound.'));
+  else say($t('Text only from now on.'), 'happy');
 }
 
 // A line from the app itself (not the model), shown and spoken.
@@ -1867,9 +1884,9 @@ async function setTts(id) {
   menu(); if (onboarding) obState();
   if (TTS[id].local) {
     if (!(await studioReady())) return;
-    if (!VOICE_ON()) return say('VoiceStudio is ready. Turn on Voice and text to hear it.', 'happy');
+    if (!VOICE_ON()) return say($t('VoiceStudio is ready. Turn on Voice and text to hear it.'), 'happy');
   }
-  if (VOICE_ON()) speakLine('This is how I sound.');
+  if (VOICE_ON()) speakLine($t('This is how I sound.'));
 }
 
 // VoiceStudio checked now; when it isn't ready, the reason is said (and shown where it was asked from).
@@ -1889,7 +1906,7 @@ function setStudioVoice(id) {
   config.studioVoices = { ...config.studioVoices, [config.look]: id }; saveConfig(); // this look's
   speech.setLocalVoice(id);
   menu(); if (onboarding) obState();
-  if (tts().local && VOICE_ON()) speakLine('This is my new voice.');
+  if (tts().local && VOICE_ON()) speakLine($t('This is my new voice.'));
 }
 // VoiceStudio for the Voice page and the guide: checked yet, ready or why not, its engine, and the voices saved there.
 const studioState = () => {
@@ -1903,13 +1920,13 @@ function setGeminiVoice(v) {
   config.geminiVoices = { ...config.geminiVoices, [config.look]: v }; saveConfig(); // this look's
   if (tts().id === 'gemini') speech.setVoice(v);
   menu(); if (onboarding) obState();
-  if (tts().id === 'gemini' && VOICE_ON()) speakLine('This is how I sound.');
+  if (tts().id === 'gemini' && VOICE_ON()) speakLine($t('This is how I sound.'));
 }
 
 async function removeVoiceKey(id = tts().id) {
   const t = TTS[id];
   if (!t) return;
-  try { await secrets.delete(t.secret); } catch { return say(`I couldn't remove the key${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, 'concerned'); }
+  try { await secrets.delete(t.secret); } catch { return say(MAC ? $t("I couldn't remove the key from your Keychain. Try again in a moment.") : LINUX ? $t("I couldn't remove the key from your keyring. Try again in a moment.") : $t("I couldn't remove the key. Try again in a moment."), 'concerned'); }
   if (config[`${id}KeySaved`]) { config[`${id}KeySaved`] = false; saveConfig(); }
   ttsKeys[id] = false;
   const used = t === tts();
@@ -1917,7 +1934,7 @@ async function removeVoiceKey(id = tts().id) {
   else ttsKeys[id] = (await voiceKey(id).catch(() => [null, false]))[1];
   if (used && !speech.on && config.replies === 'voice') { config.replies = 'text'; saveConfig(); agentStale = true; }
   menu();
-  say(`${t.name} key removed.${ttsKeys[id] === 'shared' ? " I'll use the Gemini key from the Model page." : used ? ' Replies are text only.' : ''}`, 'happy');
+  say(ttsKeys[id] === 'shared' ? $t`${t.name} key removed. I'll use the Gemini key from the Model page.` : used ? $t`${t.name} key removed. Replies are text only.` : $t`${t.name} key removed.`, 'happy');
 }
 
 // A key for Fish Audio or Gemini: checked, saved, and that service is then the one that speaks.
@@ -1927,21 +1944,21 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const t = TTS[provider];
   if (!t) return;
   const say = note ? (text, mood, p) => { sayOut(text, mood); note(text, mood === 'concerned', p); } : sayOut;
-  const key = (given ?? (await ask({ prompt: `Paste your ${t.name} API key`, placeholder: `${t.name} API key`, mask: true })))?.trim();
-  if (!key) return note?.(`Paste your ${t.name} key first.`, true);
-  if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say(`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
+  const key = (given ?? (await ask({ prompt: $t`Paste your ${t.name} API key`, placeholder: $t`${t.name} API key`, mask: true })))?.trim();
+  if (!key) return note?.($t`Paste your ${t.name} key first.`, true);
+  if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say($t`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
   const was = tts().id;
   await useTts(t.id, key);
   const a = await speech.check();
   if (!a.ok) {
     await useTts(was);
-    return say(a.reason === 'key' ? `That key didn't work. Copy it again from ${t.site} and retry.` : `I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
+    return say(a.reason === 'key' ? $t`That key didn't work. Copy it again from ${t.site} and retry.` : $t`I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
   const tried = t.id === 'gemini' ? await speech.probe() : { ok: true };
   if (!tried.ok && tried.status >= 400 && tried.status < 500 && tried.status !== 429) {
     await useTts(was);
-    return say(`${t.name} took that key but won't speak with it: ${voiceWhy(tried.message)}.`, 'concerned');
+    return say($t`${t.name} took that key but won't speak with it: ${voiceWhy(tried.message)}.`, 'concerned');
   }
   try { await secrets.set(t.secret, key); config[`${t.id}KeySaved`] = true; } catch (e) {
     console.error('voice key save', e.message);
@@ -1955,9 +1972,9 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   saveConfig(); agentStale = true;
   menu(); if (onboarding) obState();
   voiceProblemAt = 0; // a new key's first failure is said straight away
-  if (!tried.ok) return say(`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
-  note?.(`${t.name} key saved. Voice is on.`);
-  speakLine(speech.model.endsWith('-free') ? "Voice is on, on Fish Audio's free model since the account has no credit." : 'Voice is on. This is how I sound.');
+  if (!tried.ok) return say($t`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
+  note?.($t`${t.name} key saved. Voice is on.`);
+  speakLine(speech.model.endsWith('-free') ? $t("Voice is on, on Fish Audio's free model since the account has no credit.") : $t('Voice is on. This is how I sound.'));
 }
 
 // ---------- updates ----------
@@ -1970,7 +1987,7 @@ function onLoginStatus(m) {
     config.openAtLogin = true; saveConfig();
     if (!m.on) return send({ type: 'login_item', on: true });
   } else if (login.supported) { config.openAtLogin = login.on; saveConfig(); }
-  if (login.asked && m.approval) say(`macOS wants your OK first: System Settings → General → Login Items, then switch ${APP_NAME} on.`, 'concerned');
+  if (login.asked && m.approval) say($t`macOS wants your OK first: System Settings → General → Login Items, then switch ${APP_NAME} on.`, 'concerned');
   login.asked = false;
   menu(); if (onboarding) obState();
 }
@@ -2000,29 +2017,29 @@ function onUpdateStatus(m) {
   panel();
   if (m.state === 'off') {
     update.available = null; update.manual = false; update.installing = false; menu();
-    if (manual) say('Updates are off in this build.', 'happy');
+    if (manual) say($t('Updates are off in this build.'), 'happy');
   } else if (m.state === 'none') {
     update.available = null; update.manual = false;
-    if (manual) say(`You're up to date (${VERSION}).`, 'happy');
+    if (manual) say($t`You're up to date (${VERSION}).`, 'happy');
   } else if (m.state === 'available') {
     update.available = m.version; update.page = !!m.page; update.manual = false; menu();
     // Say it once per version; the menu item stays until it's installed.
     if (manual || update.told !== m.version) {
       update.told = m.version;
-      if (update.page) say(`Jarvis ${m.version} is out. Pick Get Jarvis ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
-      else say(`Jarvis ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
+      if (update.page) say($t`Jarvis ${m.version} is out. Pick Get Jarvis ${m.version} in my ${trayShown()} icon's menu for the download page.`, 'happy');
+      else say(LINUX ? $t`Jarvis ${m.version} is ready. Open my ${trayShown()} icon's menu and pick Install and Restart. I'll be right back.` : $t`Jarvis ${m.version} is ready. Click my ${trayShown()} icon and pick Install and Restart. I'll be right back.`, 'happy');
     }
   } else if (m.state === 'page') {
     update.installing = false; menu();
-    say(`I opened the download page for Jarvis ${m.version}. Install it the way you installed me.`, 'happy');
+    say($t`I opened the download page for Jarvis ${m.version}. Install it the way you installed me.`, 'happy');
   } else if (m.state === 'downloading') {
-    say(`Downloading Jarvis ${m.version}…`, 'determined');
+    say($t`Downloading Jarvis ${m.version}…`, 'determined');
   } else if (m.state === 'installed') {
     update.done = m.version; update.installing = false; panel();
-    say(`Installed ${m.version}. Restarting!`, 'happy');
+    say($t`Installed ${m.version}. Restarting!`, 'happy');
   } else if (m.state === 'error') {
     update.installing = false; update.manual = false; menu();
-    if (shown) say(`${p.text} You can always grab it from github.com/${UPDATE_REPO}/releases.`, 'concerned');
+    if (shown) say($t`${p.text} You can always grab it from github.com/${UPDATE_REPO}/releases.`, 'concerned');
     else console.error('update check', String(m.error ?? 'unknown error').slice(0, 300));
   }
 }
@@ -2050,7 +2067,7 @@ function stopFocus(byPanel = false) {
   focusBlock = null; clearInterval(focusTimer); focusTimer = null;
   logLine('focus', { stop: Math.round((Date.now() - b.startedAt) / 60_000), drifts: b.drifts });
   agentStale = true; menu();
-  if (byPanel) say('Focus block ended. Nice work.', 'happy');
+  if (byPanel) say($t('Focus block ended. Nice work.'), 'happy');
   return `Focus block ended after ${Math.round((Date.now() - b.startedAt) / 60_000)} minutes, with ${b.drifts} drift${b.drifts === 1 ? '' : 's'}.`;
 }
 async function focusTick() {
@@ -2081,22 +2098,22 @@ async function syncPass() {
   if (!config.syncDir || syncing) return syncing;
   syncing = (async () => {
     const dir = config.syncDir;
-    if (!folderReady(dir)) { syncInfo = { at: syncInfo.at, error: 'the sync folder isn\'t there right now' }; return; }
+    if (!folderReady(dir)) { syncInfo = { at: syncInfo.at, error: $t('the sync folder isn\'t there right now') }; return; }
     if (!config.syncDevice) { config.syncDevice = newDevice(); saveConfig(); }
     const snap = syncSnapshot();
     // Memory written by a newer Jarvis isn't loaded here, so it would read as everything deleted.
-    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: 'memory here is from a newer Jarvis: update Jarvis on this computer' }; return; }
+    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: $t('memory here is from a newer Jarvis: update Jarvis on this computer') }; return; }
     // Memory here couldn't be read: forget what the last pass saw, so nothing counts as deleted here and the other
     // computers' copy comes back.
     if (!snap.trusted) logLine('sync', { recovering: true });
     const state = snap.trusted ? readJson(SYNC_STATE) ?? undefined : undefined;
     // The folder key, from this computer's secret store (put there at setup; never the passphrase itself).
     if (!syncKey) { const k = config.syncKeySaved ? await secrets.get(SYNC_KEY).catch(() => null) : null; syncKey = k ? Buffer.from(k, 'base64') : null; }
-    if (!syncKey) { syncInfo = { at: syncInfo.at, error: 'no passphrase on this computer: set up sync again' }; return; }
+    if (!syncKey) { syncInfo = { at: syncInfo.at, error: $t('no passphrase on this computer: set up sync again') }; return; }
     const remotes = await readRemotes(dir, config.syncDevice, syncKey);
     const r = syncMerge({ local: snap, state, remotes, device: config.syncDevice, name: os.hostname() });
     if (tooMuchGone(r) && !syncAllowOnce) {
-      syncInfo = { at: syncInfo.at, paused: true, error: `paused, as it would remove ${r.removed} of ${r.known} reminders and memories on every computer` };
+      syncInfo = { at: syncInfo.at, paused: true, error: $t`paused, as it would remove ${r.removed} of ${r.known} reminders and memories on every computer` };
       logLine('sync', { paused: r.removed, of: r.known });
       return;
     }
@@ -2111,7 +2128,7 @@ async function syncPass() {
     await writeOwn(dir, config.syncDevice, r.out, syncKey);
     syncAllowOnce = false;
     // Another computer's file that this key can't open: set up there with a different passphrase.
-    syncInfo = { at: Date.now(), error: remotes.unreadable ? `${remotes.unreadable} other computer${remotes.unreadable === 1 ? ' uses' : 's use'} a different passphrase` : null };
+    syncInfo = { at: Date.now(), error: remotes.unreadable ? $n(remotes.unreadable, '{0} other computer uses a different passphrase', '{0} other computers use a different passphrase') : null };
   })().catch((e) => { syncInfo = { at: syncInfo.at, error: String(e?.code ?? e?.message ?? e).slice(0, 80) }; logLine('sync', { error: syncInfo.error }); })
     .finally(() => { syncing = null; panel(); });
   return syncing;
@@ -2138,11 +2155,11 @@ if (HANDS_OK) setInterval(() => gameModeTick().catch(() => {}), WIN ? 3000 : 30_
 // Today / Later, drawn by the overlay next to Sidekick. seconds: how long it stays up (0 = just update it if it's open).
 // flash: the item that just changed, so the overlay can animate it.
 const shortWhen = (ms, now = Date.now()) => {
-  const d = new Date(ms), t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (ms < now && now - ms < 864e5 && new Date(now).toDateString() !== d.toDateString()) return `yday ${t}`;
+  const d = new Date(ms), t = d.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' });
+  if (ms < now && now - ms < 864e5 && new Date(now).toDateString() !== d.toDateString()) return $t`yday ${t}`;
   if (d.toDateString() === new Date(now).toDateString()) return t;
-  if (ms - now < 6 * 864e5 && ms > now) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${t}`;
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  if (ms - now < 6 * 864e5 && ms > now) return `${d.toLocaleDateString(dateLocale(), { weekday: 'short' })} ${t}`;
+  return d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' });
 };
 function showList({ seconds = 0, flash = null, toggle = false } = {}) {
   const now = Date.now(), L = listItems(now);
@@ -2175,7 +2192,7 @@ const askShell = () => new Promise((resolve) => {
 async function saveDiagnostics() {
   if (diagnosing) return;
   diagnosing = true; menu();
-  say('Putting together a diagnostics file…', 'determined');
+  say($t('Putting together a diagnostics file…'), 'determined');
   try {
     // The app's own logs (log_stdio in main.rs) are beside the activity logs.
     // Microphones as the system lists them (Windows' come from the voice helper, in the shell's section).
@@ -2211,9 +2228,9 @@ async function saveDiagnostics() {
     await fs.writeFile(file, buildReport({ version: VERSION, sections }), { mode: 0o600 });
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
-    const where = path.basename(path.dirname(file)) || 'your home folder';
-    say(`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/EricTechPro/jarvis/issues, or send it to whoever is helping you.`, 'happy');
-    panelNote(`Saved ${path.basename(file)} in ${where}.`);
+    const where = path.basename(path.dirname(file)) || $t('your home folder');
+    say($t`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/EricTechPro/jarvis/issues, or send it to whoever is helping you.`, 'happy');
+    panelNote($t`Saved ${path.basename(file)} in ${where}.`);
   } catch (e) {
     console.error('diagnostics', e);
     const p = problem('diagnostics', e);
@@ -2227,19 +2244,19 @@ async function saveDiagnostics() {
 // The right-click menu: the basics. Everything else (memory, model, settings, updates) is in the panel.
 function menu() {
   const current = getModel(config.model);
-  const status = busy ? `${lookName()} is working…` : loggingIn ? `Signing in to ${PROVIDER_LABELS[loggingIn]}…` : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : 'Not signed in';
+  const status = busy ? $t`${lookName()} is working…` : loggingIn ? $t`Signing in to ${PROVIDER_LABELS[loggingIn]}…` : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : $t('Not signed in');
   const items = [
     { id: 'status', label: status, enabled: false },
     { sep: true },
-    { id: 'panel', label: 'Open Panel…' },
-    { id: 'show', label: `Show ${lookName()}`, ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
-    { id: 'ask', label: `Ask ${lookName()}…`, enabled: !busy },
-    ...(SNAP_OK ? [{ id: 'snap', label: 'Ask About an Area…', accel: keys().snap }] : []),
-    { id: 'stop', label: 'Stop', enabled: busy },
-    { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
-    ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Jarvis ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
+    { id: 'panel', label: $t('Open Panel…') },
+    { id: 'show', label: $t`Show ${lookName()}`, ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
+    { id: 'ask', label: $t`Ask ${lookName()}…`, enabled: !busy },
+    ...(SNAP_OK ? [{ id: 'snap', label: $t('Ask About an Area…'), accel: keys().snap }] : []),
+    { id: 'stop', label: $t('Stop'), enabled: busy },
+    { id: 'diagnostics', label: $t('Save Diagnostics…'), enabled: !diagnosing },
+    ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? $t`Get Jarvis ${update.available}…` : update.installing ? $t`Installing ${update.available}…` : $t`Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
     { sep: true },
-    { id: 'quit', label: `Quit ${APP_NAME}` },
+    { id: 'quit', label: $t`Quit ${APP_NAME}` },
   ];
   send({ type: 'menu', items });
   panel();
@@ -2271,14 +2288,14 @@ function onSecondBrain(m) {
   if (m.op === 'check') return reply({ op: 'check', ...checkForm(form, HOME, { create: m.mode === 'create' }) });
   if (m.op === 'save') {
     const r = checkSecondBrain(form.root, HOME);
-    if (!r.ok) return panelNote(r.why === 'empty' ? 'Choose the root folder first.' : `Root: ${r.why}`, true);
+    if (!r.ok) return panelNote(r.why === 'empty' ? $t('Choose the root folder first.') : $t`Root: ${r.why}`, true);
     const { status } = checkForm(form, HOME);
     const bad = BRAIN_KEYS.find((k) => status[k].status === 'bad');
-    if (bad) return panelNote(`${bad[0].toUpperCase()}${bad.slice(1)}: ${status[bad].why}`, true);
+    if (bad) return panelNote(`${$t(`${bad[0].toUpperCase()}${bad.slice(1)}`)}: ${status[bad].why}`, true);
     config.secondBrain = Object.fromEntries(BRAIN_KEYS.map((k) => [k, k === 'root' ? r.dir : status[k].path]));
     saveConfig(); agentStale = true; menu();
     const found = layoutFound(brainLayout(brain()));
-    return panelNote(`Saved. I work from ${path.basename(r.dir)} from the next message on.${found.length ? ` Found: ${found.join(', ')}.` : ''}`);
+    return panelNote(found.length ? $t`Saved. I work from ${path.basename(r.dir)} from the next message on. Found: ${found.map((k) => $t(k)).join(', ')}.` : $t`Saved. I work from ${path.basename(r.dir)} from the next message on.`);
   }
   if (m.op === 'create') {
     const r = createBrain(form, HOME);
@@ -2286,17 +2303,17 @@ function onSecondBrain(m) {
     config.secondBrain = r.locations;
     saveConfig(); agentStale = true; menu();
     reply({ op: 'created' });
-    return panelNote(`Made ${path.basename(r.locations.root)}: ${r.made.length} new${r.kept.length ? `, ${r.kept.length} kept as they were` : ''}. I work from it from now on.`);
+    return panelNote(r.kept.length ? $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new, ${r.kept.length} kept as they were. I work from it from now on.` : $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new. I work from it from now on.`);
   }
 }
 function panelState() {
   const current = getModel(config.model);
   const doing = activity.doing();
   return {
-    version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
+    appLang: I18N.lang, version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
-    status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
+    status: busy ? { state: 'busy', text: doing ?? $t('Thinking') } : loggingIn ? { state: 'busy', text: loginShown() || $t`Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: $t('Ready') } : { state: 'off', text: $t('Not signed in') },
     busy, canNew: !busy && !!session?.messages.length,
     // The type-to-ask shortcut, for the Ask button's tooltip (none on Wayland).
     askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
@@ -2337,16 +2354,16 @@ function panelState() {
     jobs: listJobs().map(jobRow),
     connections: mcp.status(),
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
-    commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
+    commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${whenShown(c.due)}${c.repeat ? $t` · repeats ${repeatShown(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
-    size: sizeNow(), sizes: SIZES,
+    size: sizeNow(), sizes: sizesShown(),
     voiceMode: voiceModeOf(config), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2363,7 +2380,29 @@ function panelState() {
 
 // The languages talking can be recognised in (macOS). 'auto' follows the Mac's own language list.
 const SPEECH_LANGS = ['auto', 'en-US', 'ar-SA', 'he-IL', 'es-ES', 'fr-FR', 'de-DE', 'it-IT', 'pt-BR', 'ja-JP', 'ko-KR', 'zh-CN', 'hi-IN'];
-const speechLangId = () => (SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : DEFAULT_SPEECH_LANG);
+const appSpeech = () => (appLangOf(config) === 'en' ? 'en-US' : DEFAULT_SPEECH_LANG);
+const speechLangId = () => (SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : appSpeech());
+// Replies follow the same choice; with 'auto' the Mac's list says nothing to the model, so the app's language does.
+const replyLine = () => {
+  const code = speechLangId() === 'auto' ? appSpeech() : speechLangId();
+  return `${langLine(code)}${appLangOf(config) === 'pt-BR' ? uiNames() : ''}`;
+};
+// How the app's pages and buttons are called on screen, for a model that knows them in English.
+const uiNames = () => `\nThe app's screens are in Brazilian Portuguese. Name them as shown: ${[
+  $k('Home'), $k('Memory'), $k('Abilities'), $k('Skills'), $k('Connections'), $k('Routines'), $k('Subagents'), $k('Model'), $k('Appearance'), $k('Speaking'), $k('Listening'), $k('Shortcuts'), $k('General'), $k('Second brain'), $k("What's new"),
+].map((w) => `${w} = ${$t(w)}`).join(', ')}; menu bar = barra de menus; System Settings = Ajustes do Sistema.`;
+/** The app's language, picked in the panel or the guide: open windows, the menu and replies change at once. */
+function setAppLang(lang) {
+  if (!(lang in I18N.LANGS)) return;
+  // Talking that was in the old language follows along; a different one picked by hand stays.
+  if (config.speechLang === appSpeech()) config.speechLang = 'app';
+  config.appLang = lang; I18N.set(lang);
+  langInfo = null; agentStale = true; saveConfig();
+  send({ type: 'lang', lang });
+  ui({ kind: 'lang', lang });
+  voiceConfig(); menu(); panel();
+  if (onboarding) obState();
+}
 let langInfo = null; // what the voice helper settled on for it: { id, engine, online }
 // Live mode on the Mac runs the helper even with Classic talking off: a call needs its chord and its mic, not the
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
@@ -2394,19 +2433,19 @@ async function getVoiceModel() {
     voiceModel.status = 'ready';
     logLine('voice_model', { phase: 'ready' });
     voiceConfig();
-    if (!onboarding && config.voice) say(`My voice is ready. ${talkHow()} to talk to me.`, 'happy');
+    if (!onboarding && config.voice) say($t`My voice is ready. ${talkHow()} to talk to me.`, 'happy');
   } catch (e) {
     voiceModel.status = 'error';
     // Short: it's one line in the setup guide's row.
-    voiceModel.error = e.code === 'disk' ? `Not enough disk space (needs ${sizeLabel()}).` : e.code === 'checksum' ? 'Download was damaged. Try again.' : 'Download failed. Check your internet.';
+    voiceModel.error = e.code === 'disk' ? $t`Not enough disk space (needs ${sizeLabel()}).` : e.code === 'checksum' ? $t('Download was damaged. Try again.') : $t('Download failed. Check your internet.');
     logLine('voice_model', { phase: 'error', code: e.code, message: String(e.message ?? e).slice(0, 200) });
-    if (!onboarding) say(`I couldn't download my voice. ${voiceModel.error}`, 'concerned');
+    if (!onboarding) say($t`I couldn't download my voice. ${voiceModel.error}`, 'concerned');
   }
   modelUpdate(true);
 }
 const startVoiceDownload = () => {
-  if (voiceModel.status === 'downloading') return say(`Still downloading my voice: ${Math.floor((voiceModel.done / voiceModel.total) * 100)}% done.`, 'happy');
-  say(`Downloading my voice (${sizeLabel()}, just this once). I'll tell you when it's ready.`, 'happy');
+  if (voiceModel.status === 'downloading') return say($t`Still downloading my voice: ${Math.floor((voiceModel.done / voiceModel.total) * 100)}% done.`, 'happy');
+  say($t`Downloading my voice (${sizeLabel()}, just this once). I'll tell you when it's ready.`, 'happy');
   getVoiceModel();
 };
 const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecognition' };
@@ -2435,11 +2474,11 @@ function onVoice(m) {
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
     if (m.code === 'model_missing') startVoiceDownload();
     else if (m.code === 'permission' && !MAC) {
-      say('Windows is blocking the microphone. In the Privacy settings I just opened, turn on microphone access and "Let desktop apps access your microphone".', 'concerned');
+      say($t('Windows is blocking the microphone. In the Privacy settings I just opened, turn on microphone access and "Let desktop apps access your microphone".'), 'concerned');
       openUrl('ms-settings:privacy-microphone');
     } else if (m.code === 'permission') {
-      const what = m.what === 'speech' ? 'speech recognition' : 'the microphone';
-      say(`I need access to ${what} to hear you. Turn on ${APP_NAME} in the Privacy settings I just opened.`, 'concerned');
+      const speechToo = m.what === 'speech';
+      say(speechToo ? $t`I need access to speech recognition to hear you. Turn on ${APP_NAME} in the Privacy settings I just opened.` : $t`I need access to the microphone to hear you. Turn on ${APP_NAME} in the Privacy settings I just opened.`, 'concerned');
       openUrl(`x-apple.systempreferences:com.apple.preference.security?${PRIVACY[m.what] ?? 'Privacy'}`);
     } else if (m.code === 'no_input') {
       if (m.reason === 'blocked' && process.platform === 'win32') openUrl('ms-settings:privacy-microphone');
@@ -2447,9 +2486,9 @@ function onVoice(m) {
       if (m.reason === 'failed' && m.message) problem('hearing', `no_input failed: ${m.message}`);
       say(micTrouble(process.platform, m.reason), 'concerned');
     }
-    else if (m.code === 'nothing_heard') say(m.spoke ? "I heard you but couldn't make out the words. Try again a little closer to the mic?" : `I didn't hear anything. ${talkHowLong()}.`, 'concerned');
+    else if (m.code === 'nothing_heard') say(m.spoke ? $t("I heard you but couldn't make out the words. Try again a little closer to the mic?") : $t`I didn't hear anything. ${talkHowLong()}.`, 'concerned');
     else if (m.code === 'dictation_off') {
-      say('This version of macOS needs Dictation on for me to hear you. Turn it on in the Keyboard settings I just opened.', 'concerned');
+      say($t('This version of macOS needs Dictation on for me to hear you. Turn it on in the Keyboard settings I just opened.'), 'concerned');
       openUrl('x-apple.systempreferences:com.apple.Keyboard-Settings.extension');
     } else say(problem('hearing', `${String(m.code ?? 'error')}: ${String(m.message ?? '')}`).text, 'concerned');
   }
@@ -2463,7 +2502,7 @@ async function onCli(action) {
   if (action === 'list') return showList({ seconds: 20, toggle: true });
   if (action === 'ask') return onMenu('ask');
   if (action !== 'talk' || !VOICE_OK) return;
-  if (!config.voice) return say(`Voice is off. Switch it on on the Listening page in ${PANEL}.`, 'happy');
+  if (!config.voice) return say($t`Voice is off. Switch it on on the Listening page in ${panelShown()}.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
   send({ type: 'talk_toggle' });
 }
@@ -2493,7 +2532,7 @@ async function typeToAsk({ interrupt = false, value = '' } = {}) {
   if (VOICE_ON()) speech.prewarm(); // the reply may be spoken: its socket opens while they type
   frontSoon = { at: Date.now(), p: whereNow() }; // and the front window, as for talking
   const ctl = barAsk = new AbortController();
-  const text = await ask({ placeholder: 'Ask me anything…', bar: true, ...(value ? { value } : {}) }, ctl.signal);
+  const text = await ask({ placeholder: $t('Ask me anything…'), bar: true, ...(value ? { value } : {}) }, ctl.signal);
   if (barAsk === ctl) barAsk = null;
   if (text?.trim()) enqueue(text.trim(), { interrupt });
 }
@@ -2519,30 +2558,31 @@ async function onMenu(id, via) {
   else if (id === 'new') {
     endIntro();
     freshSession('new'); menu();
-    say('Fresh start. What are we doing?', 'happy');
+    say($t('Fresh start. What are we doing?'), 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
-  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
+  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }
   else if (id === 'forgetall') {
-    const ok = await ask({ placeholder: 'Type FORGET to erase everything I remember' });
-    if (ok?.trim().toUpperCase() === 'FORGET') { const n = await clearFacts(); menu(); say(`Done. I forgot ${n} thing${n === 1 ? '' : 's'} about you.`, 'concerned'); }
+    const ok = await ask({ placeholder: $t('Type FORGET to erase everything I remember') });
+    if (['FORGET', 'ESQUECER'].includes(ok?.trim().toUpperCase())) { const n = await clearFacts(); menu(); say($n(n, 'Done. I forgot {0} thing about you.', 'Done. I forgot {0} things about you.'), 'concerned'); }
   } else if (id.startsWith('done:') || id.startsWith('drop:')) {
     const done = id.startsWith('done:');
     updateCommitment(id.slice(5), { status: done ? 'done' : 'dropped' }).then((c) => {
       menu(); showList({ flash: c?.id, seconds: 4 });
-      if (c && done) ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } }), say(c.advanced ? `Done: ${c.text}. See you again ${shortWhen(c.due)}!` : `Done: ${c.text}. That's what I'm talking about!`, 'happy');
+      if (c && done) ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } }), say(c.advanced ? $t`Done: ${c.text}. See you again ${shortWhen(c.due)}!` : $t`Done: ${c.text}. That's what I'm talking about!`, 'happy');
       scheduleReminders();
     });
   }
   // The language talking is recognised in (macOS): the helper switches engine when Apple's newer one lacks the language.
   else if (id.startsWith('speechlang:') && MAC) {
     const lang = id.slice(11);
-    if (!SPEECH_LANGS.includes(lang)) return;
+    if (lang !== 'app' && !SPEECH_LANGS.includes(lang)) return;
     config.speechLang = lang; langInfo = null; saveConfig(); voiceConfig(); menu();
   }
   else if (/^studiospeak_(short|medium|full)$/.test(id)) { config.studioSpeak = id.slice(12); speech.setStudioSpeak?.(config.studioSpeak); saveConfig(); menu(); }
+  else if (id.startsWith('applang:')) setAppLang(id.slice(8));
   // The two master switches.
   else if (id === 'hybrid') { config.hybrid = !config.hybrid; routeBack(); saveConfig(); menu(); }
   else if (/^delegate_(ask|auto)$/.test(id)) { config.delegate = id.slice(9); saveConfig(); menu(); }
@@ -2576,7 +2616,7 @@ async function onMenu(id, via) {
     const spec = id.slice(9), h = parseSpec(spec);
     if (!h || !runnableSpec(h.provider, h.model)) return;
     config.heavy = Object.fromEntries(JOB_KINDS.map((j) => [j.kind, spec])); routeBack(); saveConfig(); menu();
-    say(`Heavy jobs will use ${getModel(h.model)?.name ?? h.model}.`, 'happy');
+    say($t`Heavy jobs will use ${getModel(h.model)?.name ?? h.model}.`, 'happy');
   }
   else if (id.startsWith('model:')) {
     routeBack(); // the default is being changed: any heavy job's model steps aside
@@ -2585,8 +2625,8 @@ async function onMenu(id, via) {
     config.provider = p; config.model = rest.join(':'); config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
     // A small local model can't do most of what the full Jarvis asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
-    say(`Switched to ${getModel(config.model)?.name ?? config.model}.${small ? ' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.' : ''}`, small ? 'concerned' : 'happy');
-    if (small) panelNote('A small model like this works best with Lite mode on (just below).');
+    say($t`Switched to ${getModel(config.model)?.name ?? config.model}.` + (small ? $t(' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.') : ''), small ? 'concerned' : 'happy');
+    if (small) panelNote($t('A small model like this works best with Lite mode on (just below).'));
     if (p === 'local') measureLocal(config.model).catch(() => {});
   } else if (id.startsWith('write:') && HOTKEYS_OK) keysFromPanel({ write: id === 'write:off' ? 'off' : id.slice(6).split('+') }); // #65
   else if (id.startsWith('talk:') && HOTKEYS_OK) keysFromPanel({ talk: id.slice(5).split('+') });
@@ -2622,8 +2662,8 @@ async function onMenu(id, via) {
     const [, what, jid] = id.split(':');
     const j = getJob(jid);
     if (!j) return;
-    if (what === 'run') await runJob(j, { now: true }).then(() => panelNote(`Started “${j.title}”.`), (e) => panelNote(`Couldn't start it: ${e.message}`, true));
-    else if (what === 'remove') { await removeJob(jid); panelNote(`Removed “${j.title}”.`); }
+    if (what === 'run') await runJob(j, { now: true }).then(() => panelNote($t`Started “${j.title}”.`), (e) => panelNote($t`Couldn't start it: ${e.message}`, true));
+    else if (what === 'remove') { await removeJob(jid); panelNote($t`Removed “${j.title}”.`); }
     else await updateJob(jid, { paused: what === 'pause' });
     scheduleJobs(); menu();
   }
@@ -2633,69 +2673,69 @@ async function onMenu(id, via) {
     const k = readSkill(slug);
     if (!k) return;
     if (what === 'view') { if (process.platform === 'win32') winOpen(k.path); else execFile(MAC ? 'open' : 'xdg-open', [k.path], () => {}); }
-    else if (k.readonly) panelNote(`“${k.name}” is from your second brain folder; change it there.`, true);
-    else { await deleteSkill(slug); panelNote(`Removed the skill “${k.name}”.`); menu(); }
+    else if (k.readonly) panelNote($t`“${k.name}” is from your second brain folder; change it there.`, true);
+    else { await deleteSkill(slug); panelNote($t`Removed the skill “${k.name}”.`); menu(); }
   }
   // Connections, from their page. Adding one is only by asking (add_connection); Remove is asked first in the panel.
   else if (/^mcp:(on|off|login|remove):[a-z0-9][a-z0-9_-]{0,31}$/i.test(id)) {
     const [, what, name] = id.split(':');
     if (!mcp.has(name)) return;
-    const done = what === 'remove' ? mcp.remove(name).then(() => panelNote(`Removed ${name}.`))
-      : what === 'login' ? (say(`Opening ${name}'s sign-in in your browser.`, 'happy'), mcp.login(name, (u) => openUrl(u)).then(() => say(`${name} is connected.`, 'happy')))
+    const done = what === 'remove' ? mcp.remove(name).then(() => panelNote($t`Removed ${name}.`))
+      : what === 'login' ? (say($t`Opening ${name}'s sign-in in your browser.`, 'happy'), mcp.login(name, (u) => openUrl(u)).then(() => say($t`${name} is connected.`, 'happy')))
         : mcp.setEnabled(name, what === 'on');
     panel();
-    await done.catch((e) => { logLine('mcp_panel', { what, error: String(e?.message ?? e).slice(0, 160) }); if (what === 'login') say(`${name}'s sign-in didn't finish: ${e.message}`, 'concerned'); else panelNote(`${name}: ${e.message}`, true); });
+    await done.catch((e) => { logLine('mcp_panel', { what, error: String(e?.message ?? e).slice(0, 160) }); if (what === 'login') say($t`${name}'s sign-in didn't finish: ${e.message}`, 'concerned'); else panelNote(`${name}: ${e.message}`, true); });
     menu();
   }
-  else if (id === 'askconnect') await typeToAsk({ value: 'Connect my ' });
+  else if (id === 'askconnect') await typeToAsk({ value: $t('Connect my ') });
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
   else if (id === 'brieftodoist' && HANDS_OK) { config.briefTodoist = !config.briefTodoist; saveConfig(); menu(); }
   else if (id === 'focusstop') stopFocus(true);
   else if (id === 'distractions' && HANDS_OK) {
-    const typed = await ask({ prompt: 'What distracts you? Sites or apps, separated by commas (empty for my usual list).', placeholder: distractionList().join(', ') });
+    const typed = await ask({ prompt: $t('What distracts you? Sites or apps, separated by commas (empty for my usual list).'), placeholder: distractionList().join(', ') });
     if (typed == null) return;
     const list = parseDistractions(typed);
     config.distractions = list.length ? list : null; saveConfig(); menu();
-    say(list.length ? `Got it: ${list.length} thing${list.length === 1 ? '' : 's'} I'll keep you away from.` : 'Back to my usual list.', 'happy');
+    say(list.length ? $n(list.length, "Got it: {0} thing I'll keep you away from.", "Got it: {0} things I'll keep you away from.") : $t('Back to my usual list.'), 'happy');
   }
   else if (id === 'syncsetup') {
     const hint = suggestFolders()[0] ?? '';
-    const typed = await ask({ prompt: `Sync memory with your other computer: the path of a folder both computers sync (iCloud Drive, OneDrive, Dropbox, Google Drive)${hint ? `. Found: ${hint}` : ''}`, placeholder: hint || 'Folder path' });
+    const typed = await ask({ prompt: $t('Sync memory with your other computer: the path of a folder both computers sync (iCloud Drive, OneDrive, Dropbox, Google Drive)') + (hint ? $t`. Found: ${hint}` : ''), placeholder: hint || $t('Folder path') });
     if (typed == null) return;
     const r = checkFolder(typed.trim() || hint);
-    if (!r.ok) { say(r.why === 'empty' ? 'I need a folder path for that.' : r.why, 'concerned'); return; }
+    if (!r.ok) { say(r.why === 'empty' ? $t('I need a folder path for that.') : r.why, 'concerned'); return; }
     // A passphrase, the same on every computer: the folder only ever holds encrypted copies (sync.mjs).
-    const pass = await ask({ prompt: `A passphrase for this sync folder (at least ${MIN_PASSPHRASE} characters). Use the same one on your other computer: everything in the folder is encrypted with it.`, placeholder: 'Sync passphrase', mask: true });
+    const pass = await ask({ prompt: $t`A passphrase for this sync folder (at least ${MIN_PASSPHRASE} characters). Use the same one on your other computer: everything in the folder is encrypted with it.`, placeholder: $t('Sync passphrase'), mask: true });
     if (pass == null) return;
-    const prep = await prepareFolder(r.dir, pass).catch((e) => ({ error: `I couldn't write to that folder (${String(e?.code ?? e?.message ?? e).slice(0, 40)}).` }));
+    const prep = await prepareFolder(r.dir, pass).catch((e) => ({ error: $t`I couldn't write to that folder (${String(e?.code ?? e?.message ?? e).slice(0, 40)}).` }));
     if (prep.error) { say(prep.error, 'concerned'); return; }
     try { await secrets.set(SYNC_KEY, prep.key.toString('base64')); config.syncKeySaved = true; } catch {
-      say(`I couldn't save the sync key${MAC ? ' in your Keychain' : LINUX ? ' in your keyring' : ''}, so I won't sync. Try again in a moment.`, 'concerned'); return;
+      say(MAC ? $t("I couldn't save the sync key in your Keychain, so I won't sync. Try again in a moment.") : LINUX ? $t("I couldn't save the sync key in your keyring, so I won't sync. Try again in a moment.") : $t("I couldn't save the sync key, so I won't sync. Try again in a moment."), 'concerned'); return;
     }
     syncKey = prep.key;
     if (!config.syncDevice) config.syncDevice = newDevice();
     config.syncDir = r.dir; saveConfig(); syncInfo = { at: null, error: null }; menu();
     await syncPass().catch(() => {});
-    say(syncInfo.error ? `I couldn't sync there: ${syncInfo.error}` : 'Syncing. Set up the same folder on your other computer and your reminders and memory follow you.', syncInfo.error ? 'concerned' : 'happy');
+    say(syncInfo.error ? $t`I couldn't sync there: ${syncInfo.error}` : $t('Syncing. Set up the same folder on your other computer and your reminders and memory follow you.'), syncInfo.error ? 'concerned' : 'happy');
   }
   // The second brain (its own page): Clear stops using it; choosing, saving and making one come as 'secondbrain' messages.
   else if (id === 'secondbrainclear') { config.secondBrain = null; saveConfig(); agentStale = true; menu(); }
   else if (id === 'syncallow') { syncAllowOnce = true; await syncPass().catch(() => {}); }
-  else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAllowOnce = false; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.', 'happy'); }
+  else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAllowOnce = false; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say($t('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.'), 'happy'); }
   else if (id === 'gamemode' && HANDS_OK) { config.gameSidebar = config.gameSidebar === false; saveConfig(); menu(); gameModeTick().catch(() => {}); }
   else if (id === 'sound') { config.sound = !config.sound; saveConfig(); ui({ kind: 'sound', on: config.sound }); voiceConfig(); menu(); }
   else if (id === 'lite') {
     config.lite = !config.lite; saveConfig(); agentStale = true; menu();
-    say(config.lite ? 'Lite mode on. I\'ll stick to talking, your list, opening things and web search.' : 'Lite mode off. Everything\'s back on.', 'happy');
+    say(config.lite ? $t('Lite mode on. I\'ll stick to talking, your list, opening things and web search.') : $t('Lite mode off. Everything\'s back on.'), 'happy');
   }
   else if (id === 'notch_off' || id === 'notch_drop' || (id === 'notch_spread' && notchScreen)) { config.notch = id.slice(6); saveConfig(); notchUi(); voiceConfig(); menu(); }
   else if (id === 'actions') {
     config.allowActions = !config.allowActions; agents.setAllow(config.allowActions); saveConfig(); menu(); // live section picks this up
-    say(config.allowActions ? 'File edits and commands are on. I promise to be careful.' : 'File edits and commands are off. Hands to myself!', config.allowActions ? 'determined' : 'happy');
+    say(config.allowActions ? $t('File edits and commands are on. I promise to be careful.') : $t('File edits and commands are off. Hands to myself!'), config.allowActions ? 'determined' : 'happy');
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
-    say(config.skipAllow ? "I'll go ahead without asking Allow first. Turn it off any time on the General page." : "I'll ask before risky steps again.", config.skipAllow ? 'determined' : 'happy');
+    say(config.skipAllow ? $t("I'll go ahead without asking Allow first. Turn it off any time on the General page.") : $t("I'll ask before risky steps again."), config.skipAllow ? 'determined' : 'happy');
   } else if (id === 'update') checkUpdates(true);
   else if (id === 'install_update') installUpdate();
   else if (id === 'login') setLogin(!login.on);
@@ -2713,18 +2753,18 @@ async function onMenu(id, via) {
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
   else if (id === 'wakename' && WAKE_OK) {
-    const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Jarvis)`, placeholder: 'Jarvis' });
+    const typed = await ask({ prompt: $t`Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Jarvis)`, placeholder: 'Jarvis' });
     if (typed == null) return;
     const r = cleanWakeName(typed);
     if (!r.ok) { say(r.why, 'concerned'); return; }
     config.wakeName = r.name; saveConfig(); agentStale = true; voiceConfig(); menu();
-    say(config.wakeWord ? `Got it. Say "Hey ${wakeName(config)}" and I'm listening.` : `Saved. Turn on the wake word, then say "Hey ${wakeName(config)}".`, 'happy');
+    say(config.wakeWord ? $t`Got it. Say "Hey ${wakeName(config)}" and I'm listening.` : $t`Saved. Turn on the wake word, then say "Hey ${wakeName(config)}".`, 'happy');
   }
   else if (id === 'voicedl') startVoiceDownload();
   else if (id === 'voice') {
     config.voice = !config.voice; saveConfig(); voiceConfig(); menu();
     if (config.voice && !voiceReady()) return startVoiceDownload();
-    say(config.voice ? `Voice is on. ${talkHow()} to talk to me.` : `Voice is off. You can still ask me from my ${TRAY} icon.`, 'happy');
+    say(config.voice ? $t`Voice is on. ${talkHow()} to talk to me.` : $t`Voice is off. You can still ask me from my ${trayShown()} icon.`, 'happy');
   }
 }
 
@@ -2857,10 +2897,11 @@ function obState() {
   const current = getModel(config.model);
   ob({
     kind: 'state',
+    appLang: I18N.lang,
     platform: process.platform,
     // What this computer can do (platform.mjs): Ask About an Area, circling while talking, and on Wayland no
     // global shortcuts (bind: the commands to bind in the desktop's settings instead) and no Cursor size.
-    snap: SNAP_OK, circle: CIRCLE_OK, session: SESSION, bind: HOTKEYS_OK ? null : BIND, sizes: SIZES,
+    snap: SNAP_OK, circle: CIRCLE_OK, session: SESSION, bind: HOTKEYS_OK ? null : BIND, sizes: sizesShown(),
     step: config.onboardStep ?? 0,
     voiceMode: voiceModeOf(config), // the step-2 pick: Classic (any brain) or Live (a Gemini Live call, needs a Gemini key)
     oauth: signInCards(Object.keys(OAUTH), (id) => oauthOn.get(id), PROVIDER_LABELS),
@@ -2900,7 +2941,7 @@ function obBrain(m) {
   }
   if (m.choice === 'existing') {
     const r = checkSecondBrain(String(m.root ?? '').slice(0, 1000), HOME);
-    if (!r.ok) return done({ ok: false, error: r.why === 'empty' ? 'Choose a folder first.' : r.why });
+    if (!r.ok) return done({ ok: false, error: r.why === 'empty' ? $t('Choose a folder first.') : r.why });
     // The saved folder again (the guide preselects it on a rerun): keep the locations picked on the Second brain page.
     const had = migrateBrain(config.secondBrain), hadDir = had && checkSecondBrain(had.root, HOME);
     if (hadDir?.ok && hadDir.dir === r.dir) return done({ ok: true, choice: 'existing', root: r.dir });
@@ -2936,6 +2977,7 @@ async function onGuide(m) {
   else if (m.type === 'chat_skip') { endIntro(); config.introDone = true; saveConfig(); menu(); }
   else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetFact(m.id); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
   else if (m.type === 'ob_voicemode') { switchVoiceMode(m.mode); obState(); } // Classic or Live, picked on step 2
+  else if (m.type === 'ob_lang') setAppLang(m.lang);
   else if (m.type === 'ob_step') { config.onboardStep = Math.max(0, Math.min(9, m.step | 0)); saveConfig(); } // 0 to 9: the guide's ten steps
   // Voice needs a working key first: without one, the guide asks for it (ob_fishkey or ob_geminikey) instead.
   else if (m.type === 'ob_replies' && (m.mode === 'text' || (m.mode === 'voice' && speech.on))) { await voiceKeysLoaded; await setReplies(m.mode); }
@@ -2968,8 +3010,8 @@ async function onGuide(m) {
   } else if (m.type === 'keybind_error') {
     // The OS refused the new show/hide shortcut (another app owns it): put the old one back.
     if (keysBefore && ['summon', 'snap', 'list'].includes(m.which)) saveKeys({ ...keys(), [m.which]: keysBefore[m.which] });
-    ob({ kind: 'keys', keys: keys(), error: 'Another app already uses that shortcut. Try a different one.' });
-    panelNote('Another app already uses that shortcut. Try a different one.', true);
+    ob({ kind: 'keys', keys: keys(), error: $t('Another app already uses that shortcut. Try a different one.') });
+    panelNote($t('Another app already uses that shortcut. Try a different one.'), true);
   } else if (m.type === 'ob_done') {
     config.onboarded = true; config.onboardStep = 0; config.setupVersion = SETUP_VERSION; saveConfig();
   }
@@ -2989,16 +3031,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     const id = typeof m.kind === 'string' ? m.kind : m.provider;
     const label = PROVIDER_LABELS[m.provider] ?? m.provider;
     if (storageKeyProvider(id) !== m.provider) return;
-    apiKeyLogin(id, m.key.slice(0, 1000)).then(() => panelNote(signedIn.get(m.provider) ? `${label} is connected.` : `That ${label} key didn't work.`, !signedIn.get(m.provider)))
+    apiKeyLogin(id, m.key.slice(0, 1000)).then(() => panelNote(signedIn.get(m.provider) ? $t`${label} is connected.` : $t`That ${label} key didn't work.`, !signedIn.get(m.provider)))
       .catch((e) => { const p = problem('key', e, { store: KEY_STORE }); panelNote(p.text, true, p); });
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
-    retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say(`${notes.join(' ')} Do it on the Model page in ${PANEL}.`, 'concerned'); } });
+    retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say($t`${notes.map((x) => $t(x)).join(' ')} Do it on the Model page in ${panelShown()}.`, 'concerned'); } });
     ui({ kind: 'sound', on: config.sound });
     notchUi();
+    ui({ kind: 'lang', lang: I18N.lang });
     ui({ kind: 'size', size: sizeNow() });
     ui({ kind: 'look', look: config.look ?? DEFAULT_LOOK });
     if (config.onboarded) ui({ kind: 'greet' });
@@ -3042,8 +3085,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'ink_closed') ink.closed(m.part);
   else if (m.type === 'card_image') {
     // Save as image on a card: into Downloads (the overlay may have copied it to the clipboard too).
-    saveCardImage(m).then((file) => { logLine('card_image', { copied: !!m.copied }); say(`Saved it to ${path.basename(path.dirname(file))} as “${path.basename(file)}”${m.copied ? ', and copied it' : ''}.`, 'happy'); })
-      .catch((e) => { logLine('card_image', { error: String(e?.code ?? e?.message ?? e).slice(0, 60) }); say("I couldn't save that card as an image.", 'concerned'); });
+    saveCardImage(m).then((file) => { logLine('card_image', { copied: !!m.copied }); say(m.copied ? $t`Saved it to ${path.basename(path.dirname(file))} as “${path.basename(file)}”, and copied it.` : $t`Saved it to ${path.basename(path.dirname(file))} as “${path.basename(file)}”.`, 'happy'); })
+      .catch((e) => { logLine('card_image', { error: String(e?.code ?? e?.message ?? e).slice(0, 60) }); say($t("I couldn't save that card as an image."), 'concerned'); });
   }
   else if (m.type === 'ink_pinned') { ink.pinned(String(m.part), m.on === true); logLine('ink_pinned', { on: m.on === true }); } // a card kept on screen until its × (ink.js)
   else if (m.type === 'ink_action') onInkButton(String(m.part));
@@ -3110,7 +3153,7 @@ async function remindTick() {
     enqueue(`(System, not ${userName}: these commitments are due now. Nudge ${userName} about them in one or two sentences, in character. Start with the [remind] tag, or [upset] if it's well overdue. If they answer "snooze", "in 10 minutes" or "move it to tomorrow", use snooze_reminder.)\n${list}`, { listenAfter: snoozeListenOn() });
   } else {
     ui({ kind: 'agent', e: { type: 'emote', action: 'remind' } });
-    say(`Reminder: ${due[0].text}`, 'concerned');
+    say($t`Reminder: ${due[0].text}`, 'concerned');
   }
 }
 function reminderRetry() { setTimeout(() => remindTick().catch(() => {}), 2000); }
@@ -3131,12 +3174,12 @@ scheduleReminders();
 // Scheduled jobs (jobs.mjs): at its time each one starts a background agent, with the usual safety checks and Allow
 // prompts; what it finds comes back as agent news (desk.tick). A recurring job carries on in its last run's folder.
 async function runJob(j, { now = false } = {}) {
-  if (!j) throw new Error('No such scheduled job.');
+  if (!j) throw new Error($t('No such scheduled job.'));
   await agents.loaded;
   const prev = j.lastAgentId ? agents.get(j.lastAgentId) : null;
   if (prev && (prev.state === 'working' || prev.state === 'waiting')) {
-    if (now) throw new Error(`Its last run (${prev.id}) is still going.`);
-    await markRun(j.id, { error: 'the last run was still going, so this one was skipped' });
+    if (now) throw new Error($t`Its last run (${prev.id}) is still going.`);
+    await markRun(j.id, { error: $k('the last run was still going, so this one was skipped') });
     panel(); return null;
   }
   try {
@@ -3154,9 +3197,9 @@ async function runJob(j, { now = false } = {}) {
 // A row on the Abilities page's Routines tab: when it runs next, how often, and how its last run went.
 function jobRow(j) {
   const a = j.lastAgentId ? agents.get(j.lastAgentId) : null;
-  const last = !j.lastRunAt ? '' : j.lastError ? `Didn't run: ${j.lastError}` : a?.state === 'working' || a?.state === 'waiting' ? 'Running now'
-    : a?.result?.outcome ? `Last: ${a.result.outcome}` : a?.state === 'failed' ? `Last run failed${a.reason ? `: ${a.reason}` : ''}` : `Last ran ${fmtWhen(j.lastRunAt)}`;
-  return { id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? 'Paused' : j.due != null ? fmtWhen(j.due) : 'No next run', repeat: j.repeat ? repeatLabel(j.repeat) : '', last, bad: !!j.lastError || a?.state === 'failed' };
+  const last = !j.lastRunAt ? '' : j.lastError ? $t`Didn't run: ${$t(j.lastError)}` : a?.state === 'working' || a?.state === 'waiting' ? $t('Running now')
+    : a?.result?.outcome ? $t`Last: ${a.result.outcome}` : a?.state === 'failed' ? (a.reason ? $t`Last run failed: ${a.reason}` : $t('Last run failed')) : $t`Last ran ${whenShown(j.lastRunAt)}`;
+  return { id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? $t('Paused') : j.due != null ? whenShown(j.due) : $t('No next run'), repeat: j.repeat ? repeatShown(j.repeat) : '', last, bad: !!j.lastError || a?.state === 'failed' };
 }
 async function jobTick() {
   if (onboarding) return;

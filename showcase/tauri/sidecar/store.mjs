@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { $k, $n, $t } from './i18n.mjs';
 
 // Everything lives in one visible Jarvis folder in their home: agents' work, skills, and app data in DIR (Jarvis/Data).
 export const jarvisRoot = () => jarvisDir();
@@ -359,6 +360,27 @@ export function repeatLabel(spec) {
   }
   return spec;
 }
+
+/** The same label in the app's language, for the list, the panel and the Routines tab (repeatLabel is what the model reads). */
+export function repeatShown(spec) {
+  const every = /^every (\d+) ([a-z]+?)s?$/.exec(spec ?? '');
+  if (every) {
+    const n = Number(every[1]);
+    switch (every[2]) {
+      case 'minute': return $n(n, 'every {0} minute', 'every {0} minutes');
+      case 'hour': return $n(n, 'every {0} hour', 'every {0} hours');
+      case 'day': return $n(n, 'every {0} day', 'every {0} days');
+      case 'week': return $n(n, 'every {0} week', 'every {0} weeks');
+      case 'month': return $n(n, 'every {0} month', 'every {0} months');
+      default: return $n(n, 'every {0} year', 'every {0} years');
+    }
+  }
+  return repeatLabel(spec).split(', ').map((w) => $t(REPEAT_SHOWN[w] ?? w)).join(', ');
+}
+const REPEAT_SHOWN = {
+  daily: $k('daily'), weekdays: $k('weekdays'), weekly: $k('weekly'), monthly: $k('monthly'), yearly: $k('yearly'),
+  Sun: $k('Sun'), Mon: $k('Mon'), Tue: $k('Tue'), Wed: $k('Wed'), Thu: $k('Thu'), Fri: $k('Fri'), Sat: $k('Sat'),
+};
 
 /** Moves a repeating commitment on to its next time after `now` and makes it ready to nudge again. */
 function advance(c, now) {

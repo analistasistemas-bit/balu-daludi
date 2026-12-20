@@ -401,7 +401,7 @@
     const padX = (bb) => (bb.kind === 'thought' ? 13 : k.P * 3), padY = (bb) => (bb.kind === 'thought' ? 5 : k.P * 3);
     const dotsDx = (bb) => (bb.kind === 'thought' && bb.text ? DOTS_W + 10 : 0);
     // Under a question: how to answer it.
-    const HINT = 'enter to send · esc to skip', HINT_F = `400 11px ${G.MONO}`, HINT_H = 18;
+    const HINT = () => $t('enter to send · esc to skip'), HINT_F = `400 11px ${G.MONO}`, HINT_H = 18;
     const hintH = (bb) => (bb.input && !bb.input.listen && !bb.input.choices ? HINT_H : 0);
     // A yes/no question: its buttons sit in a row under it instead of the hint.
     const CHOICE_GAP = 8, CHOICE_TOP = 12;
@@ -477,7 +477,7 @@
         for (const l of src) cols = Math.max(cols, Math.min(l.s.length + 1, MAX_COLS));
         const rows = clamp(src.length, 1, MAX_LINES);
         const meter = bb.input.listen ? (METER + 1) * k.P : 0;
-        const footW = bb.input.choices ? choicesW(bb) : hintH(bb) ? G.textW(HINT, HINT_F) : 0;
+        const footW = bb.input.choices ? choicesW(bb) : hintH(bb) ? G.textW(HINT(), HINT_F) : 0;
         return { cols, rows, maxRows: MAX_LINES, w: Math.max(cols * colW(t), footW), h: rows * CH * t + meter + footH(bb) };
       }
       const shownLines = bb.lines.filter((l) => l.start < Math.max(1, bb.shown) || l === bb.lines[0]);
@@ -657,7 +657,7 @@
         }
         ctx.restore();
       }
-      if (hintH(bb) && bb.pop.x > 0.6) G.typed(ctx, HINT, f.x + padX(bb), f.y + f.h - padY(bb) - HINT_H / 2 + 2, HINT_F, G.DIM);
+      if (hintH(bb) && bb.pop.x > 0.6) G.typed(ctx, HINT(), f.x + padX(bb), f.y + f.h - padY(bb) - HINT_H / 2 + 2, HINT_F, G.DIM);
       const ch = bb.input?.choices;
       if (ch) {
         ch.rects = [];
@@ -993,7 +993,7 @@
         ensureShown();
         const h = open('speech', '', { stream: true });
         const bb = b;
-        bb.input = { placeholder: opts.placeholder ?? 'Listening…', focused: true, caretAt: now, listen: true, level: 0, target: 0, levels: [], processing: false };
+        bb.input = { placeholder: opts.placeholder ?? $t('Listening…'), focused: true, caretAt: now, listen: true, level: 0, target: 0, levels: [], processing: false };
         bb.wait = 0;
         k.S('listen');
         return {

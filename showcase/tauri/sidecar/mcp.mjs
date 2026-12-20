@@ -141,7 +141,7 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return Object.entries(read().mcpServers).map(([name, e]) => {
       const l = live.get(name), on = e.enabled !== false;
       const state = !on ? 'off' : !l ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.requiresAuth ? 'needs-login' : 'error';
-      return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, error: l && !l.ok ? l.error : null };
+      return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, key: l?.needsKey?.join(', ') ?? null, error: l && !l.ok ? l.error : null };
     });
   }
   /** One line per enabled server for the live state ('' when there are none). */

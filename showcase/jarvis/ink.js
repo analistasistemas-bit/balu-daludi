@@ -545,14 +545,14 @@
       add({ z: 4, part: m.part, screen: true, p: 1, box: [x - 4, y - 30, w + 8, h + 34], live: (t) => t - n0 < 3, draw(b, l, t) {
         const age = t - n0; if (age > 3.2) return;
         if (Math.floor(age * 2) % 2 === 0) { l.fillStyle = this.color; l.fillRect(x + 8, y + 5, 2, h - 10); }
-        const shown = ellipsize(`typed: ${str.replace(/\s+/g, ' ')}`, 360, font), tw = textW(shown, font) + 16;
+        const shown = ellipsize($t`typed: ${str.replace(/\s+/g, ' ')}`, 360, font), tw = textW(shown, font) + 16;
         b.globalAlpha *= clamp(1 - (age - 2.6) / 0.6, 0, 1); chrome(b, x, y - 28, tw, 22, { corner: P }); typed(b, shown, x + 8, y - 13, font, TEXT, age / 0.5);
       } });
       await rest(x + w, y + h);
     },
-    async copy(m) { sfx('tick'); leaveAfter(toast('Copied to your clipboard', m.text), 1800); },
-    async open(m) { let h = m.url; try { h = new URL(m.url).hostname.replace(/^www\./, ''); } catch {} sfx('whoosh'); leaveAfter(toast(`Opening ${h}`, m.url, { spin: true }), 1800); },
-    async handoff(m) { sfx('toolstart'); leaveAfter(toast('Handed off', m.task || m.text || m.label || '', { spin: true }), 2200); },
+    async copy(m) { sfx('tick'); leaveAfter(toast($t('Copied to your clipboard'), m.text), 1800); },
+    async open(m) { let h = m.url; try { h = new URL(m.url).hostname.replace(/^www\./, ''); } catch {} sfx('whoosh'); leaveAfter(toast($t`Opening ${h}`, m.url, { spin: true }), 1800); },
+    async handoff(m) { sfx('toolstart'); leaveAfter(toast($t('Handed off'), m.task || m.text || m.label || '', { spin: true }), 2200); },
     async button(m) {
       const k = 1.15, w = Math.round(textW(m.text, CHIP(k)) + 34), h = 32;
       const r = m.at ? nameSpot(rectOf(m), m.text, [w, h]) : place(w, h, m.part);
@@ -713,7 +713,7 @@
   // A row of sources: favicon (or a dot) and name, each opening its link.
   function sourcesRow(c, list, x, y, w, t) {
     let cx = x; const hits = [];
-    c.font = `500 10px ${MONO}`; c.fillStyle = DIM; c.fillText('SOURCES', cx, y); cx += textW('SOURCES', c.font) + 12;
+    c.font = `500 10px ${MONO}`; c.fillStyle = DIM; c.fillText($t('SOURCES'), cx, y); cx += textW($t('SOURCES'), c.font) + 12;
     for (const s of list) {
       const nw = textW(s.name, SMALL) + 26;
       if (cx + nw > x + w) break;
@@ -746,7 +746,7 @@
         wrapped(b, rows, x + 20, yy + 6, 19, BODY, TEXT, (age - 0.2) / (0.4 + rows.join(' ').length * 0.012)); yy += rows.length * 19 + gap;
         items.forEach((r, i) => { const a = age - 0.4 - i * 0.25; if (a <= 0) return; pen(b, l, this, ticks[i].map(([px, py]) => [px + x + 24, py + yy + 1]), clamp(a / 0.2, 0, 1), this.color, { key: 'k' + i, w: 2.6 }); wrapped(b, r, x + 40, yy + 6, 19, BODY, TEXT, a / 0.5); yy += r.length * 19 + 6; });
         if (srcs.length) hits = sourcesRow(b, srcs, x + 20, y + h - 26 - 18, w - 40, age - 0.6);
-      }, { title: m.title || 'answer' });
+      }, { title: m.title || $t('answer§card') });
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
     },
     async note(m) {
@@ -830,7 +830,7 @@
           b.globalAlpha /= a;
         });
         if (moving || grow < 1) touch(0.15);
-      }, { title: 'mind map', live: () => moving });
+      }, { title: $t('mind map'), live: () => moving });
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
       c.pick = (id) => {
         if (id === 'root') { const all = open.size < B.filter((q) => q.leaves.length).length; open.clear(); if (all) B.forEach((q, i) => q.leaves.length && open.add(i)); }
@@ -877,11 +877,11 @@
           }
           hits.push({ rect: [x + 8, top - 5, 30, rh + 6], kind: 'pick', id: tick }, { rect: [x + 38, top - 5, w - 46, rh + 6], kind: 'pick', id: edit });
         });
-        const a = age - 0.3 - S.items.length * 0.26, bw = Math.round(textW('+ Add', CHIP()) + 30), br = [x + 18, y + L.addY, bw, 26];
+        const a = age - 0.3 - S.items.length * 0.26, bw = Math.round(textW($t('+ Add'), CHIP()) + 30), br = [x + 18, y + L.addY, bw, 26];
         if (a <= 0) return;
-        chip(b, br[0], br[1], br[2], br[3], '+ Add', a, { hover: this.hoverId === 'add', down: now() - S.down < 0.15 });
+        chip(b, br[0], br[1], br[2], br[3], $t('+ Add'), a, { hover: this.hoverId === 'add', down: now() - S.down < 0.15 });
         hits.push({ rect: br, kind: 'pick', id: 'add' });
-      }, { title: 'list' });
+      }, { title: $t('list§card') });
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
       c.keep = true;
       c.pick = (id) => {
@@ -915,11 +915,11 @@
       let L = lay(320);
       if (L.h > maxCardH() || L.rows.length > 14) L = lay(420);
       const { w, title, rows, h } = L, top = 56 + (title.length - 1) * 22;
-      await card(m, w, h, function (b, l, t, x, y, age) { title.forEach((r, i) => typed(b, r, x + 18, y + 30 + i * 22, TF, TEXT, (age - i * 0.2) / 0.5)); wrapped(b, rows, x + 18, y + top, 18, CF, DIM, (age - 0.3) / 1.2); }, { title: m.label || 'clipping' });
+      await card(m, w, h, function (b, l, t, x, y, age) { title.forEach((r, i) => typed(b, r, x + 18, y + 30 + i * 22, TF, TEXT, (age - i * 0.2) / 0.5)); wrapped(b, rows, x + 18, y + top, 18, CF, DIM, (age - 0.3) / 1.2); }, { title: m.label || $t('clipping§card') });
     },
     async sources(m) {
       const srcs = loadIcons(m.sources), w = 360, h = 26 + 40; let hits = [];
-      const c = await card(m, w, h, function (b, l, t, x, y, age) { hits = sourcesRow(b, srcs, x + 18, y + 25, w - 36, age); }, { title: 'sources' });
+      const c = await card(m, w, h, function (b, l, t, x, y, age) { hits = sourcesRow(b, srcs, x + 18, y + 25, w - 36, age); }, { title: $t('sources§card') });
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
     },
     async photo(m) {
@@ -977,7 +977,7 @@
       const c = await card(m, w, h, function (b, l, t, x, y, age) {
         const u = clamp(age / 1, 0, 1);
         if (ready) for (const [gx, gy, v] of cells) { if ((B4[(gy % 4) * 4 + (gx % 4)] + 0.5) / 16 > u * 1.05) continue; b.fillStyle = LED[v]; b.fillRect(x + ix + gx * 3, y + 12 + gy * 3, 3, 3); }
-        else { b.fillStyle = 'rgba(14,92,96,0.25)'; b.fillRect(x + ix, y + 12, pw, ph); typed(b, 'no picture found', x + w / 2, y + 12 + ph / 2, SMALL, DIM, 1, { anchor: 'middle' }); }
+        else { b.fillStyle = 'rgba(14,92,96,0.25)'; b.fillRect(x + ix, y + 12, pw, ph); typed(b, $t('no picture found'), x + w / 2, y + 12 + ph / 2, SMALL, DIM, 1, { anchor: 'middle' }); }
         capRows.forEach((r, i) => typed(b, r, x + w / 2, y + capY + i * capLh, CAPF, TEXT, (age - 0.6 - i * 0.15) / 0.5, { anchor: 'middle' }));
         credRows.forEach((r, i) => typed(b, r, x + w / 2, y + credY + i * 14, `400 10px ${MONO}`, DIM, (age - 0.8) / 0.4, { anchor: 'middle' }));
         named.forEach((q, i) => {
@@ -986,7 +986,7 @@
           q.rows.forEach((r, k) => typed(b, r, x + (q.side ? ix + pw + 10 : ix - 10), y + 12 + q.top + 10 + k * 13, SMALL, TEXT, (t - q.born) / 0.25, { anchor: q.side ? 'start' : 'end' }));
           if (q.p >= 1) { const px = Math.round(x + q.to[0]), py = Math.round(y + q.to[1]); b.fillStyle = INKDARK; b.fillRect(px - 4, py - 4, 8, 8); l.fillStyle = HOT; l.fillRect(px - 2, py - 2, 4, 4); }
         });
-      }, { title: 'photo' });
+      }, { title: $t('photo§card') });
       sfx('scan');
       // Each name in the order given, once the picture is in: its line runs from the words to the part.
       if (named.length) {
@@ -1024,7 +1024,7 @@
         plots.forEach((p, i) => pen(b, l, this, O.plots[i], p.p, tone(p.tone), { key: 'p' + i }));
         dots.forEach((d, i) => { pen(b, l, this, O.dots[i], d.p, HOT, { key: 'd' + i, w: 2.6 }); if (d.p >= 1 && d.label) { const lab = ellipsize(d.label, w - 40, SMALL), lx = Math.min(x + sx(d.x) + 9, x + w - 12 - textW(lab, SMALL)); typed(b, lab, lx, y + sy(d.y) - 8, SMALL, TEXT, 1); } });
         keys.forEach(([tn, words], i) => { const [kx, kr] = kAt[i], ky = y + gy0 + gh + 38 + kr * 18; b.fillStyle = tone(tn); b.beginPath(); b.arc(x + kx + 4, ky, 4, 0, Math.PI * 2); b.fill(); typed(b, words, x + kx + 14, ky + 4, SMALL, DIM, 1); });
-      }, { title: m.title || 'graph' });
+      }, { title: m.title || $t('graph§card') });
       const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
       await trace(axes.map(([px, py]) => [px + x, py + y]), 0.7, (e) => (ax = e));
       for (const p of plots) await trace(p.pts.map(([px, py]) => [px + x, py + y]), 1.2, (e) => (p.p = e));
@@ -1062,7 +1062,7 @@
           typed(b, e.when, inCard(e.when, when), y + ty + (up ? -18 : 34), when, TEXT, a / 0.3, { anchor: 'middle' });
           rows.forEach((r, k) => typed(b, r, inCol(r), y + ty + (up ? -36 - (n - 1 - k) * 13 : 50 + k * 13), SMALL, DIM, (a - 0.1 - k * 0.1) / 0.4, { anchor: 'middle' }));
         });
-      }, { title: m.title || 'timeline' });
+      }, { title: m.title || $t('timeline§card') });
       const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
       await trace(line.map(([px, py]) => [px + x, py + y]), 0.8, (e) => (lp = e));
       for (let i = 0; i < ev.length; i++) { await tap(x + xs[i], y + ty); sfx('blip'); shown[i] = now(); touch(); await sleep(150); }
@@ -1071,12 +1071,12 @@
     async model(m) {
       const w = 320, h = 26 + 236, view3d = R.ink3d?.create(m.parts, w - 24, 210);
       await card(m, w, h, function (b, l, t, x, y, age) {
-        if (!view3d) { typed(b, '3D isn’t available here', x + w / 2, y + 100, SMALL, DIM, 1, { anchor: 'middle' }); return; }
+        if (!view3d) { typed(b, $t('3D isn’t available here'), x + w / 2, y + 100, SMALL, DIM, 1, { anchor: 'middle' }); return; }
         const u = clamp(age / 0.8, 0, 1), f = view3d.frame(reduced() ? 0 : t);
         for (let i = 0; i < f.lv.length; i++) { const v = f.lv[i]; if (!v) continue; const gx = i % f.gw, gy = (i / f.gw) | 0; if ((B4[(gy % 4) * 4 + (gx % 4)] + 0.5) / 16 > u * 1.05) continue; b.fillStyle = LED[v]; b.fillRect(x + 12 + gx * 3, y + 6 + gy * 3, 3, 3); }
         // Labels follow their parts as it turns; one that would land on another this frame waits its turn.
         if (u >= 1) { const took = []; for (const lab of f.labels) { const lx = x + 12 + lab.x, ly = y + 6 + lab.y, r = [lx - 2, ly - 14, textW(lab.text, `600 10px ${MONO}`) + 10, 16]; if (took.some((q) => overlap(q, r) > 0)) continue; took.push(r); b.fillStyle = ACC; b.fillRect(lx - 1.5, ly - 1.5, 3, 3); typed(b, lab.text, lx + 6, ly - 4, `600 10px ${MONO}`, TEXT, 1, { rim: 3 }); } }
-      }, { title: m.title || m.label || 'model', live: () => !!view3d && !reduced() });
+      }, { title: m.title || m.label || $t('model§card'), live: () => !!view3d && !reduced() });
       sfx('scan');
     },
     table: (m) => drawTable(m),
@@ -1224,7 +1224,7 @@
         typed(b, lab, px, py + 4, `700 13px ${MONO}`, tone(ATOM_TONE[a.el] || 'white'), (t - born[i]) / 0.25, { anchor: 'middle', rim: 4, land: false });
       });
       capRows.forEach((r, i) => typed(b, r, x + w / 2, y + 256 + i * 20, CAPF, TEXT, (age - 0.5 - i * 0.15) / 0.5, { anchor: 'middle' }));
-    }, { title: 'molecule' });
+    }, { title: $t('molecule§card') });
     const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
     // Bonds are short and close together: the pen hops straight to each one instead of gliding there.
     const fast = strokes.length > 18;
@@ -1251,7 +1251,7 @@
   const tickPts = () => handPath([[0, 6], [4, 10], [12, 0]], 0.3), crossPts = () => [handLine([1, 0], [11, 10], { jitter: 0.3 }), handLine([11, 0], [1, 10], { jitter: 0.3 })];
   async function drawTable(m) {
     const cols = m.columns, n = cols.length, PX = 10, LH = 16, EDGE_X = 8;
-    const font = (ci) => (ci === 0 ? TD1 : TD), yn = (v) => { const k = String(v).trim().toLowerCase(); return k === 'yes' ? 1 : k === 'no' ? -1 : 0; };
+    const font = (ci) => (ci === 0 ? TD1 : TD), yn = (v) => { const k = String(v).trim().toLowerCase(); return k === 'yes' || k === 'sim' ? 1 : k === 'no' || k === 'não' ? -1 : 0; };
     // Each column as wide as its longest cell; when that's wider than the card may be, the widest give way and wrap.
     const natural = cols.map((h, ci) => Math.ceil(Math.max(28, textW(h.toUpperCase(), TH), ...m.rows.map((r) => (yn(r[ci]) ? 14 : textW(r[ci], font(ci)))))));
     const lay = (maxW) => {
@@ -1284,11 +1284,12 @@
         yy += rowH[ri];
         if (ri < rows.length - 1) { b.fillStyle = DEEP; b.fillRect(x + EDGE_X, yy - 1, w - 2 * EDGE_X, 1); }
       });
-    }, { title: m.title || 'table' });
+    }, { title: m.title || $t('table§card') });
     sfx('page'); touch(0.6 + rows.length * 0.1);
   }
   // Whole numbers with thousands separators, a couple of decimals for small ones, M and B for the very big.
-  const fmtValue = (v) => (Math.abs(v) >= 1e9 ? `${+(v / 1e9).toFixed(2)}B` : Math.abs(v) >= 1e6 ? `${+(v / 1e6).toFixed(2)}M` : v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 1 }));
+  const num = (v, digits) => v.toLocaleString(JARVIS_I18N.locale ?? 'en-US', { maximumFractionDigits: digits });
+  const fmtValue = (v) => (Math.abs(v) >= 1e9 ? $t`${num(v / 1e9, 2)}B` : Math.abs(v) >= 1e6 ? $t`${num(v / 1e6, 2)}M` : num(v, Math.abs(v) < 100 ? 2 : 1));
   async function drawBars(m) {
     const bars = m.bars, unit = m.unit ? ` ${m.unit}` : '', top = Math.max(...bars.map((q) => q.value)) || 1, LH = 15, BH = 12;
     // Names on the left (wrapped, never cut), the bar, then its value: the words sit on the card, not on the colour.
@@ -1310,7 +1311,7 @@
         b.fillStyle = 'rgba(255,255,255,0.45)'; b.fillRect(x + x0, mid - BH / 2, bw, 1.5); b.fillStyle = 'rgba(3,39,34,0.3)'; b.fillRect(x + x0, mid + BH / 2 - 1.5, bw, 1.5);
         if (u >= 1) typed(b, vals[i], x + x0 + full + 8, mid + 4, TD1, TEXT, (a - 0.5) / 0.25);
       });
-    }, { title: m.title || 'bars' });
+    }, { title: m.title || $t('bars§card') });
     const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
     await trace(axis.map(([px, py]) => [px + x, py + y]), 0.4, (e) => (ax = e));
     sfx('blip'); touch(1 + bars.length * 0.08);
@@ -1434,7 +1435,7 @@
         if (q.flow) { const gap = q.len / Math.max(1, Math.round(q.len / 46)), d0 = reduced() ? gap / 2 : (t * 60) % gap; l.fillStyle = HOT; for (let d = d0; d < q.len; d += gap) { const [px, py] = at(q.pts, d / q.len); l.fillRect(Math.round(x + ox + px) - 2, Math.round(y + py) - 2, 4, 4); } }
       });
       for (const nd of L.nodes) { const s0 = shown.get(nd.id); if (s0 != null) flowNode(b, nd, x + ox, y, t - s0); }
-    }, { title: m.title || 'flow', live: () => moving && !reduced() && born.some((v) => v != null) });
+    }, { title: m.title || $t('flow§card'), live: () => moving && !reduced() && born.some((v) => v != null) });
     const [x, y] = [markBox(c)[0] + 4 + ox, markBox(c)[1] + 4 + 26];
     const show = (id) => { if (!shown.has(id)) { shown.set(id, now()); touch(0.5); } };
     for (const nd of L.nodes) if (nd.layer === 0) show(nd.id);
@@ -1578,7 +1579,7 @@
         }
         if (born[i] != null) st.note.forEach((r, k) => typed(b, r, x0, y + st.noteY + k * NLH, SMALL, DIM, (t - born[i] - k * 0.1) / 0.35));
       });
-    }, { title: m.title || 'math' });
+    }, { title: m.title || $t('math§card') });
     const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
     // One step at a time, a breath between them, so each can be followed.
     for (const [i, st] of steps.entries()) {
@@ -1666,7 +1667,7 @@
         l.fillStyle = HOT; l.fillRect(Math.round(x + p[0]) - 2, Math.round(y + p[1]) - 2, 4, 4);
         typed(b, v.id, x + n[0], y + n[1] + 4, LAB, TEXT, (t - s0) / 0.2, { anchor: 'middle', rim: 3, land: false });
       }
-    }, { title: m.title || 'figure' });
+    }, { title: m.title || $t('figure§card') });
     const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26], on = (pts) => pts.map(([px, py]) => [px + x, py + y]);
     const see = (id) => { if (!seen.has(id)) { seen.set(id, now()); touch(0.4); } };
     for (const q of lines) { see(q.from); await trace(on(q.pts), clamp(len(q.pts) / 500, 0.25, 0.6), (e) => (q.p = e)); q.done = now(); see(q.to); }
@@ -1735,7 +1736,7 @@
     for (const q of shaded) { const tw = textW(q.name, NAMEF); q.name_ = settle(q.name, [0, -16, 16, -32, 32].map((d) => [q.c[0] - tw / 2, q.c[1] - 7 + d])); }
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       const mx = x + X0, my = y + Y0;
-      if (!land) { typed(b, 'maps aren’t available here', x + w / 2, y + Y0 + mh / 2, SMALL, DIM, 1, { anchor: 'middle' }); return; }
+      if (!land) { typed(b, $t('maps aren’t available here'), x + w / 2, y + Y0 + mh / 2, SMALL, DIM, 1, { anchor: 'middle' }); return; }
       const u = reduced() ? 1 : clamp(age / 0.5, 0, 1);
       if (u < 1) touch(0.1);
       for (const cx of [b, l]) { cx.save(); cx.beginPath(); cx.rect(mx, my, mw, mh); cx.clip(); }
@@ -1756,7 +1757,7 @@
       }
       b.restore(); l.restore();
       b.strokeStyle = DEEP; b.lineWidth = 1; b.strokeRect(mx + 0.5, my + 0.5, mw - 1, mh - 1);
-    }, { title: m.title || 'map' });
+    }, { title: m.title || $t('map§card') });
     if (!land) return;
     const [x, y] = [markBox(c)[0] + 4 + X0, markBox(c)[1] + 4 + 26 + Y0], inMap = (p) => p[0] >= 0 && p[0] <= mw && p[1] >= 0 && p[1] <= mh;
     sfx('scan'); await sleep(350);
@@ -1791,8 +1792,8 @@
       hits = [];
       const a = t - S.at;
       if (S.done) {
-        typed(b, `${score()} of ${qs.length}`, x + PAD, y + 52, `800 30px ${DOTO}`, TEXT, a / 0.4);
-        typed(b, 'right', x + PAD, y + 74, SMALL, DIM, (a - 0.3) / 0.3);
+        typed(b, $t`${score()} of ${qs.length}`, x + PAD, y + 52, `800 30px ${DOTO}`, TEXT, a / 0.4);
+        typed(b, $t('right§score'), x + PAD, y + 74, SMALL, DIM, (a - 0.3) / 0.3);
         sum.forEach((rows, i) => {
           const ok = picks[i] === qs[i].right, aa = a - 0.4 - i * 0.12;
           if (aa <= 0) return;
@@ -1800,8 +1801,8 @@
           wrapped(b, rows, x + PAD + 26, y + sumTops[i], 16, TD, TEXT, aa / 0.3);
         });
         // One thing to do next: have another go (the card's × puts it away).
-        const bw = Math.round(textW('Try again', CHIP()) + 30), br = [x + w - PAD - bw, y + h - 26 - 44, bw, 28];
-        chip(b, br[0], br[1], br[2], br[3], 'Try again', a - 0.6, { hover: this.hoverId === 'again', down: now() - S.down < 0.15 });
+        const bw = Math.round(textW($t('Try again'), CHIP()) + 30), br = [x + w - PAD - bw, y + h - 26 - 44, bw, 28];
+        chip(b, br[0], br[1], br[2], br[3], $t('Try again'), a - 0.6, { hover: this.hoverId === 'again', down: now() - S.down < 0.15 });
         hits.push({ rect: br, kind: 'pick', id: 'again' });
         return;
       }
@@ -1822,12 +1823,12 @@
         if (!answered) hits.push({ rect: r, kind: 'pick', id: `o${k}` });
       });
       if (!answered) return;
-      typed(b, picked === q.right ? 'Right.' : `Not quite: it's ${'ABCD'[q.right]}.`, x + PAD, y + pg.whyY, TD1, TEXT, since / 0.25);
+      typed(b, picked === q.right ? $t('Right.') : $t`Not quite: it's ${'ABCD'[q.right]}.`, x + PAD, y + pg.whyY, TD1, TEXT, since / 0.25);
       wrapped(b, pg.why, x + PAD, y + pg.whyY + 18, 14, SMALL, DIM, (since - 0.2) / 0.5);
-      const label = S.i < qs.length - 1 ? 'Next' : 'See score', bw = Math.round(textW(label, CHIP()) + 30), br = [x + w - PAD - bw, y + h - 26 - 44, bw, 28];
+      const label = S.i < qs.length - 1 ? $t('Next') : $t('See score'), bw = Math.round(textW(label, CHIP()) + 30), br = [x + w - PAD - bw, y + h - 26 - 44, bw, 28];
       chip(b, br[0], br[1], br[2], br[3], label, since - 0.15, { hover: this.hoverId === 'next', down: now() - S.down < 0.15 });
       hits.push({ rect: br, kind: 'pick', id: 'next' });
-    }, { title: m.title || 'quiz' });
+    }, { title: m.title || $t('quiz§card') });
     c.more = () => hits.map((q) => ({ ...q, part: m.part }));
     c.keep = true;
     c.pick = (id) => {
@@ -1849,7 +1850,7 @@
   async function drawTicket(m) {
     const w = 270, TF = `800 18px ${DOTO}`, titles = wrapRows(m.title, w - 36 - (m.n != null ? 34 : 0), TF), off = (titles.length - 1) * 22;
     const rows = m.text ? wrapRows(m.text, w - 40, `400 12px ${MONO}`) : [], btn = m.action ? 36 : 0, h = 64 + off + rows.length * 17 + btn + 14;
-    const k = 1.05, btnText = ellipsize(m.label || 'Try it', w - 80, CHIP(k)), realBw = Math.round(textW(btnText, CHIP(k)) + 34);
+    const k = 1.05, btnText = ellipsize(m.label || $t('Try it'), w - 80, CHIP(k)), realBw = Math.round(textW(btnText, CHIP(k)) + 34);
     let hover = false, down = 0, br = null;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       // a ticket: notches on both sides, a dashed tear line, a big number
@@ -1867,7 +1868,7 @@
   async function drawMedal(m) {
     const w = 230, ring = loop(0, 0, 120, 120, { pad: 0, r: 60, over: 0.12 }), star = (() => { const pts = []; for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 16 : 36; pts.push([Math.cos(a) * r, Math.sin(a) * r]); } return handPath(pts, 0.6); })();
     let rp = 0, sp = 0;
-    const goal = wrapRows((m.title || 'your goal').toUpperCase(), w - 30, `600 10px ${MONO}`), rows = wrapRows(m.text, w - 40, `600 12px ${MONO}`);
+    const goal = wrapRows((m.title || $t('your goal')).toUpperCase(), w - 30, `600 10px ${MONO}`), rows = wrapRows(m.text, w - 40, `600 12px ${MONO}`);
     const goff = (goal.length - 1) * 14, h = 250 + goff + Math.max(0, rows.length - 3) * 17;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       const cx = x + w / 2, cy = y + 86;
@@ -1918,7 +1919,7 @@
   function syncClearAll() {
     const n = new Set(marks.filter((m) => m.alive && m.card && !m.leaving && !m.pinned).map((m) => m.part)).size;
     if (n >= 2) {
-      const str = `Clear all · ${n}`, k = 1, w = Math.round(textW(str, CHIP(k)) + 26), h = 26;
+      const str = $t`Clear all · ${n}`, k = 1, w = Math.round(textW(str, CHIP(k)) + 26), h = 26;
       if (clearAll?.alive && clearAll.str === str) return;
       if (clearAll) clearAll.alive = false;
       const r = () => [Math.round(W / 2 - w / 2), Math.round(H - (R.safe?.bottom ?? 0) - 18 - 34 - 12 - h), w, h];
@@ -2098,7 +2099,7 @@
   const REM_W = 340, REM_PART = 'reminders', HEADF = `800 16px ${DOTO}`;
   const REM = { data: { today: [], later: [] }, known: false, m: null, until: 0, timer: 0, shown: new Map(), ticked: new Map(), rings: new Map(), checks: new Map(), strikes: new Map(), flash: null, flashAt: 0 };
   const remOpen = () => !!REM.m && REM.m.alive && !REM.m.leaving;
-  const remWhen = (i) => (i.done ? 'done' : i.overdue ? `late ${i.when}` : i.when || '');
+  const remWhen = (i) => (i.done ? $t('done§reminder') : i.overdue ? $t`late ${i.when}` : i.when || '');
   const cached = (map, key, make) => (map.has(key) ? map.get(key) : (map.set(key, make()), map.get(key)));
   const shift = (pts, x, y) => pts.map(([px, py]) => [px + x, py + y]);
   // Rows in card coordinates (from the card's top left), cut to the screen's height with "+N more".
@@ -2109,16 +2110,16 @@
     let yy = 26 + 8;
     const head = (label, n, gap) => { if (gap) yy += 8; rows.push({ head: label, n, gap, y: yy, h: 26 }); yy += 26; };
     const item = (i) => { const lines = wrapRows(i.text, tw, BODY, 3), h = lines.length * 19 + 10; rows.push({ i, lines, when: remWhen(i), y: yy, h }); yy += h; };
-    head('Today', today.filter((i) => !i.done).length);
-    if (today.length) today.forEach(item); else { rows.push({ note: later.length ? 'Nothing due today' : 'Nothing on your list yet', y: yy, h: 26 }); yy += 26; }
-    if (later.length) { head('Later', later.length, true); later.forEach(item); }
+    head($t('Today'), today.filter((i) => !i.done).length);
+    if (today.length) today.forEach(item); else { rows.push({ note: later.length ? $t('Nothing due today') : $t('Nothing on your list yet'), y: yy, h: 26 }); yy += 26; }
+    if (later.length) { head($t('Later'), later.length, true); later.forEach(item); }
     const max = maxCardH();
     let hidden = 0;
     if (yy + 10 > max) {
       while (rows.length > 1 && rows[rows.length - 1].y + rows[rows.length - 1].h + 26 + 10 > max) { const r = rows.pop(); if (r.i) hidden++; }
       while (rows.length > 1 && rows[rows.length - 1].head) rows.pop();
       yy = rows[rows.length - 1].y + rows[rows.length - 1].h;
-      if (hidden) { rows.push({ more: `+${hidden} more`, y: yy, h: 26 }); yy += 26; }
+      if (hidden) { rows.push({ more: $t`+${hidden} more`, y: yy, h: 26 }); yy += 26; }
     }
     // Ink in screen points, made once per item so its outline doesn't change from frame to frame.
     for (const r of rows) {
@@ -2138,7 +2139,7 @@
     b.fillStyle = 'rgba(120,255,226,0.06)'; b.fillRect(x + 2, y + 2, w - 4, 24);
     b.fillStyle = DEEP; b.fillRect(x + 2, y + 26, w - 4, 1);
     [0, 1].forEach((k) => { b.fillStyle = k ? DEEP : ACC; b.fillRect(x + 12 + k * 12, y + 11, 5, 5); });
-    typed(b, 'reminders', x + w / 2, y + 17, `500 10px ${MONO}`, DIM, (t - this.opened) / 0.4, { anchor: 'middle' });
+    typed(b, $t('reminders§card'), x + w / 2, y + 17, `500 10px ${MONO}`, DIM, (t - this.opened) / 0.4, { anchor: 'middle' });
     pinIcon(b, x + w - 44, y + 13, this);
     const cx = x + w - 18, cyy = y + 13;
     b.fillStyle = this.hoverClose ? HOT : DIM; for (let k = -3; k <= 3; k++) { b.fillRect(cx + k - 1, cyy + k - 1, 2, 2); b.fillRect(cx + k - 1, cyy - k - 1, 2, 2); }

@@ -9,7 +9,7 @@
 
   // Looking at the screen (a screenshot): just the tag while the shot is taken. It stays up a moment so it can be read.
   T.look = {
-    variants: ['screen', 'window'], label: 'looking at your screen',
+    variants: ['screen', 'window'], get label() { return $t('looking at your screen'); },
     update(st) { if (st.age > 0.5 && !st.status) st.finish(true); },
     pose: () => null, // its usual face and pose: nothing to act out
   };
