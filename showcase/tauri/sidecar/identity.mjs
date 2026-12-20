@@ -4,13 +4,13 @@
 // esbuild copies the values into the bundle, so the shipped app doesn't need the file.
 import conf from '../src-tauri/tauri.conf.json' with { type: 'json' };
 
-/** The folder name an app name gives: its letters, digits, - and _ ("Jarvis BR" is JarvisBR). build.rs does the same. */
+/** The folder name an app name gives: its letters, digits, - and _ ("Jarvis - Daludi" is Jarvis-Daludi). build.rs does the same. */
 export const folderOf = (name) => String(name).replace(/[^A-Za-z0-9_-]/g, '');
 
 export const APP_NAME = conf.productName;
 /** The bundle identifier, which is also the Keychain (or keyring) service its keys are kept under. */
 export const APP_ID = conf.identifier;
-/** The visible folder in the home folder: ~/JarvisBR, with Agents/, Skills/ and Data/. */
+/** The visible folder in the home folder: ~/Jarvis-Daludi, with Agents/, Skills/ and Data/. */
 export const APP_FOLDER = folderOf(APP_NAME);
-/** Where its sign-ins are, in the home folder: ~/.jarvisbr (the original's is ~/.gg, shared with GG Coder). */
+/** Where its sign-ins are, in the home folder: ~/.jarvis-daludi (the original's is ~/.gg, shared with GG Coder). */
 export const LOGIN_FOLDER = `.${APP_FOLDER.toLowerCase()}`;

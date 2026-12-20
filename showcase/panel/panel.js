@@ -5,6 +5,7 @@
 // labelled preview with sample data instead.
 (() => {
   'use strict';
+  const APP = window.JARVIS_APP || 'Jarvis'; // the app's name in its menus (main.rs app_name_js)
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
@@ -248,10 +249,11 @@
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
   const quitB = $('head-quit');
   let quitTimer = 0;
-  const unarmQuit = () => { clearTimeout(quitTimer); quitB.setAttribute('aria-pressed', 'false'); quitB.setAttribute('aria-label', 'Quit Jarvis'); };
+  const unarmQuit = () => { clearTimeout(quitTimer); quitB.setAttribute('aria-pressed', 'false'); quitB.setAttribute('aria-label', `Quit ${APP}`); };
+  unarmQuit();
   quitB.addEventListener('click', () => {
     if (quitB.getAttribute('aria-pressed') === 'true') { unarmQuit(); act('quit'); return; }
-    quitB.setAttribute('aria-pressed', 'true'); quitB.setAttribute('aria-label', 'Confirm: quit Jarvis');
+    quitB.setAttribute('aria-pressed', 'true'); quitB.setAttribute('aria-label', `Confirm: quit ${APP}`);
     quitTimer = setTimeout(unarmQuit, 4000);
   });
   function mark(page, why) {

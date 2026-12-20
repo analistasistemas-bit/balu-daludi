@@ -1,5 +1,7 @@
 // Focus mode: a timed block of work. While it runs, Jarvis glances at the window in front (app, title, web address,
 // from the hands helper on macOS and Windows) every so often, and nudges playfully when it stays on a distraction.
+import { APP_NAME } from './identity.mjs';
+
 export const CHECK_MS = 20_000;       // how often it looks
 export const DRIFT_CHECKS = 2;        // in a row on a distraction before a nudge: a quick glance is fine
 export const NUDGE_GAP_MS = 3 * 60_000; // at most one nudge this often
@@ -21,9 +23,9 @@ export function parseDistractions(text) {
 const hostOf = (url) => { try { return new URL(/^[a-z]+:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The entry the front window matches ({ app, title, url }), or null. Jarvis itself never counts. */
+/** The entry the front window matches ({ app, title, url }), or null. Jarvis itself never counts (this app or the original). */
 export function distraction(front, list = DEFAULT_DISTRACTIONS) {
-  if (!front?.app || /^jarvis$/i.test(front.app)) return null;
+  if (!front?.app || /^jarvis$/i.test(front.app) || front.app === APP_NAME) return null;
   const host = front.url ? hostOf(front.url) : '';
   const app = String(front.app).toLowerCase(), title = String(front.title ?? '');
   for (const entry of list) {

@@ -18,7 +18,7 @@ process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 // One place: what tauri.conf.json says.
 const conf = JSON.parse(fs.readFileSync(path.join(shell, 'tauri.conf.json'), 'utf8'));
 assert.equal(APP_NAME, conf.productName); assert.equal(APP_ID, conf.identifier);
-assert.equal(folderOf('Jarvis BR'), 'JarvisBR'); assert.equal(folderOf('Zé & Cia: v2'), 'ZCiav2');
+assert.equal(folderOf('Jarvis - Daludi'), 'Jarvis-Daludi'); assert.equal(folderOf('Zé & Cia: v2'), 'ZCiav2');
 assert.equal(LOGIN_FOLDER, `.${APP_FOLDER.toLowerCase()}`);
 // And never the original's (or GG Coder's), whatever name is picked later. File systems on the Mac ignore case.
 assert.ok(!['', 'jarvis', 'roamies'].includes(APP_FOLDER.toLowerCase()), `the name ${APP_NAME} gives a folder of its own`);
@@ -27,6 +27,15 @@ assert.notEqual(APP_ID.toLowerCase(), 'com.erictech.jarvis');
 assert.match(APP_ID, /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/, 'a bundle identifier: letters, digits, - and dots');
 // Nothing else spells the original's identifier out, so changing the one place changes everything.
 for (const f of ['hands/main.swift', 'shared/shot.swift', 'build.rs']) assert.ok(!fs.readFileSync(path.join(shell, f), 'utf8').includes('com.erictech.jarvis'), f);
+// What macOS shows the user names the app as its lists do. Info.plist can't take the name from anywhere, so it's checked.
+{
+  const says = [...fs.readFileSync(path.join(shell, 'Info.plist'), 'utf8').matchAll(/UsageDescription<\/key>\s*<string>([^<]*)</g)].map((m) => m[1]);
+  assert.equal(says.length, 6);
+  for (const s of says) assert.ok(s.startsWith(`${APP_NAME} `), `Info.plist names the app: ${s}`);
+  for (const f of ['src/main.rs', 'src/sidecar.rs', '../sidecar/sidekick.mjs', '../../panel/panel.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(shell, f), 'utf8'), /\.title\("Jarvis|Quit Jarvis|[Ss]witch (on )?Jarvis|Turn on Jarvis|"Jarvis (is missing|stopped|failed)/, f);
+  }
+}
 assert.ok(!fs.readFileSync(path.join(side, 'secrets.mjs'), 'utf8').includes('com.erictech.jarvis'), 'secrets.mjs');
 
 // The library's sign-ins: auth.json, the connections' tokens, and Claude Code with its config, all in our folder.

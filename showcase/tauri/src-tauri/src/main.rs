@@ -755,7 +755,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
         Some(w) => w,
         None => {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
-                .title("Jarvis")
+                .initialization_script(app_name_js())
+                .title(env!("APP_NAME"))
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
                 .maximizable(false)
@@ -913,7 +914,8 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     }
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
-        .title(if chat { "Get to know you" } else { "Welcome to Jarvis" })
+        .initialization_script(app_name_js())
+        .title(if chat { "Get to know you" } else { concat!("Welcome to ", env!("APP_NAME")) })
         .inner_size(780.0, 540.0)
         .resizable(false)
         .maximizable(false)
@@ -1105,7 +1107,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         #[cfg(not(target_os = "linux"))]
         let unmanaged = false;
         let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("desktop.html".into()))
-            .title("Jarvis")
+            .title(env!("APP_NAME"))
             .visible(!unmanaged)
             .transparent(true)
             .decorations(false)
@@ -1558,6 +1560,11 @@ fn set_menu(app: &AppHandle, items: &[Value]) {
     }
 }
 
+/// The app's name for the pages that tell the user to find it in a list or quit it (panel.js, onboarding.js).
+fn app_name_js() -> String {
+    format!("window.JARVIS_APP={};", json!(env!("APP_NAME")))
+}
+
 fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
@@ -1965,7 +1972,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to run Jarvis")
+        .expect(concat!("failed to run ", env!("APP_NAME")))
         .run(|_, e| {
             if matches!(e, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 sidecar::QUITTING.store(true, Ordering::SeqCst);

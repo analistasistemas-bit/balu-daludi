@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Jarvis BR",
+  "productName": "Jarvis - Daludi",
   "version": "0.2.12",
-  "identifier": "br.pessoal.jarvisbr",
+  "identifier": "br.daludi.jarvis",
   "build": {
     "frontendDist": "../dist"
   },
