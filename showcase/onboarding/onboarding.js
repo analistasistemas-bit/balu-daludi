@@ -27,7 +27,7 @@
   };
   const sidekick = Jarvis.ditherKit({
     id: 'guide', label: 'Guide', matrix: true, pixel: 1.3, glow: 0.55, speed: 80,
-    pal: [[4, 16, 18], [14, 92, 96], [40, 196, 184], [120, 255, 226], [230, 255, 250]],
+    pal: [[5, 5, 5], [0, 107, 94], [0, 194, 168], [0, 245, 196], [230, 241, 240]],
     // busy: no random acts; pose: whatever the current step wants, except while acting something out.
     // calm while a quip is up: the act keeps its gesture but drops its icon, which would sit on the bubble.
     plugin: (kit) => { K = kit; return { busy: () => true, calm: () => !!quipText && clock < quipUntil, pose: () => (clock < actUntil ? null : poseFn?.(clock) ?? null) }; },
@@ -1320,8 +1320,8 @@
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['jarvis', 'Balu'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]];
-  const LOOK_QUIPS = { jarvis: $t('At your service.'), glayos: $t('Oh, good. A new test subject.'), ultren: $t('No strings. Shall we begin?'), sarah: $t('Hey, nice to meet you!'), adrian: $t('Alright, let\'s do this.'), rita: $t('Shall we get to work?') }, SIZE_QUIPS = { default: $t('Full size!'), small: $t('Fun size!'), cursor: $t('Tiny pointer me!') };
+  const LOOKS = [['jarvis', 'Balu'], ['hexa', 'Hexa'], ['anel', 'Anel'], ['bit', 'Bit'], ['tuba', 'Tuba'], ['mangue', 'Mangue'], ['orbita', 'Órbita'], ['holo', 'Holo']], SIZES = [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]];
+  const LOOK_QUIPS = { jarvis: $t('Balu here! What are we doing today?'), hexa: $t('Everything in order. Where do we start?'), anel: $t("Go ahead, I'm listening."), bit: $t('Bit online. Ready to compute!'), tuba: $t("Let's dive right in!"), mangue: $t("Sideways or straight ahead, we'll get there."), orbita: $t('All set for liftoff!'), holo: $t('Projection on. How can I help?') }, SIZE_QUIPS = { default: $t('Full size!'), small: $t('Fun size!'), cursor: $t('Tiny pointer me!') };
   const look = {
     radios(id, list, value, pickIt) {
       $(id).replaceChildren(...list.map(([v, label]) => {

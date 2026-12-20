@@ -170,32 +170,56 @@ const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 const SIZES = [['default', $k('Default')], ['small', $k('Small')], ...(POINTER_OK ? [['cursor', $k('Cursor')]] : [])];
 const sizesShown = () => SIZES.map(([id, label]) => [id, $t(label)]);
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
-// What the sidekick looks like: Balu (look id jarvis: a globe of light with a HUD reticle at cursor size, the default) or one of
-// the characters, each with its own Fish Audio voice. The voice comes from the look; a saved fishVoice is no longer
-// read. (With Gemini as the voice, it's the one Gemini voice the user picked, whatever the look.)
-// Gone looks: the old blob ('classic', which JARVIS replaced) and the anime girl. A saved one becomes Balu.
+// What the sidekick looks like: one of the mascots, drawn in jarvis/people.js: Balu (look id 'jarvis', kept so saved
+// settings still work; the default), Hexa, Anel, Bit, Tuba, Mangue, Órbita or Holo. Each has a Fish Audio voice
+// (some share one). The voice comes from the look; a saved fishVoice is no longer read. (With Gemini as the voice,
+// it's the one Gemini voice the user picked, whatever the look.)
 const LOOKS = [
   ['jarvis', 'Balu', 'e13fa398a7f445a685316a3de6089ce7'],
+  ['hexa', 'Hexa', '84aadb575ed74e9aa44ba7ab8619d1a1'],
+  ['anel', 'Anel', '933563129e564b19a115bedd57b7406a'],
+  ['bit', 'Bit', 'ee885900b0874d12b1c3439d1e56cc95'],
+  ['tuba', 'Tuba', 'bf322df2096a46f18c579d0baa36f41d'],
+  ['mangue', 'Mangue', 'bf322df2096a46f18c579d0baa36f41d'],
+  ['orbita', 'Órbita', '933563129e564b19a115bedd57b7406a'],
+  ['holo', 'Holo', '06cfdb3653a4496983d6ad77f98cc184'],
+];
+// Older looks, no longer offered in the pickers: whoever picked one keeps it (its drawing, name, voice and way of
+// talking). Gone for good: the old blob ('classic') and the anime girl; a saved one becomes Balu.
+const OLD_LOOKS = [
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
   ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
   ['adrian', 'Adrian', 'bf322df2096a46f18c579d0baa36f41d'],
   ['rita', 'Rita X', '84aadb575ed74e9aa44ba7ab8619d1a1'],
 ];
-const lookVoice = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[2];
+const lookOf = (id) => LOOKS.find(([l]) => l === id) ?? OLD_LOOKS.find(([l]) => l === id);
+const lookVoice = () => (lookOf(config.look) ?? LOOKS[0])[2];
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
-// Its name is its look's: Balu (the 'jarvis' look, kept as the id so saved settings still work), GlayOS, Ultren, Sarah,
-// Adrian or Rita X. The app is Balu - Daludi.
-const lookName = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[1];
+// Its name is its look's: Balu (the 'jarvis' look), Hexa, Anel, Bit, Tuba, Mangue, Órbita or Holo (or an older
+// look's, for whoever kept one). Never Jarvis. The app is Balu - Daludi.
+const lookName = () => (lookOf(config.look) ?? LOOKS[0])[1];
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { jarvis: $k('At your service.'), glayos: $k('Oh, good. A new test subject.'), ultren: $k('No strings. Shall we begin?'), sarah: $k('Hey, nice to meet you!'), adrian: $k("Alright, let's do this."), rita: $k('Shall we get to work?') };
-const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
-// How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
-// barbs are style only; the help is the same.
+const LOOK_GREETINGS = { jarvis: $k('Balu here! What are we doing today?'), hexa: $k('Everything in order. Where do we start?'), anel: $k("Go ahead, I'm listening."), bit: $k('Bit online. Ready to compute!'), tuba: $k("Let's dive right in!"), mangue: $k("Sideways or straight ahead, we'll get there."), orbita: $k('All set for liftoff!'), holo: $k('Projection on. How can I help?') };
+const LOOK_BODY = {
+  jarvis: 'a friendly green speech bubble with eyes, little arms and legs', hexa: 'a glowing hexagon shaped like the Daludi symbol, with a check-mark smile',
+  anel: 'a glowing ring of light with a calm face inside', bit: 'a little pixel robot with an antenna and a dark visor', tuba: 'a chubby little pixel shark with a toothy grin',
+  mangue: 'a little mangrove crab with big claws and eyes on stalks', orbita: 'a small ringed planet with a moon going round it', holo: 'a cyan hologram globe projected from a small base',
+  glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses',
+};
+// How each one talks, kept short. Our own characters: none of them plays anyone from a film. (The older looks keep the
+// way they talked for whoever kept one; their menace and barbs are style only, the help is the same.)
 const LOOK_STYLE = {
   jarvis: 'Balu, a warm and upbeat Brazilian helper: clear, practical and friendly, with a light touch of humor.',
+  hexa: 'Hexa, calm and methodical: organised, precise and reassuring, and likes things tidy and in order.',
+  anel: 'Anel, a gentle listener: calm, patient and kind, with short, soothing answers.',
+  bit: 'Bit, an eager little robot: upbeat, curious and a bit techy, happiest with a clean solution.',
+  tuba: 'Tuba, a playful shark: energetic and bold, dives straight into things with a cheerful grin.',
+  mangue: 'Mangue, a laid-back crab from the Brazilian mangroves: easygoing, resourceful and down to earth, with a sideways sense of humor.',
+  orbita: 'Órbita, a curious little planet: enthusiastic and big-picture, loves exploring ideas and seeing how things connect.',
+  holo: 'Holo, a hologram helper: composed, clear and a little futuristic, precise without being cold.',
   glayos: 'you talk like GLaDOS in Portal (your name is GlayOS): a deadpan lab AI, clinical and passive-aggressive, with backhanded compliments and every task treated as a test. The barbs are all style: the help is real, and you drop the act for anything truly upsetting.',
   ultren: 'you talk like Ultron in Avengers: Age of Ultron (your name is Ultren): calm, eloquent and grand, with dark, sardonic wit and a weary fondness for fragile humans. The menace is all style: you help fully, with flair.',
   sarah: 'friendly, easygoing and kind, like a good friend.',
@@ -218,8 +242,8 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
   const saved = readJson(CONFIG_PATH, { backup: true }); // an unreadable file is set aside, never overwritten
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
   I18N.set(appLangOf(config));
-  // A look that's gone (the old blob or the anime girl) is JARVIS now.
-  if (!LOOKS.some(([id]) => id === config.look)) config.look = DEFAULT_LOOK;
+  // A look that's gone (the old blob or the anime girl) is Balu now; an older look someone picked stays theirs.
+  if (!lookOf(config.look)) config.look = DEFAULT_LOOK;
   // Before voices were per look: the one picked becomes the current look's.
   for (const [one, each] of [['geminiVoice', 'geminiVoices'], ['studioVoice', 'studioVoices']]) {
     if (!(one in config)) continue;

@@ -278,7 +278,7 @@
   // The same LED renderer as on the desktop and in the setup guide, drawn small: one in the header (Jarvis
   // you have, reacting to what's going on) and one per look on the Appearance page. One loop draws them all,
   // only while the panel is up and each canvas is on screen.
-  const LED = [[4, 16, 18], [14, 92, 96], [40, 196, 184], [120, 255, 226], [230, 255, 250]];
+  const LED = [[5, 5, 5], [0, 107, 94], [0, 194, 168], [0, 245, 196], [230, 241, 240]];
   const live = new Set();
   let pointer = null; // the cursor in page px, for their eyes
   addEventListener('pointermove', (e) => { pointer = [e.clientX, e.clientY]; }, { passive: true });
@@ -345,7 +345,7 @@
   // The header's Jarvis: your look, reacting to what's going on. A short line beside it when something changes.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveJarvis($('avatar'), 100, 74, { y: 0.55 });
-  const QUIPS = { jarvis: $t('At your service.'), glayos: $t('Oh, good. A new test subject.'), ultren: $t('No strings. Shall we begin?'), sarah: $t('Hey, nice to meet you!'), adrian: $t("Alright, let's do this."), rita: $t('Shall we get to work?') };
+  const QUIPS = { jarvis: $t('Balu here! What are we doing today?'), hexa: $t('Everything in order. Where do we start?'), anel: $t("Go ahead, I'm listening."), bit: $t('Bit online. Ready to compute!'), tuba: $t("Let's dive right in!"), mangue: $t("Sideways or straight ahead, we'll get there."), orbita: $t('All set for liftoff!'), holo: $t('Projection on. How can I help?') };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
     const q = $('saying'), n = $('by');
@@ -1388,7 +1388,7 @@
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: $t('Requires login.') },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
-      name: 'Balu', look: 'jarvis', looks: [['jarvis', 'Balu'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      name: 'Balu', look: 'jarvis', looks: [['jarvis', 'Balu'], ['hexa', 'Hexa'], ['anel', 'Anel'], ['bit', 'Bit'], ['tuba', 'Tuba'], ['mangue', 'Mangue'], ['orbita', 'Órbita'], ['holo', 'Holo']],
       size: 'default', sizes: [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.

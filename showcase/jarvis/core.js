@@ -163,7 +163,7 @@
   // Vector eyes with every expression. size = eye height.
   R.drawEyes = (ctx, f, x, y, size, o = {}) => {
     const gap = o.gap ?? size * 1.15;
-    const sclera = o.sclera ?? '#f7fbff', pupil = o.pupil ?? '#0b0f14', lw = o.lineWidth ?? Math.max(2, size * 0.16);
+    const sclera = o.sclera ?? '#f7fbff', pupil = o.pupil ?? '#050505', lw = o.lineWidth ?? Math.max(2, size * 0.16);
     ctx.save();
     ctx.translate(x, y);
     if (o.angle) ctx.rotate(o.angle);
@@ -215,7 +215,7 @@
 
   // Mouth that blends between expressions. w = mouth width.
   R.drawMouth = (ctx, f, x, y, w, o = {}) => {
-    const color = o.color ?? '#0b0f14';
+    const color = o.color ?? '#050505';
     ctx.save();
     ctx.translate(x, y);
     ctx.lineCap = 'round';
@@ -255,7 +255,7 @@
   // Realistic eyes: shaded sclera, striated iris, lids made of body material, cheek squint, fixed catchlights.
   R.drawEyesPro = (ctx, f, x, y, size, o = {}) => {
     const gap = o.gap ?? size * 1.2;
-    const lid = o.lid ?? '#2fbf93';
+    const lid = o.lid ?? '#00c2a8';
     const lash = o.lash ?? 'rgba(0,0,0,0.6)';
     const [iIn, iMid, iOut] = o.iris ?? ['#fff3c4', '#f2a531', '#5a2400'];
     const tilt = o.tilt ?? 0;
@@ -304,7 +304,7 @@
       ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = ir * 0.13;
       ctx.beginPath(); ctx.arc(ix, iy, ir * 0.94, 0, TAU); ctx.stroke();
       const pr = ir * clamp(0.44 - 0.22 * f.wide + 0.1 * f.happy + 0.08 * f.sleepy, 0.18, 0.6);
-      ctx.fillStyle = '#04060a';
+      ctx.fillStyle = '#050505';
       ctx.beginPath(); ctx.arc(ix, iy, pr, 0, TAU); ctx.fill();
 
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
@@ -357,7 +357,7 @@
 
   // Refined mouth: nothing at rest, a shaded open smile, a small "o", or a wavy dizzy line.
   R.drawMouthPro = (ctx, f, x, y, w, o = {}) => {
-    const ink = o.ink ?? '#06261f', inner = o.inner ?? '#2a0a12', tongue = o.tongue;
+    const ink = o.ink ?? '#050505', inner = o.inner ?? '#2a0a12', tongue = o.tongue;
     ctx.save();
     ctx.translate(x, y);
     ctx.lineCap = 'round';
@@ -403,7 +403,7 @@
 
   // Glowing visor-style eyes: light shapes that morph per expression.
   R.drawVisorEyes = (ctx, f, x, y, size, o = {}) => {
-    const gap = o.gap ?? size * 1.3, col = o.color ?? '#7ff3ff', core = o.core ?? '#f2feff';
+    const gap = o.gap ?? size * 1.3, col = o.color ?? '#00f5c4', core = o.core ?? '#e6f1f0';
     ctx.save();
     ctx.translate(x, y);
     if (o.angle) ctx.rotate(o.angle);
