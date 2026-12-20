@@ -25,4 +25,11 @@ assert.match(one({ text: 'Fast — really' })[0], /dash/);
 assert.match(one({}, { version: 'v1' })[0], /x\.y\.z/);
 assert.match(checkWhatsNew({ updates: [{ version: '0.1.0', date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] }, { version: null, date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] }] })[0], /unreleased/);
 assert.match(checkWhatsNew({ updates: Array.from({ length: 51 }, () => ({ version: '0.1.0', date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] })) })[0], /newest 50/);
+// The Portuguese page lists the same changes, in the same order.
+const pt = JSON.parse(fs.readFileSync(new URL('../../../panel/whatsnew.pt-BR.json', import.meta.url), 'utf8'));
+const shape = (d) => d.updates.map((u) => [u.version, u.date, u.items.map((i) => i.kind).join()]);
+assert.deepEqual(shape(pt), shape(data));
+assert.deepEqual(checkWhatsNew(pt), []);
+assert.ok(pt.updates.every((u) => u.items.every((i) => i.title && i.text && !/—/.test(i.title + i.text))));
+
 console.log('whatsnew tests: passed');

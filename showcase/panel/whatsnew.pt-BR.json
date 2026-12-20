@@ -1,0 +1,483 @@
+{
+  "updates": [
+    {
+      "version": "0.2.12",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "new", "title": "Slides da palestra no repo", "text": "Os slides Gemini Live Agents do DevFest, em PDF e HTML, estão na pasta slides do repo." },
+        { "kind": "improved", "title": "Testes mais estáveis no Linux", "text": "O teste do build no Linux espera mais o Jarvis aparecer em máquinas lentas." }
+      ]
+    },
+    {
+      "version": "0.2.11",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "Não digo mais \"enviei\" à toa", "text": "Se não confirmo que o texto entrou, olho a tela antes de dizer que enviei a resposta." },
+        { "kind": "fixed", "title": "Diagramas saem desenhados", "text": "Agora, se você pede um diagrama, eu desenho, em vez de abrir uma habilidade antes." },
+        { "kind": "improved", "title": "Esforço avisa quando demora", "text": "Ao escolher o esforço Máximo ou Ultra, aviso que a resposta pode levar um minuto." },
+        { "kind": "fixed", "title": "Acho o campo certo pelo nome", "text": "Um campo \"Add a reply…\" agora é encontrado quando me pedem \"Add a reply...\"." }
+      ]
+    },
+    {
+      "version": "0.2.10",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "Respostas no lugar no Docs", "text": "Ao preencher um Google Docs, suas respostas vão na linha abaixo de cada pergunta." },
+        { "kind": "fixed", "title": "Menos tentativas à toa nos apps", "text": "Uma captura antiga não gasta mais minhas tentativas, e Esc sempre funciona se eu travar." }
+      ]
+    },
+    {
+      "version": "0.2.9",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "Escrevo no Google Docs", "text": "Peça para preencher um Google Docs: acho as perguntas e digito as respostas no lugar." }
+      ]
+    },
+    {
+      "version": "0.2.8",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Chamadas Ao vivo lembram de você", "text": "No fim da chamada Ao vivo, guardo o que você contou sobre você, como no chat por texto." },
+        { "kind": "improved", "title": "Suas notas primeiro", "text": "Sobre você ou seus canais, consulto seu segundo cérebro antes de dizer que não sei." }
+      ]
+    },
+    {
+      "version": "0.2.7",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "new", "title": "Destacar tem tecla própria", "text": "Segure ⌃⌘ e circule uma parte da tela. Eu escuto enquanto isso." },
+        { "kind": "new", "title": "Circule, depois fale", "text": "Se você soltar sem dizer nada, continuo ouvindo até você perguntar." },
+        { "kind": "improved", "title": "⌃⌥ é só para falar", "text": "⌃⌥ serve só para falar e fazer chamadas. Não desenha mais." },
+        { "kind": "fixed", "title": "Atalhos com ⌃⌘ ficam em paz", "text": "⌃⌘Q, ⌃⌘F, ⌃⌘Espaço e cliques com ⌃⌘ não abrem mais chamada nem pausam sua música." },
+        { "kind": "fixed", "title": "Só o último círculo", "text": "Só o seu círculo mais recente é enviado, mesmo que ele se feche quando você solta." },
+        { "kind": "new", "title": "Segundo cérebro na configuração", "text": "A configuração pergunta onde ficam suas notas. Posso criar uma pasta para elas na Mesa." },
+        { "kind": "improved", "title": "Com o seu nome", "text": "Um segundo cérebro novo leva o seu nome, com OS no fim, como EricTech OS." },
+        { "kind": "improved", "title": "Segundo cérebro novo mais rápido", "text": "Criar uma nova agora já começa na sua Mesa, com esse nome." },
+        { "kind": "fixed", "title": "Suas pastas continuam lá", "text": "Refazer a configuração no mesmo segundo cérebro mantém as pastas que você escolheu." },
+        { "kind": "new", "title": "Hey Jarvis no Ao vivo", "text": "Com a palavra de ativação ligada, Hey Jarvis abre a chamada no Ao vivo, como as teclas." },
+        { "kind": "fixed", "title": "Sem pensamentos soltos", "text": "As notas de planejamento do Gemini não aparecem nem são lidas antes da minha resposta." },
+        { "kind": "fixed", "title": "Construtor Codex cria arquivos", "text": "Um Construtor do Codex agora pode criar arquivos, só na própria pasta." },
+        { "kind": "fixed", "title": "Modelos Codex que funcionam", "text": "Os modelos Codex oferecidos são os que a sua conta pode usar." },
+        { "kind": "fixed", "title": "Direto para o app", "text": "Se você pede algo em um app, uso a tela na hora em vez de ler meu próprio código." },
+        { "kind": "fixed", "title": "Respostas com título inteiras", "text": "Respostas que começam com título em negrito, como Resumo da manhã, aparecem inteiras." },
+        { "kind": "fixed", "title": "Respostas com título ao vivo", "text": "Essas respostas agora aparecem e são faladas conforme chegam, não só no fim." },
+        { "kind": "fixed", "title": "Codex para de escrever", "text": "Sem Permitir ações, o Construtor do Codex para de mudar arquivos na próxima rodada." },
+        { "kind": "fixed", "title": "Sua Mesa de verdade", "text": "O novo segundo cérebro vai para a sua Mesa real, mesmo com OneDrive ou em outro idioma." },
+        { "kind": "fixed", "title": "Tchau não abre chamada", "text": "Depois que você desliga no Ao vivo, minhas últimas palavras não abrem outra chamada." },
+        { "kind": "new", "title": "Círculo na chamada", "text": "No Ao vivo, segure ⌃⌘ e circule parte da tela para me mostrar, como no Clássico." },
+        { "kind": "fixed", "title": "Uma voz por vez", "text": "No Ao vivo, um círculo ou ⌃⌥A cala a resposta digitada antes. Assim não falamos juntos." },
+        { "kind": "fixed", "title": "Paro antes se um passo falha", "text": "No Ao vivo, se o mesmo passo no app segue falhando, paro e olho em vez de insistir." },
+        { "kind": "fixed", "title": "Só digo se começou", "text": "Só digo que meu operador está cuidando disso depois que ele começou de verdade." },
+        { "kind": "fixed", "title": "Cliques em janelas pop-up", "text": "Clicar pelo nome agora escolhe o que está na janela aberta, como Público." },
+        { "kind": "fixed", "title": "Sem resposta em dobro", "text": "No Ao vivo, respondo uma vez só depois de fazer várias coisas ao mesmo tempo." },
+        { "kind": "fixed", "title": "Resposta rápida continua rápida", "text": "No Ao vivo, uma tarefa lenta em um app não segura mais minhas outras respostas." },
+        { "kind": "fixed", "title": "Formulários seguem em frente", "text": "Um passo que falhou uma vez em uma página do formulário não me trava mais na seguinte." },
+        { "kind": "fixed", "title": "O botão certo, não a caixa", "text": "Clicar em um botão pelo nome não marca mais uma caixa que começa com as mesmas palavras." }
+      ]
+    },
+    {
+      "version": "0.2.6",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Vejo com as ações desligadas", "text": "Com as ações desligadas, ainda consigo olhar a sua tela." },
+        { "kind": "fixed", "title": "Chega de repetição", "text": "Se um passo não muda nada três vezes, paro e olho em vez de repetir." },
+        { "kind": "improved", "title": "Tarefa longa vai para um agente", "text": "No Ao vivo, tarefas longas entre apps vão para um agente operador enquanto conversamos." },
+        { "kind": "fixed", "title": "Atualizações limpas", "text": "O instalador agora reinicia o Jarvis por completo ao atualizar." }
+      ]
+    },
+    {
+      "version": "0.2.5",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Ao vivo responde no seu idioma", "text": "O Ao vivo responde no idioma que você fala com ele." },
+        { "kind": "improved", "title": "Esc desliga", "text": "Aperte Esc para encerrar uma chamada Ao vivo." },
+        { "kind": "improved", "title": "Todas as suas habilidades", "text": "Vejo cada habilidade do seu segundo cérebro, e o Ao vivo registra as ferramentas usadas." }
+      ]
+    },
+    {
+      "version": "0.2.4",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "fixed", "title": "Ao vivo pede o microfone", "text": "Após atualizar, o Ao vivo dizia não poder usar o microfone. Agora pede, como o Clássico." },
+        { "kind": "improved", "title": "As permissões ficam", "text": "Microfone, Tela e Acessibilidade ficam ao atualizar. Só permita mais uma vez após esta." }
+      ]
+    },
+    {
+      "version": "0.2.3",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "improved", "title": "Voz do Ao vivo na configuração", "text": "No Ao vivo, a etapa de resposta pula Texto e Voz. É só escolher minha voz do Gemini." }
+      ]
+    },
+    {
+      "version": "0.2.2",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "new", "title": "Clássico ou Ao vivo no início", "text": "A configuração pergunta Clássico ou Ao vivo. Ao vivo vai direto à sua chave do Gemini." },
+        { "kind": "new", "title": "Gemini na etapa de login", "text": "O Gemini agora fica ao lado do Claude e do ChatGPT. Toque e cole sua chave grátis." }
+      ]
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "improved", "title": "Roamie agora é Jarvis", "text": "Roamie agora se chama Jarvis em todo lugar; o visual Anime Girl foi removido." }
+      ]
+    },
+    {
+      "version": "0.1.45",
+      "date": "2026-11-20",
+      "items": [
+        { "kind": "fixed", "title": "Uma permissão por vez", "text": "Se eu pedia várias permissões juntas, uma cancelava a outra. Agora vem uma por vez." },
+        { "kind": "fixed", "title": "O microfone volta no Mac", "text": "Se o microfone do iPhone caía, eu não ouvia até reiniciar. Agora troco de microfone." },
+        { "kind": "fixed", "title": "Chaves salvas em PCs novos", "text": "Em um PC Windows novo, salvar uma chave dava erro E30. Corrigido. Valeu, EpicMagicWiz!" },
+        { "kind": "fixed", "title": "Voz em Windows recém-instalado", "text": "Faltavam arquivos da minha voz em alguns PCs, e ela não iniciava. Agora eles vêm comigo." },
+        { "kind": "fixed", "title": "Listas de modelos cabem de novo", "text": "Nomes longos de modelos do OpenRouter apertavam a página Híbrido. Agora cabe tudo." },
+        { "kind": "fixed", "title": "Desenhos não falham mais", "text": "Alguns desenhos paravam com E20 se um passo não tinha fala. Agora eles saem." }
+      ]
+    },
+    {
+      "version": "0.1.44",
+      "date": "2026-11-19",
+      "items": [
+        { "kind": "fixed", "title": "Matemática bem falada", "text": "Na fala, 3² é \"3 ao quadrado\", ÷ é \"dividido por\" e √ é \"a raiz quadrada de\"." }
+      ]
+    },
+    {
+      "version": "0.1.43",
+      "date": "2026-11-19",
+      "items": [
+        { "kind": "new", "title": "Ativação no Windows e no Linux", "text": "Diga \"Hey Roamies\" para falar, sem teclas. Ligue em Escuta, Mãos livres." },
+        { "kind": "new", "title": "Listas para marcar", "text": "Minhas listas agora têm caixas. Marque, adicione e edite itens, e eu vejo o que mudou." },
+        { "kind": "new", "title": "A cápsula em todo lugar", "text": "Escolha Cápsula em Onde eu apareço e eu abro no topo da tela, em qualquer computador." },
+        { "kind": "improved", "title": "O cartão fica se você pedir", "text": "Peça para manter um cartão aberto e meu próximo desenho deixa ele ali." },
+        { "kind": "fixed", "title": "Erros claros de modelos locais", "text": "Se um modelo no seu computador não carrega, digo isso em vez de culpar a internet." },
+        { "kind": "fixed", "title": "Silêncio quando escondido", "text": "Se você me esconde enquanto falo, minha voz agora para também." },
+        { "kind": "improved", "title": "Uma página de Recursos", "text": "Habilidades, conexões e rotinas agora ficam em uma só página, cada uma com sua aba." },
+        { "kind": "improved", "title": "Descrições completas", "text": "Descrições longas agora quebram em mais linhas em vez de ficarem cortadas." },
+        { "kind": "fixed", "title": "Remoção mais suave", "text": "Remover algo não pisca mais. O item some aos poucos e a lista se fecha." },
+        { "kind": "fixed", "title": "Botões funcionam de primeira", "text": "Botões que surgem embaixo do mouse agora aceitam o primeiro clique." }
+      ]
+    },
+    {
+      "version": "0.1.43",
+      "date": "2026-11-18",
+      "items": [
+        { "kind": "new", "title": "Tarefas agendadas", "text": "Peça tarefas com hora marcada, como um resumo das notícias às 8h nos dias úteis." },
+        { "kind": "new", "title": "Habilidades", "text": "Mande um link do GitHub ou skills.sh para eu instalar a habilidade, ou me ensine uma." },
+        { "kind": "new", "title": "Conexões", "text": "Peça para conectar Linear, Notion e outros. Eu acho o servidor e pergunto antes." },
+        { "kind": "improved", "title": "Uma só pasta Roamies", "text": "Ajustes, memória e conversas agora ficam na pasta Roamies, na sua pasta pessoal." }
+      ]
+    },
+    {
+      "version": "0.1.42",
+      "date": "2026-11-18",
+      "items": [
+        { "kind": "new", "title": "Conheça o Ultren", "text": "Máquina cromada, olhos brilhantes e humor sombrio e grandioso. Teste em Aparência." },
+        { "kind": "new", "title": "Conheça o GlayOS", "text": "Uma IA de laboratório de um olho só. Seca, clínica, e toda tarefa é um teste." },
+        { "kind": "new", "title": "Meu rosto sente", "text": "Meu rosto acompanha minha voz: um sorriso se estou feliz, cara triste se estou triste." },
+        { "kind": "new", "title": "Cada visual fala do seu jeito", "text": "Cada visual agora tem um jeito próprio de falar, não só uma voz própria." },
+        { "kind": "new", "title": "Subagentes", "text": "Uma equipe de especialistas que trabalha em segundo plano. Valeu, ihabfawaqa-hue!" },
+        { "kind": "new", "title": "Modelos híbridos e reservas", "text": "Misture modelos, troque no limite, ajuste o esforço de cada um. Valeu, ihabfawaqa-hue!" },
+        { "kind": "new", "title": "Eu falo em", "text": "Escolha o idioma em que você fala: ouço árabe e hebraico. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "Respostas em árabe", "text": "Árabe com fonte própria, da direita para a esquerda, em tudo. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "Agentes ouvem você", "text": "Os agentes recebem suas palavras exatas, não só minha leitura. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "VoiceStudio mais rápido", "text": "Fica pronto, começa antes e mantém curtas as respostas faladas. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "Ajustes mais organizados", "text": "Modelo, Escuta, Memória e Aparência agora têm abas." },
+        { "kind": "improved", "title": "Ajuda com o modelo de fala", "text": "Indico a página Escuta se falta baixar o modelo de fala. Valeu, mattschwarz!" },
+        { "kind": "fixed", "title": "O microfone fecha direito", "text": "O microfone não fica mais aberto se você solta rápido. Valeu, mattschwarz!" },
+        { "kind": "fixed", "title": "Claude após atualizações", "text": "Com login do Claude, obtenho o Claude Code certo após atualizar. Valeu, mattschwarz!" },
+        { "kind": "fixed", "title": "Seu modelo continua escolhido", "text": "Mantenho o modelo que você escolheu em vez de voltar ao anterior. Valeu, JavierOIayo!" }
+      ]
+    },
+    {
+      "version": "0.1.41",
+      "date": "2026-11-17",
+      "items": [
+        { "kind": "new", "title": "Fora do notch", "text": "No Mac com notch, posso sair dele. Veja Onde eu apareço. Valeu, ihabfawaqa-hue!" },
+        { "kind": "new", "title": "Modo leve", "text": "Uma versão leve de mim para modelos pequenos ou locais, em Modelo. Valeu, Hasnainbro!" },
+        { "kind": "new", "title": "Continuar ouvindo", "text": "O microfone pode abrir após cada resposta, até quando quiser. Valeu, linuxlesslearner!" },
+        { "kind": "new", "title": "Pular pedidos de permissão", "text": "Posso agir sem perguntar. As regras de segurança seguem valendo. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "Respostas começam antes", "text": "Preparo minha voz enquanto você ainda está falando. Valeu, ihabfawaqa-hue!" },
+        { "kind": "improved", "title": "Árabe e hebraico", "text": "Texto da direita para a esquerda agora aparece no sentido certo. Valeu, a8548363-hub!" },
+        { "kind": "improved", "title": "Escolha do modelo", "text": "A configuração explica por que preciso de um modelo capaz e quais baratos vão bem." },
+        { "kind": "fixed", "title": "Erros de voz do Gemini", "text": "Se o Gemini não fala, digo o motivo, e testo chaves novas antes. Valeu, rajivyshah!" },
+        { "kind": "fixed", "title": "Voz contínua no Linux", "text": "As respostas faladas não saem mais picotadas no Linux. Valeu, namedtwilit!" },
+        { "kind": "fixed", "title": "Sem barra branca no Windows", "text": "A barra fina no pé da tela do Windows sumiu. Valeu, Iceman1Freeze!" },
+        { "kind": "fixed", "title": "Abrir apps no Windows", "text": "Abro mais apps e as Configurações no Windows, e desenho mais. Valeu, walk7heaven37-svg!" },
+        { "kind": "fixed", "title": "Fico até o fim da resposta", "text": "Não sumo mais enquanto ainda falo ou mostro algo. Valeu, ihabfawaqa-hue!" },
+        { "kind": "new", "title": "Explicações a fundo", "text": "Peça uma explicação a fundo: cartões grandes, um passo por vez. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Modo jogo", "text": "Em jogos em tela cheia, vou para um painel na borda da tela. Valeu, LeoU29935!" },
+        { "kind": "fixed", "title": "Por cima no COSMIC", "text": "No COSMIC agora fico por cima dos seus apps, sem a caixa escura. Valeu, Swall-wg!" }
+      ]
+    },
+    {
+      "version": "0.1.40",
+      "date": "2026-11-15",
+      "items": [
+        { "kind": "new", "title": "Mais servidores locais", "text": "Me use com LM Studio ou qualquer servidor compatível com a OpenAI, não só Ollama." },
+        { "kind": "new", "title": "Escolha seu microfone", "text": "Escolha em qual microfone eu escuto, ou deixe no automático." },
+        { "kind": "new", "title": "Mude seus atalhos", "text": "A nova página Atalhos muda suas teclas de fala e outros atalhos quando quiser." },
+        { "kind": "new", "title": "Desligue o toque de perguntar", "text": "O toque rápido para digitar uma pergunta pode ser desligado se outro app o usa." },
+        { "kind": "improved", "title": "Ajustes mais organizados", "text": "Voz e Comportamento agora são Fala, Escuta, Atalhos, Rotinas e Geral." },
+        { "kind": "improved", "title": "Todos os modelos do OpenRouter", "text": "Agora listo todos os modelos do OpenRouter e do OpenCode, não só alguns." },
+        { "kind": "improved", "title": "Qwen aponta no lugar certo", "text": "Modelos Qwen locais agora apontam para o lugar certo na sua tela." },
+        { "kind": "improved", "title": "Só modelos que enxergam", "text": "Modelos que não conseguem ver sua tela não aparecem mais na lista." },
+        { "kind": "fixed", "title": "Barulho de fundo", "text": "Ventilador ou TV podiam me manter ouvindo por um minuto. Não mais. Valeu, JavierOIayo!" },
+        { "kind": "fixed", "title": "Convivo com o Node no Linux", "text": "No Linux, me instalar falhava se você já tinha Node. Corrigido. Valeu, namedtwilit!" },
+        { "kind": "fixed", "title": "Esc volta a funcionar no Linux", "text": "No Linux, Esc podia parar em outros apps depois de me usar. Valeu, namedtwilit!" }
+      ]
+    },
+    {
+      "version": "0.1.39",
+      "date": "2026-11-14",
+      "items": [
+        { "kind": "new", "title": "Cartões de mapa mental", "text": "Peça um mapa mental e clique em um ramo para abrir os pontos. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Setas em movimento", "text": "Setas e fluxogramas mostram pontos em movimento para o que circula. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Salve um cartão como imagem", "text": "Um novo botão em cada cartão o salva como imagem em Downloads. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Sua própria palavra de ativação", "text": "No Mac, me acorde com o nome que você me deu, como Hey Jarvis. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Adie por voz", "text": "Quando um lembrete tocar, diga \"me lembre daqui a 10 minutos\". Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Resumo da manhã", "text": "Na primeira conversa do dia, posso começar pelo que vence. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Modo foco", "text": "Diga \"foco por 30 minutos\" e eu aviso se você se distrair. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Sincronize computadores", "text": "Lembretes e memória via iCloud ou OneDrive, com criptografia. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Fora do caminho nos jogos", "text": "Em jogo em tela cheia, tiro seu Roamie da frente e todo clique vai para o jogo." },
+        { "kind": "improved", "title": "Cartões no tamanho certo", "text": "Abro o cartão pequeno, grande ou em tela cheia, conforme o conteúdo. Valeu, LeoU29935!" },
+        { "kind": "improved", "title": "Funciona sobre a tela cheia", "text": "No Mac, seu Roamie agora aparece sobre apps e jogos em tela cheia, sem se esconder." },
+        { "kind": "improved", "title": "Descrições completas nos ajustes", "text": "Algumas descrições dos ajustes ficavam cortadas. Aponte para uma e veja tudo." },
+        { "kind": "fixed", "title": "Ativação funciona com AirPods", "text": "Com AirPods, a palavra de ativação cortava seu áudio. Corrigido. Valeu, MASEGE!" },
+        { "kind": "fixed", "title": "Sei quando você me chama", "text": "Às vezes, com Hey Roamies, eu achava que você tinha errado meu nome. Não mais." },
+        { "kind": "fixed", "title": "Sem queda no som", "text": "Depois que eu respondia à palavra de ativação, seu som baixava um instante. Não mais." },
+        { "kind": "fixed", "title": "Palavra de ativação após Esc", "text": "Após cancelar com Esc, a palavra de ativação podia parar por minutos. Corrigido." },
+        { "kind": "fixed", "title": "O indicador de escuta voltou", "text": "Após mudar de tela, o indicador de escuta podia não aparecer. Valeu, mattschwarz!" }
+      ]
+    },
+    {
+      "version": "0.1.38",
+      "date": "2026-11-13",
+      "items": [
+        { "kind": "fixed", "title": "Fale no seu idioma", "text": "A voz no Mac só entendia inglês. Agora usa o seu idioma. Valeu, eduardocodes!" },
+        { "kind": "fixed", "title": "Digitar funciona no Linux", "text": "No KDE, a caixa de pergunta ignorava o teclado após usar outro app. Valeu, Cluttero!" }
+      ]
+    },
+    {
+      "version": "0.1.37",
+      "date": "2026-11-13",
+      "items": [
+        { "kind": "new", "title": "Envie um agente", "text": "Diga \"envie um agente para…\" e ele faz a tarefa em segundo plano enquanto você trabalha." },
+        { "kind": "new", "title": "Veja o que os agentes fizeram", "text": "Quando um agente termina, os arquivos surgem no canto. Clique em um para abrir." },
+        { "kind": "new", "title": "Novidades", "text": "Esta página! Depois de cada atualização, mostro aqui o que mudou." },
+        { "kind": "new", "title": "Chaves do OpenCode", "text": "Tem OpenCode Go ou créditos do OpenCode? Adicione sua chave na página Modelo e use." },
+        { "kind": "improved", "title": "Leitura da web melhor", "text": "Melhorei como o Roamies pesquisa na web e lê páginas: as respostas saem mais limpas." },
+        { "kind": "new", "title": "Fixe um cartão", "text": "Clique no alfinete e o cartão fica ali até você fechar, mesmo se trocar de app." },
+        { "kind": "new", "title": "Redimensione cartões", "text": "Arraste o canto do cartão para aumentar ou diminuir, ou abra em tela cheia." },
+        { "kind": "fixed", "title": "O primeiro clique funciona", "text": "Clicar em Permitir ou no painel com outro app na frente não fazia nada. Agora funciona." },
+        { "kind": "fixed", "title": "Roamie aparece após o repouso", "text": "Se o Roamies iniciava com a tela em repouso, o Roamie nunca aparecia. Corrigi." },
+        { "kind": "improved", "title": "Acompanha suas telas", "text": "Conecte ou desconecte uma tela e seu Roamie vai para onde suas telas estão agora." },
+        { "kind": "fixed", "title": "Tecla de falar sem engano", "text": "Segurar as teclas de fala às vezes parecia um atalho. Agora falar funciona sempre." },
+        { "kind": "fixed", "title": "Botões não ficam mais escondidos", "text": "A etiqueta da tarefa podia cobrir Permitir e Não permitir. Agora ela sai da frente." },
+        { "kind": "fixed", "title": "Comandos no Windows", "text": "No Windows, comandos com aspas falhavam. Agora rodam direito." }
+      ]
+    },
+    {
+      "version": "0.1.36",
+      "date": "2026-11-13",
+      "items": [
+        { "kind": "fixed", "title": "As dicas cabem no painel de novo", "text": "Diminuí as dicas de ajuda do painel para elas não cobrirem tudo." },
+        { "kind": "fixed", "title": "Sem processos Claude perdidos", "text": "Se o Roamies travava, o Claude Code seguia em segundo plano. Agora eu fecho direito." },
+        { "kind": "fixed", "title": "Os logs não crescem para sempre", "text": "Os logs do auxiliar só cresciam. Agora eu corto para não encherem seu disco." },
+        { "kind": "fixed", "title": "Recortes antigos são apagados", "text": "Agora o Roamies apaga os recortes de tela que você envia quando termina de usá-los." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "new", "title": "Vozes do Gemini", "text": "Adicionei as vozes do Gemini, do Google, para o seu Roamie falar. Escolha em Voz." },
+        { "kind": "new", "title": "Vozes do VoiceStudio", "text": "Tem o app VoiceStudio? O Roamies agora usa as vozes dele, direto no seu computador." },
+        { "kind": "new", "title": "Conheça a Rita X", "text": "Adicionei um novo visual chamado Rita X. Experimente em Aparência." },
+        { "kind": "fixed", "title": "Ícone fixo no Windows 11", "text": "O Windows 11 vivia escondendo o ícone. Agora eu o fixo ao lado do relógio." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "fixed", "title": "Troque ou remova suas chaves", "text": "Toda conta agora tem Trocar chave e Remover. Chave antiga não prende mais você." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "new", "title": "Modelos locais com Ollama", "text": "Adicionei o Ollama (beta): o Roamies pode usar modelos de IA no seu computador." },
+        { "kind": "fixed", "title": "Erros em vez de travamentos", "text": "Quando um pedido falhava, o Roamies travava. Agora ele só conta o que deu errado." },
+        { "kind": "improved", "title": "Respostas rápidas e baratas", "text": "Enxuguei as instruções do Roamies: ele pensa um pouco mais rápido e custa menos." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "new", "title": "Lembretes que se repetem", "text": "Peça um lembrete diário, semanal ou mensal e o Roamies continua repetindo." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "fixed", "title": "Digitar no Bloco de Notas voltou", "text": "No Windows 11, o texto saía embaralhado no Bloco de Notas. Corrigi, até os emojis." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-12",
+      "items": [
+        { "kind": "new", "title": "É só dizer \"Hey Roamies\"", "text": "No Mac, agora você acorda seu Roamie com a voz. Sem teclas." },
+        { "kind": "improved", "title": "Erros em linguagem simples", "text": "Reescrevi as mensagens de erro para fazerem sentido, com um código curto para o suporte." }
+      ]
+    },
+    {
+      "version": "0.1.35",
+      "date": "2026-11-11",
+      "items": [
+        { "kind": "new", "title": "Digite para perguntar", "text": "Toque ⌥⌘ (Ctrl+Shift no PC) e abre uma caixa de texto no cursor. As teclas você escolhe." }
+      ]
+    },
+    {
+      "version": "0.1.34",
+      "date": "2026-11-11",
+      "items": [
+        { "kind": "new", "title": "Explicações que você vê", "text": "Pergunte como algo funciona e o Roamies desenha: fluxo, tabela, gráfico, mapa e conta." },
+        { "kind": "new", "title": "Quizzes e modelos 3D", "text": "Ele faz quizzes, põe legendas em fotos e mostra peças em movimento em 3D, como um motor." }
+      ]
+    },
+    {
+      "version": "0.1.34",
+      "date": "2026-11-11",
+      "items": [
+        { "kind": "new", "title": "Salvar diagnóstico", "text": "Algo quebrou? Clique em Salvar diagnóstico em Sobre e me mande o arquivo." },
+        { "kind": "improved", "title": "Erros de microfone mais claros", "text": "Se o microfone não funciona, o Roamies agora diz o motivo e como resolver." },
+        { "kind": "improved", "title": "Um painel mais organizado", "text": "Dividi listas longas em páginas, pus atualizações no topo e um botão Encerrar." }
+      ]
+    },
+    {
+      "version": "0.1.33",
+      "date": "2026-11-10",
+      "items": [
+        { "kind": "new", "title": "Roamies no Linux (beta)", "text": "Levei o Roamies para o Linux, com voz e tudo. Funciona em X11 e Wayland." }
+      ]
+    },
+    {
+      "version": "0.1.32",
+      "date": "2026-11-10",
+      "items": [
+        { "kind": "new", "title": "Veja o trabalho acontecer", "text": "Seu Roamie agora pula junto com o cursor enquanto trabalha em outros apps." },
+        { "kind": "new", "title": "Botões de permissão", "text": "Antes de algo arriscado, o Roamies mostra os botões Permitir e Não permitir." },
+        { "kind": "new", "title": "Continue falando, sem as mãos", "text": "Após responder, o Roamies segue ouvindo um instante para você continuar a conversa." },
+        { "kind": "fixed", "title": "Esc limpa os desenhos", "text": "Apertar Esc com desenhos na tela agora faz o que você espera." },
+        { "kind": "fixed", "title": "As teclas vão para o app certo", "text": "Teclas que o Roamies aperta não vão mais parar em outro app por engano." },
+        { "kind": "fixed", "title": "Contornos de janela alinhados", "text": "A moldura que o Roamies desenha em volta da janela agora fica bem nas bordas." }
+      ]
+    },
+    {
+      "version": "0.1.32",
+      "date": "2026-11-09",
+      "items": [
+        { "kind": "fixed", "title": "O painel abre no tamanho certo", "text": "Em Macs com telas mistas, o painel abria pela metade ou na tela errada. Corrigido." }
+      ]
+    },
+    {
+      "version": "0.1.31",
+      "date": "2026-11-09",
+      "items": [
+        { "kind": "fixed", "title": "Sem travadas silenciosas", "text": "Às vezes o Roamies simplesmente se calava. Achei a causa e corrigi." },
+        { "kind": "fixed", "title": "Conversas ficam após atualizar", "text": "Conversas e respostas de Get to Know Me não somem mais depois de atualizar." },
+        { "kind": "fixed", "title": "O cursor de texto voltou", "text": "O cursor piscando nas caixas de texto estava escondido. Agora ele aparece de novo." },
+        { "kind": "new", "title": "Atualizações no painel", "text": "Quando houver uma atualização pronta, você a verá no topo do painel." }
+      ]
+    },
+    {
+      "version": "0.1.30",
+      "date": "2026-11-09",
+      "items": [
+        { "kind": "new", "title": "Windows em dia", "text": "No Windows, o Roamies agora clica, digita, captura uma área e circula coisas por você." }
+      ]
+    },
+    {
+      "version": "0.1.29",
+      "date": "2026-11-09",
+      "items": [
+        { "kind": "fixed", "title": "Arquivos temporários no Windows", "text": "Uma checagem de segurança impedia à toa salvar arquivos temporários no Windows. Corrigi." }
+      ]
+    },
+    {
+      "version": "0.1.29",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "improved", "title": "Aponta com mais precisão", "text": "Os anéis agora cabem certinho no que está na tela, e o Roamies acha até letras soltas." },
+        { "kind": "improved", "title": "Marca todas as ocorrências", "text": "Pergunte onde algo está e o Roamies marca todos os lugares, não só um." }
+      ]
+    },
+    {
+      "version": "0.1.29",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Segurança mais rígida", "text": "Fechei brechas por onde comandos arriscados podiam escapar das checagens de segurança." },
+        { "kind": "improved", "title": "Volta sozinho após travar", "text": "Se o cérebro do Roamies trava, ele agora reinicia sozinho." },
+        { "kind": "improved", "title": "Instalação confiável no Mac", "text": "O download para Mac agora é autenticado pela Apple e abre direito. Pede macOS 13.5+." },
+        { "kind": "new", "title": "Aviso de privacidade", "text": "Escrevi o que o Roamies faz com seus dados. Em resumo: eu não coleto nada." }
+      ]
+    },
+    {
+      "version": "0.1.28",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Passos ditos uma vez só", "text": "Passos guiados às vezes eram lidos duas vezes. Agora você ouve cada um uma vez." }
+      ]
+    },
+    {
+      "version": "0.1.27",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Atualizações baixam sem falhar", "text": "As atualizações falhavam com o GitHub lento. Criei uma rota reserva para elas chegarem." }
+      ]
+    },
+    {
+      "version": "0.1.25",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Não leio mais código em voz alta", "text": "Após reiniciar, o Roamies às vezes lia em voz alta suas chamadas internas. Não mais." },
+        { "kind": "fixed", "title": "Respostas da web no lugar certo", "text": "Cartões de resposta da web abrem onde vão os desenhados, sem rolar para o lado." }
+      ]
+    },
+    {
+      "version": "0.1.24",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Desenhos somem em página nova", "text": "Os desenhos ficavam quando a página demorava a ser lida. Agora somem direito." }
+      ]
+    },
+    {
+      "version": "0.1.23",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Desenhos acompanham a tela", "text": "Quando a página muda sob um desenho, o Roamies o apaga, em qualquer app." }
+      ]
+    },
+    {
+      "version": "0.1.22",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "improved", "title": "Respostas começam antes", "text": "Reduzi a espera até o Roamies começar a falar e dei mais variedade a cada voz." },
+        { "kind": "improved", "title": "Cartões de foto no tamanho certo", "text": "Os cartões de foto agora se ajustam ao tamanho da imagem." }
+      ]
+    },
+    {
+      "version": "0.1.22",
+      "date": "2026-11-08",
+      "items": [
+        { "kind": "fixed", "title": "Parar para mesmo", "text": "Depois que você toca em Parar, não sobram mais etiquetas de ferramentas." }
+      ]
+    }
+  ]
+}

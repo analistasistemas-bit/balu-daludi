@@ -1123,7 +1123,7 @@
   // One change per row, from whatsnew.json (written with each commit): this update's first, lit, then the rest.
   // This update: everything since the version they updated from (whatsNewFrom), else this version's own.
   let news = null;
-  fetch('whatsnew.json').then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
+  fetch(JARVIS_I18N.lang === 'en' ? 'whatsnew.json' : `whatsnew.${JARVIS_I18N.lang}.json`).then((r) => (r.ok ? r : fetch('whatsnew.json'))).then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
     .catch(() => { news = []; }).finally(() => { if (state && tab === 'whatsnew') render(); });
   const KIND = { new: $t('New'), improved: $t('Improved'), fixed: $t('Fixed'), removed: $t('Removed') };
   const later = (a, b) => {
