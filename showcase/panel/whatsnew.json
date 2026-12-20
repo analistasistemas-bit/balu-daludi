@@ -1,6 +1,16 @@
 {
   "updates": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-20",
+      "items": [
+        { "kind": "new", "title": "First Jarvis - Daludi version", "text": "Our own version line starts here, based on Jarvis 0.2.12 by EricTechPro." },
+        { "kind": "new", "title": "In Portuguese", "text": "The panel, setup guide, menus and my replies are in Brazilian Portuguese." },
+        { "kind": "fixed", "title": "Audio fixed", "text": "In Live, a noise no longer cuts off a spoken reply: the voice pauses and goes on." },
+        { "kind": "improved", "title": "Safer actions", "text": "I confirm in Portuguese and ask first before clicks on a list of risky buttons." }
+      ]
+    },
+    {
       "version": "0.2.12",
       "date": "2026-11-27",
       "items": [

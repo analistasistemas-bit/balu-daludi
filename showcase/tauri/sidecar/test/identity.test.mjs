@@ -20,6 +20,16 @@ const conf = JSON.parse(fs.readFileSync(path.join(shell, 'tauri.conf.json'), 'ut
 assert.equal(APP_NAME, conf.productName); assert.equal(APP_ID, conf.identifier);
 assert.equal(folderOf('Jarvis - Daludi'), 'Jarvis-Daludi'); assert.equal(folderOf('Zé & Cia: v2'), 'ZCiav2');
 assert.equal(LOGIN_FOLDER, `.${APP_FOLDER.toLowerCase()}`);
+// Our own version line (1.0.0 and on, not the original's 0.2.x): tauri.conf.json is what the app shows (the sidecar
+// gets it as JARVIS_VERSION); Cargo.toml and its Cargo.lock entry say the same, so `cargo --locked` builds.
+{
+  const v = conf.version;
+  assert.match(v, /^\d+\.\d+\.\d+$/); assert.ok(Number(v.split('.')[0]) >= 1, `our own version line: ${v}`);
+  assert.equal(fs.readFileSync(path.join(shell, 'Cargo.toml'), 'utf8').match(/^\[package\][^[]*?^version = "([^"]+)"/m)?.[1], v, 'Cargo.toml');
+  assert.equal(fs.readFileSync(path.join(shell, 'Cargo.lock'), 'utf8').match(/^name = "jarvis"\nversion = "([^"]+)"/m)?.[1], v, 'Cargo.lock');
+  const news = JSON.parse(fs.readFileSync(path.join(side, '..', '..', 'panel', 'whatsnew.json'), 'utf8'));
+  assert.equal(news.updates[0].version, v, "What's new starts at this version");
+}
 // And never the original's (or GG Coder's), whatever name is picked later. File systems on the Mac ignore case.
 assert.ok(!['', 'jarvis', 'roamies'].includes(APP_FOLDER.toLowerCase()), `the name ${APP_NAME} gives a folder of its own`);
 assert.notEqual(LOGIN_FOLDER, '.gg');

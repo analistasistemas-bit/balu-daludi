@@ -5,7 +5,7 @@
 // labelled preview with sample data instead.
 (() => {
   'use strict';
-  const APP = window.JARVIS_APP || 'Jarvis'; // the app's name in its menus (main.rs app_name_js)
+  const APP = window.JARVIS_APP || 'Jarvis - Daludi'; // the app's name in its menus (main.rs app_name_js)
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
@@ -216,25 +216,32 @@
     const now = $('now');
     now.replaceChildren(el('b', { textContent: s.text }), state.model ? ` · ${state.model.name}` : s.state === 'off' ? $t(' · Sign in on the Model page') : '');
     now.title = now.textContent;
-    $('ver').textContent = `v${state.version}`;
+    $('title').textContent = APP;
     updateButton();
+    sideFoot();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
     mark('model', s.state === 'off' ? $t('not signed in') : null);
   }
-  // One button for updates, updated in place (not rebuilt) so it keeps focus: Check for updates, then Update to x
-  // (it downloads, installs and restarts), then Done. "Up to date" shows for a few seconds after a check.
+  // The version and how updates come, at the foot of the sidebar: manual while in-app updates are off (main.rs
+  // UPDATES_ENABLED), automatic when they're on.
+  function sideFoot() {
+    $('side-foot').replaceChildren(`v${state.version} · `, el('span', { textContent: state.update?.on ? $t('automatic updates') : $t('manual updates') }));
+  }
+  // With updates on, one button for them beside the name, updated in place (not rebuilt) so it keeps focus: Check for
+  // updates, then Update to x (it downloads, installs and restarts), then Done. "Up to date" shows for a few seconds
+  // after a check. With them off, the header says nothing about updates.
   const FRESH = 6000;
   let freshTimer = 0;
   function updateButton() {
     const u = state.update, b = $('head-update'), v = u.available;
+    if (!u.on) { b.hidden = true; clearTimeout(freshTimer); return; }
     const fresh = u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH;
     const [label, aria, kind, off] =
       u.done ? [$t('Done§update'), $t`Jarvis ${u.done} is installed. Restarting`, 'ghost', true]
       : u.installing ? [$t('Updating…'), $t`Installing Jarvis ${v}`, 'ghost', true]
       : v ? (u.page ? [$t`Get ${v}`, $t`Open the download page for Jarvis ${v}`, 'primary', false] : [$t`Update to ${v}`, $t`Install Jarvis ${v} and restart`, 'primary', false])
       : u.checking ? [$t('Checking…'), $t('Checking for updates'), 'ghost', true]
-      : u.result?.off ? [$t('Updates off'), $t('Updates are off in this build'), 'ghost', true]
       : fresh ? [$t('Up to date'), $t`Jarvis ${state.version} is up to date`, 'ghost', true]
       : u.result ? [$t('Check again'), $t("Couldn't check for updates. Check again"), 'ghost', false]
       : [$t('Check for updates'), $t('Check for updates'), 'ghost', false];
@@ -1337,7 +1344,7 @@
     const at = Date.now(), q = new URLSearchParams(location.search);
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
-      version: '0.9.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
+      version: '1.0.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
       status: { state: 'ready', text: $t('Ready') }, busy: false, canNew: true,
       model: { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [
@@ -1404,7 +1411,8 @@
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
-      update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
+      // ?updates=on: the header's update button and "automatic updates" (off in this build: manual updates).
+      update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };
     if (q.has('busy')) Object.assign(s, { busy: true, status: { state: 'busy', text: $t('Reading notes.md') } });

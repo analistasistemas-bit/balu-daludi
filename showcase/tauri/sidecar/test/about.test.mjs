@@ -24,7 +24,13 @@ for (const t of [mac, win, linux]) assert.ok(!/Behavior \(|, Voice \(/.test(t), 
 assert.match(win, /Model \(.*Ollama and LM Studio, each with Connect or Disconnect.*Another server with Add server.*Its models can see images/);
 for (const t of [mac, win, linux]) {
   assert.match(t, /Save Diagnostics/);
-  assert.match(t, /github\.com\/EricTechPro\/jarvis/);
+  // Help is Save diagnostics (the panel's own button name) and the file sent to whoever is helping; no issue tracker or
+  // downloads of the original, whose credit stays.
+  assert.match(t, /use Save diagnostics \(in General's Help[^]*send to whoever is helping them/);
+  assert.ok(!/github\.com|issues/.test(t), 'no links to the original project for help or downloads');
+  assert.match(t, /based on Jarvis v0\.2\.12 by EricTechPro \(AGPL-3\.0\)/);
+  assert.match(t, /sidebar of pages, with the Jarvis version and how updates come \(manual updates\)/);
+  assert.ok(!/Updates off|update button/.test(t), 'no update button in the header any more');
   assert.ok(!/\$\{|undefined/.test(t), 'every part is filled in');
 }
 console.log('about tests: passed');

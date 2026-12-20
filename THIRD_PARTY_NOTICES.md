@@ -2,6 +2,8 @@
 
 Roamies is licensed under [AGPL-3.0](LICENSE). It builds on the components below, each under its own license.
 
+Jarvis - Daludi 1.0.0: Based on Jarvis v0.2.12 by EricTechPro (AGPL-3.0), [github.com/EricTechPro/jarvis](https://github.com/EricTechPro/jarvis).
+
 | Component | How it's used | License |
 | --------- | ------------- | ------- |
 | [Tauri](https://tauri.app) 2 (`tauri`, `tauri-build`) and plugins `tauri-plugin-single-instance`, `tauri-plugin-updater` | desktop shell, see `showcase/tauri/src-tauri/Cargo.toml` | MIT OR Apache-2.0 |

@@ -100,6 +100,8 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
+// In-app updates: main.rs UPDATES_ENABLED, passed on by sidecar.rs. Off (manual updates) unless it says on.
+const UPDATES_ON = process.env.JARVIS_UPDATES === '1';
 const UPDATE_REPO = 'EricTechPro/jarvis';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
@@ -2267,7 +2269,7 @@ async function saveDiagnostics() {
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
     const where = path.basename(path.dirname(file)) || $t('your home folder');
-    say($t`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/EricTechPro/jarvis/issues, or send it to whoever is helping you.`, 'happy');
+    say($t`Saved ${path.basename(file)} in ${where}. Send it to whoever is helping you.`, 'happy');
     panelNote($t`Saved ${path.basename(file)} in ${where}.`);
   } catch (e) {
     console.error('diagnostics', e);
@@ -2408,7 +2410,7 @@ function panelState() {
     } : null,
     sound: !!config.sound, actions: !!config.allowActions, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, reason: $t(codexState.reason), models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: $t(s.label), hint: $t(s.hint), value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
-    update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
+    update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
     // The latest error anyone saw, for Copy last error.
     problem: lastProblem ? { code: lastProblem.code, at: lastProblem.at } : null,
@@ -2427,7 +2429,7 @@ const replyLine = () => {
 };
 // How the app's pages and buttons are called on screen, for a model that knows them in English.
 const uiNames = () => `\nThe app's screens are in Brazilian Portuguese. Name them as shown: ${[
-  $k('Home'), $k('Memory'), $k('Abilities'), $k('Skills'), $k('Connections'), $k('Routines'), $k('Subagents'), $k('Model'), $k('Appearance'), $k('Speaking'), $k('Listening'), $k('Shortcuts'), $k('General'), $k('Second brain'), $k("What's new"),
+  $k('Home'), $k('Memory'), $k('Abilities'), $k('Skills'), $k('Connections'), $k('Routines'), $k('Subagents'), $k('Model'), $k('Appearance'), $k('Speaking'), $k('Listening'), $k('Shortcuts'), $k('General'), $k('Second brain'), $k("What's new"), $k('Save diagnostics'),
 ].map((w) => `${w} = ${$t(w)}`).join(', ')}; menu bar = barra de menus; System Settings = Ajustes do Sistema.`;
 /** The app's language, picked in the panel or the guide: open windows, the menu and replies change at once. */
 function setAppLang(lang) {

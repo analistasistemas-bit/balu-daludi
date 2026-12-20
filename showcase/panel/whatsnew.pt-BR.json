@@ -1,6 +1,16 @@
 {
   "updates": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-20",
+      "items": [
+        { "kind": "new", "title": "Primeira versão Jarvis - Daludi", "text": "Nossa própria linha de versões começa aqui, baseada no Jarvis 0.2.12 de EricTechPro." },
+        { "kind": "new", "title": "Em português", "text": "Painel, guia de configuração, menus e minhas respostas em português do Brasil." },
+        { "kind": "fixed", "title": "Áudio corrigido", "text": "No Live, um barulho não corta mais a resposta falada: a voz pausa e continua." },
+        { "kind": "improved", "title": "Mais segurança", "text": "Confirmo em português e pergunto antes de clicar em botões de uma lista de risco." }
+      ]
+    },
+    {
       "version": "0.2.12",
       "date": "2026-11-27",
       "items": [
