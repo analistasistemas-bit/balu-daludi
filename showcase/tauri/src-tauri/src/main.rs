@@ -1715,6 +1715,11 @@ fn update(app: &AppHandle, install: bool) {
         };
         match found {
             Ok(None) => status("none", json!({})),
+            // No release (or no latest.json on it) published yet: nothing to install, not a failure.
+            Err(tauri_plugin_updater::Error::ReleaseNotFound) => {
+                eprintln!("update check: no release published yet");
+                status("none", json!({}));
+            }
             Ok(Some(u)) if !install => status("available", json!({ "version": u.version, "page": by_page })),
             #[cfg(target_os = "linux")]
             Ok(Some(u)) if by_page => {
