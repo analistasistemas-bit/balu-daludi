@@ -370,6 +370,8 @@
     ver: () => ai.version ?? (state?.voiceMode === 'live' ? 'live' : 'classic'),
     // Live speaks with the Gemini key: its own voice key or the AI's Gemini key, either counts.
     geminiOn: () => !!state?.geminiKey || !!(state?.apikey ?? []).find((p) => p.id === 'gemini')?.connected,
+    // Live thinks with Claude's sign-in (the plan), when there is one; without it, Gemini answers too.
+    claudeOn: () => !!(state?.oauth ?? []).find((p) => p.id === 'anthropic')?.connected,
     ready: () => (ai.ver() === 'live' ? ai.geminiOn() : !!state?.connected),
     render() {
       const live = ai.ver() === 'live';
@@ -384,22 +386,29 @@
         return b;
       }));
       if (kept) $('ai-version').querySelector('[aria-checked="true"]')?.focus();
-      $('ai-lead').textContent = live ? (ai.geminiOn() ? $t("Live talks through Gemini. Your Gemini key is connected, you're set.") : $t('Live talks through Gemini. Paste a Gemini API key, it is free to get.'))
+      const gemOn = ai.geminiOn(), claudeOn = ai.claudeOn();
+      $('ai-lead').textContent = live ? (!gemOn ? $t('Paste a free Gemini key for my voice, then sign in with Claude.') : claudeOn ? $t("Gemini is my voice, Claude does the thinking. You're set.") : $t('Gemini is my voice. Now sign in with Claude to think.'))
         : ai.mode === 'key' ? $t('Pick where your key is from, then paste it.') : $t("Sign in with an AI account you have.");
-      $('providers').hidden = live || ai.mode !== 'signin';
+      // Live: two steps on one row, Gemini (voice, its key field below) and Claude (thinking, optional).
+      $('providers').hidden = !live && ai.mode !== 'signin';
+      $('providers').classList.toggle('two', live);
+      $('claude-skip').hidden = !live || claudeOn;
       $('key-providers').hidden = live || ai.mode !== 'key';
       $('key-toggle').hidden = live;
       $('key-toggle').textContent = ai.mode === 'key' ? $t('Sign in instead') : $t('Use an API key instead');
       const gem = (state?.apikey ?? []).find((p) => p.id === 'gemini');
-      $('providers').replaceChildren(...(state?.oauth ?? []).map((p) => {
+      const signIn = (p, name = p.name, sub = p.company) => {
         const busy = ai.busy === p.id;
         const b = el('button', { className: `px prov${p.connected ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
-          el('span', { textContent: p.name }), led(p.connected ? 'on' : busy ? 'busy' : ''),
-          el('small', { textContent: busy ? ai.waitText() : p.connected ? $t('Connected') : p.company }));
+          el('span', { textContent: name }), led(p.connected ? 'on' : busy ? 'busy' : ''),
+          el('small', { textContent: busy ? ai.waitText() : p.connected ? $t('Connected') : sub }));
         if (busy) b.setAttribute('aria-label', $t`${p.name}: ${ai.waitText()}. Click to cancel.`);
         b.onclick = () => (busy ? ai.cancel() : ai.login(p));
         return b;
-      }), ...(gem ? [ai.geminiCard(gem)] : []));
+      };
+      const claude = (state?.oauth ?? []).find((p) => p.id === 'anthropic');
+      $('providers').replaceChildren(...(live ? [...(gem ? [ai.geminiCard(gem, true)] : []), ...(claude ? [signIn(claude, $t('Thinking: Claude'), $t('Sign in with your plan'))] : [])]
+        : [...(state?.oauth ?? []).map((p) => signIn(p)), ...(gem ? [ai.geminiCard(gem)] : [])]));
       $('key-providers').replaceChildren(...(state?.apikey ?? []).map((p) => {
         const busy = ai.keyBusy === p.id;
         // One line each, so fourteen fit with the key field under them: the light says Connected (and the field's label).
@@ -412,10 +421,10 @@
       }));
       const k = (state?.apikey ?? []).find((p) => p.id === ai.key);
       // The key field: Live's Gemini key, the Gemini card's, or the one picked under Use an API key instead.
-      $('key-form').hidden = !k || !(live || ai.mode === 'key' || ai.key === 'gemini');
+      $('key-form').hidden = !k || !(live || ai.mode === 'key' || ai.key === 'gemini') || (live && !$('code-form').hidden); // Claude's code field takes its place
       if (k) {
         const on = k.connected || (k.id === 'gemini' && ai.geminiOn());
-        $('key-label').textContent = on ? $t`${k.name} is connected. Paste a new key to replace it` : $t`Paste your ${k.name} API key`;
+        $('key-label').textContent = on ? (live ? $t('Gemini saved. Paste another to swap') : $t`${k.name} is connected. Paste a new key to replace it`) : $t`Paste your ${k.name} API key`;
         $('key-link').hidden = !k.link;
         $('key-link').textContent = k.id === 'gemini' ? $t('Get a free key') : $t('Get a key');
         $('key-link').setAttribute('aria-label', k.id === 'gemini' ? $t`Get a free ${k.name} API key (opens your browser)` : $t`Get a ${k.name} API key (opens your browser)`);
@@ -423,17 +432,17 @@
       }
       nav();
     },
-    // Gemini on the sign-in row: no sign-in, so it opens (or closes) the Gemini key field.
-    geminiCard(g) {
-      const busy = ai.keyBusy === 'gemini', on = g.connected || ai.geminiOn(), open = ai.key === 'gemini';
+    // Gemini on the sign-in row: no sign-in, so it opens (or closes) the Gemini key field. In Live (voice) it stays open.
+    geminiCard(g, voice = false) {
+      const busy = ai.keyBusy === 'gemini', on = g.connected || ai.geminiOn(), open = ai.key === 'gemini' && !voice;
       const b = el('button', { className: `px prov${on ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
-        el('span', { textContent: 'Gemini' }), led(on ? 'on' : busy ? 'busy' : ''),
-        el('small', { textContent: busy ? $t('Checking the key…') : on ? $t('Connected') : 'Google' }));
-      b.setAttribute('aria-label', busy ? $t('Gemini, Google, checking the key. Opens the key field') : on ? $t('Gemini, Google, connected. Opens the key field') : $t('Gemini, Google. Opens the key field'));
+        el('span', { textContent: voice ? $t('Voice: Gemini') : 'Gemini' }), led(on ? 'on' : busy ? 'busy' : ''),
+        el('small', { textContent: busy ? $t('Checking the key…') : on ? $t('Connected') : voice ? $t('Paste the key below') : 'Google' }));
+      if (!voice) b.setAttribute('aria-label', busy ? $t('Gemini, Google, checking the key. Opens the key field') : on ? $t('Gemini, Google, connected. Opens the key field') : $t('Gemini, Google. Opens the key field'));
       b.setAttribute('aria-controls', 'key-form');
-      b.setAttribute('aria-expanded', String(open));
+      b.setAttribute('aria-expanded', String(open || voice));
       b.onclick = () => {
-        if (ai.busy) ai.stop();
+        if (ai.busy && !voice) ai.stop(); // Live: Claude's sign-in carries on
         ai.key = open ? null : 'gemini'; $('login-error').hidden = true; ai.render();
         if (!open) $('key-input').focus();
       };
@@ -497,7 +506,8 @@
     },
     enter() {
       ai.render();
-      setTimeout(() => at('ai') && quip(ai.ready() ? $t('Already connected!') : $t('Classic or Live?')), 700);
+      const next = ai.ver() === 'live' && ai.ready() && !ai.claudeOn(); // Live with Gemini only: Claude is still worth it
+      setTimeout(() => at('ai') && quip(next ? $t('Now Claude!') : ai.ready() ? $t('Already connected!') : $t('Classic or Live?')), 700);
       if (ai.ready()) setTimeout(() => at('ai') && act('hype'), 900);
       else poseFn = POSE.point(1.7, 0.05);
       aim($('ai-version'));
@@ -1434,10 +1444,10 @@
         $('code-label').textContent = msg.prompt || $t('Paste the code from your browser');
         $('code-input').type = msg.mask ? 'password' : 'text';
         $('code-input').placeholder = msg.placeholder || '';
-        $('code-form').hidden = false; $('code-input').focus();
+        $('code-form').hidden = false; if (at('ai')) ai.render(); $('code-input').focus();
         quip($t('Paste the code here'));
         break;
-      case 'cancel_ask': if (askId === msg.id) { askId = null; $('code-form').hidden = true; } break;
+      case 'cancel_ask': if (askId === msg.id) { askId = null; $('code-form').hidden = true; if (at('ai')) ai.render(); } break;
       case 'files': perms.applyFiles(msg.status); if (at('perms')) perms.render(); break;
       case 'keys':
         if (state) state.keys = msg.keys;
@@ -1486,7 +1496,9 @@
       geminiVoices: [['Zephyr', $t('Bright')], ['Puck', $t('Upbeat')], ['Charon', $t('Informative')], ['Kore', $t('Firm')]].map(([id, style]) => ({ id, style })),
       keys: q.get('platform') === 'win32' ? { talk: ['control', 'option'], write: ['control', 'shift'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA' } : { talk: ['control', 'option'], write: win ? ['control', 'shift'] : ['option', 'command'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA' }, connected: null,
       voiceModel: win ? { status: q.get('model') || 'missing', done: q.get('model') === 'downloading' ? 281601575 : 0, total: 670479942, error: q.get('model') === 'error' ? $t('Download failed. Check your internet.') : null, size: '670 MB' } : null,
-      oauth: [['anthropic', 'Claude', 'Anthropic'], ['openai', 'ChatGPT', 'OpenAI']].map(([id, name, company]) => ({ id, name, company, connected: false })),
+      // &claude=1: Claude already signed in (with its plan).
+      connected: q.get('claude') === '1' ? { provider: 'Anthropic', model: 'Claude Haiku 5.5' } : null,
+      oauth: [['anthropic', 'Claude', 'Anthropic'], ['openai', 'ChatGPT', 'OpenAI']].map(([id, name, company]) => ({ id, name, company, connected: id === 'anthropic' && q.get('claude') === '1' })),
       apikey: [['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['gemini', 'Gemini'], ['xai', 'xAI'], ['kimi-code', 'Kimi Code'], ['moonshot', 'Moonshot'], ['glm', 'Z.AI'], ['minimax', 'MiniMax'],
         ['xiaomi', 'MiMo Plan'], ['xiaomi-credits', 'MiMo Credits'], ['deepseek', 'DeepSeek'], ['sakana', 'Sakana'], ['openrouter', 'OpenRouter'], ['huggingface', 'Hugging Face']]
         .map(([id, name]) => ({ id, name, connected: id === 'openrouter' && q.get('keys') === '1', link: id === 'xiaomi' ? null : id === 'gemini' ? 'https://aistudio.google.com/apikey' : `https://example.com/${id}` })),

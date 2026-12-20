@@ -109,12 +109,35 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   await tick();
   assert.equal(g.$('key-form').hidden, false, 'CP-11: Live shows the key box');
   assert.match(g.$('key-label').textContent, /Gemini/, 'CP-11: for a Gemini key');
-  assert.ok(g.$('providers').hidden && g.$('key-providers').hidden && g.$('key-toggle').hidden, 'CP-11: and nothing else');
+  const cards = () => [...g.$('providers').querySelectorAll('button')].map((b) => b.textContent);
+  assert.deepEqual(cards(), ['Voice: GeminiPaste the key below', 'Thinking: ClaudeSign in with your plan'], 'CP-11: Live shows both steps, voice and thinking');
+  assert.ok(g.$('key-providers').hidden && g.$('key-toggle').hidden, 'CP-11: and no API key cards (never an Anthropic key field)');
   assert.equal(g.$('next').disabled, true, 'CP-11: Live is not ready without a Gemini key');
+  // Gemini key, no Claude: Continue on, Claude's sign-in still there, with a word on what skipping it means.
+  g.reply(state({ step: 3, voiceMode: 'live', geminiKey: true }));
+  await tick();
+  assert.equal(g.$('providers').hidden, false, 'CP-11: the Claude sign-in stays visible');
+  assert.deepEqual(cards(), ['Voice: GeminiConnected', 'Thinking: ClaudeSign in with your plan']);
+  assert.equal(g.$('next').disabled, false, 'CP-11: Claude can be skipped');
+  assert.equal(g.$('claude-skip').hidden, false, 'CP-11: the skip note shows');
+  assert.equal(g.$('claude-skip').textContent, 'Without Claude, answers come from Gemini.');
+  [...g.$('providers').querySelectorAll('button')][1].onclick();
+  assert.deepEqual(g.sent.at(-1), { type: 'ob_login', provider: 'anthropic', id: g.sent.at(-1).id }, 'CP-11: the Claude card signs in with the plan');
+  g.reply({ kind: 'login', provider: 'anthropic', id: g.sent.at(-1).id, phase: 'done' });
+  g.reply(state({ step: 3, voiceMode: 'live', geminiKey: true, connected: { provider: 'Anthropic', model: 'Claude' }, oauth: state().oauth.map((p) => ({ ...p, connected: p.id === 'anthropic' })) }));
+  await tick();
+  assert.deepEqual(cards(), ['Voice: GeminiConnected', 'Thinking: ClaudeConnected'], 'CP-11: both connected');
+  assert.equal(g.$('claude-skip').hidden, true, 'CP-11: no skip note once Claude is in');
+  assert.equal(g.$('next').disabled, false);
+  g.reply(state({ step: 3, voiceMode: 'live' }));
+  await tick();
   pick('Classic').onclick();
   assert.deepEqual(g.sent.at(-1), { type: 'ob_voicemode', mode: 'classic' });
   assert.equal(g.$('providers').hidden, false, 'CP-11: back to the sign-in cards');
+  assert.deepEqual(cards(), ['ClaudeAnthropic', 'ChatGPTOpenAI', 'GeminiGoogle'], 'CP-11: Classic cards as before');
   assert.equal(g.$('key-form').hidden, true);
+  assert.equal(g.$('claude-skip').hidden, true, 'CP-11: Classic has no skip note');
+  assert.equal(g.$('key-toggle').hidden, false);
 
   // A step past the end (an older, longer guide) opens the last step, not a blank page.
   const h = openGuide();
@@ -140,7 +163,7 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   g.reply(state({ step: 3, voiceMode: 'live', geminiKey: true, apikey: state().apikey.map((p) => ({ ...p, connected: p.id === 'gemini' })) }));
   await tick();
   assert.equal(g.$('login-error').hidden, true, 'CP-12: no error');
-  assert.match(g.$('key-label').textContent, /Gemini is connected/, 'CP-12: shows as connected');
+  assert.match(g.$('key-label').textContent, /Gemini saved/, 'CP-12: shows as saved (the short Live label)');
   assert.equal(g.$('next').disabled, false, 'CP-12: Continue unlocks');
 
   // Classic: Use an API key instead, pick a provider, paste.
