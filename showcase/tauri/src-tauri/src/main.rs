@@ -660,43 +660,14 @@ fn intro_at_tray(app: &AppHandle, tray: Option<tauri::Rect>, text: &str) {
 
 // ---------- menu bar icon ----------
 
-/// The "Wave" icon: the Sidekick waving a floating mitt, as a 12×12 LED grid.
-const TRAY_ART: [&str; 12] = [
-    "............",
-    "..........#.",
-    ".........###",
-    "..........#.",
-    "..####......",
-    ".######.....",
-    "##.##.##....",
-    "##.##.##....",
-    "########....",
-    ".######.....",
-    "..####......",
-    "............",
-];
+/// The Daludi symbol (the hexagon with the check) as a 36×36 px mask, 18 pt at 2x: black on transparent, used as a
+/// template image so macOS tints it for light, dark and highlighted menu bars. icons/tray-template@2x.png is the same
+/// picture; this is its raw RGBA, so no PNG decoder is needed.
+const TRAY_RGBA: &[u8] = include_bytes!("../icons/tray-template@2x.rgba");
+const TRAY_PX: u32 = 36;
 
-/// Renders the grid as LED dots (2 px on a 3 px pitch, 36 px = 18 pt at 2x). Black on transparent, used
-/// as a template image so macOS tints it for light, dark and highlighted menu bars.
 fn tray_image() -> tauri::image::Image<'static> {
-    const PITCH: usize = 3;
-    const DOT: usize = 2;
-    let n = TRAY_ART.len() * PITCH;
-    let mut rgba = vec![0u8; n * n * 4];
-    for (y, row) in TRAY_ART.iter().enumerate() {
-        for (x, c) in row.chars().enumerate() {
-            if c != '#' {
-                continue;
-            }
-            for dy in 0..DOT {
-                for dx in 0..DOT {
-                    let i = ((y * PITCH + dy) * n + x * PITCH + dx) * 4;
-                    rgba[i + 3] = 255;
-                }
-            }
-        }
-    }
-    tauri::image::Image::new_owned(rgba, n as u32, n as u32)
+    tauri::image::Image::new(TRAY_RGBA, TRAY_PX, TRAY_PX)
 }
 
 // ---------- panel ----------

@@ -7,6 +7,7 @@
   'use strict';
   const APP = window.JARVIS_APP || 'Balu - Daludi'; // the app's name in its menus (main.rs app_name_js)
   const $ = (id) => document.getElementById(id);
+  const DALUDI_URL = 'https://www.daludi.com.br'; // the header's Daludi logo opens it
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
@@ -253,6 +254,8 @@
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
   $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
+  // Daludi's logo: its site in the browser, like the other links (open_link).
+  $('brand').addEventListener('click', () => send({ type: 'open_link', url: DALUDI_URL }));
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
   const quitB = $('head-quit');
   let quitTimer = 0;

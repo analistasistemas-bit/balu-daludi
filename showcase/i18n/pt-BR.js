@@ -316,6 +316,7 @@ globalThis.JARVIS_PT_BR = {
   "Cursor is a little pointer.": "Cursor é uma setinha pequena.",
   "Cut": "Recortar",
   "daily": "todo dia",
+  "Daludi website": "Site da Daludi",
   "Default": "Padrão",
   "Default model": "Modelo padrão",
   "Desktop, Documents, Downloads.": "Mesa, Documentos, Downloads.",

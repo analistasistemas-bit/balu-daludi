@@ -17,7 +17,7 @@ html, body { height: 100%; background: transparent; }
 .frame {
   height: 100%; display: flex; flex-direction: column; overflow: hidden;
   background:
-    radial-gradient(circle at 50% 50%, rgba(80, 210, 190, 0.07) 0.9px, transparent 1.3px) 0 0 / 8px 8px,
+    radial-gradient(circle at 50% 50%, rgba(0, 194, 168, 0.07) 0.9px, transparent 1.3px) 0 0 / 8px 8px,
     var(--bg);
   color: var(--ink);
   border: 1px solid var(--line-hi);
@@ -72,7 +72,7 @@ html, body { height: 100%; background: transparent; }
 .head { display: flex; align-items: center; gap: 8px; padding: 6px var(--gut) 6px 4px; }
 .head-text { min-width: 0; flex: 1; display: grid; }
 /* Jarvis stands on a small LED pad, like the setup guide's. */
-.avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(120, 255, 226, 0.10), transparent) 50% 92% / 70% 22% no-repeat; }
+.avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(0, 245, 196, 0.10), transparent) 50% 92% / 70% 22% no-repeat; }
 /* Something it says (a new look, an update; not the setup guide's .quip bubble): in the status line's place for a moment, typed in its own font. */
 .head-text .by, .head-text .saying { grid-area: 2 / 1; }
 .saying {
@@ -83,7 +83,7 @@ html, body { height: 100%; background: transparent; }
 .by.quiet { visibility: hidden; }
 .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .who h1 {
-  margin: 0; font: 900 22px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink);
+  margin: 0; font: 700 22px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 100%;
 }
 /* The one update button beside the name, only while in-app updates are on: Check for updates, then Update to x
@@ -95,8 +95,8 @@ html, body { height: 100%; background: transparent; }
 }
 #head-update[hidden] { display: none; }
 .by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
-/* Quit, top right: asks first (the .arm Confirm, like Forget). */
-.head-quit { flex: none; margin-inline-start: auto; font-size: var(--t-small); }
+/* Quit, top right after the Daludi logo (.brand pushes both to the end): asks first (the .arm Confirm, like Forget). */
+.head-quit { flex: none; margin-inline-start: 2px; font-size: var(--t-small); }
 
 /* ---------- look tiles: each look, live ---------- */
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
@@ -105,9 +105,9 @@ html, body { height: 100%; background: transparent; }
   --bc: var(--line); --fill: var(--panel); color: var(--ink-2);
 }
 .looktile canvas { display: block; width: 104px; height: 76px; }
-.looktile .name { font: 700 var(--t-small)/1.25 var(--mono); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.looktile .name { font: 700 var(--t-small)/1.25 var(--sans); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 .looktile:hover { --bc: var(--line-hi); color: var(--ink); }
-.looktile[aria-checked="true"] { --bc: var(--accent); --fill: #0a2a28; color: var(--accent); }
+.looktile[aria-checked="true"] { --bc: var(--accent); --fill: #08261f; color: var(--accent); }
 
 /* ---------- About: who made it ---------- */
 
@@ -118,19 +118,19 @@ html, body { height: 100%; background: transparent; }
 .side { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px var(--gut); border-right: 1px dashed var(--line); overflow-y: auto; }
 .nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 /* The version and how updates come, quiet at the bottom of the sidebar. */
-.side-foot { margin: auto 0 0; padding: 12px 4px 0 8px; font: 500 10px/1.4 var(--mono); color: var(--ink-3); }
+.side-foot { margin: auto 0 0; padding: 12px 4px 0 8px; font: 500 10px/1.4 var(--sans); color: var(--ink-3); }
 /* How updates come keeps to its own line when it doesn't fit beside the version (and wraps there only if it must). */
 .side-foot span { display: inline-block; }
 /* A page link: quiet text until it's hovered or current; the current one sits in the accent LED frame. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 7px 8px; text-align: start;
-  font: 500 var(--t-body)/1.25 var(--mono); color: var(--ink-2); white-space: nowrap;
+  font: 500 var(--t-body)/1.25 var(--sans); color: var(--ink-2); white-space: nowrap;
   --bc: transparent; --fill: transparent;
   transition: color 120ms steps(2, end);
 }
-.navi:hover { color: var(--ink); --fill: rgba(120, 255, 226, 0.05); }
-.navi[aria-current="page"] { color: var(--accent); font-weight: 700; --fill: #0a2a28; --bc: var(--accent); }
+.navi:hover { color: var(--ink); --fill: rgba(0, 245, 196, 0.05); }
+.navi[aria-current="page"] { color: var(--accent); font-weight: 700; --fill: #08261f; --bc: var(--accent); }
 /* Needs you (an update, no account): one small LED at the end, nothing more. */
 .navi .dot { display: none; width: 6px; height: 6px; margin-inline-start: auto; background: var(--accent); }
 .navi.flag .dot { display: block; }
@@ -176,7 +176,7 @@ html, body { height: 100%; background: transparent; }
 .mhead .link { flex: none; }
 .tab {
   appearance: none; border: 0; background: none; cursor: pointer; padding: 4px 0 6px; display: flex; align-items: baseline; gap: 8px;
-  font: 700 var(--t-body)/1.3 var(--mono); font-stretch: 87.5%; color: var(--ink-3); white-space: nowrap;
+  font: 700 var(--t-body)/1.3 var(--sans); font-stretch: 87.5%; color: var(--ink-3); white-space: nowrap;
   box-shadow: inset 0 -2px 0 transparent; transition: color 120ms steps(2, end), box-shadow 120ms steps(2, end);
 }
 .tab:hover { color: var(--ink-2); }
@@ -190,7 +190,7 @@ html, body { height: 100%; background: transparent; }
 /* A description reads at the same size as the rows under it; it's quieter by colour, not by size. */
 /* A section's description wraps rather than being cut off: it's the only place that says what the section is for. */
 .ghead p { margin: 0; font-size: var(--t-body); line-height: 1.4; color: var(--ink-3); overflow-wrap: break-word; text-wrap: pretty; }
-.sub { margin: 0; font: 700 var(--t-small)/1.3 var(--mono); font-stretch: 87.5%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.sub { margin: 0; font: 700 var(--t-small)/1.3 var(--sans); font-stretch: 87.5%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
 
 /* Buttons here are a size down from the guide's; mini ones (header, footer, row ends) a size down again. */
 .body .btn, .head .btn { padding: 8px 12px; font-size: var(--t-small); line-height: 1.25; white-space: nowrap; }
@@ -212,22 +212,22 @@ html, body { height: 100%; background: transparent; }
 .item .text small { display: block; font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
 .item.ask .text { color: var(--ink-2); }
 .item.bad .text, .item .text small.late { color: var(--danger); }
-.mark { width: 8px; height: 8px; justify-self: center; background: #1e3f3d; }
+.mark { width: 8px; height: 8px; justify-self: center; background: #1f2a33; }
 
 /* ---------- What's new: one change per row, the title and its kind on one line, the date, then a line or two ---------- */
 .item.wn { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 3px; padding: 8px 0; }
 .wn-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.wn-title { min-width: 0; font: 700 var(--t-body)/1.3 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wn-title { min-width: 0; font: 700 var(--t-body)/1.3 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The kind: a solid LED fill and its word (never colour alone), brightest for New. */
-.wn-kind { flex: none; margin-inline-start: auto; padding: 2px 6px; font: 700 var(--t-small)/1.25 var(--mono); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; }
+.wn-kind { flex: none; margin-inline-start: auto; padding: 2px 6px; font: 700 var(--t-small)/1.25 var(--sans); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; }
 .wn-kind.k-new { background: var(--accent); color: var(--accent-ink); }
 .wn-kind.k-improved { background: var(--line-hi); color: var(--ink); }
 .wn-kind.k-fixed { background: var(--line); color: var(--ink); }
-.wn-kind.k-removed { background: #12302e; color: var(--ink-2); }
+.wn-kind.k-removed { background: #1a1f24; color: var(--ink-2); }
 .wn-date { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .wn-text { margin: 0; min-height: 2.8em; font-size: var(--t-small); line-height: 1.4; color: var(--ink-2); } /* two lines kept, so every row is one height */
 /* This update's changes: lit like the current page in the sidebar, the rest as they were. */
-.item.wn.fresh { padding-inline: 10px; background: #0a2a28; color: var(--ink); border-bottom-color: var(--bg); }
+.item.wn.fresh { padding-inline: 10px; background: #08261f; color: var(--ink); border-bottom-color: var(--bg); }
 .item.did .mark { background: var(--accent-lo); }
 .item.bad .mark { background: var(--danger); }
 /* A question: two stacked bars, like a quote, instead of a dot. */
@@ -291,7 +291,7 @@ html, body { height: 100%; background: transparent; }
 /* The pixel-chevron dropdown (setup no longer has one, so it lives here). */
 .body select {
   appearance: none; min-width: 0; flex: 1; border: 0; color: var(--ink); padding-inline-end: 30px;
-  font-family: var(--mono); font-weight: 500; font-stretch: 87.5%; cursor: pointer;
+  font-family: var(--sans); font-weight: 500; font-stretch: 87.5%; cursor: pointer;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 2h2v2H6zM8 0h2v2H8z' fill='%23b4d8d1'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
 .body select option { background: var(--panel); color: var(--ink); }
@@ -335,16 +335,16 @@ html, body { height: 100%; background: transparent; }
 /* Centred on the 4px track: (4 - 12) / 2. */
 .effort-range::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 0;
-  background: var(--accent); box-shadow: 0 0 8px rgba(120, 255, 226, 0.6); cursor: pointer;
+  background: var(--accent); box-shadow: 0 0 8px rgba(0, 245, 196, 0.6); cursor: pointer;
 }
 .effort-range::-moz-range-track { height: 4px; background: var(--line); }
 .effort-range::-moz-range-progress { height: 4px; background: var(--accent); }
-.effort-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 0; background: var(--accent); box-shadow: 0 0 8px rgba(120, 255, 226, 0.6); cursor: pointer; }
+.effort-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 0; background: var(--accent); box-shadow: 0 0 8px rgba(0, 245, 196, 0.6); cursor: pointer; }
 .effort-range:focus-visible::-webkit-slider-thumb { background: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
 .effort-range:focus-visible::-moz-range-thumb { background: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
 /* The stops' names under their stops (--i of --n): the first and last flush with the ends of the track, the others
    centred on the thumb's place. The current stop is lit. */
-.effort-ticks { position: relative; height: 1.2em; font: 500 var(--t-small)/1.2 var(--mono); }
+.effort-ticks { position: relative; height: 1.2em; font: 500 var(--t-small)/1.2 var(--sans); }
 .effort-ticks span { position: absolute; top: 0; left: calc(var(--t) / 2 + (100% - var(--t)) * var(--i) / (var(--n) - 1)); transform: translateX(-50%); color: var(--ink-3); white-space: nowrap; }
 .effort-ticks span:first-child { left: 0; transform: none; }
 .effort-ticks span:last-child { left: auto; right: 0; transform: none; }
@@ -357,7 +357,7 @@ html, body { height: 100%; background: transparent; }
 
 /* Tooltip: a small LED-framed card against its control, dissolving in like the rows. */
 .tip {
-  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --bc: var(--line-hi); --fill: #08201f;
+  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --bc: var(--line-hi); --fill: #0b0f14;
   font-size: var(--t-small); line-height: 1.45; color: var(--ink);
 }
 .tip[hidden] { display: none; }
@@ -383,4 +383,4 @@ html, body { height: 100%; background: transparent; }
 }
 
 /* Arabic and Hebrew in a list (dir=auto on the text): the Arabic font first, for its own word spacing. */
-.item .text:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--mono); }
+.item .text:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--sans); }

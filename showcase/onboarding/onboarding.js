@@ -12,6 +12,9 @@
   const invoke = window.__TAURI__?.core?.invoke ?? preview();
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
   const sfx = (name, arg) => Jarvis.sfx?.play(name, arg);
+  // Daludi's logo, top right: its site in the browser, like the other links (open_link).
+  const DALUDI_URL = 'https://www.daludi.com.br';
+  $('brand').addEventListener('click', () => send({ type: 'open_link', url: DALUDI_URL }));
 
   // ---------------------------------------------------------------- the Sidekick
   const canvas = $('jarvis'), ctx = canvas.getContext('2d'), quipEl = $('quip'), tailEl = $('quip-tail');
