@@ -35,7 +35,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions,
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, liveVoiceOf, setLiveVoice, setVoiceMode, voiceModeOf } from './voicemode.mjs';
-import { cancelHighlightOpen, createLiveCall, lookAtArea, openForHighlight } from './livecall.mjs';
+import { cancelHighlightOpen, createLiveCall, keepLiveVoice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
@@ -270,7 +270,7 @@ let voiceProblemAt = 0;
 const BEAT_DIR = path.join(DATA_DIR, 'beats');
 const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
-  emit: (m) => ui(m),
+  emit: keepLiveVoice(() => liveCall.open, (m) => ui(m), (kind, data) => logLine(kind, data)),
   log: (kind, data) => logLine(kind, data),
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
@@ -1481,7 +1481,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   let hatching = agentish;
   const hatchOff = () => { if (hatching) { hatching = false; ui({ kind: 'agents', e: { type: 'hatch_off' } }); } };
   // Voice: the socket opens now, while the model thinks; sentences are spoken as soon as each is ready.
-  const voice = VOICE_ON() ? speech.start() : (speech.stop(), null);
+  const voice = VOICE_ON() && !liveCall.open ? speech.start() : (speech.stop(), null); // a call has the voice to itself
   turnVoice = voice;
   if (voice && intro) guideVoices.add(voice.id);
   const spoken = voice && new SpeechText((t) => voice.say(t), speech.localOpts?.());
@@ -2982,6 +2982,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
+  // The overlay's player (voice-out.js): no sound coming out, a chunk it couldn't play, or how a call's reply ended.
+  else if (m.type === 'player') logLine('player', { event: String(m.event ?? ''), id: String(m.id ?? ''), state: String(m.state ?? ''), ...(Number.isFinite(m.secs) ? { secs: m.secs, playedSecs: m.playedSecs } : {}), ...(m.error ? { error: String(m.error).slice(0, 120) } : {}) });
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
     const id = typeof m.kind === 'string' ? m.kind : m.provider;

@@ -1,5 +1,7 @@
 // Plays spoken replies: 16-bit mono PCM chunks from the brain (Fish Audio), scheduled back to back so a
 // reply plays without gaps or clicks. A new reply's id replaces the old one at once; "stop" fades out fast.
+// "pause" quiets the reply and "resume" goes on from the same word (a Live call checking whether he's talking over her);
+// what arrives in between waits its turn.
 // level() is the live loudness, for the body to move with the voice.
 (() => {
   const R = window.Jarvis;
@@ -19,6 +21,8 @@
   // audio. Placed in time by how much of the reply has played (pauses for tools don't count) and how fast it talks.
   const feels = new Map();
   let sched = []; // the reply's chunks: [start, duration]
+  let waiting = null; // paused: what's left to play, [buffer, offset] each
+  let stalled = null; // the reply already reported as making no sound
   const isOver = (x) => { over.add(x); if (over.size > 20) over.delete(over.values().next().value); };
 
   const ctx = () => {
@@ -42,19 +46,45 @@
     return b;
   };
 
-  const stop = () => {
-    if (id) isOver(id);
-    id = null; endAt = 0;
+  // For the log (host.js sets report): counts, times and the audio output's state, never what's said.
+  const report = (event, more) => { try { api.report?.({ event, id, state: ac?.state ?? 'none', ...more }); } catch { /* only a log */ } };
+  const playedSecs = () => sched.reduce((sum, [s, d]) => sum + Math.min(d, Math.max(0, ac.currentTime - s)), 0);
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  const fadeOut = () => {
+    endAt = 0;
     if (!ac || !live.length) return;
     const t = ac.currentTime, old = live; live = [];
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.04);
-    for (const s of old) { try { s.stop(t + 0.05); } catch { /* not started */ } }
+    for (const { s } of old) { try { s.stop(t + 0.05); } catch { /* not started */ } }
+  };
+  const stop = () => {
+    if (id) { isOver(id); if (/^live/.test(id)) report('reply', { secs: r2(secs), playedSecs: r2(playedSecs()) }); }
+    id = null; waiting = null;
+    fadeOut();
+  };
+  const pause = () => {
+    if (!id || !ac || waiting) return;
+    const t = ac.currentTime;
+    waiting = live.filter((x) => x.at + x.b.duration - x.off > t).map((x) => [x.b, x.off + Math.max(0, t - x.at)]);
+    sched = sched.filter(([s]) => s < t).map(([s, d]) => [s, Math.min(d, t - s)]);
+    fadeOut();
+  };
+  const resume = () => {
+    if (!waiting) return;
+    const left = waiting; waiting = null;
+    for (const [b, off] of left) schedule(b, off);
   };
 
   const play = (m) => {
-    const a = ctx();
+    ctx();
     if (m.id !== id) { stop(); id = m.id; secs = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
-    const b = pcm(m.pcm, m.rate || 44100), s = a.createBufferSource();
+    const b = pcm(m.pcm, m.rate || 44100);
+    secs += b.duration;
+    if (waiting) waiting.push([b, 0]); else schedule(b);
+  };
+  const schedule = (b, off = 0) => {
+    const a = ctx(), s = a.createBufferSource(), d = b.duration - off;
     s.buffer = b; s.connect(out);
     const now = a.currentTime;
     // A new reply fades in over 30 ms (a replaced reply's tail never plays at full level).
@@ -63,14 +93,22 @@
     let cushion = LEAD;
     if (ADAPT && gap > 0 && gap < JITTER) { late = true; lead = Math.min(MAX_LEAD, lead * 2); cushion = lead; }
     const at = Math.max(endAt, now + cushion);
-    s.start(at); endAt = at + b.duration; secs += b.duration; sched.push([at, b.duration]);
-    live.push(s);
-    s.onended = () => { live = live.filter((x) => x !== s); };
+    s.start(at, off); endAt = at + d; sched.push([at, d]);
+    const me = { s, b, at, off };
+    live.push(me);
+    s.onended = () => { live = live.filter((x) => x !== me); };
+    // Scheduled, yet the output isn't running or its clock stands still: no sound comes out. Said once per reply.
+    if (api.report && stalled !== id) setTimeout(() => {
+      if (!live.includes(me) || stalled === id || (ac.state === 'running' && ac.currentTime > now)) return;
+      stalled = id; report('stalled');
+    }, api.watchMs);
   };
 
-  R.voiceOut = {
+  const api = R.voiceOut = {
+    report: null, watchMs: 600,
     handle(m) {
       if (m.stop) return stop();
+      if (m.pause || m.resume) { if (m.id === id) (m.pause ? pause : resume)(); return; }
       if ('feel' in m) {
         if (!feels.has(m.id)) { feels.set(m.id, []); if (feels.size > 8) feels.delete(feels.keys().next().value); }
         feels.get(m.id).push([m.at ?? 0, m.feel]);
@@ -81,7 +119,7 @@
         if (m.id === id && m.chars > 20 && secs > 1) rate = Math.min(30, Math.max(8, rate * 0.6 + (m.chars / secs) * 0.4));
         return;
       }
-      if (m.pcm) play(m);
+      if (m.pcm) { try { play(m); } catch (err) { report('error', { error: err?.name || 'Error' }); } }
     },
     playing: () => !!ac && ac.state === 'running' && live.length > 0 && ac.currentTime < endAt + 0.05,
     cps: () => rate,
@@ -99,7 +137,7 @@
     },
     lead: () => lead,
     // That reply has nothing left to play: its end arrived (or it was stopped), and nothing is still sounding.
-    finished(rid) { return !this.playing() && (!rid || over.has(rid)); },
+    finished(rid) { return !waiting && !this.playing() && (!rid || over.has(rid)); },
     // Smoothed RMS, roughly 0 (quiet) to 1 (loud speech).
     level() {
       if (!this.playing()) return (lv = 0);
