@@ -34,7 +34,7 @@ let me = ProcessInfo.processInfo.processIdentifier
 let myParent = getppid()
 // Never point at Jarvis itself (its overlay windows cover every screen).
 func isJarvis(_ pid: pid_t) -> Bool {
-    pid == me || pid == myParent || NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.erictech.jarvis"
+    pid == me || pid == myParent || NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == appID
 }
 
 // ---------- windows ----------
@@ -1349,7 +1349,7 @@ final class DragPill: NSView, NSDraggingSource {
         drawFrame(bounds, frame: hot || dragging ? Pal.accent : Pal.lineHot, fill: Pal.bg)
         let side = bounds.height - 16
         icon.draw(in: NSRect(x: 10, y: 8, width: side, height: side), from: .zero, operation: .sourceOver, fraction: dragging ? 0.35 : 1, respectFlipped: true, hints: nil)
-        let label = NSAttributedString(string: "Jarvis", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: Pal.ink])
+        let label = NSAttributedString(string: appName, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: Pal.ink])
         let sz = label.size()
         label.draw(at: NSPoint(x: 10 + side + 8, y: (bounds.height - sz.height) / 2))
     }
@@ -1511,7 +1511,7 @@ func runGuide(_ rest: [String]) -> Never {
 // The user's own API keys (Fish Audio) live in their login keychain: encrypted at rest, locked with their Mac
 // login, and readable without a prompt only by this signed helper. A secret comes in on stdin and goes out on
 // stdout, never in arguments (other processes can read those).
-let secretService = "com.erictech.jarvis"
+let secretService = appID
 func secretName(_ i: Int) -> String {
     guard args.count > i, args[i].range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil else { fail("bad secret name") }
     return args[i]
@@ -2249,7 +2249,7 @@ case "secret-set":
     if st == errSecItemNotFound {
         var add = secretQuery(name)
         add[kSecValueData as String] = data
-        add[kSecAttrLabel as String] = "Jarvis (\(name))"
+        add[kSecAttrLabel as String] = "\(appName) (\(name))"
         st = SecItemAdd(add as CFDictionary, nil)
     }
     guard st == errSecSuccess else { fail("keychain save failed (\(st))") }

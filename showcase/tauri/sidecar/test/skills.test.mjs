@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { APP_FOLDER } from '../identity.mjs';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-skills-test-'));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -143,5 +144,5 @@ console.log('skills ok');
   assert.equal(fs.readdirSync(K.SKILLS_DIR).filter((n) => n.startsWith('.')).length, 0, 'a refused install leaves nothing behind');
   console.log('skills install tests: passed');
 }
-assert.equal(K.SKILLS_DIR, path.join(TMP, 'Jarvis', 'Skills'), 'skills sit in the visible Jarvis folder, beside Agents');
+assert.equal(K.SKILLS_DIR, path.join(TMP, APP_FOLDER, 'Skills'), 'skills sit in the visible Jarvis folder, beside Agents');
 console.log('skills folder tests: passed');

@@ -1,16 +1,33 @@
 // On macOS, compiles the Swift helpers into the sidecar paths Tauri bundles (externalBin):
 // jarvis-voice (talk chord + speech) and jarvis-hands (window capture, reading and controlling apps).
+// The app's name, identifier and folder come from tauri.conf.json (productName, identifier), the one place to change
+// them: the Rust code gets them as APP_NAME, APP_ID and APP_FOLDER, the Swift helpers as appName and appID.
 fn main() {
+    let (name, id) = identity();
+    // Same rule as folderOf in sidecar/identity.mjs.
+    let folder: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    assert!(!folder.is_empty(), "productName in tauri.conf.json needs a letter or a digit");
+    println!("cargo:rustc-env=APP_NAME={name}");
+    println!("cargo:rustc-env=APP_ID={id}");
+    println!("cargo:rustc-env=APP_FOLDER={folder}");
     #[cfg(target_os = "macos")]
     {
-        build_swift_helper("voice");
-        build_swift_helper("hands");
+        build_swift_helper("voice", &name, &id);
+        build_swift_helper("hands", &name, &id);
     }
     tauri_build::build()
 }
 
+fn identity() -> (String, String) {
+    println!("cargo:rerun-if-changed=tauri.conf.json");
+    let text = std::fs::read_to_string("tauri.conf.json").expect("tauri.conf.json");
+    let conf: serde_json::Value = serde_json::from_str(&text).expect("tauri.conf.json is JSON");
+    let get = |k: &str| conf[k].as_str().unwrap_or_else(|| panic!("{k} in tauri.conf.json")).to_string();
+    (get("productName"), get("identifier"))
+}
+
 #[cfg(target_os = "macos")]
-fn build_swift_helper(name: &str) {
+fn build_swift_helper(name: &str, app_name: &str, app_id: &str) {
     use std::path::PathBuf;
     use std::process::Command;
     println!("cargo:rerun-if-changed={name}");
@@ -20,12 +37,16 @@ fn build_swift_helper(name: &str) {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets this")).join("binaries");
     std::fs::create_dir_all(&dir).expect("create binaries dir");
     let out = dir.join(format!("jarvis-{name}-{target}"));
+    // {:?} quotes and escapes them, which Swift reads the same way for the plain text a name is.
+    let identity = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("identity.swift");
+    std::fs::write(&identity, format!("let appName = {app_name:?}\nlet appID = {app_id:?}\n")).expect("write identity.swift");
     let status = Command::new("swiftc")
         .args(["-O", "-swift-version", "5", "-target", &format!("{arch}-apple-macos11.0")])
         // Newer than macOS 11: loaded only where it exists (used behind #available).
         .args(["-Xlinker", "-weak_framework", "-Xlinker", "ScreenCaptureKit", "-o"])
         .arg(&out)
         .args(sources(name))
+        .arg(&identity)
         .status()
         .expect("swiftc not found (install the Xcode Command Line Tools)");
     assert!(status.success(), "compiling the {name} helper failed");

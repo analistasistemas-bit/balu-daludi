@@ -4,6 +4,7 @@ import { ASK, BLOCK, SAFE, checkDrawAction, checkLink, checkOpen, checkRead, che
 import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
+import { APP_FOLDER, LOGIN_FOLDER } from '../identity.mjs';
 
 const HOME = '/Users/ken';
 const failures = [];
@@ -605,4 +606,21 @@ console.log('safety loophole tests: passed');
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
   if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
   console.log('safety (read-only tree) tests: passed');
+}
+
+// This app's own folders (identity.mjs) get the same protection as the original's above, and the whole sign-in folder
+// is secret: it also holds Claude Code's login.
+{
+  const H = '/Users/k', D = `~/${APP_FOLDER}`, L = `~/${LOGIN_FOLDER}`, none = { exists: () => false };
+  for (const f of [`${D}/Data/settings.json`, `/Users/k/${APP_FOLDER.toLowerCase()}/data/memory.json`, `${D}/Skills/x/SKILL.md`, `${L}/auth.json`, `${L}/claude-code/config/settings.json`]) {
+    assert.equal(checkWrite(f, H).level, BLOCK, `writing ${f}`);
+  }
+  assert.equal(checkWrite(`C:\\Users\\ken\\${APP_FOLDER}\\Data\\settings.json`, 'C:\\Users\\ken').level, BLOCK, 'on Windows too');
+  for (const f of [`${D}/Data/secrets.json`, `${L}/auth.json`, `${L}/claude-code/config/.credentials.json`, L]) assert.equal(checkRead(f, H).level, BLOCK, `reading ${f}`);
+  assert.equal(classifyCommand(`cat ${L}/auth.json`, H, none).level, BLOCK);
+  assert.equal(classifyCommand(`echo {} > ${D}/Data/settings.json`, H, none).level, BLOCK);
+  assert.equal(checkRead(`${D}/Data/logs/2026-11-18.log`, H).level, SAFE, 'reading its own logs is fine');
+  assert.equal(checkWrite(`${D}/Agents/a/files/Data/x.md`, H).level, SAFE, 'agents still save their work');
+  assert.equal(checkWrite(`${D}/Database/x.md`, H).level, SAFE, 'only the Data folder itself');
+  console.log("safety (this app's folders) tests: passed");
 }

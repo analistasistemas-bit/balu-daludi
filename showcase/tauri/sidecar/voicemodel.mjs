@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { dataPaths } from './datadir.mjs';
+import { APP_FOLDER } from './identity.mjs';
 
 export const MODEL = {
   id: 'parakeet-tdt-0.6b-v3-int8',
@@ -22,7 +23,7 @@ export const totalBytes = (model = MODEL) => model.files.reduce((n, f) => n + f.
 export const sizeLabel = (model = MODEL) => `${Math.round(totalBytes(model) / 1e6)} MB`;
 
 export function modelDir(model = MODEL) {
-  const root = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jarvis') : dataPaths().dir;
+  const root = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, APP_FOLDER) : dataPaths().dir;
   return path.join(root, 'models', model.id);
 }
 

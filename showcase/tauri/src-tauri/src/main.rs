@@ -1562,8 +1562,8 @@ fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": "Restart Jarvis" }),
-        json!({ "id": "quit", "label": "Quit Jarvis" }),
+        json!({ "id": "restart", "label": concat!("Restart ", env!("APP_NAME")) }),
+        json!({ "id": "quit", "label": concat!("Quit ", env!("APP_NAME")) }),
     ]);
 }
 
@@ -1588,33 +1588,15 @@ fn log_stdio(name: &str) -> Stdio {
         .unwrap_or_else(Stdio::null)
 }
 
-/// The app's folder: ~/Jarvis. Before the rename it was ~/Roamies, which becomes ~/Jarvis the first time it's
-/// needed when there's no ~/Jarvis yet (datadir.mjs does the same, whichever runs first). If that rename fails, the
-/// old folder is used this run and the next one tries again.
+/// The app's folder in the home folder, named after the app (build.rs, from tauri.conf.json; datadir.mjs uses the
+/// same one). The original Jarvis' folders (~/Jarvis, ~/Roamies, ~/.gg) are never read or moved: it may be installed too.
 fn data_root(home: &std::path::Path) -> PathBuf {
-    let root = home.join("Jarvis");
-    let old = home.join("Roamies");
-    if root.exists() || !old.is_dir() {
-        return root;
-    }
-    match std::fs::rename(&old, &root) {
-        Ok(()) => root,
-        Err(e) => {
-            eprintln!("couldn't rename {} to {}: {e}", old.display(), root.display());
-            old
-        }
-    }
+    home.join(env!("APP_FOLDER"))
 }
 
-/// Where the app's own logs go: ~/Jarvis/Data/logs. Until the sidecar has moved old data out of ~/.gg (datadir.mjs),
-/// they stay in ~/.gg, so creating the new folder here never makes that move think it's already done.
+/// Where the app's own logs go: Data/logs in its folder.
 fn log_path(home: &std::path::Path, name: &str) -> Option<PathBuf> {
-    let data = data_root(home).join("Data");
-    let old = home.join(".gg");
-    if !data.exists() && (old.join("sidekick").exists() || old.join("sidekick.json").exists()) {
-        return Some(old.join(name));
-    }
-    let logs = data.join("logs");
+    let logs = data_root(home).join("Data").join("logs");
     std::fs::create_dir_all(&logs).ok()?;
     Some(logs.join(name))
 }
@@ -1641,7 +1623,7 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     #[cfg(target_os = "macos")]
     let (supported, on, approval) = {
         use objc2_service_management::{SMAppService, SMAppServiceStatus};
-        let in_apps = exe_s.starts_with("/Applications/") || exe_s.contains("/Applications/Jarvis.app/");
+        let in_apps = exe_s.starts_with("/Applications/") || exe_s.contains(concat!("/Applications/", env!("APP_NAME"), ".app/"));
         if !objc2::available!(macos = 13.0) || !installed || !in_apps {
             (false, false, false)
         } else {
@@ -1667,19 +1649,13 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
         if !installed {
             (false, false, false)
         } else {
-            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", "Jarvis", "/t", "REG_SZ", "/d", &v, "/f"]) };
-            // Before the rename the entry was "Roamies", pointing at roamies.exe: it's replaced by "Jarvis" (this exe),
-            // so login never starts the old file.
-            if reg(&["query", KEY, "/v", "Roamies"]) {
-                reg(&["delete", KEY, "/v", "Roamies", "/f"]);
-                if set != Some(false) { add(); }
-            }
+            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", env!("APP_NAME"), "/t", "REG_SZ", "/d", &v, "/f"]) };
             match set {
                 Some(true) => { add(); }
-                Some(false) => { reg(&["delete", KEY, "/v", "Jarvis", "/f"]); }
+                Some(false) => { reg(&["delete", KEY, "/v", env!("APP_NAME"), "/f"]); }
                 None => {}
             }
-            (true, reg(&["query", KEY, "/v", "Jarvis"]), false)
+            (true, reg(&["query", KEY, "/v", env!("APP_NAME")]), false)
         }
     };
     #[cfg(target_os = "linux")]
@@ -1946,12 +1922,12 @@ fn main() {
                 app.set_menu(Menu::default(app.handle())?)?;
             }
 
-            let starting = MenuItem::with_id(app, "status", "Starting Jarvis…", false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Jarvis", true, None::<&str>)?;
+            let starting = MenuItem::with_id(app, "status", concat!("Starting ", env!("APP_NAME"), "…"), false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", concat!("Quit ", env!("APP_NAME")), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&starting, &quit])?;
             // Left click opens the panel; right click shows the short menu.
             let mut tray = TrayIconBuilder::with_id("jarvis")
-                .tooltip("Jarvis")
+                .tooltip(env!("APP_NAME"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, e| {
@@ -2058,36 +2034,28 @@ mod tests {
     }
 
     #[test]
-    fn app_logs_go_in_the_jarvis_data_folder_once_old_data_has_moved() {
+    fn app_logs_go_in_this_apps_folder_and_the_originals_is_left_alone() {
         let home = std::env::temp_dir().join(format!("jarvis-logpath-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join(".gg").join("sidekick")).unwrap();
-        assert_eq!(log_path(&home, "sidekick.log"), Some(home.join(".gg").join("sidekick.log")), "old data not moved yet");
-        assert!(!home.join("Jarvis").exists(), "and Data/ isn't created early");
-        std::fs::create_dir_all(home.join("Jarvis").join("Data")).unwrap();
-        let logs = home.join("Jarvis").join("Data").join("logs");
-        assert_eq!(log_path(&home, "sidekick.log"), Some(logs.join("sidekick.log")), "after the move");
+        // The original Jarvis' data, as an installed copy (and its older versions) leave it.
+        let theirs = [home.join("Jarvis").join("Data"), home.join("Roamies").join("Data"), home.join(".gg").join("sidekick")];
+        for d in &theirs {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("settings.json"), "{}").unwrap();
+        }
+        let logs = home.join(env!("APP_FOLDER")).join("Data").join("logs");
+        assert_eq!(log_path(&home, "sidekick.log"), Some(logs.join("sidekick.log")));
         assert!(logs.is_dir(), "the logs folder is made");
-        let fresh = home.join("fresh");
-        std::fs::create_dir_all(&fresh).unwrap();
-        assert_eq!(log_path(&fresh, "sidekick-voice.log"), Some(fresh.join("Jarvis").join("Data").join("logs").join("sidekick-voice.log")), "a fresh install");
+        for d in &theirs {
+            assert_eq!(std::fs::read_dir(d).unwrap().count(), 1, "nothing added, moved or removed in {}", d.display());
+        }
+        assert!(!home.join(env!("APP_FOLDER")).join("Data").join("settings.json").exists(), "and nothing brought across");
         let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
-    fn the_old_roamies_folder_becomes_jarvis() {
-        let home = std::env::temp_dir().join(format!("jarvis-rename-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join("Roamies").join("Data").join("logs")).unwrap();
-        std::fs::write(home.join("Roamies").join("Data").join("settings.json"), "{}").unwrap();
-        let logs = home.join("Jarvis").join("Data").join("logs");
-        assert_eq!(log_path(&home, "sidekick.log"), Some(logs.join("sidekick.log")));
-        assert!(home.join("Jarvis").join("Data").join("settings.json").is_file(), "its data came along");
-        assert!(!home.join("Roamies").exists(), "renamed, not copied");
-        // Both there (say, an older copy ran again): ~/Jarvis wins and the old one is left alone.
-        std::fs::create_dir_all(home.join("Roamies")).unwrap();
-        assert_eq!(data_root(&home), home.join("Jarvis"));
-        assert!(home.join("Roamies").exists());
-        let _ = std::fs::remove_dir_all(&home);
+    fn this_app_is_not_the_original() {
+        assert_ne!(env!("APP_ID"), "com.erictech.jarvis");
+        assert!(!env!("APP_FOLDER").eq_ignore_ascii_case("Jarvis"));
     }
 }

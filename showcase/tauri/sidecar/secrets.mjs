@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { APP_ID, APP_NAME } from './identity.mjs';
 
 const NAME = /^[a-z0-9-]{1,40}$/;
 
@@ -99,7 +100,7 @@ export function createSecrets({ platform = process.platform, hands = '', dataDir
   }
 
   if (platform === 'linux') {
-    const attrs = (name) => ['service', 'com.erictech.jarvis', 'account', name];
+    const attrs = (name) => ['service', APP_ID, 'account', name];
     // secret-tool missing, or no keyring answering on the session bus: say which, so it can be fixed.
     const problem = (r) => {
       if (r.code === -1 && /ENOENT/.test(r.stderr)) return 'secret-tool isn\'t installed (it comes in libsecret-tools on Debian and Ubuntu, libsecret on Fedora and Arch)';
@@ -118,7 +119,7 @@ export function createSecrets({ platform = process.platform, hands = '', dataDir
       },
       async set(name, value) {
         check(name);
-        const r = await exec('secret-tool', ['store', '--label', `Jarvis: ${name}`, ...attrs(name)], value);
+        const r = await exec('secret-tool', ['store', '--label', `${APP_NAME}: ${name}`, ...attrs(name)], value);
         if (r.code !== 0) throw new Error(problem(r));
       },
       async delete(name) {

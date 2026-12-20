@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP_ID, APP_NAME } from '../identity.mjs';
 
 const root = fileURLToPath(new URL('../../src-tauri/', import.meta.url));
 const main = path.join(root, 'hands', 'main.swift');
@@ -27,7 +28,10 @@ if (process.platform !== 'darwin' || spawnSync('swiftc', ['--version']).status !
   const bin = path.join(dir, 'jarvis-hands');
   const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
   try {
-    const c = spawnSync('swiftc', ['-swift-version', '5', '-target', `${arch}-apple-macos11.0`, '-Xlinker', '-weak_framework', '-Xlinker', 'ScreenCaptureKit', '-o', bin, main, ...extra, ...shared], { encoding: 'utf8' });
+    // What build.rs writes from tauri.conf.json.
+    const identity = path.join(dir, 'identity.swift');
+    fs.writeFileSync(identity, `let appName = ${JSON.stringify(APP_NAME)}\nlet appID = ${JSON.stringify(APP_ID)}\n`);
+    const c = spawnSync('swiftc', ['-swift-version', '5', '-target', `${arch}-apple-macos11.0`, '-Xlinker', '-weak_framework', '-Xlinker', 'ScreenCaptureKit', '-o', bin, main, ...extra, ...shared, identity], { encoding: 'utf8' });
     assert.equal(c.status, 0, `the helper builds: ${c.stderr.split('\n').filter((l) => /error:/.test(l)).slice(0, 5).join('\n')}`);
     const r = spawnSync(bin, ['--self-test'], { encoding: 'utf8' });
     const failed = r.stdout.split('\n').filter((l) => l.startsWith('FAIL'));

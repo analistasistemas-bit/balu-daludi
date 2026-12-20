@@ -384,7 +384,7 @@
       }));
       if (kept) $('ai-version').querySelector('[aria-checked="true"]')?.focus();
       $('ai-lead').textContent = live ? (ai.geminiOn() ? "Live talks through Gemini. Your Gemini key is connected, you're set." : 'Live talks through Gemini. Paste a Gemini API key, it is free to get.')
-        : ai.mode === 'key' ? 'Pick where your key is from, then paste it.' : "Sign in with an AI account you have. Using GG Coder? You're already in.";
+        : ai.mode === 'key' ? 'Pick where your key is from, then paste it.' : "Sign in with an AI account you have.";
       $('providers').hidden = live || ai.mode !== 'signin';
       $('key-providers').hidden = live || ai.mode !== 'key';
       $('key-toggle').hidden = live;

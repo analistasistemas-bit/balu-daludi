@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { APP_FOLDER } from '../identity.mjs';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-sync-test-'));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -175,7 +176,7 @@ assert.deepEqual(checkFolder('~/Cloud', TMP), { ok: true, dir: path.join(TMP, 'C
 {
   const fresh = async (name, files = {}) => {
     process.env.JARVIS_DATA_DIR = path.join(TMP, name);
-    const dir = path.join(TMP, name, 'Jarvis', 'Data');
+    const dir = path.join(TMP, name, APP_FOLDER, 'Data');
     fs.mkdirSync(dir, { recursive: true });
     for (const [n, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), text);
     return (await import(`../store.mjs?${name}`)).syncSnapshot();

@@ -1,12 +1,13 @@
 // CP-11 / CP-12, sidecar side: the real sidekick.mjs spawned with a temp HOME and data dir, driven over its stdin
 // line protocol with the setup guide's ob_* messages. No network, no keychain (JARVIS_DATA_DIR puts keys in a test
-// file store, sign-in keys go to the temp ~/.gg/auth.json), no real keys. Run: npm test
+// file store, sign-in keys go to the temp home's auth.json), no real keys. Run: npm test
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP_FOLDER, LOGIN_FOLDER } from '../identity.mjs';
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-setup-'));
@@ -47,12 +48,12 @@ function start() {
   };
 }
 const isState = (m) => m.type === 'onboard' && m.msg?.kind === 'state';
-const config = () => JSON.parse(fs.readFileSync(path.join(data, 'Jarvis', 'Data', 'settings.json'), 'utf8'));
+const config = () => JSON.parse(fs.readFileSync(path.join(data, APP_FOLDER, 'Data', 'settings.json'), 'utf8'));
 const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 // Polls settings.json until `pred` holds (saves can be debounced; a fixed sleep is flaky on a slow CI runner).
 async function saved(pred, what) {
   for (let i = 0; i < 200; i++) { try { if (pred(config())) return config(); } catch {} await settle(50); }
-  assert.fail(`${what}: settings.json is ${fs.existsSync(path.join(data, 'Jarvis', 'Data', 'settings.json')) ? JSON.stringify(config()) : 'missing'}`);
+  assert.fail(`${what}: settings.json is ${fs.existsSync(path.join(data, APP_FOLDER, 'Data', 'settings.json')) ? JSON.stringify(config()) : 'missing'}`);
 }
 async function hello(s) { const from = s.out.length; s.send({ type: 'ob_hello' }); return (await s.next(isState, 'ob_hello state', from)).msg; }
 
@@ -129,7 +130,7 @@ try {
     const after = await s.next((m) => isState(m) && m.msg.apikey.find((p) => p.id === 'anthropic')?.connected, 'CP-12: connected in state', from);
     assert.ok(after.msg.apikey.find((p) => p.id === 'anthropic').connected, 'CP-12: the provider shows as connected');
     await settle();
-    const authFile = path.join(home, '.gg', 'auth.json');
+    const authFile = path.join(home, LOGIN_FOLDER, 'auth.json');
     const stored = fs.readFileSync(authFile, 'utf8');
     assert.ok(stored.includes(FAKE_KEY), 'CP-12: the key is in the key store');
     assert.ok(!stored.includes(`  ${FAKE_KEY}`), 'CP-12: trimmed before saving');
@@ -153,16 +154,16 @@ try {
   {
     const s = start();
     await hello(s);
-    const before = fs.readFileSync(path.join(home, '.gg', 'auth.json'), 'utf8');
+    const before = fs.readFileSync(path.join(home, LOGIN_FOLDER, 'auth.json'), 'utf8');
     s.send({ type: 'ob_apikey', provider: 'openai', key: '   ' }); await settle(500);
-    assert.equal(fs.readFileSync(path.join(home, '.gg', 'auth.json'), 'utf8'), before, 'CP-12: a blank key saves nothing');
+    assert.equal(fs.readFileSync(path.join(home, LOGIN_FOLDER, 'auth.json'), 'utf8'), before, 'CP-12: a blank key saves nothing');
     const BAD = 'bad key with spaces';
     const from = s.out.length;
     s.send({ type: 'ob_geminikey', key: BAD });
     const said = await s.next((m) => m.type === 'onboard' && m.msg?.kind === 'fish' && m.msg.ok === false, 'CP-12: bad voice key refused', from);
     assert.match(said.msg.error, /doesn't look like a Gemini key/, 'CP-12: a malformed key gets a fix-it message');
     await settle();
-    const secretsFile = path.join(data, 'Jarvis', 'Data', 'test-secrets.json');
+    const secretsFile = path.join(data, APP_FOLDER, 'Data', 'test-secrets.json');
     assert.ok(!fs.existsSync(secretsFile) || !fs.readFileSync(secretsFile, 'utf8').includes(BAD), 'CP-12: a refused key is not stored');
     assert.ok(!(await hello(s)).geminiKey, 'CP-12: Gemini voice stays without a key');
     await s.stop();

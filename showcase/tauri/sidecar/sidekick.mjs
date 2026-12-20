@@ -106,7 +106,7 @@ const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userI
 const WORKDIR = JARVIS_DIR;
 try { mkdirSync(WORKDIR, { recursive: true }); } catch (e) { console.error(`[workdir] couldn't make ${WORKDIR}: ${e.message}`); }
 // Settings, sessions, memory and logs are in ~/Jarvis/Data (datadir.mjs; JARVIS_DATA_DIR moves it for tests and
-// benchmarks); sign-in stays in ~/.gg.
+// benchmarks); sign-in is in its own folder (logindir.mjs).
 // The only sign-ins: Claude runs through Claude Code (downloaded once, about 140 MB; it keeps the token, auth.json
 // a marker), ChatGPT is Continue with ChatGPT. Everything else, Kimi, Grok and Gemini included, takes an API key.
 const OAUTH = {
@@ -2171,8 +2171,7 @@ async function saveDiagnostics() {
   diagnosing = true; menu();
   say('Putting together a diagnostics file…', 'determined');
   try {
-    // The app's own logs (log_stdio in main.rs): beside the activity logs, or in ~/.gg until old data has moved.
-    const gg = existsSync(path.join(LOG_DIR, 'sidekick.log')) ? LOG_DIR : path.join(HOME, '.gg');
+    // The app's own logs (log_stdio in main.rs) are beside the activity logs.
     // Microphones as the system lists them (Windows' come from the voice helper, in the shell's section).
     const audio = MAC ? run('system_profiler', ['SPAudioDataType'], 15000)
       : LINUX ? Promise.all([run('pactl', ['info']), run('pactl', ['list', 'short', 'sources']), run('arecord', ['-l'])]).then((a) => a.join('\n\n'))
@@ -2197,9 +2196,9 @@ async function saveDiagnostics() {
       ['System', system], ['Jarvis', app], ['Screens, tray, panel, helpers and permissions (from the app)', shellOut],
       ...(audioText ? [['Audio devices (from the system)', audioText]] : []),
       ['Settings (secrets and names removed)', scrubConfig(config)],
-      ['Agent log (sidekick.log)', await tail(path.join(gg, 'sidekick.log'), 400_000)],
-      ['Voice helper log (sidekick-voice.log)', await tail(path.join(gg, 'sidekick-voice.log'), 200_000)],
-      ['Setup guide log (sidekick-guide.log)', await tail(path.join(gg, 'sidekick-guide.log'), 100_000)],
+      ['Agent log (sidekick.log)', await tail(path.join(LOG_DIR, 'sidekick.log'), 400_000)],
+      ['Voice helper log (sidekick-voice.log)', await tail(path.join(LOG_DIR, 'sidekick-voice.log'), 200_000)],
+      ['Setup guide log (sidekick-guide.log)', await tail(path.join(LOG_DIR, 'sidekick-guide.log'), 100_000)],
       ...(await activityLogs(LOG_DIR, 800_000)),
     ];
     const file = path.join(await reportDir(HOME), reportName());

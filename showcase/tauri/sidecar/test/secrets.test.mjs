@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSecrets, retryLoad, runInput } from '../secrets.mjs';
+import { APP_ID, APP_NAME } from '../identity.mjs';
 
 // macOS: the helper gets the secret on stdin only, never in its arguments.
 {
@@ -76,7 +77,7 @@ import { createSecrets, retryLoad, runInput } from '../secrets.mjs';
   assert.ok(calls.every((c) => c.cmd === 'secret-tool' && !c.args.join(' ').includes('SECRET')), 'never in argv');
   const store = calls.find((c) => c.args[0] === 'store');
   assert.equal(store.input, 'sk-fish-SECRET', 'on stdin, with no newline added');
-  assert.deepEqual(store.args, ['store', '--label', 'Jarvis: fish-audio', 'service', 'com.erictech.jarvis', 'account', 'fish-audio']);
+  assert.deepEqual(store.args, ['store', '--label', `${APP_NAME}: fish-audio`, 'service', APP_ID, 'account', 'fish-audio']);
   await s.delete('fish-audio');
   assert.equal(await s.get('fish-audio'), null);
   await assert.rejects(s.get('../etc'), /bad secret name/);
