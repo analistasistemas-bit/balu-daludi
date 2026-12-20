@@ -33,16 +33,48 @@ case "$TRIPLE" in
     cp "src-tauri/voice-win/target/$TRIPLE/release/jarvis-voice" "src-tauri/binaries/jarvis-voice-$TRIPLE" ;;
 esac
 cd src-tauri
-# macOS signing: APPLE_SIGNING_IDENTITY if set, else the first Developer ID Application certificate in
-# the keychain, else the "Jarvis Self-Signed" certificate (by its SHA-1, so a duplicate import isn't ambiguous), else
-# ad-hoc. A stable identity keeps macOS permissions across rebuilds: the designated requirement names the certificate,
-# not the build's cdhash. The self-signed one isn't trusted, so `find-identity -v` hides it; it's looked up without -v.
-# Tauri signs the app and every externalBin helper with this identity, the hardened runtime and Jarvis.entitlements.
-if [ "$(uname)" = "Darwin" ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  APPLE_SIGNING_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
-  [ -n "$APPLE_SIGNING_IDENTITY" ] || APPLE_SIGNING_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Jarvis Self-Signed".*/\1/p' | head -1 || true)"
-  export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
-fi
 # ./build.sh release --target <triple> builds for one target (used by the release workflow).
 MODE="${1:-}"; [ $# -gt 0 ] && shift
-if [ "$MODE" = "dev" ]; then cargo build; else cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} "$@"; fi
+if [ "$MODE" = "dev" ]; then cargo build; exit 0; fi
+# macOS signing (scripts/macsign.sh): DALUDI_SIGN_IDENTITY, else APPLE_SIGNING_IDENTITY, else the first Developer ID
+# Application certificate, else the "Daludi Balu Local" certificate (scripts/mac-signing-setup.sh), else ad-hoc with a
+# warning. A stable identity keeps macOS permissions across rebuilds: the designated requirement names the certificate,
+# not the build's cdhash. Tauri signs every externalBin helper, then the app (hardened runtime, Jarvis.entitlements),
+# then makes the DMG and the update bundle from the signed app; for that build, macsign.sh stands in for codesign on
+# PATH and adds each one's identifier (br.daludi.balu, .hands, .voice, .node) and the fixed requirement
+# 'identifier "<id>" and certificate leaf = H"<SHA-1>"'. Nothing is re-signed afterwards, so the DMG, .app.tar.gz and
+# .sig all hold the final signatures.
+SIGN_CHECK=""
+if [ "$(uname)" = "Darwin" ]; then
+  MACSIGN="$(cd ../scripts && pwd)/macsign.sh"
+  SIGN_ID="$("$MACSIGN" identity)"
+  DALUDI_SIGN_SHA1="$("$MACSIGN" sha1 "$SIGN_ID")"
+  if [ "$SIGN_ID" != "-" ] && [ -z "$DALUDI_SIGN_SHA1" ]; then
+    echo "No code-signing certificate \"$SIGN_ID\" in the keychains (over SSH: scripts/mac-signing-setup.sh unlock)." >&2; exit 1
+  fi
+  # By SHA-1, so a duplicate certificate isn't ambiguous; by name when Tauri imports APPLE_CERTIFICATE itself (it checks it).
+  if [ -n "${APPLE_CERTIFICATE:-}" ]; then export APPLE_SIGNING_IDENTITY="$SIGN_ID"; else export APPLE_SIGNING_IDENTITY="${DALUDI_SIGN_SHA1:-$SIGN_ID}"; fi
+  DALUDI_APP_ID="$(node -p "require('./tauri.conf.json').identifier")"
+  export DALUDI_SIGN_SHA1 DALUDI_APP_ID DALUDI_REAL_CODESIGN="${DALUDI_REAL_CODESIGN:-/usr/bin/codesign}"
+  SHIM="$(mktemp -d)"; trap 'rm -rf "$SHIM"' EXIT
+  printf '#!/bin/bash\nexec "%s" codesign "$@"\n' "$MACSIGN" > "$SHIM/codesign"; chmod +x "$SHIM/codesign"
+  export PATH="$SHIM:$PATH"
+  echo "Signing with ${SIGN_ID}${DALUDI_SIGN_SHA1:+ (SHA-1 $DALUDI_SIGN_SHA1)}"
+  # Strict with a certificate: a helper left with a cdhash requirement fails the build. Ad-hoc only warns.
+  if [ -n "$DALUDI_SIGN_SHA1" ]; then SIGN_CHECK="--strict"; else SIGN_CHECK="--warn"; fi
+fi
+# Updater artifacts (.app.tar.gz/.AppImage/… + .sig) need the minisign private key; without it, build without them.
+UPDATER_OFF=()
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  UPDATER_OFF=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+  echo "TAURI_SIGNING_PRIVATE_KEY is not set: building without the updater files (no .app.tar.gz, no .sig, no latest.json)." >&2
+fi
+cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} ${UPDATER_OFF[@]+"${UPDATER_OFF[@]}"} "$@"
+if [ -n "$SIGN_CHECK" ]; then
+  BUNDLE="target/${TARGET:+$TARGET/}release/bundle"
+  for APP in "$BUNDLE"/macos/*.app; do
+    [ -d "$APP" ] || continue
+    if [ "$SIGN_CHECK" = "--strict" ]; then "$MACSIGN" check --strict "$APP"; else "$MACSIGN" check "$APP"; fi
+  done
+  echo "Built in showcase/tauri/src-tauri/$BUNDLE: macos/ (.app${TAURI_SIGNING_PRIVATE_KEY:+, .app.tar.gz, .app.tar.gz.sig}) and dmg/"
+fi

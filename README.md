@@ -32,9 +32,42 @@ cd showcase/tauri
 ./build.sh
 ```
 
-- Needs Rust, Node.js 22+, [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+- Needs Rust, Node.js 22+, [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), the Tauri CLI (`cargo install tauri-cli --version "^2"`); on the Mac also the Xcode Command Line Tools (`xcode-select --install`, for the Swift helpers)
 - The app is called “Balu - Daludi” (identifier `br.daludi.balu`); its files are in `~/Balu-Daludi`
 - `get.sh` and `get.ps1` install the original Jarvis, not this app
+
+### Build on the Mac
+
+```bash
+showcase/tauri/scripts/mac-signing-setup.sh unlock     # over SSH, once per session (see below)
+export DALUDI_SIGN_IDENTITY="Daludi Balu Local"        # or a "Developer ID Application: …" certificate
+export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/balu-daludi.key"   # the updater key: a path or the key itself
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(security find-generic-password -s balu-updater-key -w)"
+./showcase/tauri/build.sh
+```
+
+- Keep the updater key and its password outside the repo (a file only you can read, or the keychain). Never commit them
+- Without `TAURI_SIGNING_PRIVATE_KEY` the build still works, but makes no updater files (it says so)
+- Everything lands in `showcase/tauri/src-tauri/target/release/bundle/`: `macos/Balu - Daludi.app`, `macos/Balu - Daludi.app.tar.gz` and its `.sig` (updater), `dmg/Balu - Daludi_<version>_<arch>.dmg`. With `--target <triple>`: `target/<triple>/release/bundle/`
+
+### Signing on the Mac
+
+macOS ties Microphone, Accessibility and Screen Recording permissions to the app's signature. An ad-hoc signature
+changes with every build, so macOS asks for them all again. `build.sh` signs the app and its helpers (hands, voice,
+node) with one certificate and a fixed requirement (`identifier "br.daludi.balu…" and certificate leaf = H"<SHA-1>"`),
+then warns about anything that doesn't match. Which certificate: `DALUDI_SIGN_IDENTITY`, else `APPLE_SIGNING_IDENTITY`,
+else a Developer ID, else “Daludi Balu Local”, else ad-hoc (with a warning).
+
+- One time: `showcase/tauri/scripts/mac-signing-setup.sh` makes “Daludi Balu Local” in its own keychain (the key stays on this Mac; the keychain password is random, in `~/.config/daludi-balu/`)
+- `mac-signing-setup.sh status` shows it; `trust` asks macOS to trust it (you type your Mac password in the macOS dialog)
+- Limit: a self-signed certificate only helps on this Mac. For people downloading the app, use an Apple Developer ID certificate and notarization
+
+### Release
+
+1. Raise `version` in `showcase/tauri/src-tauri/tauri.conf.json`, build on the Mac as above (with the updater key)
+2. Copy the files to names without spaces (GitHub renames them), e.g. `Balu-Daludi-macos-arm64.app.tar.gz` (+ `.sig`) and `Balu-Daludi-macos-arm64.dmg`
+3. `node showcase/tauri/scripts/make-latest-json.mjs --version <x.y.z> --current <previous> --notes "…" --out latest.json darwin-aarch64 Balu-Daludi-macos-arm64.app.tar.gz`
+4. Upload the `.app.tar.gz`, its `.sig`, `latest.json` and the DMG to the GitHub release `v<x.y.z>` of [balu-daludi](https://github.com/analistasistemas-bit/balu-daludi/releases), and publish it
 
 ## How it works
 
@@ -127,7 +160,7 @@ Risky things start off. Defaults:
 - Based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai
 - Agent: Ken Kai's [gg-framework](https://github.com/KenKaiii/gg-framework)
 - Modified by Eric Tech, 2026-11-22: renamed, second brain, updater off
-- Balu - Daludi 1.0.0: Based on Jarvis v0.2.12 by EricTechPro (AGPL-3.0)
+- Balu - Daludi 1.0.0: Based on [Jarvis v0.2.12](https://github.com/EricTechPro/jarvis) by EricTechPro (AGPL-3.0). Source code of this app: [analistasistemas-bit/balu-daludi](https://github.com/analistasistemas-bit/balu-daludi)
 - This copy is a personal, local modification of [Jarvis](https://github.com/EricTechPro/jarvis), 2026-12-20: its own name, identifier and folders, Brazilian Portuguese Live voice, Claude thinking inside Live calls. The original's install commands (get.sh, get.ps1) fetch the original, not this copy: build this one from source
 - License: [AGPL-3.0](LICENSE). Share source if you ship changes
 - Other licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

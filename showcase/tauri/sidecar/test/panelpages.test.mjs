@@ -24,6 +24,12 @@ for (const f of ['../sidekick.mjs', '../../src-tauri/src/main.rs', '../../../jar
 }
 // Its help links moved to General, and the manual says so.
 assert.match(js, /group\(\$t\('Help'\), null, null,[^]*Save diagnostics/);
+// AGPL-3.0: Help links to this app's source, opened like the other external links (open_link), in both languages.
+const help = js.slice(js.indexOf("group($t('Help'), null, null,"), js.indexOf('// ---------------------------------------------------------------- Second brain'));
+assert.match(help, /link\(\$t\('Source code'\), \(\) => send\(\{ type: 'open_link', url: 'https:\/\/github\.com\/analistasistemas-bit\/balu-daludi' \}\), \{ k: 'source' \}\)/);
+assert.match(read('../../../i18n/pt-BR.js'), /^\s*"Source code": "Código-fonte",$/m);
+const { checkLink, SAFE } = await import('../safety.mjs');
+assert.equal(checkLink('https://github.com/analistasistemas-bit/balu-daludi').level, SAFE, 'the sidecar opens it');
 const { aboutJarvis } = await import('../about.mjs');
 const man = aboutJarvis({ name: 'R', looks: ['A', 'B'], mac: true, linux: false, snap: true, pointer: true, voice: true, hotkeys: true, wake: true });
 assert.ok(!/and About \(|in About/.test(man), 'the manual has no About page');

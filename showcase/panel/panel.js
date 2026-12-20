@@ -1003,6 +1003,8 @@
           link($t('Setup guide'), () => act('setup', true), { k: 'setup' }),
           link($t('Show logs'), () => act('logs'), { k: 'logs' }),
           link($t('Save diagnostics'), () => act('diagnostics'), { k: 'diagnostics', aria: $t('Save a diagnostics file to send when something goes wrong') }),
+          // AGPL-3.0: where this app's source code is, opened in the browser like the other links (open_link).
+          link($t('Source code'), () => send({ type: 'open_link', url: 'https://github.com/analistasistemas-bit/balu-daludi' }), { k: 'source' }),
           // Only once there is one: the latest error anyone saw, in full, for pasting into a report.
           state.problem ? link($t('Copy last error'), copyProblem, { k: 'copy-problem' }) : null)),
     ];

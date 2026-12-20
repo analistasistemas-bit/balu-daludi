@@ -1129,6 +1129,7 @@ globalThis.JARVIS_PT_BR = {
   "Something went wrong. Try again?": "Algo deu errado. Tentar de novo?",
   "Sorts, renames and moves files.": "Separa, renomeia e move arquivos.",
   "Sound effects": "Efeitos sonoros",
+  "Source code": "Código-fonte",
   "SOURCES": "FONTES",
   "Sources: ": "Fontes: ",
   "sources§card": "fontes",
