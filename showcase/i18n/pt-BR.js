@@ -1470,6 +1470,7 @@ globalThis.JARVIS_PT_BR = {
   "Your shortcuts": "Seus atalhos",
   "Your show key": "Sua tecla de mostrar",
   "Your talk key": "Sua tecla de falar",
+  "Your text and memory now run on {0}, from your Claude plan. Gemini stays for the live voice.": "Agora o texto e a memória rodam no {0}, pela sua assinatura do Claude. O Gemini fica só com a voz ao vivo.",
   "your windows§tag": "as suas janelas",
   "Zoom": "Zoom",
   "{0} (Codex)": "{0} (Codex)",

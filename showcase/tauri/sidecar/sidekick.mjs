@@ -554,8 +554,43 @@ function ensureModel() {
   if (!p) return false;
   config.provider = p;
   config.model = fallbackModel([config.lastModels?.[p], FAST[p], getDefaultModel(p).id], (id) => canRun(p, id), runnable(p));
+  config.modelAuto = true; // picked by the app, not by them (claudeTakesOver)
   saveConfig();
   return true;
+}
+// Claude just signed in (its plan, via Claude Code): may it take the text model over from Gemini? Only a Gemini model
+// the app picked by itself (modelAuto true; settings from before the marker count as auto); a pick of theirs stays.
+// Pure (the test evals this text): c is { provider, model, modelAuto }.
+function claudeTakesOver(c) {
+  if (c?.provider !== 'gemini') return { swap: false, why: 'not_gemini' };
+  if (c.modelAuto == null) return { swap: true, why: 'legacy' };
+  return c.modelAuto === true ? { swap: true, why: 'auto' } : { swap: false, why: 'manual' };
+}
+const CLAUDE_TEXT = FAST.anthropic; // claude-haiku-5-5
+// Applies claudeTakesOver after Claude's sign-in: returns the sentence to show, or '' (nothing changed).
+function claudeTakeover() {
+  const cur = routed && defaultPick ? defaultPick : config; // the saved default, not a heavy job's model
+  const d = claudeTakesOver({ provider: cur.provider, model: cur.model, modelAuto: config.modelAuto });
+  if (d.why === 'not_gemini') return '';
+  const from = cur.model;
+  if (!d.swap) { logLine('claude_takeover', { kept: from, why: d.why }); return ''; }
+  // Never an Anthropic API key: only Claude Code's sign-in, and only if the model can run on it.
+  if (!oauthOn.get('anthropic') || !canRun('anthropic', CLAUDE_TEXT)) { logLine('claude_takeover', { kept: from, why: 'claude_not_ready' }); return ''; }
+  routeBack();
+  config.provider = 'anthropic'; config.model = CLAUDE_TEXT; config.modelAuto = true; agent = null;
+  saveConfig();
+  logLine('claude_takeover', { from, to: CLAUDE_TEXT, why: d.why, ...(d.why === 'legacy' ? { noMarker: true } : {}) }); // noMarker: old settings, Gemini counted as auto
+  return $t`Your text and memory now run on ${modelName(CLAUDE_TEXT)}, from your Claude plan. Gemini stays for the live voice.`;
+}
+// At launch, Claude already signed in: the same handover, once, after the start (setImmediate). A sign-in in progress
+// does it itself; no Claude: nothing. Its sentence only when it switched, held for the UI if that isn't up yet.
+let launchNote = '', uiUp = false;
+function launchTakeover() {
+  if (loggingIn || !oauthOn.get('anthropic')) return;
+  const took = claudeTakeover();
+  if (!took) return;
+  menu(); panelNote(took);
+  if (uiUp || onboarding) say(took, 'happy'); else launchNote = took;
 }
 
 // ---------- models: heavy jobs, a model they name, backups and limits ----------
@@ -1761,10 +1796,13 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     if (provider !== 'anthropic') await auth.setCredentials(dualAuthProvider(provider)?.oauthKey ?? provider, creds);
     await refreshAuth();
     if (!config.provider || !signedIn.get(config.provider)) { config.provider = null; ensureModel(); }
+    // Claude's plan thinks (text and memory) in place of a Gemini model the app picked; the live voice stays Gemini.
+    const took = provider === 'anthropic' ? claudeTakeover() : '';
     agent = null;
-    if (onboarding) { tell({ phase: 'done' }); obState(); }
+    if (took) { menu(); panelNote(took); }
+    if (onboarding) { tell({ phase: 'done' }); obState(); if (took) say(took, 'happy'); }
     else {
-      say($t`Signed in to ${PROVIDER_LABELS[provider]}. Let's go!`, 'happy');
+      say($t`Signed in to ${PROVIDER_LABELS[provider]}. Let's go!` + (took ? ` ${took}` : ''), 'happy');
       ui({ kind: 'agent', e: { type: 'emote', action: 'hype' } });
     }
   } catch (err) {
@@ -2622,7 +2660,7 @@ async function onMenu(id, via) {
     routeBack(); // the default is being changed: any heavy job's model steps aside
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;
-    config.provider = p; config.model = rest.join(':'); config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
+    config.provider = p; config.model = rest.join(':'); config.modelAuto = false; config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
     // A small local model can't do most of what the full Jarvis asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
     say($t`Switched to ${getModel(config.model)?.name ?? config.model}.` + (small ? $t(' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.') : ''), small ? 'concerned' : 'happy');
@@ -3038,6 +3076,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
+    uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }
     // What the notes can say (gg-core's words), for the dictionary.
     void [$k('Your old Claude sign-in no longer works. Sign in with Claude again to keep using your subscription.'), $k('Your old ChatGPT sign-in no longer works. Continue with ChatGPT again, or add an OpenAI API key.'), $k('Kimi sign-in was removed. Paste a Kimi Code plan key from the Kimi Code Console, or a Moonshot API key.'), $k('Grok sign-in was removed: xAI offers SuperGrok and X Premium usage only in apps it partners with. Add an xAI API key instead.'), $k('Google sign-in was removed. Add a Gemini API key from Google AI Studio instead.')];
     retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say($t`${notes.map((x) => $t(x)).join(' ')} Do it on the Model page in ${panelShown()}.`, 'concerned'); } });
@@ -3139,6 +3178,7 @@ if (oauthOn.get('anthropic')) claudeCode.start();
 if (signedIn.get('local')) await syncLocal();
 await catalogs.load();
 ensureModel();
+setImmediate(launchTakeover); // Claude's plan over an auto-picked Gemini, without holding the launch up
 refreshCatalogs();
 // The first request after launch gets a warm Claude Code too.
 if (config.onboarded) warmUp();
