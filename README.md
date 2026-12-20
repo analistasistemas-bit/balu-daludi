@@ -69,6 +69,13 @@ else a Developer ID, else “Daludi Balu Local”, else ad-hoc (with a warning).
 3. `node showcase/tauri/scripts/make-latest-json.mjs --version <x.y.z> --current <previous> --notes "…" --out latest.json darwin-aarch64 Balu-Daludi-macos-arm64.app.tar.gz`
 4. Upload the `.app.tar.gz`, its `.sig`, `latest.json` and the DMG to the GitHub release `v<x.y.z>` of [balu-daludi](https://github.com/analistasistemas-bit/balu-daludi/releases), and publish it
 
+### CI
+
+- `CI` (`.github/workflows/ci.yml`) builds and tests on Linux, macOS and Windows for pushes and pull requests to `main`
+- `Balu test builds` (`release.yml`) runs only by hand (Actions > Run workflow), never on a tag, so pushing `v<x.y.z>` for the release above starts nothing
+- It makes the macOS DMGs (ad-hoc signed, `-adhoc` in the name), the Windows installer and the Linux files as workflow artifacts. It uses no secrets and has no updater key, so no `.app.tar.gz`, `.sig` or `latest.json`
+- It can't touch GitHub Releases (read-only token): only the hand-signed release provides `latest.json` to the updater. Don't upload its ad-hoc DMGs in place of the signed ones
+
 ## How it works
 
 ```md

@@ -117,24 +117,26 @@ jobs:
         if: runner.os == 'Windows'
         run: src-tauri/binaries/jarvis-hands-x86_64-pc-windows-msvc.exe --smoke
 
-      # The debug app starts under a virtual X screen, moves the old-layout sidekick.json into Jarvis/Data, starts its
-      # sidecar (its "start" log line, in Jarvis/Data/logs) and keeps running; a
-      # second launch with --summon reaches it (single instance over D-Bus) and the overlay reports its click areas.
+      # The debug app starts under a virtual X screen with its settings already set up (voice off), starts its sidecar
+      # (its "start" log line, in Balu-Daludi/Data/logs: the data folder is productName without spaces and symbols,
+      # sidecar/identity.mjs) and keeps running; a second launch with --summon reaches it (single instance over D-Bus)
+      # and the overlay reports its click areas.
       - name: Smoke test the Linux app
         if: runner.os == 'Linux'
         run: |
           cat > "$RUNNER_TEMP/smoke.sh" <<'SH'
           set -u
-          export JARVIS_DATA_DIR="$RUNNER_TEMP/jarvis-data" JARVIS_TRACE=1
-          mkdir -p "$JARVIS_DATA_DIR"
-          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$JARVIS_DATA_DIR/sidekick.json"
+          export JARVIS_DATA_DIR="$RUNNER_TEMP/balu-data" JARVIS_TRACE=1
+          DATA="$JARVIS_DATA_DIR/$(node -p "require('./src-tauri/tauri.conf.json').productName.replace(/[^A-Za-z0-9_-]/g, '')")/Data"
+          mkdir -p "$DATA"
+          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$DATA/settings.json"
           src-tauri/target/debug/jarvis > "$RUNNER_TEMP/app.log" 2>&1 &
           pid=$!
           started=false
           for _ in $(seq 60); do
             sleep 1
             kill -0 $pid 2>/dev/null || break
-            if grep -qs ' start ' "$JARVIS_DATA_DIR"/Jarvis/Data/logs/*.log; then started=true; break; fi
+            if grep -qs ' start ' "$DATA"/logs/*.log; then started=true; break; fi
           done
           shaped=false
           if $started; then
@@ -149,22 +151,27 @@ jobs:
           alive=false; kill -0 $pid 2>/dev/null && alive=true
           kill $pid 2>/dev/null
           if ! { $started && $alive && $shaped; }; then
-            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Jarvis/Data/logs/sidekick.log" "$JARVIS_DATA_DIR"/Jarvis/Data/logs/*.log 2>/dev/null
-            echo "Jarvis didn't start properly (sidecar started: $started, still running: $alive, Jarvis on screen: $shaped)"; exit 1
+            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$DATA"/logs/*.log 2>/dev/null
+            echo "Balu didn't start properly (sidecar started: $started, still running: $alive, Balu on screen: $shaped)"; exit 1
           fi
-          echo "Jarvis started its sidecar and showed Jarvis (pid $pid)"
+          echo "Balu started its sidecar and showed itself (pid $pid)"
           SH
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash "$RUNNER_TEMP/smoke.sh"
 
-      # The debug app starts, starts its sidecar (its "start" log line) and keeps running.
+      # The debug app starts (settings already set up, voice off), starts its sidecar (its "start" log line, in
+      # Balu-Daludi/Data/logs) and keeps running.
       - name: Smoke test the Windows app
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $data = Join-Path $env:RUNNER_TEMP 'jarvis-data'
+          $folder = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).productName -replace '[^A-Za-z0-9_-]', ''
+          $data = Join-Path $env:RUNNER_TEMP 'balu-data'
+          $appData = Join-Path $data "$folder/Data"
+          New-Item -ItemType Directory -Force $appData | Out-Null
+          Set-Content (Join-Path $appData 'settings.json') '{"onboarded":true,"setupVersion":2,"voice":false}'
           $env:JARVIS_DATA_DIR = $data
           $p = Start-Process -FilePath src-tauri/target/debug/jarvis.exe -PassThru
-          $logs = Join-Path $data 'Jarvis/Data/logs'
+          $logs = Join-Path $appData 'logs'
           $started = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 1
@@ -174,7 +181,7 @@ jobs:
           $alive = -not $p.HasExited
           if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           if (-not ($started -and $alive)) {
-            Get-Content (Join-Path $env:USERPROFILE 'Jarvis/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
-            throw "Jarvis didn't start its sidecar (started: $started, still running: $alive)"
+            Get-ChildItem $logs -Filter *.log -ErrorAction SilentlyContinue | Get-Content | Select-Object -Last 40
+            throw "Balu didn't start its sidecar (started: $started, still running: $alive)"
           }
-          "Jarvis started its sidecar (pid $($p.Id))"
+          "Balu started its sidecar (pid $($p.Id))"

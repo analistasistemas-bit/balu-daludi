@@ -1,31 +1,28 @@
-# Release: tag a version (e.g. `git tag v0.2.0 && git push origin v0.2.0`) or run it by hand.
-# Builds a macOS DMG (Apple silicon and Intel), a Windows installer and the Linux beta (AppImage, .deb and .rpm), then
-# attaches them to a draft GitHub release for you to review and publish. The Linux leg is allowed to fail: the release
-# goes out for macOS and Windows either way, just without Linux files. CI (ci.yml) builds and tests on Linux, macOS and
-# Windows for every push and pull request.
+# Test builds of Balu - Daludi, by hand only (Actions > "Balu test builds" > Run workflow). There is no tag trigger on
+# purpose: real releases are built and signed on the Mac (README, "Release"), and their tag must not start a build here.
 #
-# Signing is optional. With the Apple secrets (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, and
-# APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID for notarizing) the Mac builds are signed and notarized. Without them but with
-# MACOS_CERT_P12 and MACOS_CERT_PASSWORD (the "Jarvis Self-Signed" code-signing certificate, a base64 .p12) they're
-# signed with that certificate: not notarized, but the designated requirement names the certificate instead of each
-# build's cdhash, so Microphone, Screen Recording and Accessibility grants survive updates. With neither (forks) they're
-# ad-hoc signed. get.sh installs all three fine (curl downloads carry no quarantine flag). With TAURI_SIGNING_PRIVATE_KEY
-# and createUpdaterArtifacts on, each build also uploads a signed update bundle and the manifest job writes latest.json;
-# without them there's no latest.json.
+# It builds a macOS DMG (Apple silicon and Intel), the Windows installer and the Linux beta (AppImage, .deb, .rpm),
+# installs the Windows one and checks it starts, and keeps the files as workflow artifacts (14 days). It never touches
+# GitHub Releases (contents: read), so it can't create a release, mark one "latest" or overwrite the signed files.
 #
-# Asset names are stable (no version in them) so https://github.com/EricTechPro/jarvis/releases/latest/download/<name>
-# always points at the newest published release. get.sh and get.ps1 download these names:
-#   Jarvis-macos-arm64.dmg  Jarvis-macos-x64.dmg  Jarvis-windows-x64-setup.exe
-#   Jarvis-linux-x64.AppImage  Jarvis-linux-x64.deb  Jarvis-linux-x64.rpm
-name: Release
+# Nothing here is signed for distribution, and no secret is used:
+# - macOS: ad-hoc (DALUDI_SIGN_IDENTITY=-). The "Daludi Balu Local" certificate exists only on the Mac that builds the
+#   releases; an ad-hoc app works, but macOS asks for its permissions again after each install. The DMG names say -adhoc.
+# - Updater: no TAURI_SIGNING_PRIVATE_KEY (the key never leaves our server), so build.sh makes no updater files: no
+#   .app.tar.gz, no .sig and no latest.json. The in-app updater reads releases/latest/download/latest.json, which only
+#   the hand-signed release provides. A final check fails the job if any updater file shows up anyway.
+# - Windows and Linux: unsigned, as they'd be from the Mac too.
+#
+# Artifact files (names without spaces, like the release files in the README):
+#   Balu-Daludi-macos-arm64-adhoc.dmg  Balu-Daludi-macos-x64-adhoc.dmg  Balu-Daludi-windows-x64-setup.exe
+#   Balu-Daludi-linux-x64.AppImage  Balu-Daludi-linux-x64.deb  Balu-Daludi-linux-x64.rpm
+name: Balu test builds
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -55,10 +52,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.beta == true }}
     timeout-minutes: 60
-    env:
-      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
-      HAS_SELF_CERT: ${{ secrets.APPLE_CERTIFICATE == '' && secrets.MACOS_CERT_P12 != '' }}
-      HAS_NOTARY: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -103,52 +96,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev patchelf libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
-      # Developer ID certificate into a throwaway keychain (removed at the end of the job).
-      - name: Import Apple signing certificate
-        if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          KC="$RUNNER_TEMP/build.keychain-db"
-          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/cert.p12"
-          ID=$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
-          [ -n "$ID" ] || { echo "No Developer ID Application identity in the certificate"; exit 1; }
-          echo "APPLE_SIGNING_IDENTITY=$ID" >> "$GITHUB_ENV"
-
-      # No Developer ID: the stable self-signed certificate into a throwaway keychain (removed at the end of the job).
-      # It's untrusted, so `find-identity -v` hides it; it's found without -v and passed to Tauri by SHA-1, and Tauri
-      # signs the app and every helper in Contents/MacOS with it (hardened runtime, Jarvis.entitlements).
-      - name: Import the self-signed signing certificate
-        if: runner.os == 'macOS' && env.HAS_SELF_CERT == 'true'
-        env:
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-        run: |
-          KC="$RUNNER_TEMP/build.keychain-db"
-          KCPW=$(openssl rand -hex 24)
-          echo "::add-mask::$KCPW"
-          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$KCPW" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "$KCPW" "$KC"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/cert.p12"
-          ID=$(security find-identity -p codesigning "$KC" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Jarvis Self-Signed".*/\1/p' | head -1)
-          [ -n "$ID" ] || { echo "::error::No \"Jarvis Self-Signed\" code-signing identity in MACOS_CERT_P12"; exit 1; }
-          echo "Signing with Jarvis Self-Signed ($ID)"
-          echo "APPLE_SIGNING_IDENTITY=$ID" >> "$GITHUB_ENV"
-
       # The Windows installer needs NSIS, which the bundler downloads from GitHub release links; those can time out
       # (504) for hours while the API still works. Fetch the same files through the API into the bundler's tools folder
       # (it skips its own download when they're there, hash-checked). If this fails, the bundler still tries itself.
@@ -177,53 +124,54 @@ jobs:
             Write-Host "NSIS ready in $dir"
           } catch { Write-Host "Couldn't prefetch NSIS ($_); the bundler will download it itself." }
 
-      # build.sh copies the web files, bundles the sidecar, then runs `cargo tauri build`. On macOS, Tauri
-      # signs with APPLE_SIGNING_IDENTITY (ad-hoc when there's no certificate) and notarizes with
-      # APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID. A missing secret arrives as an empty variable, which Tauri would still
-      # try to use, so those are unset.
-      - name: Build (signed and notarized when the secrets are there)
+      # build.sh copies the web files, bundles the sidecar, then runs `cargo tauri build`. Without
+      # TAURI_SIGNING_PRIVATE_KEY it turns createUpdaterArtifacts off (no .app.tar.gz/.sig). On macOS it signs ad-hoc
+      # with DALUDI_SIGN_IDENTITY=- (scripts/macsign.sh). No signing variable is passed in, and they're unset anyway.
+      - name: Build (ad-hoc on macOS, no updater files)
         env:
           TAURI_BUNDLES: ${{ matrix.bundles }}
           # Tauri skips the Finder layout step (background, icon spots) when CI=true; Actions runners can run it.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
-          # Signs the update bundles (minisign); the public half is plugins.updater.pubkey in tauri.conf.json.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DALUDI_SIGN_IDENTITY: '-'
         run: |
-          [ "$HAS_NOTARY" = true ] || unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
-          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
           ./build.sh release --target ${{ matrix.target }}
 
       # CI only runs the debug build; this installs the real installer the way users do (silently, per user) and checks
       # every part landed, the helpers start from where they were installed, and the app starts its sidecar.
+      # Tauri's NSIS installer (per user, the default) goes to %LOCALAPPDATA%\<productName>; the program is the Cargo
+      # package's binary (jarvis.exe) unless tauri.conf.json sets mainBinaryName. The data folder is <productName>
+      # without spaces and symbols (Balu-Daludi, sidecar/identity.mjs) inside JARVIS_DATA_DIR.
       - name: Smoke test the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $product = $conf.productName
+          $exe = if ($conf.mainBinaryName) { "$($conf.mainBinaryName).exe" } else { 'jarvis.exe' }
+          $folder = $product -replace '[^A-Za-z0-9_-]', ''
           $setup = Get-ChildItem "src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if (-not $setup) { throw 'No installer was built' }
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode) { throw "The installer failed (exit code $($p.ExitCode))" }
-          $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Jarvis'), (Join-Path $env:ProgramFiles 'Jarvis') -Filter jarvis.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $app) { throw 'jarvis.exe is not where the installer puts it' }
+          $app = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA $product), (Join-Path $env:ProgramFiles $product) -Filter $exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw "$exe is not in $env:LOCALAPPDATA\$product, where the installer puts it" }
           $dir = $app.DirectoryName
           "Installed in $dir"
-          $missing = @('jarvis-node.exe', 'jarvis-voice.exe', 'jarvis-hands.exe', 'sidecar/sidekick.mjs', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') | Where-Object { -not (Test-Path (Join-Path $dir $_)) }
+          $missing = @('jarvis-node.exe', 'jarvis-voice.exe', 'jarvis-hands.exe', 'sidecar/sidekick.mjs', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dir $_)) }
           if ($missing) { throw "The installed app is missing: $($missing -join ', ')" }
           & (Join-Path $dir 'jarvis-hands.exe') --self-test
           if ($LASTEXITCODE) { throw "The installed hands helper failed its self-test ($LASTEXITCODE)" }
           $perms = & (Join-Path $dir 'jarvis-voice.exe') --perms
           if (-not ($perms -match '"type":"perms"')) { throw "The installed voice helper didn't start: $perms" }
-          # Voice off so the first run doesn't download the voice model.
-          $data = Join-Path $env:RUNNER_TEMP 'jarvis-installed'
-          New-Item -ItemType Directory -Force $data | Out-Null
-          Set-Content (Join-Path $data 'sidekick.json') '{"onboarded":true,"setupVersion":2,"voice":false}'
+          # Set up already, voice off, so the first run doesn't download the voice model.
+          $data = Join-Path $env:RUNNER_TEMP 'balu-installed'
+          $appData = Join-Path $data "$folder/Data"
+          New-Item -ItemType Directory -Force $appData | Out-Null
+          Set-Content (Join-Path $appData 'settings.json') '{"onboarded":true,"setupVersion":2,"voice":false}'
           $env:JARVIS_DATA_DIR = $data
           $run = Start-Process -FilePath $app.FullName -PassThru
-          $logs = Join-Path $data 'Jarvis/Data/logs' # the old-layout sidekick.json above moves in there first
+          $logs = Join-Path $appData 'logs'
           $started = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 1
@@ -233,48 +181,16 @@ jobs:
           $alive = -not $run.HasExited
           if ($alive) { taskkill /PID $run.Id /T /F | Out-Null }
           if (-not ($started -and $alive)) {
-            Get-Content (Join-Path $env:USERPROFILE 'Jarvis/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
-            throw "The installed Jarvis didn't start its sidecar (started: $started, still running: $alive)"
+            Get-ChildItem $logs -Filter *.log -ErrorAction SilentlyContinue | Get-Content | Select-Object -Last 40
+            throw "The installed $product didn't start its sidecar (started: $started, still running: $alive)"
           }
-          "The installed Jarvis started its sidecar (pid $($run.Id))"
-
-      # Tauri notarizes the app inside; the DMG around it is a download of its own that macOS checks too.
-      - name: Notarize the DMG
-        if: runner.os == 'macOS' && env.HAS_NOTARY == 'true'
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -1)
-          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
-          xcrun stapler staple "$DMG"
-
-      - name: Check the signature and notarization
-        if: runner.os == 'macOS' && env.HAS_NOTARY == 'true'
-        run: |
-          APP=$(ls -d src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          xcrun stapler validate "$APP"
-          spctl --assess --type execute --verbose "$APP"
-          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -1)
-          xcrun stapler validate "$DMG"
-          spctl -a -t open --context context:primary-signature -v "$DMG"
+          "The installed $product started its sidecar (pid $($run.Id))"
 
       - name: Check the app signature and DMG layout
         if: runner.os == 'macOS'
         run: |
           APP=$(ls -d src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)
           codesign --verify --deep --strict --verbose=2 "$APP"
-          # Signed with a certificate (not ad-hoc): the app and every helper must name it in their designated
-          # requirement, or macOS drops the privacy grants on the next update.
-          if [ "$HAS_APPLE_CERT" = true ] || [ "$HAS_SELF_CERT" = true ]; then
-            for f in "$APP" "$APP"/Contents/MacOS/*; do
-              DR=$(codesign -d -r- "$f" 2>&1 | sed -n 's/^designated => //p')
-              echo "$(basename "$f"): $DR"
-              case "$DR" in *"certificate leaf"*|*"anchor apple generic"*) ;; *) echo "::error::$f isn't signed with the certificate"; exit 1 ;; esac
-            done
-          fi
           # The installer window layout lives in .DS_Store; without it the DMG opens as a plain folder.
           DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -1)
           MNT=$(mktemp -d)
@@ -285,88 +201,35 @@ jobs:
           hdiutil detach -quiet "$MNT"
           [ $ok -eq 1 ]
 
-      - name: Remove the signing keychain
-        if: always() && runner.os == 'macOS' && (env.HAS_APPLE_CERT == 'true' || env.HAS_SELF_CERT == 'true')
-        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
-
-      - name: Attach to a draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # Stable names without spaces; installers only. Updater files must never come out of CI.
+      - name: Collect the installers
         run: |
-          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "$TAG" == v* ]]; then
-            [ "$TAG" = "v$VER" ] || { echo "::error::Tag $TAG doesn't match the version in tauri.conf.json ($VER)"; exit 1; }
-          else
-            TAG="v$VER"
-          fi
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Jarvis $TAG" --generate-notes || true
           shopt -s nullglob
           B=src-tauri/target/${{ matrix.target }}/release/bundle
           case "${{ matrix.target }}" in
-            aarch64-apple-darwin) P=macos-arm64 ;;
-            x86_64-apple-darwin) P=macos-x64 ;;
+            aarch64-apple-darwin) P=macos-arm64-adhoc ;;
+            x86_64-apple-darwin) P=macos-x64-adhoc ;;
             x86_64-pc-windows-msvc) P=windows-x64 ;;
             x86_64-unknown-linux-gnu) P=linux-x64 ;;
-            *) echo "::error::No asset name for ${{ matrix.target }}"; exit 1 ;;
+            *) echo "::error::No file name for ${{ matrix.target }}"; exit 1 ;;
           esac
-          # Stable names (see the top of this file): copy the first match to its name, with its update signature if
-          # there is one (only when updater signing is on).
-          files=()
-          stage() {
-            local name="$1"; shift
-            [ $# -gt 0 ] || return 0
-            cp "$1" "$name"; files+=("$name")
-            if [ -f "$1.sig" ]; then cp "$1.sig" "$name.sig"; files+=("$name.sig"); fi
-          }
-          stage "Jarvis-$P.dmg" $B/dmg/*.dmg
-          stage "Jarvis-$P.app.tar.gz" $B/macos/*.app.tar.gz
-          stage "Jarvis-$P-setup.exe" $B/nsis/*-setup.exe
-          stage "Jarvis-$P.AppImage" $B/appimage/*.AppImage
-          stage "Jarvis-$P.deb" $B/deb/*.deb
-          stage "Jarvis-$P.rpm" $B/rpm/*.rpm
-          [ ${#files[@]} -gt 0 ] || { echo "No installers were built"; exit 1; }
-          printf 'Uploading %s\n' "${files[@]}"
-          gh release upload "$TAG" "${files[@]}" --clobber
+          upd=$(find "$B" \( -name '*.sig' -o -name '*.app.tar.gz' -o -name 'latest.json' \) -print 2>/dev/null)
+          if [ -n "$upd" ]; then echo "::error::Updater files were built in CI, which must not happen:"; echo "$upd"; exit 1; fi
+          OUT=ci-out; rm -rf "$OUT"; mkdir -p "$OUT"; n=0
+          stage() { local name="$1"; shift; [ $# -gt 0 ] || return 0; cp "$1" "$OUT/$name"; n=$((n + 1)); }
+          stage "Balu-Daludi-$P.dmg" $B/dmg/*.dmg
+          stage "Balu-Daludi-$P-setup.exe" $B/nsis/*-setup.exe
+          stage "Balu-Daludi-$P.AppImage" $B/appimage/*.AppImage
+          stage "Balu-Daludi-$P.deb" $B/deb/*.deb
+          stage "Balu-Daludi-$P.rpm" $B/rpm/*.rpm
+          [ $n -gt 0 ] || { echo "::error::No installers were built"; exit 1; }
+          ls -la "$OUT"
+          echo "VER=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
+          echo "PLAT=$P" >> "$GITHUB_ENV"
 
-  manifest:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Write latest.json for the in-app updater
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VER=$(node -p "require('./showcase/tauri/src-tauri/tauri.conf.json').version")
-          TAG="${GITHUB_REF_NAME}"; [[ "$TAG" == v* ]] || TAG="v$VER"
-          mkdir -p sigs
-          gh release download "$TAG" -p '*.sig' -D sigs 2>/dev/null || true
-          if [ -z "$(ls sigs)" ]; then
-            echo "No update signatures on $TAG (no TAURI_SIGNING_PRIVATE_KEY, or updater bundles are off): no latest.json."
-            exit 0
-          fi
-          # Download links go through the API (the updater asks for the file itself): GitHub's public release links
-          # (github.com/…/releases/download/…) have timed out (504) for hours while the API kept working.
-          gh release view "$TAG" --json assets > assets.json
-          VER="$VER" node -e '
-            const fs = require("fs"), { VER } = process.env;
-            const sig = (f) => fs.readFileSync("sigs/" + f, "utf8").trim();
-            const api = Object.fromEntries(JSON.parse(fs.readFileSync("assets.json", "utf8")).assets.map((a) => [a.name, a.apiUrl]));
-            const link = (f) => { if (!api[f]) throw new Error(`${f} is not on the release`); return api[f]; };
-            const platforms = {
-              "darwin-aarch64": "Jarvis-macos-arm64.app.tar.gz",
-              "darwin-x86_64": "Jarvis-macos-x64.app.tar.gz",
-              "windows-x86_64": "Jarvis-windows-x64-setup.exe",
-            };
-            // The Linux beta leg may have failed: its AppImage is listed only when it and its signature are there.
-            const linux = "Jarvis-linux-x64.AppImage";
-            if (api[linux] && fs.existsSync("sigs/" + linux + ".sig")) platforms["linux-x86_64"] = linux;
-            else console.log("No Linux AppImage on this release: latest.json leaves Linux out.");
-            const out = { version: VER, notes: `Jarvis ${VER}`, pub_date: new Date().toISOString(), platforms: {} };
-            for (const [k, f] of Object.entries(platforms)) out.platforms[k] = { signature: sig(f + ".sig"), url: link(f) };
-            fs.writeFileSync("latest.json", JSON.stringify(out, null, 2));
-          '
-          cat latest.json
-          gh release upload "$TAG" latest.json --clobber
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Balu-Daludi-v${{ env.VER }}-${{ env.PLAT }}
+          path: showcase/tauri/ci-out
+          if-no-files-found: error
+          retention-days: 14

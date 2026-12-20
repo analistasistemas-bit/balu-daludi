@@ -3,7 +3,8 @@
 # raw files and the API kept working). Runs when a release is published, or by hand.
 name: Update feed
 
-# Neutralized for Jarvis: in-app updates are off, so this only runs by hand and nothing reads the feed.
+# By hand only: Balu's updater reads just releases/latest/download/latest.json (tauri.conf.json), so nothing reads this
+# branch today. It only copies the latest.json of the hand-signed release; it never builds or signs anything.
 on:
   workflow_dispatch:
 
