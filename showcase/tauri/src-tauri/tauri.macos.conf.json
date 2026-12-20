@@ -6,6 +6,10 @@
       "binaries/jarvis-node"
     ],
     "macOS": {
+      "files": {
+        "Resources/pt-BR.lproj/InfoPlist.strings": "lproj/pt-BR.lproj/InfoPlist.strings",
+        "Resources/en.lproj/InfoPlist.strings": "lproj/en.lproj/InfoPlist.strings"
+      },
       "dmg": {
         "background": "dmg/background.tiff",
         "windowSize": {

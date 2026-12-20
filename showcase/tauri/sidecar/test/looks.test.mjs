@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import '../i18n.mjs'; // $t and $k, which the windows' lists use
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_VOICE } from '../fish.mjs';
@@ -29,7 +30,7 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   assert.deepEqual(obj(guide, 'LOOK_QUIPS'), said, 'the setup guide shows the spoken greeting');
   const set = side.slice(side.indexOf('function setLook('), side.indexOf('\n}\n', side.indexOf('function setLook(')));
   assert.match(set, /if \(changed && VOICE_ON\(\) && !busy\)/, 'only for a new look, with voice on, and not over a reply');
-  assert.match(set, /v\.say\(LOOK_GREETINGS\[l\]\)/);
+  assert.match(set, /v\.say\(\$t\(LOOK_GREETINGS\[l\]\)\)/);
   // Each talks its own way, in the full prompt and in Lite mode, and the prompt names every look.
   assert.deepEqual(Object.keys(obj(side, 'LOOK_STYLE')), looks.map((m) => m[1]), 'a talking style for every look');
   assert.match(side, /Personality: \$\{LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.jarvis\}/);

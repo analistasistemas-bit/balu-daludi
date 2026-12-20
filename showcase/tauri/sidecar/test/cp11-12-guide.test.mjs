@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { LANG } from './windowlang.mjs';
 import { parseHTML } from 'linkedom';
 
 const ROOT = new URL('../../../onboarding/', import.meta.url);
@@ -45,7 +46,7 @@ function openGuide({ pick = null, brainAuto = true } = {}) {
     get() { return (this.querySelector('option[selected]') ?? this.querySelector('option'))?.getAttribute('value') ?? ''; },
     set(v) { for (const o of this.querySelectorAll('option')) o.toggleAttribute('selected', o.getAttribute('value') === String(v)); } });
   w.window.HTMLElement.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, width: 10, height: 10, right: 10, bottom: 10 });
-  vm.runInContext(fs.readFileSync(new URL('onboarding.js', ROOT), 'utf8'), vm.createContext(page));
+  vm.runInContext(fs.readFileSync(new URL('onboarding.js', ROOT), 'utf8'), vm.createContext(Object.assign(page, LANG)));
   const $ = (id) => w.document.getElementById(id);
   return {
     sent, calls, logs, $, doc: w.document,

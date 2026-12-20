@@ -5,17 +5,25 @@
   <!-- Menu bar only: no Dock icon, no app switcher entry, even during launch. -->
   <key>LSUIElement</key>
   <true/>
+  <!-- The texts below are the default (Portuguese); macOS takes the ones in lproj/ for its own language. -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>pt-BR</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>pt-BR</string>
+    <string>en</string>
+  </array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Jarvis - Daludi listens while you hold your talk shortcut.</string>
+  <string>Jarvis - Daludi escuta enquanto você segura o atalho de fala.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Jarvis - Daludi turns what you say into text, on your Mac.</string>
+  <string>Jarvis - Daludi transforma o que você fala em texto, no seu Mac.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Jarvis - Daludi reads files on your Desktop when you ask it to.</string>
+  <string>Jarvis - Daludi lê arquivos da sua Mesa quando você pede.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Jarvis - Daludi reads files in Documents when you ask it to.</string>
+  <string>Jarvis - Daludi lê arquivos da pasta Documentos quando você pede.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Jarvis - Daludi reads files in Downloads when you ask it to.</string>
+  <string>Jarvis - Daludi lê arquivos da pasta Downloads quando você pede.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Jarvis - Daludi looks at your screen when you ask it to.</string>
+  <string>Jarvis - Daludi olha a sua tela quando você pede.</string>
 </dict>
 </plist>

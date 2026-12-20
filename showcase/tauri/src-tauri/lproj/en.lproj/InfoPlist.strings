@@ -1,0 +1,7 @@
+/* What macOS says when it asks for a permission, in English. Same keys as Info.plist. */
+"NSMicrophoneUsageDescription" = "Jarvis - Daludi listens while you hold your talk shortcut.";
+"NSSpeechRecognitionUsageDescription" = "Jarvis - Daludi turns what you say into text, on your Mac.";
+"NSDesktopFolderUsageDescription" = "Jarvis - Daludi reads files on your Desktop when you ask it to.";
+"NSDocumentsFolderUsageDescription" = "Jarvis - Daludi reads files in Documents when you ask it to.";
+"NSDownloadsFolderUsageDescription" = "Jarvis - Daludi reads files in Downloads when you ask it to.";
+"NSScreenCaptureUsageDescription" = "Jarvis - Daludi looks at your screen when you ask it to.";

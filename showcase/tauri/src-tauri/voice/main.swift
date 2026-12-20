@@ -118,7 +118,7 @@ struct RecognizerCallbacks {
     let onError: (Error) -> Void
 }
 
-// Locale.current is limited to the bundle's localizations (none ship), so it is always English:
+// Locale.current is limited to the bundle's localizations (Portuguese and English, for the permission texts):
 // follow the user's own language list instead, which also honours a per-app language in System Settings.
 func speechLocaleCandidates() -> [Locale] {
     Locale.preferredLanguages.map { Locale(identifier: $0) } + [Locale.current, Locale(identifier: "en-US")]

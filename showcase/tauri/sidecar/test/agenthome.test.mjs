@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { LANG } from './windowlang.mjs';
 
 // Without a document only the pure parts load, which is all that's tested here.
 const window = { Jarvis: {} };
-for (const f of ['minis.js', 'agent-home.js']) vm.runInNewContext(fs.readFileSync(new URL(`../../../jarvis/${f}`, import.meta.url), 'utf8'), { window, Math, Map });
+for (const f of ['minis.js', 'agent-home.js']) vm.runInNewContext(fs.readFileSync(new URL(`../../../jarvis/${f}`, import.meta.url), 'utf8'), { ...LANG, window, Math, Map });
 const { fileKind, icon, KINDS } = window.Jarvis.minis;
 
 const kinds = {

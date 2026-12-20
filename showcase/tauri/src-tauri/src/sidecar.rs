@@ -41,11 +41,11 @@ const BACKOFF_SECS: [u64; 3] = [1, 3, 10];
 
 pub(crate) fn spawn_sidecar(app: &AppHandle) {
     let Some(node) = find_node() else {
-        fallback_menu(app, concat!(env!("APP_NAME"), " is missing a part; reinstall it"));
+        fallback_menu(app, &i18n::tf("{0} is missing a part; reinstall it", &[env!("APP_NAME")]));
         return;
     };
     let Some(script) = sidecar_script(app) else {
-        fallback_menu(app, concat!(env!("APP_NAME"), " is missing a part; reinstall it"));
+        fallback_menu(app, &i18n::tf("{0} is missing a part; reinstall it", &[env!("APP_NAME")]));
         return;
     };
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
@@ -71,7 +71,7 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            fallback_menu(app, &format!("{} failed to start: {e}", env!("APP_NAME")));
+            fallback_menu(app, &i18n::tf("{0} failed to start: {1}", &[env!("APP_NAME"), &e.to_string()]));
             return;
         }
     };
@@ -98,7 +98,7 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
         };
         let app2 = app.clone();
         if attempt > BACKOFF_SECS.len() {
-            let _ = app.run_on_main_thread(move || fallback_menu(&app2, concat!(env!("APP_NAME"), " stopped")));
+            let _ = app.run_on_main_thread(move || fallback_menu(&app2, &i18n::tf("{0} stopped", &[env!("APP_NAME")])));
             return;
         }
         thread::sleep(Duration::from_secs(BACKOFF_SECS[attempt - 1]));

@@ -36,6 +36,7 @@ pub(crate) fn start_voice(app: &AppHandle) {
     };
     let chord = app.state::<TalkChord>().0.lock().unwrap().join(",");
     let mut cmd = Command::new(bin);
+    cmd.env("JARVIS_TEXTS", i18n::swift_texts());
     cmd.arg("--chord").arg(chord);
     if cfg!(target_os = "macos") {
         let highlight = app.state::<HighlightChord>().0.lock().unwrap().join(",");

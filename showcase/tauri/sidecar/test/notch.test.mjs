@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { LANG } from './windowlang.mjs';
 import { pickNotch } from '../notch.mjs';
 
 assert.equal(pickNotch({ notchScreen: true, pick: undefined }), 'off', 'off until picked');
@@ -37,6 +38,7 @@ const document = { head: node('head'), body: node('body'), createElement: node, 
 const timers = [], rafs = [];
 const frames = (n = 3) => { for (let i = 0; i < n; i++) rafs.splice(0).forEach((f) => f(0)); };
 const ctx = {
+  ...LANG,
   window: {}, document, Math, performance, innerWidth: 1512, innerHeight: 982, devicePixelRatio: 2,
   matchMedia: () => ({ matches: true, addEventListener: noop }), addEventListener: noop,
   requestAnimationFrame: (f) => { rafs.push(f); return rafs.length; }, cancelAnimationFrame: noop, setTimeout: (f) => { timers.push(f); return 0; }, clearTimeout: noop,

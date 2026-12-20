@@ -1339,7 +1339,7 @@ final class DragPill: NSView, NSDraggingSource {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("\(appName) app. Drag into the list above.")
+        setAccessibilityLabel(tr("{0} app. Drag into the list above.", appName))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { nil }
@@ -1421,11 +1421,11 @@ final class Guide: NSObject {
         body.frame = NSRect(x: textX, y: 34, width: w, height: 34)
         for t in [title, body] { t.lineBreakMode = .byWordWrapping; back.addSubview(t) }
         // The guide opens Settings directly (no macOS dialog), so Jarvis usually isn't in the list yet.
-        title.stringValue = hasPill ? "Drag me into the list above." : "Add me to the list above."
+        title.stringValue = hasPill ? tr("Drag me into the list above.") : tr("Add me to the list above.")
         body.stringValue = kind == "screen"
-            ? "Use Screen & System Audio Recording, not the audio-only list."
-            : hasPill ? "Already there? Just switch me on." : "Press + under the list and pick \(appName)."
-        panel.setAccessibilityLabel("\(appName) permission guide")
+            ? tr("Use Screen & System Audio Recording, not the audio-only list.")
+            : hasPill ? tr("Already there? Just switch me on.") : tr("Press + under the list and pick {0}.", appName)
+        panel.setAccessibilityLabel(tr("{0} permission guide", appName))
     }
 
     /// The biggest System Settings window, in AppKit coordinates (origin bottom-left of the main screen).
@@ -1470,8 +1470,8 @@ final class Guide: NSObject {
         if done { return }
         if kind == "accessibility" && !preview && AXIsProcessTrusted() {
             done = true
-            title.stringValue = "All set!"
-            body.stringValue = "You can close System Settings."
+            title.stringValue = tr("All set!")
+            body.stringValue = tr("You can close System Settings.")
             pill?.isHidden = true
             guideEvent(["event": "granted"])
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { self.show(false) }

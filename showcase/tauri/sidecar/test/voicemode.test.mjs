@@ -40,7 +40,8 @@ assert.match(side, /voiceMode: DEFAULT_VOICE_MODE/);
 assert.match(side, /liveVoice: null/);
 assert.match(side, /liveModel: DEFAULT_LIVE_MODEL/);
 assert.equal(DEFAULT_SPEECH_LANG, 'pt-BR');
-assert.match(side, /speechLang: DEFAULT_SPEECH_LANG/, 'talking is Brazilian Portuguese until another is picked');
+assert.match(side, /speechLang: 'app'/, 'talking follows the app\'s language until another is picked');
+assert.match(side, /const appSpeech = \(\) => \(appLangOf\(config\) === 'en' \? 'en-US' : DEFAULT_SPEECH_LANG\)/, 'Brazilian Portuguese, or English');
 assert.match(side, /'pt-BR'/);
 assert.match(side, /speechLang: speechLangId \}\)/, 'the Live call gets that language');
 const branch = side.match(/\/\^voicemode_\(classic\|live\)\$\/\.test\(id\)\)[^\n]*/)?.[0] ?? '';
@@ -50,7 +51,7 @@ assert.match(sw, /setVoiceMode\(config, mode\)/);
 assert.match(sw, /saveConfig\(\)/);
 assert.match(sw, /menu\(\)/);
 assert.match(side, /voiceMode: voiceModeOf\(config\)/, 'panelState reports the active mode');
-assert.match(panel, /picks\('Voice mode', \[\['classic', 'Classic'\], \['live', 'Live'\]\], state\.voiceMode/);
+assert.match(panel, /picks\(\$t\('Voice mode'\), \[\['classic', \$t\('Classic'\)\], \['live', \$t\('Live'\)\]\], state\.voiceMode/);
 assert.match(panel, /act\(`voicemode_\$\{x\}`\)/);
 // Setup's "Give me a brain" step asks Classic or Live first: the pick goes through switchVoiceMode, obState reports it,
 // Live opens the Gemini key field (and Continue needs that key), and Classic's sign-in row has a Gemini card.
@@ -61,7 +62,7 @@ assert.match(ob, /voiceMode: voiceModeOf\(config\)/, 'obState reports the mode, 
 assert.match(page, /id="ai-version" role="radiogroup"/);
 assert.match(page, /class="providers" id="providers"/, 'three sign-in cards a row, not two');
 assert.match(guide, /send\(\{ type: 'ob_voicemode', mode: id \}\)/);
-assert.match(guide, /\['classic', 'Classic', 'Type or talk, any AI you have'\], \['live', 'Live', 'Talk out loud in real time, uses Gemini'\]/);
+assert.match(guide, /\['classic', \$t\('Classic'\), \$t\('Type or talk, any AI you have'\)\], \['live', \$t\('Live'\), \$t\('Talk out loud in real time, uses Gemini'\)\]/);
 assert.match(guide, /ver: \(\) => ai\.version \?\? \(state\?\.voiceMode === 'live' \? 'live' : 'classic'\)/, 'Classic unless Live was saved');
 assert.match(guide, /ready: \(\) => \(ai\.ver\(\) === 'live' \? ai\.geminiOn\(\) : !!state\?\.connected\)/, 'Live continues on a Gemini key');
 assert.match(guide, /if \(live\) ai\.key = 'gemini';/, 'Live shows the Gemini key field straight away');

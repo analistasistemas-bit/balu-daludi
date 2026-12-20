@@ -5,6 +5,7 @@
 
 #[cfg(target_os = "macos")]
 mod fullscreen;
+mod i18n;
 #[cfg(target_os = "linux")]
 mod linux;
 mod sidecar;
@@ -532,6 +533,7 @@ fn perm_guide(app: AppHandle, kind: Option<String>) {
             .unwrap_or_default();
         let child = Command::new(bin)
             .args(["guide", &kind, &bundle])
+            .env("JARVIS_TEXTS", i18n::swift_texts())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(log_stdio("sidekick-guide.log"))
@@ -601,7 +603,7 @@ fn panel_hide(app: AppHandle) {
 #[tauri::command]
 async fn pick_folder(app: AppHandle, title: Option<String>, start: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let mut d = app.dialog().file().set_title(title.unwrap_or_else(|| "Choose a folder".into()));
+    let mut d = app.dialog().file().set_title(title.unwrap_or_else(|| i18n::t("Choose a folder")));
     if let Some(s) = start.filter(|s| std::path::Path::new(s).is_dir()) {
         d = d.set_directory(s);
     }
@@ -898,6 +900,13 @@ fn set_dock(app: &AppHandle, visible: bool) {
     let _ = (app, visible);
 }
 
+/// Whether the guide's window was opened for the chat alone.
+static ONBOARDING_CHAT: AtomicBool = AtomicBool::new(false);
+
+fn onboarding_title(chat: bool) -> String {
+    if chat { i18n::t("Get to know you") } else { i18n::tf("Welcome to {0}", &[env!("APP_NAME")]) }
+}
+
 /// The setup guide, or (mode "chat") just its get-to-know-you chat. If it's already open, it's brought forward
 /// and told which part to show.
 fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
@@ -912,10 +921,11 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
         }
         return;
     }
+    ONBOARDING_CHAT.store(chat, Ordering::Relaxed);
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
         .initialization_script(app_name_js())
-        .title(if chat { "Get to know you" } else { concat!("Welcome to ", env!("APP_NAME")) })
+        .title(onboarding_title(chat))
         .inner_size(780.0, 540.0)
         .resizable(false)
         .maximizable(false)
@@ -1089,7 +1099,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         let scale = mon.scale_factor();
         let pos = mon.position().to_logical::<f64>(scale);
         let size = mon.size().to_logical::<f64>(scale);
-        let init = format!("window.JARVIS_ONLY=[{}];window.JARVIS_AUTOSOUND=true;window.JARVIS_UNIT=400;", mine.join(","));
+        let init = format!("window.JARVIS_ONLY=[{}];window.JARVIS_AUTOSOUND=true;window.JARVIS_UNIT=400;{}", mine.join(","), i18n::lang_js());
         // Linux: the page reports its click areas (host.js). Linux and Windows: the window stops a pixel short of the
         // screen, as one of exactly its size is taken for a fullscreen app (GNOME then hides its top bar; Windows
         // draws a strip by an auto-hidden taskbar, #58).
@@ -1560,17 +1570,41 @@ fn set_menu(app: &AppHandle, items: &[Value]) {
     }
 }
 
-/// The app's name for the pages that tell the user to find it in a list or quit it (panel.js, onboarding.js).
+/// The app's name for the pages that tell the user to find it in a list or quit it (panel.js, onboarding.js), and the
+/// language they open in (i18n.js).
 fn app_name_js() -> String {
-    format!("window.JARVIS_APP={};", json!(env!("APP_NAME")))
+    format!("window.JARVIS_APP={};{}", json!(env!("APP_NAME")), i18n::lang_js())
+}
+
+/// The menu bar the setup guide has while it's open (macOS): Tauri's own, with its English labels in the app's language.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    use tauri::menu::MenuItemKind;
+    // "&Copy" -> "Copy" (the & marks a shortcut letter on Windows); the app's name in a label -> {0}.
+    let label = |text: String| i18n::tf(&text.replace('&', "").replace(env!("APP_NAME"), "{0}"), &[env!("APP_NAME")]);
+    let menu = Menu::default(app)?;
+    for top in menu.items()? {
+        let MenuItemKind::Submenu(top) = top else { continue };
+        top.set_text(label(top.text()?))?;
+        for item in top.items()? {
+            // Separators have no text.
+            if let MenuItemKind::Predefined(item) = item {
+                let text = item.text()?;
+                if !text.is_empty() {
+                    item.set_text(label(text))?;
+                }
+            }
+        }
+    }
+    Ok(menu)
 }
 
 fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": concat!("Restart ", env!("APP_NAME")) }),
-        json!({ "id": "quit", "label": concat!("Quit ", env!("APP_NAME")) }),
+        json!({ "id": "restart", "label": i18n::tf("Restart {0}", &[env!("APP_NAME")]) }),
+        json!({ "id": "quit", "label": i18n::tf("Quit {0}", &[env!("APP_NAME")]) }),
     ]);
 }
 
@@ -1767,6 +1801,17 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 to_onboarding(app, m);
             }
         }
+        // Picked in the panel or the guide. The pages hear it from the sidecar, which also sends the tray menu again.
+        Some("lang") => {
+            i18n::set_lang(msg.get("lang").and_then(Value::as_str));
+            if let Some(w) = app.get_webview_window(ONBOARDING_LABEL) {
+                let _ = w.set_title(&onboarding_title(ONBOARDING_CHAT.load(Ordering::Relaxed)));
+            }
+            #[cfg(target_os = "macos")]
+            if let Err(e) = app_menu(app).and_then(|m| app.set_menu(m)) {
+                eprintln!("menu bar in {}: {e}", i18n::lang());
+            }
+        }
         Some("onboarding") => open_onboarding(app, msg.get("mode").and_then(Value::as_str)),
         Some("keybinds") => {
             for (slot, which) in [(0usize, "summon"), (1, "snap"), (2, "list")] {
@@ -1922,15 +1967,18 @@ fn main() {
             id => to_sidecar(app, &json!({ "type": "menu", "id": id })),
         })
         .setup(|app| {
+            if let Some(home) = std::env::var_os("JARVIS_DATA_DIR").or_else(|| std::env::var_os("HOME")).or_else(|| std::env::var_os("USERPROFILE")) {
+                i18n::load(&data_root(std::path::Path::new(&home)).join("Data").join("settings.json"));
+            }
             #[cfg(target_os = "macos")]
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 // Hidden (no Dock, no visible menu bar) but gives text fields Cmd+V/C/X/A/Z.
-                app.set_menu(Menu::default(app.handle())?)?;
+                app.set_menu(app_menu(app.handle())?)?;
             }
 
-            let starting = MenuItem::with_id(app, "status", concat!("Starting ", env!("APP_NAME"), "…"), false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", concat!("Quit ", env!("APP_NAME")), true, None::<&str>)?;
+            let starting = MenuItem::with_id(app, "status", i18n::tf("Starting {0}…", &[env!("APP_NAME")]), false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", i18n::tf("Quit {0}", &[env!("APP_NAME")]), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&starting, &quit])?;
             // Left click opens the panel; right click shows the short menu.
             let mut tray = TrayIconBuilder::with_id("jarvis")
