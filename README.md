@@ -138,6 +138,7 @@ Risky things start off. Defaults:
 - Based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai
 - Agent: Ken Kai's [gg-framework](https://github.com/KenKaiii/gg-framework)
 - Modified by Eric Tech, 2026-11-22: renamed, second brain, updater off
+- This copy is a personal, local modification of [Jarvis](https://github.com/EricTechPro/jarvis), 2026-12-20: its own name, identifier and folders, Brazilian Portuguese Live voice, Claude thinking inside Live calls. The install commands above fetch the original, not this copy: build this one from source
 - License: [AGPL-3.0](LICENSE). Share source if you ship changes
 - Other licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
