@@ -7,7 +7,8 @@
 //   {type:'toolEnd', id, name, ok, output}  it finished (ok false: it failed, was refused or was cancelled); output: its
 //                                      answer's text or error (none when cancelled)
 // A cancelled call (they cut in) is aborted and gets no answer. A picture in a tool's result (a screenshot) goes into
-// the call as an image, its text as the answer. news() holds a background agent's report until the call is quiet.
+// the call as an image, its text as the answer; a slow tool's result may carry the Live API's scheduling ('SILENT':
+// taken in without talking about it). news() holds a background agent's report until the call is quiet.
 import { resolveToolSchema } from '@kenkaiiii/gg-ai';
 import { unknownToolMessage } from '@kenkaiiii/gg-agent';
 import { createLive, val } from './live.mjs';
@@ -77,7 +78,7 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
   async function answer(group) {
     const done = (await Promise.all(group.map(run))).filter(Boolean);
     for (const { id, name, ok, response } of done) emit({ type: 'toolEnd', id, name, ok, output: response.output ?? response.error });
-    if (done.length) live.respond(done.map(({ id, name, response }) => ({ id, name, response })));
+    if (done.length) live.respond(done.map(({ id, name, response, scheduling }) => ({ id, name, response, ...(scheduling ? { scheduling } : {}) })));
     flush();
   }
 
@@ -87,7 +88,7 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
     emit({ type: 'tool', id, name, args });
     const cancelled = new Promise((res) => ac.signal.addEventListener('abort', () => res(null), { once: true }));
     const work = (async () => {
-      let response, ok = false;
+      let response, scheduling, ok = false;
       try {
         const tool = val(tools).find((t) => t.name === name);
         if (!tool) throw new Error(unknownToolMessage(name, val(tools).map((t) => t.name)));
@@ -97,13 +98,14 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
         for (const b of parts) if (b.type === 'image' && !ac.signal.aborted) live.pushImage(b.data, b.mediaType);
         const text = parts.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
         response = { output: text };
+        scheduling = raw?.scheduling;
         ok = true;
       } catch (err) {
         response = { error: err?.message || String(err) };
       }
       running.delete(id);
       if (ac.signal.aborted) flush();
-      return ac.signal.aborted ? null : { id, name, ok, response };
+      return ac.signal.aborted ? null : { id, name, ok, response, scheduling };
     })();
     const r = await Promise.race([work, cancelled]);
     if (!r) emit({ type: 'toolEnd', id, name, ok: false });
