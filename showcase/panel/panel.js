@@ -1368,7 +1368,7 @@
       usage: { requests: 14, tokens: 31240 },
       facts: [{ id: 'f1', text: $t('Prefers short answers in the morning') }, { id: 'f2', text: $t('Working on the Jarvis 1.0 launch, due end of month') }, { id: 'f3', text: $t('Has a cat called Miso') }],
       commitments: [{ id: 'c1', text: $t('Send the launch email'), when: $t('Fri 7 Nov, 10:00'), overdue: false }, { id: 'c2', text: $t('Book the dentist'), when: $t('Mon 3 Nov, 09:00'), overdue: true }],
-      jobs: [{ id: 'j1a2b3c', title: $t('Tech news'), paused: false, next: $t('Thu 6 Nov, 08:00'), repeat: 'weekdays', last: $t('Last: Summed up 6 stories on AI chips and a Mac update'), bad: false },
+      jobs: [{ id: 'j1a2b3c', title: $t('Tech news'), paused: false, next: $t('Thu 6 Nov, 08:00'), repeat: $t('weekdays'), last: $t('Last: Summed up 6 stories on AI chips and a Mac update'), bad: false },
         { id: 'j4d5e6f', title: $t('Tidy Downloads'), paused: true, next: $t('Paused'), repeat: $t('Fri'), last: $t("Didn't run: Allow File Edits & Commands is off"), bad: true }],
       skills: [{ slug: 'export-figma-frames', name: $t('Export Figma frames'), description: $t('When they want frames out of Figma as PNGs at 2x.') },
         { slug: 'weekly-invoice', name: $t('Weekly invoice'), description: $t('When making the Friday invoice in Numbers from the hours sheet.') }], learnSkills: true,
