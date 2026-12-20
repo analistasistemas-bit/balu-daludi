@@ -1710,10 +1710,10 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are off: upstream releases must never replace this build, and there is no signing key or feed.
-/// To turn them on, set this to true, register tauri_plugin_updater in main() and add plugins.updater
-/// (pubkey, endpoints) to tauri.conf.json.
-const UPDATES_ENABLED: bool = false;
+/// Update checks are on: tauri_plugin_updater is registered in main() and tauri.conf.json's plugins.updater has our
+/// own signing key (pubkey, key ID 7298CCB62EAF9D7B) and our own feed (latest.json on the newest release of
+/// analistasistemas-bit/balu-daludi), so only builds we signed replace this one. Set to false to turn them off.
+const UPDATES_ENABLED: bool = true;
 
 /// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
 /// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
@@ -1952,7 +1952,8 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        // The updater plugin isn't registered: updates are off (UPDATES_ENABLED) and there is no signing key or feed.
+        // Signed updates (UPDATES_ENABLED): the feed and public key are plugins.updater in tauri.conf.json.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))

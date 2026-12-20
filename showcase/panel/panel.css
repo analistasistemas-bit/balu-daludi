@@ -87,8 +87,12 @@ html, body { height: 100%; background: transparent; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 100%;
 }
 /* The one update button beside the name, only while in-app updates are on: Check for updates, then Update to x
-   (the one accent fill while it's there), then Done. */
-#head-update { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 2px; }
+   (the one accent fill while it's there), then Done. Its whole label always shows (Atualizar para 1.0.1 in Portuguese):
+   a little smaller and tighter than other buttons so it fits on one line, and on two lines when a long version doesn't. */
+#head-update {
+  flex: 0 1 auto; min-width: 0; margin-inline-start: 2px; padding-inline: 7px;
+  font-size: 11px; letter-spacing: 0.03em; line-height: 1.2; white-space: normal; text-wrap: balance;
+}
 #head-update[hidden] { display: none; }
 .by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
 /* Quit, top right: asks first (the .arm Confirm, like Forget). */

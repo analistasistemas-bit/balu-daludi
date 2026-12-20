@@ -100,9 +100,9 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
-// In-app updates: main.rs UPDATES_ENABLED, passed on by sidecar.rs. Off (manual updates) unless it says on.
+// In-app updates: main.rs UPDATES_ENABLED (on: signed updates from our own feed), passed on by sidecar.rs as JARVIS_UPDATES=1.
 const UPDATES_ON = process.env.JARVIS_UPDATES === '1';
-const UPDATE_REPO = 'EricTechPro/jarvis';
+const UPDATE_REPO = 'analistasistemas-bit/balu-daludi';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
@@ -757,7 +757,7 @@ tools.push({
   name: 'about_jarvis',
   description: 'How Balu (this app) works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app.',
   parameters: z.object({}),
-  execute: async () => aboutJarvis({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
+  execute: async () => aboutJarvis({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, updates: UPDATES_ON }),
 });
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"

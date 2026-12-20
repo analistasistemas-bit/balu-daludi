@@ -1,0 +1,22 @@
+# A test-only copy of what tauri-plugin-updater 2.14.1 does to decide on and accept an update (its default version
+# comparator and verify_signature), run against our real tauri.conf.json key and a throwaway test key. Not shipped.
+# Run: cargo test --offline
+[package]
+name = "updater-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+[dependencies]
+# The same crates and versions as tauri-plugin-updater 2.14.1 in src-tauri/Cargo.lock.
+base64 = "=0.23.1"
+minisign-verify = "=0.3.0"
+semver = "=1.0.28"
+
+[dev-dependencies]
+# Reads the real pubkey out of ../src-tauri/tauri.conf.json (same version as src-tauri).
+serde_json = "=1.0.154"
+
+# Its own workspace, so cargo doesn't go looking for one above it.
+[workspace]

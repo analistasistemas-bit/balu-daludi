@@ -33,6 +33,11 @@ for (const t of [mac, win, linux]) {
   assert.ok(!/Updates off|update button/.test(t), 'no update button in the header any more');
   assert.ok(!/\$\{|undefined/.test(t), 'every part is filled in');
 }
+// Signed in-app updates on (main.rs UPDATES_ENABLED): the sidebar says automatic updates and the header offers Update to.
+const updating = aboutJarvis({ ...base, updates: true });
+assert.match(updating, /how updates come \(automatic updates\)/);
+assert.match(updating, /In-app updates are on .*Update to and the version/);
+assert.ok(!/manual updates|updates are off/.test(updating), 'nothing says updates are off');
 console.log('about tests: passed');
 // Scheduled jobs, skills and connections: one Abilities page with a tab each, and that they're made by asking.
 for (const t of [mac, win, linux]) {

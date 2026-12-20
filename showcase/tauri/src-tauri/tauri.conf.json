@@ -30,9 +30,17 @@
     "macOS": {
       "minimumSystemVersion": "13.5"
     },
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "binaries/jarvis-node"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcyOThDQ0I2MkVBRjlEN0IKUldSN25hOHV0c3lZY3Zkcm5lOHhzalVPeXZCQ2d3MjZFdkx4V09UT2JMcWhkV0lLT215VnYxOXcK",
+      "endpoints": [
+        "https://github.com/analistasistemas-bit/balu-daludi/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
