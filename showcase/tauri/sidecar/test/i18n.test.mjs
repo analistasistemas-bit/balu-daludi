@@ -83,7 +83,7 @@ assert.deepEqual(Object.values(DICT).filter((v) => !v.trim() || v.includes('§')
 
 // ---------- no visible English outside the dictionary ----------
 // Names of products, models, voices and keys stay as they are.
-const NAMES = /^(Jarvis|JARVIS|Desktop|Documents|Downloads|Second Brain|Google|Anthropic|OpenAI|Ctrl|Win|Super|Control|Alt|Shift|Meta|Command|Option|Guide|Panel|Sidekick|Dither blob|Ollama|Moonshot|LM Studio|Kimi Code)$|^MiMo |^Gemini|^Claude(?! (takes|is|isn|needs|did))|^\{0\}$/;
+const NAMES = /^(Balu|Desktop|Documents|Downloads|Second Brain|Google|Anthropic|OpenAI|Ctrl|Win|Super|Control|Alt|Shift|Meta|Command|Option|Guide|Panel|Sidekick|Dither blob|Ollama|Moonshot|LM Studio|Kimi Code)$|^MiMo |^Gemini|^Claude(?! (takes|is|isn|needs|did))|^\{0\}$/;
 const SHOWN_PROPS = /^['"]?(textContent|placeholder|title|aria-label|alt|label|text|hint|note|why|detail)['"]?$/;
 const SAYS = /(^|\.)(say|quip|panelNote|toast|speakLine|alert|confirm)$/;
 const wordy = (k) => / /.test(k.trim()) ? /[A-Za-z]{2,} +[A-Za-z]{2,}/.test(k.replace(/\{\d+\}/g, '')) : /^[A-Z][a-z]{2,}[.!?…]?$/.test(k);

@@ -49,7 +49,7 @@ pub(crate) fn init() {
         if env("DISPLAY").is_some_and(|d| !d.is_empty()) {
             std::env::set_var("GDK_BACKEND", "x11");
         } else {
-            eprintln!("Jarvis needs XWayland on a Wayland session (no DISPLAY is set): windows can't be placed or kept on top without it");
+            eprintln!("Balu needs XWayland on a Wayland session (no DISPLAY is set): windows can't be placed or kept on top without it");
         }
     }
 }
@@ -520,7 +520,7 @@ fn exec_quoted(path: &str) -> Option<String> {
 /// The XDG autostart entry that starts Jarvis when the user logs in.
 fn autostart_entry(program: &str) -> Option<String> {
     let exec = exec_quoted(program)?;
-    Some(format!("[Desktop Entry]\nType=Application\nName=Jarvis\nComment=AI desktop companion\nExec={exec}\nIcon=jarvis\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
+    Some(format!("[Desktop Entry]\nType=Application\nName={name}\nComment=AI desktop companion\nExec={exec}\nIcon=jarvis\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", name = env!("APP_NAME")))
 }
 
 /// Whether an autostart entry is switched on: desktops' own "startup apps" settings switch one off by adding
@@ -654,7 +654,7 @@ mod tests {
     #[test]
     fn the_autostart_entry_quotes_the_program() {
         let e = autostart_entry("/home/kai/Apps/Jarvis 0.1.33.AppImage").expect("an entry");
-        assert!(e.starts_with("[Desktop Entry]\nType=Application\nName=Jarvis\n"));
+        assert!(e.starts_with("[Desktop Entry]\nType=Application\nName=Balu - Daludi\n"));
         assert!(e.contains("\nExec=\"/home/kai/Apps/Jarvis 0.1.33.AppImage\"\n"), "{e}");
         assert_eq!(exec_quoted("/usr/bin/jarvis").as_deref(), Some("\"/usr/bin/jarvis\""));
         // Characters a shell or the desktop would act on stay literal.

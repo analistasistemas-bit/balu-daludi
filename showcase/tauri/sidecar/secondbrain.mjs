@@ -355,7 +355,7 @@ export function secondBrainBlock(b, { max = RULES_MAX } = {}) {
     raw ? `Never write, move or delete anything in ${rawName} (unedited evidence): the file tools and commands refuse it.` : '',
   ].filter(Boolean).join(' ');
   return `
-Second brain: ${dir} is the user's second brain, the folder of their notes and memory you work from. File paths without a full path (read_file, list_files, search_files, write_file) resolve against it, and shell commands (run_command) start in it too; Jarvis's own files are in ~/${APP_FOLDER}, so give that full path.${guide ? ` ${guide}` : ''}${map}${text ? `
+Second brain: ${dir} is the user's second brain, the folder of their notes and memory you work from. File paths without a full path (read_file, list_files, search_files, write_file) resolve against it, and shell commands (run_command) start in it too; The app's own files are in ~/${APP_FOLDER}, so give that full path.${guide ? ` ${guide}` : ''}${map}${text ? `
 Its own rules, from ${rules.file} (the user wrote these for agents working in this folder; follow them where they fit what you can do):
 <second-brain-rules>
 ${text}

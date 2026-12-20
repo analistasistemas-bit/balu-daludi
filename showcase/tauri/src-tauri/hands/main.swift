@@ -1752,7 +1752,7 @@ case "select":
     out(ok ? ["ok": true, "file": args[1]] : ["ok": false, "cancelled": true])
 
 case "ui":
-    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Balu needs Accessibility permission to read other apps.") }
     guard args.count >= 2, let w = resolve(args[1]) else { fail("No matching window is open.") }
     let uiApp = axApp(w)
     let items = walk(uiApp, w).map { $0.1 }
@@ -1762,7 +1762,7 @@ case "ui":
     out(["ok": true, "window": winInfo(w), "controls": items, "texts": pageText(uiApp, w, cap: 5000, scan: scan), "elsewhere": offscreenText(uiApp, w, cap: 4000, scan: scan), "note": items.isEmpty ? "This app shares no controls. Use a screenshot plus click at coordinates instead." : ""])
 
 case "locate-control":
-    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Balu needs Accessibility permission to read other apps.") }
     guard args.count >= 3, let w = resolve(args[1]), let id = Int(args[2]) else { fail("usage: locate-control <target> <id>") }
     let items = walk(axApp(w), w)
     guard id >= 1, id <= items.count else { fail("No control \(id) in \(w.app). Read the window again.") }
@@ -1794,7 +1794,7 @@ case "ocr-find":
 case "find-text":
     // Looks through every window of the app ("app:X"), or every window on screen ("screen"), front to back,
     // because the text is often in a window that isn't the frontmost one.
-    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Balu needs Accessibility permission to read other apps.") }
     guard args.count >= 3 else { fail("usage: find-text <target> <text>") }
     let t = args[1]
     var wins: [Win]
@@ -1822,7 +1822,7 @@ case "find-text":
     out(["ok": true, "matches": Array(ordered)])
 
 case "act":
-    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to control other apps.") }
+    guard AXIsProcessTrusted() else { fail("Balu needs Accessibility permission to control other apps.") }
     guard args.count >= 2, let data = args[1].data(using: .utf8),
           let plan = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let steps = plan["steps"] as? [[String: Any]] else { fail("bad plan") }

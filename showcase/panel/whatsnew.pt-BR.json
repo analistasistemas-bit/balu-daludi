@@ -4,7 +4,7 @@
       "version": "1.0.0",
       "date": "2026-12-20",
       "items": [
-        { "kind": "new", "title": "Primeira versão Jarvis - Daludi", "text": "Nossa própria linha de versões começa aqui, baseada no Jarvis 0.2.12 de EricTechPro." },
+        { "kind": "new", "title": "Primeira versão Balu - Daludi", "text": "Nossa própria linha de versões começa aqui, baseada no Jarvis 0.2.12 de EricTechPro." },
         { "kind": "new", "title": "Em português", "text": "Painel, guia de configuração, menus e minhas respostas em português do Brasil." },
         { "kind": "fixed", "title": "Áudio corrigido", "text": "No Live, um barulho não corta mais a resposta falada: a voz pausa e continua." },
         { "kind": "improved", "title": "Mais segurança", "text": "Confirmo em português e pergunto antes de clicar em botões de uma lista de risco." }
@@ -15,7 +15,7 @@
       "date": "2026-11-27",
       "items": [
         { "kind": "new", "title": "Slides da palestra no repo", "text": "Os slides Gemini Live Agents do DevFest, em PDF e HTML, estão na pasta slides do repo." },
-        { "kind": "improved", "title": "Testes mais estáveis no Linux", "text": "O teste do build no Linux espera mais o Jarvis aparecer em máquinas lentas." }
+        { "kind": "improved", "title": "Testes mais estáveis no Linux", "text": "O teste do build no Linux espera mais o Balu aparecer em máquinas lentas." }
       ]
     },
     {
@@ -64,7 +64,7 @@
         { "kind": "improved", "title": "Com o seu nome", "text": "Um segundo cérebro novo leva o seu nome, com OS no fim, como EricTech OS." },
         { "kind": "improved", "title": "Segundo cérebro novo mais rápido", "text": "Criar uma nova agora já começa na sua Mesa, com esse nome." },
         { "kind": "fixed", "title": "Suas pastas continuam lá", "text": "Refazer a configuração no mesmo segundo cérebro mantém as pastas que você escolheu." },
-        { "kind": "new", "title": "Hey Jarvis no Ao vivo", "text": "Com a palavra de ativação ligada, Hey Jarvis abre a chamada no Ao vivo, como as teclas." },
+        { "kind": "new", "title": "Ei Balu no Ao vivo", "text": "Com a palavra de ativação ligada, Ei Balu abre a chamada no Ao vivo, como as teclas." },
         { "kind": "fixed", "title": "Sem pensamentos soltos", "text": "As notas de planejamento do Gemini não aparecem nem são lidas antes da minha resposta." },
         { "kind": "fixed", "title": "Construtor Codex cria arquivos", "text": "Um Construtor do Codex agora pode criar arquivos, só na própria pasta." },
         { "kind": "fixed", "title": "Modelos Codex que funcionam", "text": "Os modelos Codex oferecidos são os que a sua conta pode usar." },
@@ -92,7 +92,7 @@
         { "kind": "fixed", "title": "Vejo com as ações desligadas", "text": "Com as ações desligadas, ainda consigo olhar a sua tela." },
         { "kind": "fixed", "title": "Chega de repetição", "text": "Se um passo não muda nada três vezes, paro e olho em vez de repetir." },
         { "kind": "improved", "title": "Tarefa longa vai para um agente", "text": "No Ao vivo, tarefas longas entre apps vão para um agente operador enquanto conversamos." },
-        { "kind": "fixed", "title": "Atualizações limpas", "text": "O instalador agora reinicia o Jarvis por completo ao atualizar." }
+        { "kind": "fixed", "title": "Atualizações limpas", "text": "O instalador agora reinicia o Balu por completo ao atualizar." }
       ]
     },
     {
@@ -131,7 +131,7 @@
       "version": "0.2.1",
       "date": "2026-11-25",
       "items": [
-        { "kind": "improved", "title": "Roamie agora é Jarvis", "text": "Roamie agora se chama Jarvis em todo lugar; o visual Anime Girl foi removido." }
+        { "kind": "improved", "title": "Roamie agora é Balu", "text": "Roamie agora se chama Balu em todo lugar; o visual Anime Girl foi removido." }
       ]
     },
     {
@@ -245,7 +245,7 @@
         { "kind": "new", "title": "Cartões de mapa mental", "text": "Peça um mapa mental e clique em um ramo para abrir os pontos. Valeu, LeoU29935!" },
         { "kind": "new", "title": "Setas em movimento", "text": "Setas e fluxogramas mostram pontos em movimento para o que circula. Valeu, LeoU29935!" },
         { "kind": "new", "title": "Salve um cartão como imagem", "text": "Um novo botão em cada cartão o salva como imagem em Downloads. Valeu, LeoU29935!" },
-        { "kind": "new", "title": "Sua própria palavra de ativação", "text": "No Mac, me acorde com o nome que você me deu, como Hey Jarvis. Valeu, LeoU29935!" },
+        { "kind": "new", "title": "Sua própria palavra de ativação", "text": "No Mac, me acorde com o nome que você me deu, em vez de Ei Balu. Valeu, LeoU29935!" },
         { "kind": "new", "title": "Adie por voz", "text": "Quando um lembrete tocar, diga \"me lembre daqui a 10 minutos\". Valeu, LeoU29935!" },
         { "kind": "new", "title": "Resumo da manhã", "text": "Na primeira conversa do dia, posso começar pelo que vence. Valeu, LeoU29935!" },
         { "kind": "new", "title": "Modo foco", "text": "Diga \"foco por 30 minutos\" e eu aviso se você se distrair. Valeu, LeoU29935!" },

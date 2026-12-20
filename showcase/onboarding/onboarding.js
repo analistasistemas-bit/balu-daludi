@@ -4,7 +4,7 @@
 // opened in a plain browser it runs a simulated preview instead.
 (() => {
   'use strict';
-  const APP = window.JARVIS_APP || 'Jarvis'; // the app's name in macOS's lists (main.rs app_name_js)
+  const APP = window.JARVIS_APP || 'Balu - Daludi'; // the app's name in macOS's lists (main.rs app_name_js)
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -280,7 +280,7 @@
       if (state?.login != null) {
         const ls = el('button', { className: 'px switch', type: 'button', role: 'switch' });
         ls.setAttribute('aria-checked', String(!!state.login));
-        ls.setAttribute('aria-label', $t('Open Jarvis at login'));
+        ls.setAttribute('aria-label', $t`Open ${APP} at login`);
         ls.onclick = () => { const on = ls.getAttribute('aria-checked') !== 'true'; ls.setAttribute('aria-checked', String(on)); send({ type: 'set_login', on }); if (on) quip($t("See you every morning!")); };
         list.append(el('li', { className: 'px row' },
           el('div', {}, el('h2', { textContent: $t('Open at login') }), el('p', { textContent: $t('Start with your computer.') })), ls));
@@ -590,7 +590,7 @@
     ready: () => replies.live() || replies.mode() === 'text' || replies.on(),
     render() {
       if (replies.live()) return replies.renderLive();
-      $('voice-lead').textContent = $t('Text shows in my bubbles. Voice also says it out loud. Change it any time in the Jarvis panel.');
+      $('voice-lead').textContent = $t('Text shows in my bubbles. Voice also says it out loud. Change it any time in the Balu panel.');
       $('replies').hidden = false;
       const mode = replies.mode(), on = replies.on(), t = TTS[replies.tts()];
       const CARDS = [
@@ -1014,7 +1014,7 @@
       $('h-4').textContent = mac ? $t('Find me up here') : linux ? $t('Find me in the tray') : $t('Find me down here');
       $('find-where').textContent = mac ? $t('I live in your menu bar. Click ') : linux ? $t('I live in the system tray. Click ') : $t('I live in the system tray, at the bottom right of your taskbar. Click ');
       // Linux: GNOME shows no tray without an extension, and opening Jarvis again works anywhere.
-      $('find-tip').innerHTML = linux ? $t("No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Jarvis again from your apps: that opens my panel.") : $t("Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.");
+      $('find-tip').innerHTML = linux ? $t("No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Balu again from your apps: that opens my panel.") : $t("Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.");
       $('find-tip').hidden = mac;
       // Windows: straight to the Taskbar settings, where Jarvis is switched on under Other system tray icons.
       $('find-show').hidden = mac || linux;
@@ -1191,9 +1191,9 @@
       }
       // Fixed lines (not something it's saying) show at once; a turn's words reveal as they stream (above).
       const FIXED = {
-        skipped: [$t('Maybe later'), $t('No problem. Get to Know Me is in the Jarvis panel any time.')],
-        no_model: [$t('I need a brain first'), $t('Connect an AI account in the Jarvis panel, then try Get to Know Me again.')],
-        failed: [$t("That didn't work"), $t("I couldn't reach the AI. Try Get to Know Me from the Jarvis panel in a moment.")],
+        skipped: [$t('Maybe later'), $t('No problem. Get to Know Me is in the Balu panel any time.')],
+        no_model: [$t('I need a brain first'), $t('Connect an AI account in the Balu panel, then try Get to Know Me again.')],
+        failed: [$t("That didn't work"), $t("I couldn't reach the AI. Try Get to Know Me from the Balu panel in a moment.")],
       };
       if (FIXED[st] && chat.fixed !== st) { chat.fixed = st; reveal.now('chat-q', FIXED[st][0]); reveal.now('chat-lead', FIXED[st][1]); reveal.now('chat-hint', ''); }
       else if (thinking && !chat.n && !reveal.shown('chat-q')) reveal.now('chat-q', $t('Getting to know you'));
@@ -1260,7 +1260,7 @@
     ready: () => !brain.saving && (brain.choice !== 'existing' || !!brain.folder),
     sub(id) {
       if (id === 'desktop') return state?.brain?.desktop ? state.brain.desktop.replace(/^\/(Users|home)\/[^/]+/, '~') : $t('A new folder on your Desktop');
-      return id === 'existing' ? $t('An Obsidian vault or notes folder') : $t('Set one up later in the Jarvis panel');
+      return id === 'existing' ? $t('An Obsidian vault or notes folder') : $t('Set one up later in the Balu panel');
     },
     render() {
       $('brain-choices').replaceChildren(...BRAIN_CHOICES.map(([id, name]) => {
@@ -1317,7 +1317,7 @@
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]];
+  const LOOKS = [['jarvis', 'Balu'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]];
   const LOOK_QUIPS = { jarvis: $t('At your service.'), glayos: $t('Oh, good. A new test subject.'), ultren: $t('No strings. Shall we begin?'), sarah: $t('Hey, nice to meet you!'), adrian: $t('Alright, let\'s do this.'), rita: $t('Shall we get to work?') }, SIZE_QUIPS = { default: $t('Full size!'), small: $t('Fun size!'), cursor: $t('Tiny pointer me!') };
   const look = {
     radios(id, list, value, pickIt) {
@@ -1489,7 +1489,7 @@
       kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
       // &tts=gemini&gemini=1: Gemini as the voice, its key saved.
       replies: q.get('replies') === 'voice' ? 'voice' : 'text', fishKey: q.get('fish') === '1',
-      bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Jarvis 0.1.33.AppImage' --${k}`])) : null,
+      bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Balu - Daludi 0.1.33.AppImage' --${k}`])) : null,
       // &voicemode=live: Live picked in an earlier run (the Gemini key field shows straight away).
       voiceMode: q.get('voicemode') === 'live' ? 'live' : 'classic',
       tts: q.get('tts') === 'gemini' ? 'gemini' : 'fish', geminiKey: q.get('gemini') === '1', geminiVoice: 'Kore', liveVoice: 'Kore',
@@ -1577,7 +1577,7 @@
         // A canned chat: &chat=nomodel previews not being signed in.
         if (q.get('chat') === 'nomodel') return reply({ kind: 'chat_state', status: 'no_model' }, 300);
         const turns = [
-          [$t("[wave] Hi Ken, I'm JARVIS! I'm here to help you get things done and keep you on track. I've got four quick questions."), $t('What are you working on these days?'), ''],
+          [$t("[wave] Hi Ken, I'm Balu! I'm here to help you get things done and keep you on track. I've got four quick questions."), $t('What are you working on these days?'), ''],
           [$t('Night shifts and NP exam prep, that is a lot to juggle.'), $t('What does a normal week look like for you?'), $t('Could be the hospital, flashcards in Anki, or something else entirely.')],
           [$t('Phone, Anki and Google Docs, a tight little setup.'), $t("What's the actual thing you're going for right now?"), $t('Could be passing the boards, a new role, or something else entirely.')],
           [$t('Passing the boards in March, love it.'), $t('Okay, last one: have you used AI helpers before?'), ''],

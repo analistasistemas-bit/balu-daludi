@@ -88,7 +88,7 @@ const AREAS = {
     code: 'E50',
     unknown: () => $t("I couldn't hear that (E50). Try again."),
     known: [
-      ['E51', /onnx|parakeet|voice model|model (?:file|load|missing|not found)/i, () => $t("My voice model didn't load. Restart Jarvis."), true],
+      ['E51', /onnx|parakeet|voice model|model (?:file|load|missing|not found)/i, () => $t("My voice model didn't load. Restart Balu."), true],
       ['E52', NET, () => $t('Speech recognition needs the internet. Try again.')],
     ],
   },
@@ -168,7 +168,7 @@ export function everyLine(ctx = {}) {
 export function detailsText(problem, { version = '0.0.0', os = '' } = {}, scrub = {}) {
   const at = new Date(problem?.at ?? Date.now()).toISOString();
   return redact([
-    `Jarvis error ${problem?.code ?? '?'} (${problem?.area ?? '?'})`,
+    `Balu error ${problem?.code ?? '?'} (${problem?.area ?? '?'})`,
     `Version: ${version}`,
     `OS: ${os}`,
     `Time: ${at}`,

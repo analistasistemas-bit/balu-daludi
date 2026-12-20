@@ -5,7 +5,7 @@
 // labelled preview with sample data instead.
 (() => {
   'use strict';
-  const APP = window.JARVIS_APP || 'Jarvis - Daludi'; // the app's name in its menus (main.rs app_name_js)
+  const APP = window.JARVIS_APP || 'Balu - Daludi'; // the app's name in its menus (main.rs app_name_js)
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
@@ -238,11 +238,11 @@
     if (!u.on) { b.hidden = true; clearTimeout(freshTimer); return; }
     const fresh = u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH;
     const [label, aria, kind, off] =
-      u.done ? [$t('Done§update'), $t`Jarvis ${u.done} is installed. Restarting`, 'ghost', true]
-      : u.installing ? [$t('Updating…'), $t`Installing Jarvis ${v}`, 'ghost', true]
-      : v ? (u.page ? [$t`Get ${v}`, $t`Open the download page for Jarvis ${v}`, 'primary', false] : [$t`Update to ${v}`, $t`Install Jarvis ${v} and restart`, 'primary', false])
+      u.done ? [$t('Done§update'), $t`Balu ${u.done} is installed. Restarting`, 'ghost', true]
+      : u.installing ? [$t('Updating…'), $t`Installing Balu ${v}`, 'ghost', true]
+      : v ? (u.page ? [$t`Get ${v}`, $t`Open the download page for Balu ${v}`, 'primary', false] : [$t`Update to ${v}`, $t`Install Balu ${v} and restart`, 'primary', false])
       : u.checking ? [$t('Checking…'), $t('Checking for updates'), 'ghost', true]
-      : fresh ? [$t('Up to date'), $t`Jarvis ${state.version} is up to date`, 'ghost', true]
+      : fresh ? [$t('Up to date'), $t`Balu ${state.version} is up to date`, 'ghost', true]
       : u.result ? [$t('Check again'), $t("Couldn't check for updates. Check again"), 'ghost', false]
       : [$t('Check for updates'), $t('Check for updates'), 'ghost', false];
     b.hidden = false; b.textContent = label; b.disabled = off;
@@ -356,7 +356,7 @@
     if (seen.look && state.look !== seen.look) { avatar.setLook(state.look); avatar.act('wave'); quip(QUIPS[state.look] ?? $t('Hi!')); }
     else avatar.setLook(state.look);
     avatar.setForm(state.size);
-    if (state.update.available && state.update.available !== seen.update && seen.look) { avatar.act('hype'); quip($t`Jarvis ${state.update.available} is here!`); }
+    if (state.update.available && state.update.available !== seen.update && seen.look) { avatar.act('hype'); quip($t`Balu ${state.update.available} is here!`); }
     seen.look = state.look; seen.update = state.update.available;
   }
 
@@ -601,7 +601,7 @@
         el('span', { className: 'acct-name' }, p.label, p.on ? el('span', { className: 'led on', role: 'img', 'aria-label': p.method === 'local' ? $t('Connected') : $t('Signed in'), 'data-tip': p.method === 'local' ? $t('Connected') : $t('Signed in') }) : null),
         p.on ? el('span', { className: 'row-btns' },
           p.key ? changeKey(p) : null,
-          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? $t('Sign out') : $t('Remove'), $t('Confirm'), `signout:${p.id}`, `signout:${p.id}`, $t`Remove ${p.label} from Jarvis`))
+          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? $t('Sign out') : $t('Remove'), $t('Confirm'), `signout:${p.id}`, `signout:${p.id}`, $t`Remove ${p.label} from Balu`))
           : state.loggingIn === p.id ? el('span', { className: 'waiting', textContent: $t('Signing in…') })
           : p.method === 'oauth' ? (p.key ? el('span', { className: 'links' }, signIn(p), addKey(p)) : signIn(p))
           : addKey(p)),
@@ -887,14 +887,14 @@
         v.mac ? toggle($t('Mute Mac while talking'), $t('Other sounds go quiet while you talk'), v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
       : group(null, $t('When the mic opens without a key.'), null,
-        toggle('Auto-listen', needs(v.listenEvery ? $t('Mic opens after every spoken reply.') : $t('Mic opens when I ask you something.')), v.autoListen, () => act('autolisten'), 'autolisten'),
+        toggle($t('Auto-listen'), needs(v.listenEvery ? $t('Mic opens after every spoken reply.') : $t('Mic opens when I ask you something.')), v.autoListen, () => act('autolisten'), 'autolisten'),
         v.autoListen && v.listenChoices ? el('div', { className: 'reveal', 'data-anim': 'listen-more' },
           toggle($t('After every reply'), needs($t('Not just questions, so you can keep talking.')), v.listenEvery, () => act('listenevery'), 'listenevery'),
           el('p', { className: 'sub', textContent: $t('Mic waits for you') }),
           picks($t('Mic waits for you'), v.listenChoices.map((s) => [String(s), `${s} s`]), String(v.listenSecs), (x) => act(`listensecs:${x}`), 'listensecs')) : null,
         toggle($t('Listen after reminders'), needs($t('Mic opens after a reminder, so you can say “snooze 10 minutes”.')), v.snoozeListen, () => act('snoozelisten'), 'snoozelisten'),
-        v.wake ? toggle($t('Wake word'), needs($t`Say “Hey ${v.wakeName || 'Jarvis'}” to talk. Mic stays on.`), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
-        v.wake ? el('div', { className: 'setting' }, el('span', {}, $t('Wake word name'), el('small', { textContent: $t`Hey ${v.wakeName || 'Jarvis'}` })),
+        v.wake ? toggle($t('Wake word'), needs($t`Say “Hey ${v.wakeName || 'Balu'}” to talk. Mic stays on.`), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
+        v.wake ? el('div', { className: 'setting' }, el('span', {}, $t('Wake word name'), el('small', { textContent: $t`Hey ${v.wakeName || 'Balu'}` })),
           link($t('Change'), () => act('wakename'), { k: 'wakename', aria: $t('Change the wake word name') })) : null))];
   }
   // The keys that work from anywhere. On Wayland no app may hold its own, so it lists the commands to bind instead.
@@ -1340,7 +1340,7 @@
 
   // ---------------------------------------------------------------- browser preview
   function preview() {
-    document.title = $t('Jarvis panel (preview with sample data)');
+    document.title = $t('Balu panel (preview with sample data)');
     const at = Date.now(), q = new URLSearchParams(location.search);
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
@@ -1373,7 +1373,7 @@
         { at: at - 9.4 * 60e3, kind: 'ask', text: $t('what does this error mean') },
       ],
       usage: { requests: 14, tokens: 31240 },
-      facts: [{ id: 'f1', text: $t('Prefers short answers in the morning') }, { id: 'f2', text: $t('Working on the Jarvis 1.0 launch, due end of month') }, { id: 'f3', text: $t('Has a cat called Miso') }],
+      facts: [{ id: 'f1', text: $t('Prefers short answers in the morning') }, { id: 'f2', text: $t('Working on the Balu 1.0 launch, due end of month') }, { id: 'f3', text: $t('Has a cat called Miso') }],
       commitments: [{ id: 'c1', text: $t('Send the launch email'), when: $t('Fri 7 Nov, 10:00'), overdue: false }, { id: 'c2', text: $t('Book the dentist'), when: $t('Mon 3 Nov, 09:00'), overdue: true }],
       jobs: [{ id: 'j1a2b3c', title: $t('Tech news'), paused: false, next: $t('Thu 6 Nov, 08:00'), repeat: $t('weekdays'), last: $t('Last: Summed up 6 stories on AI chips and a Mac update'), bad: false },
         { id: 'j4d5e6f', title: $t('Tidy Downloads'), paused: true, next: $t('Paused'), repeat: $t('Fri'), last: $t("Didn't run: Allow File Edits & Commands is off"), bad: true }],
@@ -1383,7 +1383,7 @@
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: $t('Requires login.') },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
-      name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      name: 'Balu', look: 'jarvis', looks: [['jarvis', 'Balu'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
@@ -1409,7 +1409,7 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
       // ?updates=on: the header's update button and "automatic updates" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },

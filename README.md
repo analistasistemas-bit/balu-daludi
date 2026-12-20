@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/art/jarvis-orb.gif" width="180" alt="JARVIS, a glowing orb of light that ripples as it speaks">
+<img src="docs/art/jarvis-orb.gif" width="180" alt="Balu, a glowing orb of light that ripples as it speaks">
 
-<h1>Jarvis</h1>
+<h1>Balu - Daludi</h1>
 
-<p><strong>Talk to your computer like Jarvis.</strong></p>
+<p><strong>Talk to your computer: say “Ei Balu” (or “Hey Balu”) and ask.</strong></p>
 
 <p>It sees your screen, points, draws, clicks and calls tools, all grounded in your second brain.</p>
 
@@ -24,28 +24,17 @@
 
 ## Install
 
-macOS and Linux:
+Balu - Daludi has no installer to download: build it from this repository.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.sh | bash
-```
-
-Windows (PowerShell):
-
-```powershell
-curl.exe -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
-```
-
-Build from source instead:
-
-```bash
-git clone https://github.com/EricTechPro/jarvis.git
-cd jarvis/showcase/tauri
+cd showcase/tauri
 (cd sidecar && npm ci && npm test)
 ./build.sh
 ```
 
 - Needs Rust, Node.js 22+, [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+- The app is called “Balu - Daludi” (identifier `br.daludi.balu`); its files are in `~/Balu-Daludi`
+- `get.sh` and `get.ps1` install the original Jarvis, not this app
 
 ## How it works
 
@@ -53,12 +42,12 @@ cd jarvis/showcase/tauri
 # how-it-works.md
 
 1. Hold ⌃ + ⌥ and talk
-2. Jarvis reads your notes
+2. Balu reads your notes
 3. It answers out loud
 4. It points, draws or clicks
 ```
 
-<p align="center"><img src="docs/art/jarvis-shows-you-how.gif" width="49%" alt="Jarvis rings the button to click"> <img src="docs/art/jarvis-explains.gif" width="49%" alt="Jarvis sketches an answer on screen"></p>
+<p align="center"><img src="docs/art/jarvis-shows-you-how.gif" width="49%" alt="Balu rings the button to click"> <img src="docs/art/jarvis-explains.gif" width="49%" alt="Balu sketches an answer on screen"></p>
 
 ## Second brain
 
@@ -129,7 +118,7 @@ Risky things start off. Defaults:
 
 ## Settings
 
-- Starters to copy into `~/Jarvis/Data/settings.json` (keys stay in the keychain): [Classic](docs/settings.classic.example.json), [Live](docs/settings.live.example.json)
+- Starters to copy into `~/Balu-Daludi/Data/settings.json` (keys stay in the keychain): [Classic](docs/settings.classic.example.json), [Live](docs/settings.live.example.json)
 
 ---
 
@@ -138,8 +127,8 @@ Risky things start off. Defaults:
 - Based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai
 - Agent: Ken Kai's [gg-framework](https://github.com/KenKaiii/gg-framework)
 - Modified by Eric Tech, 2026-11-22: renamed, second brain, updater off
-- Jarvis - Daludi 1.0.0: Based on Jarvis v0.2.12 by EricTechPro (AGPL-3.0)
-- This copy is a personal, local modification of [Jarvis](https://github.com/EricTechPro/jarvis), 2026-12-20: its own name, identifier and folders, Brazilian Portuguese Live voice, Claude thinking inside Live calls. The install commands above fetch the original, not this copy: build this one from source
+- Balu - Daludi 1.0.0: Based on Jarvis v0.2.12 by EricTechPro (AGPL-3.0)
+- This copy is a personal, local modification of [Jarvis](https://github.com/EricTechPro/jarvis), 2026-12-20: its own name, identifier and folders, Brazilian Portuguese Live voice, Claude thinking inside Live calls. The original's install commands (get.sh, get.ps1) fetch the original, not this copy: build this one from source
 - License: [AGPL-3.0](LICENSE). Share source if you ship changes
 - Other licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 

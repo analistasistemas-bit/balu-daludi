@@ -26,8 +26,8 @@ const SWIFT_TEXTS: [&str; 11] = [
     "All set!",
     "You can close System Settings.",
     // voice/buddy.swift and voice/wave.swift, read out by VoiceOver
-    "Jarvis sidekick",
-    "Jarvis is listening",
+    "Balu sidekick",
+    "Balu is listening",
 ];
 
 pub(crate) fn lang() -> &'static str {
