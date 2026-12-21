@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { $k, $t } from './i18n.mjs';
-import { BLOCK, MCP_NAME, checkMcpServer } from './safety.mjs';
+import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpReviewKind } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
 export const SECRET_MARK = '@jarvis-secret'; // an env or header value kept in the secret store
@@ -196,14 +196,31 @@ async function defaultManager() {
 // straight to the secret store and never into the conversation.
 const clipText = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall }) {
-  const confirm = async (question, ctx, always = false) => {
+  // review: the overlay's review card (safety.mjs makeReview); only a click on its Approve says yes, and no answer in
+  // time is a no the model is told about.
+  const confirm = async (question, ctx, always = false, review = null) => {
     if (!always && skipAllow()) return true;
-    return isYes(await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")] }, ctx?.signal));
+    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], ...(review ? { review: makeReview(review) } : {}) }, ctx?.signal);
+    if (answer === REVIEW_TIMED_OUT) throw new Error(`${userName} didn't answer the review in time, so nothing was done (no answer counts as no). Tell them in a few words; ask again only if they still want it.`);
+    return isYes(answer);
   };
   const askKey = async (label, server, ctx) => {
     const v = await ask({ prompt: $t`Paste the ${$t(label)} for ${server} (kept in your ${$t(keyStore)}, never in the chat)`, placeholder: $t(label), mask: true }, ctx?.signal);
     if (!String(v ?? '').trim()) throw new Error(`${userName} didn't give the ${label}, so ${server} wasn't added. Ask if they want to try again.`);
     return String(v).trim();
+  };
+  // A tool call's card: who or what it goes to and the words it sends, when its arguments name them (to, path, url…;
+  // text, body, message…); otherwise all its arguments, as given.
+  const pick = (o, keys) => { for (const k of Object.keys(o)) if (keys.test(k) && o[k] != null && typeof o[k] !== 'object') return [k, String(o[k])]; return null; };
+  const callReview = (server, tool, args, risk) => {
+    const to = pick(args, /^(to|recipients?|email|emails|channel|chat|user|username|phone|number|address)$/i), file = pick(args, /^(path|file|filename|file_path|filepath)$/i), url = pick(args, /^(url|link|uri)$/i);
+    const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption|subject|status)$/i);
+    const target = to ?? file ?? url ?? id;
+    return {
+      kind: mcpReviewKind(tool), action: $t`Run ${tool}`, app: server,
+      ...(target ? { target: target[1], targetKind: to ? 'recipient' : file ? 'file' : url ? 'url' : 'item' } : {}),
+      ...(words ? { text: words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk,
+    };
   };
   const SOURCES = { gg: 'GG Coder', 'claude-desktop': 'Claude Desktop' };
   return [
@@ -235,7 +252,8 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
         if (command && !allowActions()) throw new Error(`A server that runs on this computer is a command, and commands are switched off. Tell ${userName} to turn on "Allow File Edits & Commands" if they want it, or use the service's remote address if it has one.`);
         // Always asked, even with Allow prompts skipped: a server runs code or reaches a service for them from now on.
-        if (!(await confirm($t`Connect ${name}? ${v.reason}`, ctx, true))) throw new Error(`${userName} said no, so ${name} wasn't added.`);
+        const where = url || [command, ...args].filter(Boolean).join(' ');
+        if (!(await confirm($t`Connect ${name}? ${v.reason}`, ctx, true, { kind: 'other', action: $t`Connect ${name}`, app: name, ...(url ? { target: url, targetKind: 'url' } : { text: where, textKind: 'command' }) }))) throw new Error(`${userName} said no, so ${name} wasn't added.`);
         for (const k of envKeys) if (!(k in secretEnv)) secretEnv[k] = await askKey(k, name, ctx);
         for (const k of headerKeys) if (!(k in secretHeaders)) { const key = await askKey(k === 'Authorization' ? $k('key or token') : k, name, ctx); secretHeaders[k] = bearer && !/^bearer\s/i.test(key) ? `Bearer ${key}` : key; }
         const p = await mcp.probe({ name, command, args, url, env: secretEnv, headers: secretHeaders });
@@ -253,7 +271,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
       parameters: z.object({ name: z.string().max(32) }),
       execute: async ({ name }, ctx) => {
         if (!mcp.has(name)) throw new Error(`There's no connection called ${name}.`);
-        if (!(await confirm($t`Remove the ${name} connection and its keys?`, ctx))) throw new Error(`${userName} said no; ${name} stays.`);
+        if (!(await confirm($t`Remove the ${name} connection and its keys?`, ctx, false, { kind: 'delete', action: $t`Remove the ${name} connection and its keys`, app: name, target: name, targetKind: 'item' }))) throw new Error(`${userName} said no; ${name} stays.`);
         await mcp.remove(name);
         return `Removed ${name}.`;
       },
@@ -281,7 +299,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const t = await mcp.tool(server, tool);
         const v = checkCall({ name: tool, annotations: t.annotations });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
-        if (v.level !== 'safe' && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
+        if (v.level !== 'safe' && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always, callReview(server, tool, parsed, v.reason)))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
         return t.execute(parsed, ctx);
       },
     },

@@ -8,7 +8,7 @@ import { CONFIG_PATH, DATA_DIR, JARVIS_DIR, OLD_DATA_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { codexModels, probeCodex, resolveCodex } from './codex.mjs';
-import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, toolLog } from './safety.mjs';
+import { REVIEW_TIMED_OUT, SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, toolLog } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, reasonShown, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -1778,16 +1778,36 @@ function ask(opts, signal) {
   askQueued ??= oneYesNoAtATime(showAsk);
   return askQueued(opts, signal);
 }
+// A review (tools.mjs and mcp.mjs confirm: the card with what, where, on what and the exact text): only a click on its
+// Approve says yes. A typed or spoken answer (Enter, "yes", "sim") is a no, and so is no answer in REVIEW_MS (two
+// minutes), which the model is told about (REVIEW_TIMED_OUT). JARVIS_REVIEW_MS: tests only, a tiny wait.
+const reviewMs = () => Number(process.env.JARVIS_REVIEW_MS) || 120_000;
 function showAsk(opts, signal) {
   const id = `a${++askSeq}`;
   const to = onboarding ? ob : ui;
-  // The setup guide has no buttons: its answer box takes a typed y.
+  // The setup guide has no buttons: its answer box takes a typed y. It has no review card either: a plain yes/no there.
+  if (onboarding && opts.review) { const { review: _, ...rest } = opts; opts = rest; }
   if (onboarding && opts.choices) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
-  to({ kind: 'ask', id, ...opts });
+  const review = opts.review ? { ...opts.review, id } : null;
+  to({ kind: 'ask', id, ...opts, ...(review ? { review } : {}) });
   return new Promise((resolve) => {
-    pending.set(id, resolve);
+    let timer = null;
+    const done = (v) => { clearTimeout(timer); resolve(v); };
+    pending.set(id, review ? Object.assign((text, via) => {
+      const yes = via === 'click' && text === 'yes';
+      logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
+      done(yes ? 'yes' : null);
+    }, { review: true }) : done);
+    if (review) {
+      timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id); to({ kind: 'cancel_ask', id });
+        logLine('review', { kind: review.kind, via: 'timeout', approved: false });
+        done(REVIEW_TIMED_OUT);
+      }, reviewMs());
+    }
     // Another route finished first (e.g. the OAuth callback server): close the input bubble.
-    signal?.addEventListener('abort', () => { pending.delete(id); to({ kind: 'cancel_ask', id }); resolve(null); }, { once: true });
+    signal?.addEventListener('abort', () => { pending.delete(id); to({ kind: 'cancel_ask', id }); done(null); }, { once: true });
   });
 }
 
@@ -3213,7 +3233,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
-  else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
+  // via 'click': the review card's Approve was clicked with the mouse (host.js); a review takes no other yes.
+  else if (m.type === 'answer') { const r = pending.get(m.id); pending.delete(m.id); r?.(m.text ?? null, m.via === 'click' ? 'click' : null); }
   else if (m.type === 'ui_ready') {
     uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }
     // What the notes can say (gg-core's words), for the dictionary.

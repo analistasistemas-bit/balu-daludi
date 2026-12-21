@@ -90,6 +90,43 @@ export function riskyKind(label) {
   return m ? (m[1] ?? m[0]).toLowerCase().replace(/\s+/g, ' ') : null;
 }
 
+// ---------- the review card (an Allow with the details: what, where, on what, the exact text) ----------
+// Which card a risky step gets: send, delete, pay, or other (sign out, cancel, reset, run, connect…). Works on a
+// risky click's words, a tool's name (send_message → send) or a command; in doubt it's other.
+const W = (re) => new RegExp(`(?:^|[^\\p{L}])(?:${re})(?![\\p{L}])`, 'iu');
+const PAY = W('pay|payment|purchase|buy|charge|refund|checkout|check out|place (?:the |your )?order|confirm (?:payment|order|purchase|transfer)|transfer|withdraw|pagar|pagamentos?|comprar|compras?|transferir|transfer[eê]ncias?|sacar|saques?|pix|payer|acheter|bezahlen|kaufen|paga|acquista|betalen|kopen|bayar|beli')
+  , PAY_CJK = /支付|付款|购买|購買|支払|購入|결제|구매/u;
+const DELETE = W('delete|remove|erase|destroy|wipe|drop|purge|truncate|empty trash|discard|uninstall|rm|rmdir|unlink|shred|trash|excluir|exclus[aã]o|apagar|deletar|remover|eliminar|esvaziar|limpar tudo|descartar|desinstalar|supprimer|effacer|l[oö]schen|entfernen|elimina|verwijderen|padam|hapus|borrar')
+  , DELETE_CJK = /删除|刪除|移除|清空|削除|消去|삭제/u;
+const SEND = W('send|post|tweet|reply|forward|publish|share|invite|mail|sendmail|enviar|publicar|postar|responder|encaminhar|compartilhar|envoyer|senden|invia|verzenden|hantar|kirim')
+  , SEND_CJK = /发送|發送|送信|전송|보내기/u;
+export function reviewKind(what) {
+  const s = String(what ?? '').normalize('NFC').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+  if (DELETE.test(s) || DELETE_CJK.test(s)) return 'delete';
+  if (PAY.test(s) || PAY_CJK.test(s)) return 'pay';
+  if (SEND.test(s) || SEND_CJK.test(s)) return 'send';
+  return 'other';
+}
+// The card's text and target are cut, visibly: what's left out is counted ("+120 more characters" on the card).
+const REVIEW_TEXT = 600, REVIEW_LINE = 200;
+const cut = (s, n) => { const t = String(s ?? ''); return t.length > n ? { text: `${t.slice(0, n - 1)}…`, more: t.length - (n - 1) } : { text: t, more: 0 }; };
+/**
+ * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, risk } with the long parts cut.
+ * Only what the caller knows: a missing part is left out, never filled in.
+ * targetKind: button, file, folder, recipient, url or item; textKind: message, command, content or details.
+ */
+export function makeReview({ kind, action, app, target, targetKind, text, textKind, risk } = {}) {
+  const r = { kind: ['send', 'delete', 'pay', 'other'].includes(kind) ? kind : 'other', action: cut(action, REVIEW_LINE).text, app: cut(app || computerName(), 80).text };
+  if (target != null && String(target).trim()) { const c = cut(String(target).trim(), REVIEW_LINE); r.target = c.text; if (c.more) r.targetMore = c.more; if (targetKind) r.targetKind = targetKind; }
+  if (text != null && String(text) !== '') { const c = cut(text, REVIEW_TEXT); r.text = c.text; if (c.more) r.textMore = c.more; r.textKind = textKind || (r.kind === 'send' ? 'message' : 'details'); }
+  if (risk && String(risk).trim()) r.risk = cut(String(risk).trim(), REVIEW_LINE).text;
+  return r;
+}
+/** What the card says the step happens on when it isn't one app: this computer. */
+export const computerName = (platform = process.platform) => (platform === 'win32' ? 'Windows' : platform === 'linux' ? 'Linux' : 'Mac');
+/** What ask() gives back for a review nobody answered in time (sidekick.mjs REVIEW_MS): counted as no. */
+export const REVIEW_TIMED_OUT = '\u0000review timed out';
+
 /** Tool arguments as they go in the activity log: anything typed into fields or files becomes its length. */
 export function redactArgs(name, args = {}) {
   const len = (t) => `[${String(t ?? '').length} chars]`;
@@ -644,6 +681,8 @@ export function checkMcpServer({ name, command, args = [], url } = {}) {
 // Verbs that act on the world: a tool named like this always asks, whatever the server says about it.
 const MCP_RISKY = /(?:^|_)(send|delete|remove|destroy|erase|wipe|drop|purge|truncate|pay|purchase|buy|charge|transfer|withdraw|refund|publish|post|tweet|reply|forward|invite|share|cancel|revoke|unsubscribe|deploy|kill|terminate)(?:_|$)/;
 const snake = (s) => String(s ?? '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+/** The review card's kind for a connected server's tool, by the action verb in its name (send_email → send); other without one. */
+export const mcpReviewKind = (name) => { const m = MCP_RISKY.exec(snake(name)); return m ? reviewKind(m[1]) : 'other'; };
 
 /** A call to a connected server's tool: { name, annotations }. A read-only tool (readOnlyHint, not destructive, not
  *  named like an action) is SAFE. Anything else ASKs; `always` (destructive, or named send/delete/pay…) means even

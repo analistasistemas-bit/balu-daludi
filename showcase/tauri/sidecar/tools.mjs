@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
+import { ASK, BLOCK, REVIEW_TIMED_OUT, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, makeReview, reviewKind, riskyKind, splitCommand } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -340,7 +340,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (t === 'front' || !/No matching window/.test(String(err?.message ?? err)) || !(await launchApp(t, hands))) throw err;
       return read();
     });
-    lastRead = { win: res.window.id, app: res.window.app, controls: res.controls, turn };
+    lastRead = { win: res.window.id, app: res.window.app, title: res.window.title ?? '', controls: res.controls, turn };
     const others = (all?.windows ?? []).filter((w) => w.app === res.window.app && w.id !== res.window.id).length;
     const head = `${res.window.app}${res.window.title ? ` — ${res.window.title}` : ''}${others ? ` (front window; ${res.window.app} has ${others} more, which draw with text also searches)` : ''}`;
     if (!res.controls.length) return `${head}\n${res.note}`;
@@ -348,11 +348,36 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   }
   // A yes/no in an input bubble. Stop (or the turn ending) counts as no.
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
-  async function confirm(question, ctx) {
+  // review: what the overlay's review card shows (safety.mjs makeReview: kind, action, app, target, the exact text);
+  // only a click on its Approve says yes there, and no answer in time is a no the model is told about.
+  async function confirm(question, ctx, review = null) {
     if (skipAllow()) return true;
-    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")] }, ctx?.signal);
+    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], ...(review ? { review: makeReview(review) } : {}) }, ctx?.signal);
+    if (answer === REVIEW_TIMED_OUT) throw new Error(`${userName} didn't answer the review in time, so I didn't do it (no answer counts as no). Tell them in a few words; ask again only if they still want it.`);
     return isYes(answer);
   }
+  // What an act plan types (type, fill, set) before its step at `upTo`: the exact text a Send would send.
+  const typedBefore = (steps, upTo = steps.length) => steps.slice(0, upTo).filter((s) => ['type', 'fill', 'set'].includes(s?.do) && String(s.text ?? '') !== '').map((s) => String(s.text)).join('\n');
+  // The text typed in a window by an earlier act_in_app call this request, for a Send clicked in a later one.
+  let lastTyped = null;
+  const typedEarlier = (app) => (lastTyped && lastTyped.turn === turn && app && lastTyped.app.toLowerCase() === String(app).toLowerCase() ? lastTyped.text : '');
+  // Where a click happens, for the card: the app, and its window's title when this request read it (often the chat or
+  // the recipient's name).
+  const appOf = (app) => (app && !/^(front|browser)$/i.test(app) ? app : lastRead?.turn === turn ? lastRead.app : '');
+  const clickReview = (label, app, typed) => {
+    const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '';
+    return { kind: reviewKind(riskyKind(label) ?? label), action: $t`Click "${label}"`, app: title ? `${a} — ${title}` : a, target: label, targetKind: 'button', text: typed || typedEarlier(a), textKind: 'message' };
+  };
+  // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
+  // The kind goes by the programs it runs, never their arguments (cp post.txt isn't sending anything).
+  const commandReview = (command, cwd, reason) => {
+    const parts = (splitCommand(command) ?? [{ text: command }]).map((p) => String(p.text ?? '').trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, '$2')));
+    const progs = parts.map((w) => w.find((x) => !/^\w+=/.test(x) && x !== 'sudo') ?? '');
+    const kinds = progs.map((x) => reviewKind(x.split(/[\\/]/).pop()));
+    const kind = kinds.find((k) => k !== 'other') ?? 'other';
+    const files = kind !== 'delete' ? [] : parts.flatMap((w, i) => (kinds[i] === 'delete' ? w.slice(w.indexOf(progs[i]) + 1).filter((x) => x && !x.startsWith('-')) : []));
+    return { kind, action: $t('Run a command'), target: files.length ? files.join(' ') : cwd, targetKind: files.length ? 'file' : 'folder', text: command, textKind: 'command', risk: reason };
+  };
 
   // The helper's screenshot: one window or app (even behind others), or the screen; shrunk by the helper itself.
   async function handsShot(file, t) {
@@ -542,7 +567,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
-      if (!s.confirmed && isRiskyClick(words) && !(await confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx))) {
+      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : ''), typedBefore(plan.steps, i)))
+        .catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
+      if (!s.confirmed && isRiskyClick(words) && !(await askIt())) {
         throw Object.assign(new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`), { partial: i > 0 });
       }
       const before = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
@@ -905,7 +932,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               if (!inThisPlan.has(kind) && !(key && allowedClicks.keys.has(key))) {
                 const where = appName === 'front' ? '' : $t` in ${appName}`;
                 const covers = key ? $t` Allow covers every "${kind}" click there for the rest of this request.` : '';
-                if (!(await confirm($t`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx))) {
+                if (!(await confirm($t`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx, clickReview(label, appName, typedBefore(mapped, mapped.indexOf(s)))))) {
                   throw new Error(`${userName} said no, so I didn't click "${label}" (nothing after it ran either).`);
                 }
                 inThisPlan.add(kind);
@@ -935,12 +962,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           return finish(res);
           function finish(res) {
+            const typed = typedBefore(mapped);
+            if (typed && res?.window?.app) lastTyped = { turn, app: res.window.app, text: typed };
             // Typing the helper couldn't read back (a field with no value to check, hands/main.swift TYPED_UNCONFIRMED):
             // it may not have landed, so the model looks before saying anything was sent.
             const note = (res.done ?? []).some((d) => /couldn't confirm the field took it/.test(d))
               ? '\nNot confirmed: the typed text couldn\'t be read back, so it may not be there. take_screenshot and check the text is in the field (or posted, with the box cleared) before telling the user it was done, sent or replied; if it isn\'t, say so.' : '';
             if (!res.controls) return `In ${res.window.app}: ${res.done.join(', ')}.${note}`;
-            lastRead = { win: res.window.id, app: res.window.app, controls: res.controls, turn };
+            lastRead = { win: res.window.id, app: res.window.app, title: res.window.title ?? '', controls: res.controls, turn };
             return `In ${res.window.app}: ${res.done.join(', ')}.${note}\nNow showing: ${res.window.title || res.window.app}\n${controlList(res.controls, res.texts)}`;
           }
         },
@@ -1012,7 +1041,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const exists = await fs.stat(expand(p)).then(() => true, () => false);
         const v = checkWrite(p, HOME, { exists, own, readOnly: readOnly() });
         const f = allowed(v);
-        if (v.level === ASK && !(await confirm(v.reason, ctx))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
+        if (v.level === ASK && !(await confirm(v.reason, ctx, { kind: 'other', action: $t('Overwrite a file'), target: f, targetKind: 'file', text: content, textKind: 'content', risk: $t('What the file has now is replaced.') }))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
         await fs.mkdir(path.dirname(f), { recursive: true });
         await fs.writeFile(f, content);
         return `Wrote ${content.length} characters to ${f}.`;
@@ -1026,7 +1055,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const cwd = fileDir() || workdir;
         const v = classifyCommand(command, HOME, { exists: existsSync, cwd, own, readOnly: readOnly() });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason} Don't try to get around this; tell ${userName} what you wanted to do instead.`);
-        if (v.level === ASK && !(await confirm($t`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx))) {
+        if (v.level === ASK && !(await confirm($t`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx, commandReview(command, cwd, v.reason)))) {
           throw new Error(`${userName} said no, so the command didn't run.`);
         }
         const [sh, shArgs, shOpts] = shellFor(command);

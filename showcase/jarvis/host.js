@@ -37,13 +37,13 @@
     cursor = [x, y];
     Jarvis.ink?.ptr(x, y);
     Jarvis.askBar?.ptr(x, y);
-    const h = Jarvis.ptr(x, y, t);
+    const h = Jarvis.ptr(x, y, t) || overReview(x, y);
     setHot(h && !handsBusy && !Jarvis.game);
   };
   // The shell only sends the cursor when it moves, but what's under a resting cursor can change (an Allow button
   // grows into place there while a reply is spoken): look again a few times a second, or a click on it goes to the
   // app below until the mouse moves. Linux sends its click areas on a timer of its own (below).
-  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot(Jarvis.ptr(cursor[0], cursor[1]) && !handsBusy && !Jarvis.game); }, 120);
+  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot((Jarvis.ptr(cursor[0], cursor[1]) || overReview(cursor[0], cursor[1])) && !handsBusy && !Jarvis.game); }, 120);
   // macOS: a fullscreen game is in front (fullscreen.rs). It holds the cursor, so every click is its own and the
   // Sidekick stops following the cursor (agent.js).
   window.__jarvisGame = (on) => { if (!window.Jarvis) return; Jarvis.game = !!on; if (on) setHot(false); };
@@ -65,6 +65,8 @@
       for (const r of Jarvis.homeRects?.() ?? []) grown(r);
       const capsule = Jarvis.notchTakes?.() ? Jarvis.notchRect?.() : null;
       if (capsule) grown(capsule);
+      const review = reviewRect();
+      if (review) grown(review);
       // Sampled a little past the canvas: hit areas can reach beyond what's drawn.
       const box = Jarvis.hitBox();
       if (box) rects.push(...Jarvis.hitRects(Jarvis.hitTest, [box[0] - 48, box[1] - 48, box[2] + 96, box[3] + 96]));
@@ -102,7 +104,8 @@
     if (e.key === 'Enter' && !e.isComposing && !(lines && e.shiftKey)) { e.preventDefault(); finishAsk(text); }
     else if (e.key === 'Escape') { e.preventDefault(); finishAsk(null); }
   };
-  const finishAsk = (text) => {
+  // via 'click': a mouse click on a review card's Approve, the only yes a review takes (sidekick.mjs showAsk).
+  const finishAsk = (text, via) => {
     if (!ask) return;
     const { id, h, label } = ask;
     const ask0 = ask;
@@ -111,7 +114,7 @@
     field.blur(); field.value = '';
     typing(false);
     h.close();
-    if (id) send({ type: 'answer', id, text });
+    if (id) send({ type: 'answer', id, text, ...(via ? { via } : {}) });
     // A typed request: the capsule comes out now, not when the brain gets round to starting the turn.
     if (id && text && ask0?.bar && notchOn()) N().begin();
   };
@@ -119,6 +122,7 @@
     const a = getAgent();
     if (!a) return;
     if (ask) finishAsk(null);
+    if (m.review && window.BaluLive?.renderReview) { openReview(m); return; }
     if (m.bar && bar && !m.mask && !m.choices) {
       // What it's saying stays up while you type: only what's sent interrupts it.
       ask = { id: m.id, bar: true, h: { close: () => bar.close(), focus() {} }, choices: null, sel: -1, label: null };
@@ -150,6 +154,14 @@
   field.addEventListener('keyup', syncField);
   field.addEventListener('keydown', (e) => {
     if (!ask || ask.bar) return;
+    // A review card: keys only ever say no (Esc or N). Enter, Space, Y or S never approve it: only a click does.
+    if (ask.review) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      e.preventDefault();
+      const key = e.key.toLowerCase();
+      if (key === 'escape' || key === 'n') finishAsk(null);
+      return;
+    }
     if (ask.choices) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       e.preventDefault();
@@ -167,6 +179,46 @@
     askKey(e, field.value);
   });
   field.addEventListener('blur', () => ask?.h.focus(false));
+
+  // ---------- the review card (review-card.js): a risky step's details before it happens ----------
+  // Send, delete, pay and the other steps that need a yes show what exactly will happen, where, on what and the exact
+  // text. Only a mouse click on Approve says yes; Don't, Esc, typing, talking or no answer in two minutes (the
+  // sidecar's timer) say no. It stays where it opened (beside the cursor, or under the capsule) so it can be clicked.
+  const reviewEl = document.createElement('div');
+  reviewEl.id = 'balu-review-card';
+  reviewEl.hidden = true;
+  reviewEl.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483001;';
+  document.body.appendChild(reviewEl);
+  function reviewRect() {
+    if (reviewEl.hidden) return null;
+    const r = reviewEl.getBoundingClientRect();
+    return r.width && r.height ? [r.left, r.top, r.width, r.height] : null;
+  }
+  function overReview(x, y) {
+    const r = reviewRect();
+    if (!r) return false;
+    return x >= r[0] - 6 && y >= r[1] - 6 && x <= r[0] + r[2] + 6 && y <= r[1] + r[3] + 6;
+  }
+  function placeReview() {
+    const w = reviewEl.offsetWidth || 380, h = reviewEl.offsetHeight || 260;
+    const r = Jarvis.notch?.active ? Jarvis.notch.rect?.() : null;
+    let x, y;
+    if (r) { x = r[0] + r[2] / 2 - w / 2; y = r[1] + r[3] + 12; }
+    else if (cursor) { x = cursor[0] + 18; y = cursor[1] + 18; if (x + w > innerWidth - 12) x = cursor[0] - w - 18; if (y + h > innerHeight - 12) y = cursor[1] - h - 18; }
+    else { x = innerWidth / 2 - w / 2; y = innerHeight / 3 - h / 2; }
+    reviewEl.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - w - 12, x)))}px`;
+    reviewEl.style.top = `${Math.round(Math.max(12, Math.min(innerHeight - h - 12, y)))}px`;
+  }
+  function openReview(m) {
+    endTalk();
+    const h = { close: () => { reviewEl.hidden = true; reviewEl.replaceChildren(); }, focus() {}, set() {}, select() {} };
+    ask = { id: m.id, h, choices: null, review: true, sel: -1, label: null };
+    window.BaluLive.renderReview(reviewEl, m.review, $t, (yes, how) => { if (ask?.h === h) finishAsk(yes && how === 'click' ? 'yes' : null, how === 'click' ? 'click' : undefined); });
+    placeReview();
+    Jarvis.sfx?.play('remind');
+    focusField();
+  }
+  addEventListener('resize', () => { if (!reviewEl.hidden) placeReview(); });
 
   // ---------- agent events -> body language ----------
   let speech = null, thought = null, nextMood = null, listen = null, heard = null, responding = false;

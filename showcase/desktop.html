@@ -24,6 +24,9 @@
        words and their ! . , ? sit a normal distance apart instead of a full monospace cell. */
     unicode-range: U+0020-0021, U+0028-0029, U+002C-002E, U+003A-003B, U+003F, U+00A0, U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+2010-2011, U+204F;
   }
+/* The review card (review-card.js): Sora for its heading, Inter for what you read. */
+  @font-face { font-family: "Sora"; src: url("onboarding/fonts/sora.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+  @font-face { font-family: "Inter"; src: url("onboarding/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 /* Headings on drawn cards and tickets. */
   @font-face { font-family: "Doto"; src: url("onboarding/fonts/doto.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
@@ -63,6 +66,7 @@
 <script src="jarvis/ask-bar.js"></script>
 <script src="jarvis/notch.js"></script>
 <script src="jarvis/live-status.js"></script>
+<script src="jarvis/review-card.js"></script>
 <script src="jarvis/host.js"></script>
 </body>
 </html>
