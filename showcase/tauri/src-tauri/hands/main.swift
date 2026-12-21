@@ -54,16 +54,60 @@ func windows() -> [Win] {
     }
 }
 
-/// Fuzzy app match: "browser" finds the frontmost known browser; otherwise a case-insensitive name match.
 let BROWSERS = ["Brave Browser", "Google Chrome", "Safari", "Arc", "Firefox", "Microsoft Edge", "Opera", "Vivaldi", "Chromium", "Orion", "Zen"]
-func appMatches(_ app: String, _ want: String) -> Bool {
-    let w = want.lowercased().trimmingCharacters(in: .whitespaces)
-    if ["browser", "web browser", "my browser"].contains(w) { return BROWSERS.contains(app) }
-    let a = app.lowercased()
-    return a == w || a.contains(w) || w.contains(a)
+/// App names compared without case or accents ("Música" = "musica").
+func nameFold(_ s: String) -> String {
+    s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+/// How well an app fits a wanted name: 3 one of its names is it, 2 a shown name starts with it (or it with one),
+/// 1 a shown name holds it (or it holds one), 0 not at all. shown: the names people see (window list owner,
+/// localized name: "Editor de Texto" on a Portuguese Mac); ids: bundle id's last part and program file name
+/// ("TextEdit"), matched whole only. "browser" fits any known browser.
+func nameScore(shown: [String], ids: [String], _ want: String) -> Int {
+    let w = nameFold(want)
+    if w.isEmpty { return 0 }
+    if ["browser", "web browser", "my browser"].contains(w) { return shown.contains { BROWSERS.contains($0) } ? 3 : 0 }
+    let s = shown.map(nameFold).filter { !$0.isEmpty }
+    if (s + ids.map(nameFold)).contains(w) { return 3 }
+    if s.contains(where: { $0.hasPrefix(w) || w.hasPrefix($0) }) { return 2 }
+    if s.contains(where: { $0.contains(w) || w.contains($0) }) { return 1 }
+    return 0
+}
+/// nameScore for a running app, by every name it goes by, so its English and its translated name both find it.
+func appScore(_ pid: pid_t, owner: String, _ want: String) -> Int {
+    guard let a = NSRunningApplication(processIdentifier: pid) else { return nameScore(shown: [owner], ids: [], want) }
+    let ids = [a.bundleIdentifier?.split(separator: ".").last.map(String.init), a.executableURL?.lastPathComponent,
+               a.bundleURL?.deletingPathExtension().lastPathComponent].compactMap { $0 }
+    return nameScore(shown: [owner, a.localizedName ?? ""], ids: ids, want)
+}
+/// The windows (front first) of the app that best fits a wanted name: its exact name before one starting with it,
+/// before one holding it. Empty: no app fits.
+func appWindows(_ all: [Win], _ want: String) -> [Win] {
+    var memo: [pid_t: Int] = [:]
+    let scored = all.map { w -> (Win, Int) in
+        let s = memo[w.pid] ?? appScore(w.pid, owner: w.app, want)
+        memo[w.pid] = s
+        return (w, s)
+    }
+    let best = scored.map { $0.1 }.max() ?? 0
+    return best > 0 ? scored.filter { $0.1 == best }.map { $0.0 } : []
 }
 
-/// Resolves a target to a window. "front" = the frontmost app that isn't Jarvis.
+/// A regular app: a Dock icon and normal windows. Background helpers and agents (menu-bar apps, automation drivers
+/// such as Cua Driver) are never the app the user is working in.
+func isRegular(_ pid: pid_t) -> Bool { NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular }
+/// The window the user is working in ("front"): the frontmost app's when that's a regular app (windows() already
+/// leaves Jarvis out). With Jarvis' own panel or a background helper in front, the regular app with the highest
+/// window on screen: the one the user was last in. nil when no regular app has a window: never a guess.
+func userWindow(_ all: [Win], frontPid: pid_t?, regular: (pid_t) -> Bool) -> Win? {
+    let mine = all.filter { regular($0.pid) }
+    if let f = frontPid, let w = mainWindow(mine.filter { $0.pid == f }) { return w }
+    guard let top = mine.first else { return nil }
+    return mainWindow(mine.filter { $0.pid == top.pid })
+}
+let NO_FRONT = "No matching window is open: I can't tell which app the user is in. Ask them to name the app, or to click its window once and ask again."
+
+/// Resolves a target to a window. "front" = the app the user is in (userWindow), never Jarvis or a background helper.
 func resolve(_ target: String) -> Win? {
     let w = resolveWin(target)
     if BG, let w { bgPid = w.pid }
@@ -104,15 +148,17 @@ func shotArea(_ w: Win, _ all: [Win], _ px: [Int]) -> CGRect? {
 func resolveWin(_ target: String) -> Win? {
     let all = windows()
     if target == "front" {
-        if let f = NSWorkspace.shared.frontmostApplication, !isJarvis(f.processIdentifier), let w = mainWindow(all.filter { $0.pid == f.processIdentifier }) { return w }
-        return all.first
+        return userWindow(all, frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier, regular: isRegular)
     }
     if target.hasPrefix("window:"), let id = Int(target.dropFirst(7)) { return all.first { $0.id == id } }
     if target.hasPrefix("app:") {
         let name = String(target.dropFirst(4))
-        if let w = mainWindow(all.filter { appMatches($0.app, name) }) { return w }
+        if let w = mainWindow(appWindows(all, name)) { return w }
         // Running but no visible window (hidden or minimised): bring it forward and look again.
-        if let app = NSWorkspace.shared.runningApplications.first(where: { appMatches($0.localizedName ?? "", name) }) {
+        let running = NSWorkspace.shared.runningApplications.filter { !isJarvis($0.processIdentifier) }
+            .map { ($0, appScore($0.processIdentifier, owner: "", name)) }
+        let best = running.map { $0.1 }.max() ?? 0
+        if best > 0, let app = running.first(where: { $0.1 == best })?.0 {
             app.unhide()
             app.activate(options: [.activateAllWindows])
             Thread.sleep(forTimeInterval: 0.6)
@@ -1545,6 +1591,20 @@ case "--self-test":
     check("a titled small window in front is kept", mainWindow([win(1, "Export", 300, 200), win(2, "Doc", 1800, 1066)])?.id == 1)
     check("a sizeable untitled window in front is kept", mainWindow([win(1, "", 900, 600), win(2, "Doc", 1800, 1066)])?.id == 1)
     check("an app with only a small window still has it", mainWindow([win(1, "", 183, 88)])?.id == 1)
+    // Regression (pt-BR Mac, 2026-12): "press Enter" with no app named acted in Cua Driver (a background automation
+    // helper) instead of the app the user was in; "in TextEdit press Enter" found no window ("Editor de Texto").
+    let uw = { (id: Int, pid: pid_t) in Win(id: id, pid: pid, app: "A\(pid)", title: "T", x: 0, y: 0, w: 900, h: 700) }
+    let regularPids: Set<pid_t> = [2, 3]
+    check("a background helper's window is never the user's app", userWindow([uw(1, 9), uw(2, 2), uw(3, 3)], frontPid: nil, regular: { regularPids.contains($0) })?.id == 2)
+    check("a background helper in front is passed over too", userWindow([uw(1, 9), uw(2, 3), uw(3, 2)], frontPid: 9, regular: { regularPids.contains($0) })?.id == 2)
+    check("the regular app in front wins over a higher window", userWindow([uw(1, 2), uw(2, 3)], frontPid: 3, regular: { regularPids.contains($0) })?.id == 2)
+    check("only background helpers on screen: no guess", userWindow([uw(1, 9)], frontPid: 9, regular: { regularPids.contains($0) }) == nil)
+    let textEdit = (shown: ["Editor de Texto", "Editor de Texto"], ids: ["TextEdit", "TextEdit", "TextEdit"])
+    check("an app's English name finds it on a Portuguese Mac", nameScore(shown: textEdit.shown, ids: textEdit.ids, "TextEdit") == 3)
+    check("its translated name finds it", nameScore(shown: textEdit.shown, ids: textEdit.ids, "editor de texto") == 3)
+    check("app names match without accents or case", nameScore(shown: ["Música"], ids: ["Music"], "MUSICA") == 3)
+    check("a whole name beats one that starts with it", nameScore(shown: ["Notes"], ids: [], "notes") > nameScore(shown: ["Notesnook"], ids: [], "notes"))
+    check("a bundle id part only matches whole", nameScore(shown: ["Bitwarden"], ids: ["desktop"], "GitHub Desktop") == 0)
     let main = Win(id: 2, pid: 1, app: "CapCut", title: "CapCut", x: 0, y: 39, w: 1800, h: 1066), badge = Win(id: 1, pid: 1, app: "CapCut", title: "", x: 1625, y: 1029, w: 183, h: 88)
     check("a capture that also shows a child window maps over both", shotArea(main, [badge, main], [1568, 935]) == CGRect(x: 0, y: 39, width: 1808, height: 1078))
     check("a capture of the window alone maps over the window", shotArea(main, [badge, main], [1568, 929]) == nil)
@@ -1664,8 +1724,8 @@ case "windows":
 case "front":
     var o: [String: Any] = ["ok": true]
     let wins = windows()
-    let frontPid = NSWorkspace.shared.frontmostApplication.flatMap { isJarvis($0.processIdentifier) ? nil : $0.processIdentifier }
-    guard let pid = frontPid ?? wins.first?.pid, let app = NSRunningApplication(processIdentifier: pid) else { out(o) }
+    let user = userWindow(wins, frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier, regular: isRegular)
+    guard let pid = user?.pid, let app = NSRunningApplication(processIdentifier: pid) else { out(o) }
     o["app"] = app.localizedName ?? "?"
     if let b = app.bundleIdentifier { o["bundle"] = b }
     let ax = AXUIElementCreateApplication(pid)
@@ -1800,7 +1860,7 @@ case "find-text":
     var wins: [Win]
     if t == "screen" { wins = windows().filter { !isJarvis($0.pid) } }
     else if t == "front", let f = resolve("front") { wins = windows().filter { $0.pid == f.pid } }
-    else if t.hasPrefix("app:") { let name = String(t.dropFirst(4)); wins = windows().filter { appMatches($0.app, name) } }
+    else if t.hasPrefix("app:") { let name = String(t.dropFirst(4)); wins = appWindows(windows(), name) }
     else if let w = resolve(t) { wins = [w] } else { wins = [] }
     if wins.isEmpty { fail("No matching window is open.") }
     var all: [[String: Any]] = []
@@ -1827,7 +1887,7 @@ case "act":
           let plan = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let steps = plan["steps"] as? [[String: Any]] else { fail("bad plan") }
     let target = (plan["window"] as? Int).map { "window:\($0)" } ?? (plan["app"] as? String).map { "app:\($0)" } ?? "front"
-    guard var w = resolve(target) else { fail("No matching window is open.") }
+    guard var w = resolve(target) else { fail(target == "front" ? NO_FRONT : "No matching window is open.") }
     var switched = false
     if let name = handsOff(w.pid) {
         fail("Blocked for safety: I can point at things in \(name), but I never type or click in it. Show the user where to click instead.")
