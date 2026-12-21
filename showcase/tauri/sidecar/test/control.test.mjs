@@ -90,18 +90,21 @@ try {
   {
     const s = await sidecar();
     // The shell gets the pause shortcut with the others, and whether listening is paused (no) when voice starts.
-    const keys = await s.next(isType('keybinds'), 'keybinds');
+    // Startup messages are looked for from the first one (from 0): two of them can come in one stdout chunk, and the
+    // second is then already in `out` when the first one's wait ends (from out.length would skip it).
+    const keys = await s.next(isType('keybinds'), 'keybinds', 0);
     if (process.platform !== 'win32') assert.equal(keys.pause, 'Control+Option+M', 'the pause shortcut defaults to Control+Option+M');
     else assert.ok(keys.pause, 'Windows has a pause shortcut too');
     for (const k of ['summon', 'snap', 'list']) assert.ok(keys[k], `keybinds still has ${k}`);
-    await s.next(isType('mic_pause', false), 'mic_pause off at startup');
+    await s.next(isType('mic_pause', false), 'mic_pause off at startup', 0);
+    let from = s.out.length;
     s.send({ type: 'ui_ready' });
-    const first = await s.next((m) => m.type === 'ui' && m.msg?.kind === 'status', 'the live status');
+    const first = await s.next((m) => m.type === 'ui' && m.msg?.kind === 'status', 'the live status', from);
     assert.equal(first.msg.status.state, 'listening', 'voice on and not paused: listening');
     assert.ok(Number.isFinite(first.msg.status.since), 'the status says since when');
 
     // The pause hotkey: paused, saved, told to the shell, and the status says why.
-    let from = s.out.length;
+    from = s.out.length;
     s.send({ type: 'mic_pause_toggle', via: 'hotkey' });
     await s.next(isType('mic_pause', true), 'mic_pause on', from);
     const paused = await s.next(isStatus('paused'), 'status paused', from);
@@ -163,7 +166,7 @@ try {
   // ---------- pausing by itself after a quiet while ----------
   {
     const s = await sidecar({ env: { JARVIS_AUTOPAUSE_MS: '600' } });
-    await s.next(isType('mic_pause', false), 'mic_pause off at startup');
+    await s.next(isType('mic_pause', false), 'mic_pause off at startup', 0);
     const p = await s.next(isStatus('paused'), 'paused by itself', 0, 5000);
     assert.equal(p.msg.status.reason, 'silence', 'nothing heard for a while: paused, reason silence');
     await s.next(isType('mic_pause', true), 'and the shell is told', 0);
@@ -174,7 +177,7 @@ try {
   {
     // Never: it doesn't.
     const s = await sidecar({ settings: { autoPauseMins: 0 }, env: { JARVIS_AUTOPAUSE_MS: '300' } });
-    await s.next(isType('mic_pause', false), 'mic_pause off at startup');
+    await s.next(isType('mic_pause', false), 'mic_pause off at startup', 0);
     await settle(1200);
     assert.ok(!s.out.some(isType('mic_pause', true)), 'Never: no pause by itself');
     s.child.kill();
@@ -184,7 +187,7 @@ try {
   for (const [how, msg, via] of [['Esc twice', { type: 'stop_all', via: 'esc2' }, 'esc2'], ['the user took over', { type: 'user_took_over', input: 'mouse' }, 'user']]) {
     const s = await sidecar();
     s.send({ type: 'ui_ready' });
-    await s.next(isType('mic_pause', false), 'mic_pause off at startup');
+    await s.next(isType('mic_pause', false), 'mic_pause off at startup', 0);
     s.send({ type: 'panel_local_add', label: 'Fake box', baseUrl, images: true });
     await s.next((m) => m.type === 'menu' && /fake-model/i.test(m.items?.[0]?.label ?? ''), 'the fake model picked', 0, 20000);
     const asked = chats.length;

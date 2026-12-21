@@ -1,6 +1,7 @@
 // Flows (flows.mjs): Claude plans a draft with its estimate; only a click turns it on (no tool, voice or typed word);
-// editing puts it back to draft; a run's read steps go and each step that changes something asks on the review card
-// (no, or no answer, stops it 'waiting'); Stop everything stops it; Claude signed out says so and no other model
+// editing puts it back to draft; a run's read steps go and each step that changes something shows ONE review card, the
+// exact app call with the flow and the step (a click runs that call only; no, or no answer, stops it 'waiting'; a second
+// call in the step or a read-only step's call is refused with no card); Stop everything stops it; Claude signed out says so and no other model
 // steps in; the 20-flow and 10-step limits; flows.json in a temp JARVIS_DATA_DIR; nothing goes to Gemini.
 // A stubbed Claude Code query and a fake clock. No network. Run: JARVIS_LANG=en node test/flows.test.mjs
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ import { z } from 'zod';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-flows-'));
 process.env.JARVIS_DATA_DIR = path.join(tmp, 'data');
-const { MAX_FLOWS, MAX_STEPS, NEEDED_APPROVAL, SIGNED_OUT, changes, createFlows, estimateOf, readReply } = await import('../flows.mjs');
+const { MAX_FLOWS, MAX_STEPS, NEEDED_ANOTHER, NEEDED_APPROVAL, READ_ONLY_CHANGED, SIGNED_OUT, changes, createFlows, estimateOf, readReply } = await import('../flows.mjs');
 const { DIR, flushWrites } = await import('../store.mjs');
 const { closeSpare } = await import('../claudecode.mjs');
 const { makeReview } = await import('../safety.mjs');
@@ -87,7 +88,10 @@ const PLAN = {
   schedule: { repeat: 'mon', due: '2026-12-28T08:00' },
 };
 let planReply = () => `Here it is:\n\`\`\`json\n${JSON.stringify(PLAN)}\n\`\`\``;
-let stepCalls = (asked) => (/Step 2 of 2/.test(asked) ? [['use_connection', { server: 'composio', tool: 'GMAIL_SEND_EMAIL', args: '{"to":"me"}' }]] : []);
+const SEND = ['use_connection', { server: 'composio', tool: 'GMAIL_SEND_EMAIL', args: '{"to":"me"}' }];
+const FETCH = ['use_connection', { server: 'composio', tool: 'GMAIL_FETCH_EMAILS', args: '{}' }];
+const sendInStep2 = (asked) => (/Step 2 of 2/.test(asked) ? [['use_connection', { server: 'composio', tool: 'GMAIL_SEND_EMAIL', args: '{"to":"me"}' }]] : []);
+let stepCalls = sendInStep2;
 const claudeScript = (asked) => {
   if (/^Request:/.test(asked)) return { text: planReply(asked) };
   if (/^Schedule:/.test(asked)) return { text: /never|nunca/.test(asked) ? '{"error":"unreadable"}' : '{"schedule":{"repeat":"daily","due":"2026-12-22T07:30"}}' };
@@ -100,7 +104,7 @@ const claudeScript = (asked) => {
 // The clock, the timers, the review card, the connected app.
 const T0 = new Date(2026, 11, 21, 9, 0).getTime(); // a Monday, 9:00
 function harness({ route = signedIn, review: answer = () => true } = {}) {
-  const h = { t: T0, timers: [], emits: [], logs: [], shown: [], progress: [], reviews: [], appCalls: [], answer };
+  const h = { t: T0, timers: [], emits: [], logs: [], shown: [], progress: [], reviews: [], appCalls: [], appAsks: [], answer };
   h.claude = fakeClaude(claudeScript);
   // The connection tools as mcp.mjs makes them: a call that changes something asks through `ask` with its review.
   const connectionTools = (ask) => [
@@ -110,6 +114,7 @@ function harness({ route = signedIn, review: answer = () => true } = {}) {
       execute: async ({ server, tool }, ctx) => {
         if (/SEND/.test(tool)) {
           const a = await ask({ placeholder: `${server}: ${tool}`, choices: ['Allow', "Don't allow"], review: makeReview({ kind: 'send', action: 'Send an email', app: 'Gmail', target: 'me', targetKind: 'recipient' }) }, ctx?.signal);
+          h.appAsks.push(a);
           if (a !== 'yes') throw new Error('they said no');
         }
         h.appCalls.push(tool);
@@ -226,7 +231,15 @@ const id = h.last().flows[0].id;
   ok('flow_create → a draft and "It\'s in Flows for you to check and approve."; no tool can approve (extra args dropped); flow_run refuses drafts');
 }
 
-// ---------- a run: read steps go, a change step asks on the card ----------
+// ---------- a run: read steps go, a change step shows one card, its exact call ----------
+const CALL_REVIEW = makeReview({ kind: 'send', action: 'Send an email', app: 'Gmail', target: 'me', targetKind: 'recipient' });
+const runOnce = async (x = h) => {
+  x.shown.length = 0; x.progress.length = 0; x.reviews.length = 0; x.appCalls.length = 0; x.appAsks.length = 0;
+  const before = x.claude.asked().length;
+  await x.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await until(() => !x.flows.running.length);
+  return x.claude.asked().slice(before);
+};
 {
   h.shown.length = 0; h.progress.length = 0; h.reviews.length = 0;
   await h.flows.handle({ type: 'flow_run', id, via: 'click' });
@@ -234,40 +247,67 @@ const id = h.last().flows[0].id;
   await until(() => !h.flows.running.length);
   const f = h.get(id);
   assert.equal(f.lastRun.result, 'ok', JSON.stringify(f.lastRun)); assert.equal(f.runs.length, 1);
-  assert.equal(h.reviews.length, 2, 'the step card, then the exact call\'s card');
-  const step = h.reviews[0];
-  assert.equal(step.agent, 'Resumo dos e-mails'); assert.equal(step.review.kind, 'send'); assert.equal(step.review.app, 'Gmail'); assert.equal(step.review.action, 'Enviar o resumo para mim');
-  assert.match(step.question, /Flow "Resumo dos e-mails", step 2: Enviar o resumo para mim/);
-  assert.deepEqual(h.appCalls, ['GMAIL_SEND_EMAIL']);
+  assert.equal(h.reviews.length, 1, 'one card for the change step, never a step card and then the call\'s');
+  const card = h.reviews[0];
+  assert.deepEqual(card.review, CALL_REVIEW, 'the card shows the exact action in the app');
+  assert.equal(card.agent, 'Resumo dos e-mails');
+  assert.equal(card.question, 'Flow "Resumo dos e-mails", step 2: Enviar o resumo para mim', 'with the flow and the step');
+  assert.deepEqual(h.appAsks, ['yes'], 'the click approves that one call');
+  assert.deepEqual(h.appCalls, ['GMAIL_SEND_EMAIL'], 'the call ran once');
   const asked = h.claude.asked();
   assert.match(asked.find((a) => /Step 1 of 2/.test(a)), /Read-only step: do not send/);
+  assert.doesNotMatch(asked.find((a) => /Step 2 of 2/.test(a)), /they approved it/, 'Claude is not told the step is already approved');
   assert.equal(asked.filter((a) => /Step \d of 2|All 2 steps are done/.test(a)).length, 3, 'steps + 1 Claude requests');
   assert.deepEqual(h.shown, ['Você tem 3 e-mails novos; o resumo foi enviado.'], 'the result in the conversation');
-  assert.deepEqual(h.progress.map((p) => [p.what, p.result]), [['Resumo dos e-mails: step 1 of 2', 'ok'], ['Resumo dos e-mails: step 2 of 2', 'ok']], 'progress in Live');
+  assert.deepEqual(h.progress.map((p) => [p.what, p.result, p.approved ?? false]), [['Resumo dos e-mails: step 1 of 2', 'ok', false], ['Resumo dos e-mails: step 2 of 2', 'ok', true]], 'progress in Live');
   assert.equal(h.last().busy, undefined);
-  ok('flow_run (click): read step runs with no card; the change step asks on the review card (and its exact call too); result shown, steps+1 requests');
+  ok('flow_run (click): read step runs with no card; the change step shows ONE card, the exact call with flow and step; the click runs it once; result shown, steps+1 requests');
 }
 for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', () => ({ timedOut: true })], ['no card to be seen', () => ({ refused: 'x' })]]) {
-  h.answer = answer; h.shown.length = 0; h.appCalls.length = 0;
-  const before = h.claude.asked().length;
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
-  await until(() => !h.flows.running.length);
+  h.answer = answer;
+  const asked = await runOnce();
   const f = h.get(id);
   assert.equal(f.lastRun.result, 'waiting', what); assert.equal(f.lastRun.note, 'Stopped: it needed your approval.');
   assert.equal(f.lastRun.note, NEEDED_APPROVAL);
+  assert.equal(h.reviews.length, 1, `${what}: the one card, no other`); assert.deepEqual(h.reviews[0].review, CALL_REVIEW);
   assert.deepEqual(h.appCalls, [], `${what}: nothing was sent`);
-  const asked = h.claude.asked().slice(before);
-  assert.ok(asked.some((a) => /Step 1 of 2/.test(a)) && !asked.some((a) => /Step 2 of 2|All 2 steps/.test(a)), `${what}: the read step ran, the change step didn't`);
+  assert.ok(asked.some((a) => /Step 1 of 2/.test(a)) && !asked.some((a) => /All 2 steps/.test(a)), `${what}: the read step ran, the run went no further`);
   assert.deepEqual(h.shown, ['"Resumo dos e-mails" stopped: it needed your approval.']);
-  ok(`a change step answered with ${what} → the run stops, lastRun 'waiting'`);
+  ok(`a change step's card answered with ${what} → the call doesn't run, the run stops, lastRun 'waiting'`);
 }
-{ // The step's card approved, the exact call's card not: stopped too.
-  h.answer = (o) => !o.question.includes('GMAIL'); h.appCalls.length = 0;
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
-  await until(() => !h.flows.running.length);
-  assert.equal(h.get(id).lastRun.result, 'waiting'); assert.deepEqual(h.appCalls, []);
+{ // A second call needing approval in the same change step: refused with no card, the run stops 'waiting'.
+  h.answer = () => true; stepCalls = (asked) => (/Step 2 of 2/.test(asked) ? [SEND, SEND] : []);
+  const asked = await runOnce();
+  assert.equal(h.reviews.length, 1, 'no second card'); assert.deepEqual(h.reviews[0].review, CALL_REVIEW);
+  assert.deepEqual(h.appCalls, ['GMAIL_SEND_EMAIL'], 'the approved call ran, the second one did not');
+  assert.deepEqual(h.appAsks, ['yes', null], 'the click covered the first call only');
+  assert.equal(h.get(id).lastRun.result, 'waiting'); assert.equal(h.get(id).lastRun.note, NEEDED_ANOTHER);
+  assert.match(NEEDED_ANOTHER, /second approval/);
+  assert.ok(!asked.some((a) => /All 2 steps/.test(a)));
+  assert.deepEqual(h.shown, ['"Resumo dos e-mails" stopped: a step needed a second approval.']);
+  assert.ok(h.logs.some(([k, d]) => k === 'flow_refused' && d.why === 'second_call'));
+  ok("a second call needing approval in the same step: refused with no card, nothing more sent, lastRun 'waiting' (needed another approval)");
+}
+{ // A read-only step whose call needs approval: refused with no card, the run stops 'waiting'.
+  stepCalls = (asked) => (/Step 1 of 2/.test(asked) ? [SEND] : []);
+  const asked = await runOnce();
+  assert.equal(h.reviews.length, 0, 'no card'); assert.deepEqual(h.appCalls, []); assert.deepEqual(h.appAsks, [null]);
+  assert.equal(h.get(id).lastRun.result, 'waiting'); assert.equal(h.get(id).lastRun.note, READ_ONLY_CHANGED);
+  assert.match(READ_ONLY_CHANGED, /read-only step tried to change something/);
+  assert.ok(!asked.some((a) => /Step 2 of 2|All 2 steps/.test(a)), 'the run went no further');
+  assert.deepEqual(h.shown, ['"Resumo dos e-mails" stopped: a read-only step tried to change something.']);
+  ok("a read-only step's call needing approval: refused with no card, nothing sent, lastRun 'waiting' (tried to change something)");
+}
+{ // A change step where Claude makes no call needing approval: done with no card.
+  stepCalls = (asked) => (/Step 2 of 2/.test(asked) ? [FETCH] : []);
+  await runOnce();
+  assert.equal(h.reviews.length, 0, 'no card'); assert.deepEqual(h.appCalls, ['GMAIL_FETCH_EMAILS']);
+  assert.equal(h.get(id).lastRun.result, 'ok');
+  assert.equal(h.progress.find((p) => /step 2 of 2/.test(p.what)).approved, undefined, 'nothing approved: not marked so');
+  assert.deepEqual(h.shown, ['Você tem 3 e-mails novos; o resumo foi enviado.']);
+  stepCalls = sendInStep2;
   assert.ok(h.get(id).runs.length <= 10);
-  ok("the exact call's card refused → stopped 'waiting', nothing sent");
+  ok('a change step with no call needing approval completes with no card');
 }
 { // Stop everything mid-run: 'stopped', not 'waiting'.
   let held = null;
