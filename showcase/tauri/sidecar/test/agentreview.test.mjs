@@ -101,19 +101,27 @@ const until = async (ok, what, ms = 20000) => {
   assert.equal(await tool('answer_agent').execute({ id: a.id, allow: true }), `Allowed; ${a.id} carries on.`);
   assert.deepEqual(replies().at(-1), { t: 'reply', id: 7, value: true });
 
-  // Skip Allow prompts (off by default, unchanged): answered yes without a card.
+  // Skip Allow prompts (off by default): a review still goes to its card (security review F7); only a plain yes/no is
+  // answered yes without one.
   skip = true;
   c.emit('message', { t: 'ask', id: 8, question: 'Run `rm ~/f.txt`?', review });
   await settle(20);
-  assert.equal(cards.length, 5, 'skipped: no card');
-  assert.deepEqual(replies().at(-1), { t: 'reply', id: 8, value: true });
+  assert.equal(cards.length, 6, 'skip on: a review still shows its card');
+  assert.notDeepEqual(replies().at(-1), { t: 'reply', id: 8, value: true }, 'and is not answered by itself');
+  cards[5].resolve(false);
+  await settle(20);
+  assert.deepEqual(replies().at(-1), { t: 'reply', id: 8, value: false });
+  c.emit('message', { t: 'ask', id: 80, question: 'Go on?' });
+  await settle(20);
+  assert.equal(cards.length, 6, 'skipped: no card for a plain ask');
+  assert.deepEqual(replies().at(-1), { t: 'reply', id: 80, value: true });
   skip = false;
 
   // Ending with a card up takes it down.
   c.emit('message', { t: 'ask', id: 9, question: 'Run `rm ~/g.txt`?', review });
   await settle(20);
   mgr.stop(a.id);
-  await until(() => cards[5].closed, 'the card closing as the agent ends', 3000);
+  await until(() => cards[6].closed, 'the card closing as the agent ends', 3000);
   mgr.stopAll();
 
   // No card handler at all: a review ask is refused at once with the reason; it never waits for a typed yes.

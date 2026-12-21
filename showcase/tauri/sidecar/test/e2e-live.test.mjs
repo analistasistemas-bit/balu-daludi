@@ -71,13 +71,14 @@ fs.writeFileSync(path.join(brainDir, '_context', 'youtube.md'), '# YouTube\nOwne
 const overlay = [], callUi = [], sends = [], outcomes = [], events = [], lists = [];
 const noop = async () => {};
 let actionsOn = true;
-// null: Allow prompts are skipped (Eric's setting); otherwise every Allow prompt gets this answer.
+// null: Allow prompts are skipped (Eric's setting), and the cards Skip Allow never skips (security review F7: risky
+// clicks, click_at, a submitting key, commands that ask) are approved; otherwise every Allow prompt gets this answer.
 let allowAnswer = null; const allowAsked = [];
 let liveCall = null;
 // Wired the way sidekick.mjs wires it: while a call is open, draw's lines are said by her and its overlay segments
 // are held by the call until her voice for them starts.
 const made = createTools({
-  allowActions: () => actionsOn, ask: async (q) => { allowAsked.push(q?.placeholder); return allowAnswer ?? true; }, openUrl: noop, onCommitments: noop, showList: async () => { lists.push('shown'); }, fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
+  allowActions: () => actionsOn, ask: async (q) => { allowAsked.push(q?.placeholder); return allowAnswer ?? 'Allow'; }, openUrl: noop, onCommitments: noop, showList: async () => { lists.push('shown'); }, fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
   speak: (line) => (liveCall?.open ? liveCall.say(line) : false),
   ui: (m) => {
     if (liveCall?.holdDraw(m)) return;
@@ -386,7 +387,8 @@ if (HANDS) {
   await cp('CP-11d v0.2.8 replay: click_text no_visible_text x3 then click_at on the canvas doc, guarded as sidekick.mjs wires it', async () => {
     // A second call on its own tools, guarded with goals on as sidekick.mjs does (one turn), so the stuck rule is live.
     const goalTools = () => {
-      const t = createTools({ allowActions: () => true, ask: async () => true, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Eric', ui: () => {}, fileDir: () => brainDir, readOnly: () => [path.join(brainDir, '_raw')], skipAllow: () => true });
+      // The click_at card (security review F4) is approved.
+      const t = createTools({ allowActions: () => true, ask: async () => 'Allow', openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Eric', ui: () => {}, fileDir: () => brainDir, readOnly: () => [path.join(brainDir, '_raw')], skipAllow: () => true });
       return guardTools(t.tools, { goals: true, request: () => 1 });
     };
     const callOn = async (gt) => {

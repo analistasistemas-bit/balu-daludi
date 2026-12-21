@@ -269,9 +269,6 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   let lastRead = null; // { win, controls } from the latest read_window, to catch ids that went stale
   // Bumped for every new request: what was seen before it may be another page, tab or app by now.
   let turn = 0;
-  // Risky clicks the user allowed this request, as "app|kind": one Allow covers that kind in that app until the next request.
-  // rememberAllow false (the operator agent: its whole job, up to 30 minutes, is one request) asks for each plan.
-  let allowedClicks = { turn: -1, keys: new Set() };
   // Stops a plan before any of it ran, for something one fresh look fixes (no screenshot, or one that's out of date or
   // of a window that moved; a read_window list from before): ranNothing tells the loop guard it wasn't a try
   // (loopguard.mjs, a few per request). Not a screenshot that never lines up with its window, nor a stale id: a new
@@ -350,12 +347,21 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
   // review: what the overlay's review card shows (safety.mjs makeReview: kind, action, app, target, the exact text);
   // only a click on its Approve says yes there, and no answer in time is a no the model is told about.
-  async function confirm(question, ctx, review = null) {
-    if (skipAllow()) return true;
-    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], ...(review ? { review: makeReview(review) } : {}) }, ctx?.signal);
+  // always (as mcp.mjs): asked even with Skip Allow on (risky clicks, submits, click_at, commands that ask, overwrites,
+  // skills). cardOnly: the review card or nothing; never a plain yes/no (the setup guide's typed y), and only 'yes' (a
+  // click on Approve) counts.
+  async function confirm(question, ctx, review = null, always = false, cardOnly = false, choices = [$t('Allow'), $t("Don't allow")]) {
+    if (!always && skipAllow()) return true;
+    const answer = await ask({ placeholder: question, choices, ...(review ? { review: makeReview(review) } : {}), ...(cardOnly ? { cardOnly: true } : {}) }, ctx?.signal);
     if (answer === REVIEW_TIMED_OUT) throw new Error(`${userName} didn't answer the review in time, so I didn't do it (no answer counts as no). Tell them in a few words; ask again only if they still want it.`);
-    return isYes(answer);
+    return cardOnly ? answer === 'yes' : isYes(answer);
   }
+  // Keys that send or submit what was typed: Return/Enter (with any modifiers, keypad too), Mail's Cmd+Shift+D,
+  // Outlook's Alt+S.
+  const SUBMIT_KEY = /^(?:(?:cmd|command|ctrl|control|shift|opt|option|alt|meta|super|win|cmdorctrl)\+)*(?:return|enter|kpenter|kp_enter|keypadenter|numpadenter|numenter)$|^(?:(?:cmd|command|ctrl|control)\+shift|shift\+(?:cmd|command|ctrl|control))\+d$|^alt\+s$/;
+  const isSubmitKey = (key) => SUBMIT_KEY.test(String(key ?? '').toLowerCase().replace(/\s+/g, ''));
+  // Messaging and mail apps (or their web pages, by window title), where Return alone sends.
+  const MESSAGING = /\b(whatsapp|telegram|signal|slack|discord|teams|messages|messenger|imessage|mail|gmail|outlook|thunderbird|spark|airmail|mailspring|superhuman|skype|wechat|viber|mattermost|element|zoom|webex|linkedin)\b/i;
   // What an act plan types (type, fill, set) before its step at `upTo`: the exact text a Send would send.
   const typedBefore = (steps, upTo = steps.length) => steps.slice(0, upTo).filter((s) => ['type', 'fill', 'set'].includes(s?.do) && String(s.text ?? '') !== '').map((s) => String(s.text)).join('\n');
   // The text typed in a window by an earlier act_in_app call this request, for a Send clicked in a later one.
@@ -364,9 +370,10 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Where a click happens, for the card: the app, and its window's title when this request read it (often the chat or
   // the recipient's name).
   const appOf = (app) => (app && !/^(front|browser)$/i.test(app) ? app : lastRead?.turn === turn ? lastRead.app : '');
-  const clickReview = (label, app, typed) => {
+  // own: typed is this step's own text (typed since the plan's last card), never text from an earlier call.
+  const clickReview = (label, app, typed, own = false) => {
     const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '';
-    return { kind: reviewKind(riskyKind(label) ?? label), action: $t`Click "${label}"`, app: title ? `${a} — ${title}` : a, target: label, targetKind: 'button', text: typed || typedEarlier(a), textKind: 'message' };
+    return { kind: reviewKind(riskyKind(label) ?? label), action: $t`Click "${label}"`, app: title ? `${a} — ${title}` : a, target: label, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message' };
   };
   // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
   // The kind goes by the programs it runs, never their arguments (cp post.txt isn't sending anything).
@@ -567,7 +574,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
-      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : ''), typedBefore(plan.steps, i)))
+      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : ''), typedBefore(plan.steps, i)), true)
         .catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
       if (!s.confirmed && isRiskyClick(words) && !(await askIt())) {
         throw Object.assign(new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`), { partial: i > 0 });
@@ -920,25 +927,32 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             else mapped.push(s);
           }
           // Delete, pay, send, sign out: ask first, whatever the request was. The helper refuses these clicks without it.
-          if (allowedClicks.turn !== turn) allowedClicks = { turn, keys: new Set() };
+          // Every one gets its own card with the text typed since the card before it: one Allow never covers another
+          // click. So do keys that submit typed text (or anything in a messaging app) and click_at, whose target
+          // nothing here can name. Skip Allow prompts never skips these.
           const appName = sameApp && lastRead.app ? lastRead.app : asked;
-          const inThisPlan = new Set(); // one plan acts in one window, so its own steps share an Allow even when the app isn't known yet
-          for (const s of mapped) {
+          const messaging = MESSAGING.test(`${appOf(appName)} ${sameApp ? lastRead.title ?? '' : ''}`);
+          let from = 0; // the step after the plan's last card
+          for (const [i, s] of mapped.entries()) {
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
+            const typed = typedBefore(mapped.slice(from, i)), own = from > 0;
+            const where = appName === 'front' ? '' : $t` in ${appName}`;
+            let question = null, review = null;
             if (label && isRiskyClick(label)) {
-              const kind = riskyKind(label);
-              // "front" or "browser" could be a different app by the next call, so those aren't remembered past this plan.
-              const key = !rememberAllow || /^(front|browser)$/i.test(appName) ? null : `${appName.toLowerCase()}|${kind}`;
-              if (!inThisPlan.has(kind) && !(key && allowedClicks.keys.has(key))) {
-                const where = appName === 'front' ? '' : $t` in ${appName}`;
-                const covers = key ? $t` Allow covers every "${kind}" click there for the rest of this request.` : '';
-                if (!(await confirm($t`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx, clickReview(label, appName, typedBefore(mapped, mapped.indexOf(s)))))) {
-                  throw new Error(`${userName} said no, so I didn't click "${label}" (nothing after it ran either).`);
-                }
-                inThisPlan.add(kind);
-                if (key) allowedClicks.keys.add(key);
-              }
+              question = $t`Click "${label}"${where}? It could delete, pay, send or sign out.`;
+              review = clickReview(label, appName, typed, own);
+            } else if (s.do === 'key' && isSubmitKey(s.key) && (typed || messaging || (!own && typedEarlier(appOf(appName))))) {
+              question = $t`Press ${s.key}${where}? It could send or submit what was typed.`;
+              review = { kind: messaging ? 'send' : 'other', action: $t`Press ${s.key}`, app: appOf(appName), target: s.key, targetKind: 'item', text: typed || (own ? '' : typedEarlier(appOf(appName))), textKind: 'message', risk: $t('It could send or submit what was typed.') };
+            } else if (s.do === 'click_at') {
+              question = $t`Click a spot on the screen${where}? I can't tell what is there; it could send, pay or delete.`;
+              review = { kind: 'other', action: $t('Click a spot on the screen'), app: appOf(appName), text: typed || (own ? '' : typedEarlier(appOf(appName))), textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
+            }
+            if (review) {
+              const what = label ? `click "${label}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
+              if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`);
               s.confirmed = true;
+              from = i + 1;
             }
             delete s.label;
           }
@@ -962,8 +976,10 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           return finish(res);
           function finish(res) {
-            const typed = typedBefore(mapped);
+            // Only what was typed after the plan's last card: what that card showed has gone (sent, submitted).
+            const typed = typedBefore(mapped.slice(from));
             if (typed && res?.window?.app) lastTyped = { turn, app: res.window.app, text: typed };
+            else if (from > 0) lastTyped = null;
             // Typing the helper couldn't read back (a field with no value to check, hands/main.swift TYPED_UNCONFIRMED):
             // it may not have landed, so the model looks before saying anything was sent.
             const note = (res.done ?? []).some((d) => /couldn't confirm the field took it/.test(d))
@@ -1041,7 +1057,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const exists = await fs.stat(expand(p)).then(() => true, () => false);
         const v = checkWrite(p, HOME, { exists, own, readOnly: readOnly() });
         const f = allowed(v);
-        if (v.level === ASK && !(await confirm(v.reason, ctx, { kind: 'other', action: $t('Overwrite a file'), target: f, targetKind: 'file', text: content, textKind: 'content', risk: $t('What the file has now is replaced.') }))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
+        if (v.level === ASK && !(await confirm(v.reason, ctx, { kind: 'other', action: $t('Overwrite a file'), target: f, targetKind: 'file', text: content, textKind: 'content', risk: $t('What the file has now is replaced.') }, true))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
         await fs.mkdir(path.dirname(f), { recursive: true });
         await fs.writeFile(f, content);
         return `Wrote ${content.length} characters to ${f}.`;
@@ -1055,7 +1071,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const cwd = fileDir() || workdir;
         const v = classifyCommand(command, HOME, { exists: existsSync, cwd, own, readOnly: readOnly() });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason} Don't try to get around this; tell ${userName} what you wanted to do instead.`);
-        if (v.level === ASK && !(await confirm($t`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx, commandReview(command, cwd, v.reason)))) {
+        if (v.level === ASK && !(await confirm($t`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx, commandReview(command, cwd, v.reason), true))) {
           throw new Error(`${userName} said no, so the command didn't run.`);
         }
         const [sh, shArgs, shOpts] = shellFor(command);
@@ -1224,6 +1240,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
       description: `Install a skill (a SKILL.md how-to, often with reference files) when ${userName} asks to add or install one. source: what they gave: a GitHub repo, folder or file link, a skills.sh page, owner/repo, or "npx skills add owner/repo". Given only a name ("the frontend-design skill"), search the web for it (skills.sh or GitHub) and pass its link. skill: which one when a repo has several (the result lists them; ask ${userName} which, unless they said), or "all". It always asks ${userName} first, says where it comes from, and refuses one with unsafe instructions. Installed skills sit with the learned ones: use them with use_skill.`,
       parameters: z.object({ source: z.string().min(3).max(400), skill: z.string().max(80).optional() }),
       execute: async ({ source, skill }, ctx) => {
+        if (!allowActions()) throw new Error(actionsOff);
         const got = await (skills.fetch ?? fetchSkills)(source, { pick: skill || null });
         if (got.choices) return `${got.from} has ${got.choices.length} skills: ${got.choices.join(', ')}. Ask ${userName} which to install (or all of them), then call install_skill again with skill.`;
         const list = got.skills;
@@ -1234,8 +1251,10 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const question = list.length === 1
           ? $t`Install the skill "${list[0].name}" from ${list[0].from}? ${cut(list[0].description, 140)}${replacing.length ? $t(' It replaces the one you have.') : ''}`
           : $t`Install ${list.length} skills from ${list[0].from.split('/').slice(0, 3).join('/')}: ${cut(list.map((k) => k.name).join(', '), 160)}?${replacing.length ? $t` It replaces ${replacing.join(', ')}.` : ''}`;
-        // Always asked, Skip Allow or not: a skill is instructions the agent will follow later.
-        if (!isYes(await ask({ placeholder: question, choices: [$t('Install'), $t("Don't install")] }, ctx?.signal))) throw new Error(`${userName} said no, so nothing was installed.`);
+        // Always asked, Skip Allow or not, on a review card showing the skill (only a click on Approve installs): a skill
+        // is instructions the agent will follow later.
+        const review = { kind: 'other', action: list.length === 1 ? $t('Install a skill') : $t`Install ${list.length} skills`, target: list[0].from, targetKind: 'url', text: list.map((k) => k.text).join('\n\n'), textKind: 'content', ...(replacing.length ? { risk: $t(' It replaces the one you have.').trim() } : {}) };
+        if (!(await confirm(question, ctx, review, true, true, [$t('Install'), $t("Don't install")]))) throw new Error(`${userName} said no, so nothing was installed.`);
         const done = [];
         for (const k of list) {
           const r = await installSkill(k);
@@ -1248,7 +1267,11 @@ A drawing stays until the user clears it or the window changes; your next drawin
       name: 'save_skill',
       description: `Save how to do something as a skill, so next time you can follow it: when ${userName} says "remember how to do this" (or "save that as a skill"), or when a skill you used had a step that was wrong or missing (save it again under the same name, corrected). name: 2 to 5 words; the same name replaces that skill. description: one line saying when to use it. steps: short numbered steps that worked, with the exact app, menu, site or command names, and no passwords, keys or personal details.`,
       parameters: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), steps: z.string().min(1).max(6000) }),
-      execute: async (args) => {
+      execute: async (args, ctx) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        // Asked every time, Skip Allow or not, on a review card showing the steps: a skill is instructions followed later.
+        const review = { kind: 'other', action: $t('Save a skill'), target: args.name, targetKind: 'item', text: `${args.description}\n\n${args.steps}`, textKind: 'content', ...(readSkill(args.name) ? { risk: $t(' It replaces the one you have.').trim() } : {}) };
+        if (!(await confirm($t`Save the skill "${args.name}"?`, ctx, review, true, true))) throw new Error(`${userName} said no, so the skill wasn't saved.`);
         const s = await saveSkill(args);
         skills.changed?.(s);
         return `${s.created ? 'Learned' : 'Updated'} the skill ${s.slug}. It shows on the Abilities page's Skills tab.`;

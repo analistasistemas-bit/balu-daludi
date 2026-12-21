@@ -70,7 +70,8 @@ const noop = async () => {};
 const asked = [];
 const shown = [], committed = [];
 const made = createTools({
-  allowActions: () => true, ask: async (o) => { asked.push(o); return true; }, openUrl: noop, onCommitments: (c) => committed.push(c), showList: () => shown.push(1), fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
+  // The click_at and submitting-key cards (security review F4) are approved; any other ask gets true (not a yes).
+  allowActions: () => true, ask: async (o) => { asked.push(o); return /^(Click a spot|Press )/.test(o?.placeholder ?? '') ? 'Allow' : true; }, openUrl: noop, onCommitments: (c) => committed.push(c), showList: () => shown.push(1), fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
   ui: (m) => { ui.push(m); if (m.e?.type === 'draw') setImmediate(() => made.ink.started(m.e.id, m.e.seg)); },
   workdir: tmp, fileDir: () => brain, readOnly: () => [path.join(brain, '_raw')],
 });

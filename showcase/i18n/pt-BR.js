@@ -1,7 +1,6 @@
 // The Portuguese (Brazil) texts, by their English text (i18n.js). JSON between the braces: main.rs and the tests read it too.
 globalThis.JARVIS_PT_BR = {
   " ({0} until {1})": " ({0} até {1})",
-  " Allow covers every \"{0}\" click there for the rest of this request.": " Permitir vale para todo clique em “{0}” ali até o fim deste pedido.",
   " and ": " e ",
   " and circle something as you ask": " e circule algo enquanto pergunta",
   " and say hi": " e diga oi",
@@ -244,7 +243,6 @@ globalThis.JARVIS_PT_BR = {
   "Clear all · {0}": "Limpar tudo · {0}",
   "Click \"{0}\"": "Clicar em “{0}”",
   "Click \"{0}\"? It could delete, pay, send or sign out.": "Clicar em “{0}”? Isso pode apagar, pagar, enviar ou sair da conta.",
-  "Click \"{0}\"{1}? It could delete, pay, send or sign out.{2}": "Clicar em “{0}”{1}? Isso pode apagar, pagar, enviar ou sair da conta.{2}",
   "Click Allow when it asks!": "Clique em Permitir quando pedir!",
   "click my icon down here": "clique no meu ícone aqui embaixo",
   "click my icon up here": "clique no meu ícone aqui em cima",
@@ -1970,4 +1968,15 @@ globalThis.JARVIS_PT_BR = {
   "Clear the request history?": "Limpar o histórico de pedidos?",
   "Clear history": "Limpar histórico",
   "Address (https)": "Endereço (https)",
+  "Click \"{0}\"{1}? It could delete, pay, send or sign out.": "Clicar em “{0}”{1}? Isso pode apagar, pagar, enviar ou sair da conta.",
+  "Press {0}{1}? It could send or submit what was typed.": "Apertar {0}{1}? Isso pode enviar o que foi digitado.",
+  "Press {0}": "Apertar {0}",
+  "It could send or submit what was typed.": "Isso pode enviar o que foi digitado.",
+  "Click a spot on the screen{0}? I can't tell what is there; it could send, pay or delete.": "Clicar num ponto da tela{0}? Não sei o que tem ali; pode enviar, pagar ou apagar.",
+  "Click a spot on the screen": "Clicar num ponto da tela",
+  "I can't tell what is there; it could send, pay or delete.": "Não sei o que tem ali; pode enviar, pagar ou apagar.",
+  "Install a skill": "Instalar uma habilidade",
+  "Install {0} skills": "Instalar {0} habilidades",
+  "Save a skill": "Salvar uma habilidade",
+  "Save the skill \"{0}\"?": "Salvar a habilidade “{0}”?",
 };

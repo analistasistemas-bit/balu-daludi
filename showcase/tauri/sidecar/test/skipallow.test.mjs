@@ -21,12 +21,16 @@ function runCommandWith({ skipAllow, answer }) {
   return { run, file, asked, workdir };
 }
 
-// 1. Skip on: the command runs and ask is never called.
+// 1. Skip on: a command that asks (rm) still shows its card (security review F7), and a no keeps it from running.
+//    A low-risk step (a new file) still needs nothing.
 {
   const { run, file, asked, workdir } = runCommandWith({ skipAllow: true, answer: null });
-  const out = await run.execute({ command: 'rm -f x.txt' }, undefined);
-  assert.deepEqual(asked, [], 'skipAllow on: no Allow question');
-  assert.equal(fs.existsSync(file), false, 'skipAllow on: the command ran');
+  await assert.rejects(run.execute({ command: 'rm -f x.txt' }, undefined), /said no/, 'skipAllow on: rm still asks');
+  assert.equal(asked.length, 1, 'skipAllow on: asked once');
+  assert.equal(fs.existsSync(file), true, 'skipAllow on: the command did not run after a no');
+  const { tools } = createTools({ ...base, ask: async (o) => { asked.push(o.placeholder); return null; }, workdir, skipAllow: () => true });
+  const out = await tools.find((t) => t.name === 'write_file').execute({ path: 'new.txt', content: 'hi' }, undefined);
+  assert.equal(asked.length, 1, 'skipAllow on: a new file asks nothing');
   assert.equal(typeof out, 'string');
   fs.rmSync(workdir, { recursive: true, force: true });
 }

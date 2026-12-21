@@ -2,7 +2,7 @@
 // scripted model (test/scriptedmodel.mjs) asking for the action: the ask carries a review (kind, where, target and the
 // exact text), only a click on Approve says yes (a typed or spoken "yes"/"sim" doesn't), Don't, Esc (no text), Stop
 // everything and no answer in time all say no, and the model is told when nobody answered. The card itself
-// (jarvis/review-card.js) is checked against a small stand-in DOM. Allow prompts skipped: no card, as before.
+// (jarvis/review-card.js) is checked against a small stand-in DOM. Allow prompts skipped: risky steps still get the card.
 // No network. Run: npm test (or JARVIS_LANG=en node test/review.test.mjs)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -90,18 +90,14 @@ try {
     s.child.kill();
   }
 
-  // ---------- skip Allow prompts on: no card, it just runs (as before) ----------
+  // ---------- skip Allow prompts on: rm still gets its card (security review F7); a typed yes is no, a click runs it ----------
   {
     const s = await sidecar({ settings: { allowActions: true, skipAllow: true } });
     await ready(s, model.baseUrl);
-    const file = 'skip.txt', p = path.join(s.home, file);
-    fs.writeFileSync(p, 'x');
-    model.queue('skip', 'run_command', { command: `rm ~/${file}` });
-    const from = s.out.length;
-    s.send({ type: 'voice', text: `delete it [[skip]]` });
-    await s.next(isDone, 'the reply with Allow skipped', from, 30000);
-    assert.ok(!s.out.slice(from).some(isAsk), 'no ask at all');
-    assert.ok(!fs.existsSync(p), 'it ran');
+    const no = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes' }));
+    assert.equal(no.gone, false, 'skip on: a typed yes still does not run it');
+    const yes = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' }));
+    assert.equal(yes.gone, true, 'skip on: a click on Approve runs it');
     s.child.kill();
   }
 

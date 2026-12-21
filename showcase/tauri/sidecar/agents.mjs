@@ -435,8 +435,9 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       p.event = now(); a.turns++; a.tokens.in += m.usage?.in ?? 0; a.tokens.out += m.usage?.out ?? 0;
       if (a.turns > LIMITS.turns) stop(a.id, { state: 'failed', reason: `Used all its ${LIMITS.turns} turns` });
     } else if (m.t === 'plan') { p.event = now(); a.step = one(m.text, 60); update(a); }
-    else if (m.t === 'ask' && config.skipAllow?.()) {
-      // "Skip Allow prompts": the agent's yes/no is answered yes here, and nothing else changes (BLOCK verdicts never ask).
+    else if (m.t === 'ask' && !m.review && config.skipAllow?.()) {
+      // "Skip Allow prompts": the agent's plain yes/no is answered yes here (BLOCK verdicts never ask). An ask with a
+      // review (a risky click, a submit, a command, an overwrite) always goes to its card, as mcp.mjs's `always`.
       if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value: true });
     } else if (m.t === 'ask') {
       // A risky step with a review: the same review card as the chat's (config.review, sidekick.mjs), where only a
