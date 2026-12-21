@@ -233,26 +233,31 @@
   }
   // With updates on, one button for them beside the name, updated in place (not rebuilt) so it keeps focus: Check for
   // updates, then Update to x (it downloads, installs and restarts), then Done. "Up to date" shows for a few seconds
-  // after a check. With them off, the header says nothing about updates.
+  // after a check, then the button goes (a check that worked leaves the header bare; General's Help can check again).
+  // "Check again" only after a check that failed. With them off, the header says nothing about updates.
   const FRESH = 6000;
   let freshTimer = 0;
   function updateButton() {
     const u = state.update, b = $('head-update'), v = u.available;
-    if (!u.on) { b.hidden = true; clearTimeout(freshTimer); return; }
+    clearTimeout(freshTimer);
+    if (!u.on) { b.hidden = true; return; }
+    const failed = u.result?.ok === false;
     const fresh = u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH;
-    const [label, aria, kind, off] =
+    const row =
       u.done ? [$t('Done§update'), $t`Balu ${u.done} is installed. Restarting`, 'ghost', true]
       : u.installing ? [$t('Updating…'), $t`Installing Balu ${v}`, 'ghost', true]
       : v ? (u.page ? [$t`Get ${v}`, $t`Open the download page for Balu ${v}`, 'primary', false] : [$t`Update to ${v}`, $t`Install Balu ${v} and restart`, 'primary', false])
       : u.checking ? [$t('Checking…'), $t('Checking for updates'), 'ghost', true]
       : fresh ? [$t('Up to date'), $t`Balu ${state.version} is up to date`, 'ghost', true]
-      : u.result ? [$t('Check again'), $t("Couldn't check for updates. Check again"), 'ghost', false]
+      : failed ? [$t('Check again'), $t("Couldn't check for updates. Check again"), 'ghost', false]
+      : u.result ? null
       : [$t('Check for updates'), $t('Check for updates'), 'ghost', false];
+    if (!row) { b.hidden = true; return; }
+    const [label, aria, kind, off] = row;
     b.hidden = false; b.textContent = label; b.disabled = off;
     b.className = `px btn mini ${kind}`;
     b.setAttribute('aria-label', aria);
-    b.title = u.result && !u.result.ok && !v && !u.checking ? u.result.error ?? $t("Couldn't check for updates.") : '';
-    clearTimeout(freshTimer);
+    b.title = failed && !v && !u.checking ? u.result.error ?? $t("Couldn't check for updates.") : '';
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
   $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
@@ -1010,6 +1015,8 @@
       group($t('Help'), null, null,
         el('div', { className: 'links' },
           link($t('Setup guide'), () => act('setup', true), { k: 'setup' }),
+          // With in-app updates on: the manual check, as the header's button goes after a check that worked.
+          state.update?.on && !state.update.available ? link($t('Check for updates'), () => act('update'), { k: 'update', disabled: state.update.checking || state.update.installing }) : null,
           link($t('Show logs'), () => act('logs'), { k: 'logs' }),
           link($t('Save diagnostics'), () => act('diagnostics'), { k: 'diagnostics', aria: $t('Save a diagnostics file to send when something goes wrong') }),
           // AGPL-3.0: where this app's source code is, opened in the browser like the other links (open_link).

@@ -87,17 +87,17 @@ html, body { height: 100%; background: transparent; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 100%;
 }
 /* The one update button beside the name, only while in-app updates are on: Check for updates, then Update to x
-   (the one accent fill while it's there), then Done. Its whole label always shows (Atualizar para 1.0.1 in Portuguese):
-   a little smaller and tighter than other buttons so it fits on one line, and on two lines when a long version doesn't. */
+   (the one accent fill while it's there), then Done. Its whole label always shows on one line (Atualizar para 1.0.1
+   in Portuguese): it doesn't shrink, and is a little smaller and tighter than other buttons so it fits beside the
+   name, the logo and Quit (the status chip is on the line below). */
 #head-update {
-  flex: 0 1 auto; min-width: 0; margin-inline-start: 2px; padding-inline: 7px;
-  font-size: 11px; letter-spacing: 0.03em; line-height: 1.2; white-space: normal; text-wrap: balance;
+  flex: none; margin-inline-start: 2px; padding-inline: 7px;
+  font-size: 11px; letter-spacing: 0.02em; line-height: 1.2;
 }
 #head-update[hidden] { display: none; }
-/* The live status chip beside the name (../jarvis/live-status.js draws it): listening, paused, controlling, voice off. */
-.head-live { flex: none; }
+/* The live status chip under the name (../jarvis/live-status.js draws it): listening, paused, controlling, voice off. */
 .head-live[hidden] { display: none; }
-.by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
+.by { margin: 4px 0 0; min-height: 22px; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); display: flex; align-items: center; }
 /* Quit, top right after the Daludi logo (.brand pushes both to the end): asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: 2px; font-size: var(--t-small); }
 
