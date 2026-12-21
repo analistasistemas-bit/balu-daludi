@@ -34,7 +34,7 @@ import { briefNote } from './brief.mjs';
 import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions, startBlock } from './focus.mjs';
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
-import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, liveVoiceOf, setLiveVoice, setVoiceMode, voiceModeOf } from './voicemode.mjs';
+import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
 import { cancelHighlightOpen, createLiveCall, keepLiveVoice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
@@ -54,7 +54,7 @@ import { becauseOf, createLimits, firstFree, isQuota, limitFrom, untilWords } fr
 import { SLOTS, isSetting, resolveEffort } from './effort.mjs';
 import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
-import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
+import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_PITCH, GEMINI_RATE, GEMINI_VOICES, GeminiVoice } from './gemini.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity, describe as describeTool } from './activity.mjs';
@@ -68,6 +68,7 @@ import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
+import { COMPOSIO_URL, createConnections } from './composio.mjs';
 import { createLiveBrain, langLine } from './livebrain.mjs';
 import { CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
@@ -166,6 +167,10 @@ const DEFAULTS = {
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
   micPaused: false, // listening paused (the pause shortcut, the panel, or by itself after a quiet while): no wake word, talk keys or auto-listen
   autoPauseMins: 10, // with voice on and nothing heard for this long, listening pauses by itself; 0 = never
+  personality: '', // how I talk, in the user's own words (the dashboard's Assistant page, up to 2000 characters); '' = the look's own way
+  greeting: true, // the wave when the app opens
+  composioOff: [], // Composio apps switched off on the dashboard's Connections page: their tools are hidden and refused (composio.mjs)
+  composioMore: [], // apps signed in to from "More apps" there, listed after the featured ones
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -819,8 +824,13 @@ tools.push(...agents.tools);
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Jarvis. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
+// The dashboard's Connections page: the user's own Composio account (composio.mjs). Tests point it at a fake server.
+const connections = createConnections({
+  mcp, config: () => config, save: () => saveConfig(), emit: (msg) => feed(msg), openUrl: (u) => openUrl(u), log: (kind, data) => logLine(kind, data),
+  url: (process.env.JARVIS_DATA_DIR && process.env.JARVIS_COMPOSIO_URL) || COMPOSIO_URL,
+});
 tools.push(...createMcpTools({
-  mcp, ask, isYes, userName, checkCall: checkMcpCall, openUrl: (u) => openUrl(u),
+  mcp, ask, isYes, userName, checkCall: checkMcpCall, openUrl: (u) => openUrl(u), gate: connections.gate,
   allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow,
   keyStore: MAC ? $k('Keychain') : LINUX ? $k('keyring') : $k('Windows key store'),
 }));
@@ -935,7 +945,7 @@ On screen or in an app: when asked to do something there, use the screen tools (
 Filling something in from what you know about ${userName} ("fill this in", "based on what you know about me", a form or a doc with blank lines): read_window that app once to list the blank fields by their labels (a screenshot only if it shows no words). Answer each from the memory section first, else from their second brain with read_file and search_files (its index first, then the note it points to; not run_command), never a guess. Type the exact value as you found it, never shortened or made up; when notes give different names, use the one on their business context card. Then fill them yourself, without asking about each field: a form field with fill; a line in a document like "Name:" with click_text on the label, key end, then type a space and the value; an answer that goes on the line below its question (a question, then a "-" or empty line) with click_text on the question, key down, key end, then type the value; never click_text a single character like "-" (every dash on the page matches it): click the question, then key down; if click_text can't find the words, take_screenshot once and click_at that spot instead; one field per act_in_app call, and check its result shows the value before the next (no screenshot needed, except on a page drawn without readable text like Google Docs, where one take_screenshot at the end checks them all). Never select all or delete what's already there to fill it in. At the end, ask only for the fields you couldn't find, in one short question.` : ''}
 Several things in one request ("do x, then y, then z", numbered steps): do every one, in the order given. Parallel calls are listed in the order given (calls that change things, like opening a page or app or acting in one, run in the order you list them). If a step is blocked, refused or fails, still do the ones after it that don't depend on it, then say which step didn't happen and why. With 3 or more parts, also show them with plan_steps (see its description): it only ever rides along with other tool calls, so it costs no extra time. Before your final reply, check from the tool results that each step was really done.
 A cookie or consent banner, sign-up pop-up or "open in app" prompt in the way of the task: close it and carry on (for cookies pick the reject or essential-only option, else close; never accept on their behalf), and mention it in a few words. Don't stop to ask about it.
-Personality: ${LOOK_STYLE[config.look] ?? LOOK_STYLE.jarvis} In your own way, you're in ${userName}'s corner and hold them to what they said they'd do (the body tags above are for those moments).
+Personality: ${talkStyle(config, LOOK_STYLE[config.look] ?? LOOK_STYLE.jarvis, userName)} In your own way, you're in ${userName}'s corner and hold them to what they said they'd do (the body tags above are for those moments).
 Name apps and things the way ${userName} knows them (Gmail, the Downloads folder, "that button"), never your tools or steps (no "read_window", "act_in_app", "I'll take a screenshot").
 When you write as ${userName} (an email, a message, a post, a form answer), sound like them, plain and in their words, never like you: no cheekiness, emoji or tags in it.
 Their facts are theirs: never invent ${userName}'s details (a name, address, account, date, link, number, or who someone is) or fill in dummy data where theirs belongs. Use what they told you, what you remember and what's on screen; if something only they know is still missing, do the part that doesn't need it, then ask one short, bundled question for the rest. On a small ambiguity, take the likeliest reading and go.
@@ -963,7 +973,7 @@ const LIVE_VOICE_LINE = () => `- Voice: this is a Live call: ${userName} just ta
 const livePrompt = (context = '', { live = false } = {}) => {
   const facts = pickFacts(context, 40), total = listFacts().length;
   if (!live) lastFactIds = facts.map((f) => f.id);
-  const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
+  const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = [mcp.liveText(), connections.liveText()].filter(Boolean).join('\n');
   const turn = `Live state (current as of this moment):
 ${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" ("Ei ${wakeName(config)}" in Portuguese) to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" or "Ei ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
@@ -973,7 +983,7 @@ ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${f
   return { turn, memory };
 };
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
-const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.jarvis, style: LOOK_STYLE[config.look], user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
+const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.jarvis, style: talkStyle(config, LOOK_STYLE[config.look], userName), user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
 // The second brain's part (its path, how to use it, its AGENTS.md capped) goes last, so the rest stays the same.
 const system = () => (config.lite ? litePrompt() : stablePrompt()) + replyLine() + secondBrainBlock(brain());
 const LIVE_OPEN = '<live-state>', LIVE_CLOSE = '</live-state>';
@@ -2237,6 +2247,54 @@ function openUrl(url) {
   execFile(cmd, args, () => {});
 }
 
+// ---------- the dashboard's Assistant page: voice, language, personality, greeting ----------
+// The voice is a Live call's (liveVoice), the language the one talking is heard and answered in (speechLang). Saved
+// changes count from the next request (the prompt is made again) or the next Live call.
+let previewing = false, previewNo = 0;
+const assistantState = (extra = {}) => ({
+  type: 'assistant', voices: GEMINI_VOICES.map((v) => ({ id: v.id, label: v.id, note: $t(VOICE_NOTES[v.style] ?? v.style) })),
+  voice: liveVoiceOf(config, geminiVoice()), lang: assistantLang(speechLangId()), personality: personalityOf(config), greeting: config.greeting !== false,
+  maxPersonality: MAX_PERSONALITY, ...(previewing ? { previewing: true } : {}), ...extra,
+});
+const sendAssistant = (extra) => feed(assistantState(extra));
+// How Google describes each voice (gemini.mjs GEMINI_VOICES), for the dictionary.
+const VOICE_NOTES = Object.fromEntries([$k('Bright'), $k('Upbeat'), $k('Informative'), $k('Firm'), $k('Excitable'), $k('Youthful'), $k('Breezy'), $k('Easy-going'), $k('Breathy'), $k('Clear'), $k('Smooth'), $k('Gravelly'), $k('Soft'), $k('Even'), $k('Mature'), $k('Forward'), $k('Friendly'), $k('Casual'), $k('Gentle'), $k('Lively'), $k('Knowledgeable'), $k('Warm')].map((w) => [w, w]));
+function saveAssistant(m) {
+  if (typeof m.voice === 'string') setLiveVoice(config, m.voice, GEMINI_VOICES);
+  if ((m.lang === 'pt-BR' || m.lang === 'en') && assistantLang(speechLangId()) !== m.lang) { config.speechLang = speechLangFor(m.lang); langInfo = null; voiceConfig(); }
+  if (typeof m.personality === 'string') config.personality = cleanPersonality(m.personality);
+  if (typeof m.greeting === 'boolean') config.greeting = m.greeting;
+  agentStale = true; // the personality and the language are in the prompt
+  saveConfig(); menu();
+  logLine('assistant_save', { personality: personalityOf(config).length, greeting: config.greeting !== false });
+  sendAssistant();
+}
+// "Listen": a short line in that voice, through Gemini's speech (the same key the Gemini voice speaks with). No key, or
+// it fails: a plain note on the page; never another voice or service in its place.
+async function previewVoice(voice) {
+  if (!GEMINI_VOICES.some((v) => v.id === voice)) return sendAssistant({ error: $t("That voice isn't on the list.") });
+  if (previewing) return;
+  await voiceKeysLoaded;
+  const key = await voiceKey('gemini').then(([k]) => k, () => null);
+  if (!key) return sendAssistant({ error: $t('To hear the voices, add a Gemini key on the Speaking page in Settings.') });
+  previewing = true; sendAssistant();
+  speech.stop();
+  const id = `preview${++previewNo}`;
+  const done = (err) => {
+    if (!previewing) return;
+    previewing = false;
+    ui({ kind: 'speech', id, end: true });
+    logLine('assistant_preview', { ok: !err, ...(err ? { status: err.status ?? null } : {}) });
+    sendAssistant(err ? { error: err.status === 429 ? $t('Gemini is busy or the free allowance is used up for now. Try again later.') : $t("Couldn't play that voice. Check your Gemini key and try again.") } : {});
+  };
+  const v = new GeminiVoice({
+    key, voice, model: config.geminiModel || GEMINI_MODEL,
+    onAudio: (pcm) => ui({ kind: 'speech', id, rate: Math.round(GEMINI_RATE * GEMINI_PITCH), pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') }),
+    onEnd: () => done(), onError: (e) => done(e),
+  }).open();
+  v.say($t('Hi! This is how I sound.')); v.end();
+}
+
 // ---------- replies: text only, or voice and text ----------
 // A new look brings its voice: it greets you in it (its "One sec." beats are made again).
 function setLook(l) {
@@ -3470,7 +3528,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
   }
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
-  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); } }
+  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); } }
+  // Its Connections page (composio.mjs) and Assistant page.
+  else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
+  else if (m.type === 'assistant_get') sendAssistant();
+  else if (m.type === 'assistant_save') saveAssistant(m);
+  else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));
   else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true }); }
   else if (m.type === 'talk') talkNow();
   else if (m.type === 'history_list') sendHistory(m.query);
@@ -3488,7 +3551,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'size', size: sizeNow() });
     ui({ kind: 'look', look: config.look ?? DEFAULT_LOOK });
     { const was = liveNow; controlSync(); if (liveNow === was) ui({ kind: 'status', status: liveNow }); }
-    if (config.onboarded) ui({ kind: 'greet' });
+    if (config.onboarded && config.greeting !== false) ui({ kind: 'greet' }); // the Assistant page's "greeting on open"
     agents.sync();
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
   else if (m.type?.startsWith('voice')) onVoice(m);

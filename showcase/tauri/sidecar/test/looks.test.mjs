@@ -57,8 +57,8 @@ assert.match(side, /looks: LOOKS\.map\(\(\[id, label\]\) => \[id, label\]\)/, 'S
   // Each talks its own way, in the full prompt and in Lite mode, and the prompt names every look.
   assert.deepEqual(Object.keys(obj(side, 'LOOK_STYLE')), [...MASCOTS, ...OLD], 'a talking style for every look, old ones too');
   assert.deepEqual(Object.keys(obj(side, 'LOOK_BODY')), [...MASCOTS, ...OLD], 'a description of every look, old ones too');
-  assert.match(side, /Personality: \$\{LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.jarvis\}/);
-  assert.match(side, /style: LOOK_STYLE\[config\.look\]/);
+  assert.match(side, /Personality: \$\{talkStyle\(config, LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.jarvis, userName\)\}/, 'the look sets the style unless the user wrote a personality (Assistente)');
+  assert.match(side, /style: talkStyle\(config, LOOK_STYLE\[config\.look\], userName\)/);
   assert.match(side, /your name and your voice: \$\{LOOKS\.slice\(0, -1\)/);
 }
 

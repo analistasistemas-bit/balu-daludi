@@ -1,10 +1,11 @@
 // The big window (v2.0 dashboard): the menu (Home, Conversation, History, Connections, Assistant and Collapse), the
 // page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
-// Conversation and History are real pages; Home, Connections and Assistant are placeholders for later parts.
+// Conversation, History, Connections and Assistant are real pages; Home is a placeholder for a later part.
 // The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
-// dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open) through
-// window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send). Opened in a plain
-// browser it shows a preview with sample data instead (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty).
+// dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
+// assistant) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
+// Opened in a plain browser it shows a preview with sample data instead
+// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=connections&nokey; ?page=assistant).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -21,7 +22,7 @@
     for (const [k, v] of Object.entries(props)) {
       if (v == null || v === false) continue;
       if (k === 'on') for (const [ev, f] of Object.entries(v)) n.addEventListener(ev, f);
-      else if (k.startsWith('aria-') || k === 'role' || k.startsWith('data-')) n.setAttribute(k, String(v));
+      else if (k.startsWith('aria-') || k === 'role' || k === 'for' || k.startsWith('data-')) n.setAttribute(k, String(v));
       else n[k] = v;
     }
     n.append(...kids.flat().filter((c) => c != null && c !== false));
@@ -49,6 +50,12 @@
     search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     shield: '<path d="M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.01"/>',
+    refresh: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5V9h-4.5"/>',
+    open: '<path d="M14 5h5v5M19 5l-8 8"/><path d="M17 14v5H5V7h5"/>',
+    key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2 2M14 9l2 2"/>',
+    speaker: '<path d="M5 10v4h3l4 3.5v-11L8 10z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>',
   };
 
   // The menu's pages, in order: its label and the one line under the title (the placeholders say what's coming there).
@@ -56,8 +63,8 @@
     home: { label: $k('Home'), lead: $k('Your numbers and the last 14 days of use, by voice and by text, will show up here.') },
     chat: { label: $k('Conversation'), lead: null },
     history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
-    connections: { label: $k('Connections'), lead: $k("Here you'll connect your apps with your own Composio key.") },
-    assistant: { label: $k('Assistant'), lead: $k('Voice, language, personality and the greeting will be set here.') },
+    connections: { label: $k('Connections'), lead: $k('Connect your apps with your own Composio key. You sign in on each service\'s own page; Balu never sees your passwords.') },
+    assistant: { label: $k('Assistant'), lead: $k('How Balu sounds and talks to you. Changes apply from the next reply, no restart.') },
   };
   const q = new URLSearchParams(location.search);
   const startPage = q.get('page') ?? q.get('tab');
@@ -112,6 +119,8 @@
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
     if (id === 'history') askHistory();
+    else if (id === 'connections') send({ type: 'connections_get' });
+    else if (id === 'assistant') send({ type: 'assistant_get' });
   }
   function drawPage() {
     const p = PAGES[page], center = $('center');
@@ -120,6 +129,8 @@
     const sec = el('section', { className: `page page-${page}`, id: `page-${page}`, 'aria-labelledby': 'page-title' }, head);
     if (page === 'chat') chatPage(sec);
     else if (page === 'history') historyPage(sec);
+    else if (page === 'connections') connectionsPage(sec);
+    else if (page === 'assistant') assistantPage(sec);
     else sec.append(el('div', { className: 'soon', 'aria-hidden': 'true' }, el('span', { className: 'soon-mark', textContent: $t('Coming soon') })));
     center.replaceChildren(sec);
     if (page === 'chat') toBottom(true);
@@ -282,6 +293,224 @@
     askHistory();
   }
 
+  // A page drawn again from what came in, keeping the focus and, in a text field, the caret where it was.
+  function redraw(id) {
+    if (page !== id) return;
+    const a = document.activeElement, fid = a?.id, sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
+    drawPage();
+    const b = fid && $(fid);
+    if (!b) return;
+    b.focus();
+    if (sel && sel[0] != null && typeof b.setSelectionRange === 'function') try { b.setSelectionRange(...sel); } catch {}
+  }
+  // An on/off switch: a button that says whether it's on (Enter and Space flip it).
+  const toggle = (props, on) => el('button', { type: 'button', role: 'switch', ...props, className: `switch ${props.className ?? ''}`.trim(), 'aria-checked': on ? 'true' : 'false' },
+    el('span', { className: 'knob', 'aria-hidden': 'true' }));
+
+  // ---------------------------------------------------------------- Connections
+  // Your own Composio key (the sidecar keeps it only in the Mac's Keychain; this page sees just its last 4 characters)
+  // and the apps: the featured ones first, the rest under "More apps". Each app shows its state, turns on and off, and
+  // Connect (Reconnect after an error) opens the service's own sign-in in the browser. "Ask before changing" is always
+  // on in v2.0. Refresh asks for the apps' state only when you click it (nothing periodic).
+  const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
+  const APP_STATES = { connected: $k('Connected'), not_connected: $k('Not connected'), off: $k('Off§connection'), error: $k('Error§connection') };
+  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '';
+  // Only ever bullets and the last 4 characters, whatever comes in.
+  const maskOf = (m) => `••••••••${String(m ?? '').replace(/[•*·\s]/g, '').slice(-4)}`;
+  function connectionsPage(sec) {
+    const hasKey = !!conns?.key?.set;
+    sec.append(
+      el('p', { className: 'conn-privacy', id: 'conn-privacy' }, icon(ICONS.info), el('span', { textContent: $t("On Gemini's free plan, Google may use what you say.") })),
+      el('p', { className: 'form-error', id: 'conn-error', role: 'alert', hidden: !conns?.error, textContent: conns?.error ? String(conns.error) : '' }),
+      conns ? keyCard(hasKey) : el('p', { className: 'hist-note', textContent: $t('Loading…') }),
+      askCard(),
+      conns ? appsCard(hasKey) : null,
+      el('p', { className: 'conn-note', id: 'conn-note', role: 'status', textContent: connNote ? $t(connNote) : '' }));
+  }
+  function keyCard(hasKey) {
+    const head = el('h2', { className: 'card-title', id: 'key-title' }, icon(ICONS.key), el('span', { textContent: $t('Your Composio key') }));
+    if (hasKey) {
+      return el('section', { className: 'card conn-key is-set', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
+        el('div', { className: 'key-row' },
+          el('code', { className: 'key-mask', id: 'key-mask', textContent: maskOf(conns.key.masked), 'aria-label': $t('Saved key, ending in {0}', maskOf(conns.key.masked).slice(-4)) }),
+          el('span', { className: 'key-where' }, icon(ICONS.lock), el('span', { textContent: $t("Kept only in your Mac's Keychain.") })),
+          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: removeKey } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))));
+    }
+    const input = el('input', { className: 'key-input', id: 'key-input', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: $t('Paste your key here'), 'aria-describedby': 'key-steps' });
+    return el('section', { className: 'card conn-key', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
+      el('ol', { className: 'key-steps', id: 'key-steps' },
+        el('li', { textContent: $t('Create a free Composio account of your own at composio.dev.') }),
+        el('li', { textContent: $t('In your project settings, open API Keys and create a key.') }),
+        el('li', { textContent: $t("Paste it below and click Save. It stays only in your Mac's Keychain.") })),
+      el('form', { className: 'key-form', id: 'key-form', autocomplete: 'off', on: { submit: saveKey } },
+        el('label', { className: 'sr-only', for: 'key-input', textContent: $t('Composio key') }), input,
+        el('button', { className: 'btn primary', id: 'key-save', type: 'submit', disabled: keySaving },
+          el('span', { textContent: keySaving ? $t('Saving…') : $t('Save') }))));
+  }
+  // The key goes to the sidecar once and the field is emptied at once: it isn't kept here or shown anywhere.
+  function saveKey(e) {
+    e?.preventDefault();
+    const input = $('key-input');
+    if (!input) return;
+    const key = input.value.trim();
+    input.value = '';
+    if (!key) { input.focus(); return; }
+    send({ type: 'composio_key_set', key });
+    keySaving = true; connNote = '';
+    const b = $('key-save');
+    if (b) { b.disabled = true; b.replaceChildren(el('span', { textContent: $t('Saving…') })); }
+  }
+  function removeKey() {
+    send({ type: 'composio_key_remove' });
+    if (conns) conns.key = { set: false, masked: null };
+    connNote = $k('Key removed.');
+    redraw('connections');
+    $('key-input')?.focus();
+  }
+  function askCard() {
+    return el('section', { className: 'card ask-lock', id: 'ask-lock', 'aria-labelledby': 'ask-name' },
+      el('div', { className: 'ask-text' },
+        el('h2', { className: 'card-title', id: 'ask-name' }, icon(ICONS.lock), el('span', { textContent: $t('Ask before changing') })),
+        el('p', { className: 'card-hint', id: 'ask-why', textContent: $t('Always on in this version: anything that changes your apps waits for your click.') })),
+      toggle({ id: 'ask-switch', className: 'is-locked', disabled: true, 'aria-disabled': 'true', 'aria-labelledby': 'ask-name', 'aria-describedby': 'ask-why' }, true));
+  }
+  function appsCard(hasKey) {
+    const apps = (Array.isArray(conns?.apps) ? conns.apps : []).filter((a) => a && a.id != null);
+    const rank = (a) => { const i = FEATURED.indexOf(a.id); return i < 0 ? FEATURED.length : i; };
+    const featured = apps.filter((a) => a.featured).sort((a, b) => rank(a) - rank(b)), more = apps.filter((a) => !a.featured);
+    const busy = refreshing || !!conns?.busy;
+    const list = (items, id) => el('ul', { className: 'app-list', id, 'aria-label': $t('Apps') }, items.map((a) => appRow(a, hasKey)));
+    return el('section', { className: 'card conn-apps', id: 'conn-apps', 'aria-labelledby': 'apps-title' },
+      el('div', { className: 'apps-head' },
+        el('h2', { className: 'card-title', id: 'apps-title', textContent: $t('Apps') }),
+        el('button', { className: 'btn ghost apps-refresh', id: 'apps-refresh', type: 'button', disabled: busy || !hasKey, 'aria-busy': busy ? 'true' : null, on: { click: refreshApps } },
+          icon(ICONS.refresh), el('span', { textContent: busy ? $t('Refreshing…') : $t('Refresh') }))),
+      hasKey ? null : el('p', { className: 'card-hint', id: 'apps-nokey', textContent: $t('Save your key above to connect apps. Balu works normally without them.') }),
+      list(featured, 'app-list'),
+      more.length ? el('details', { className: 'more-apps', id: 'more-apps', open: moreOpen, on: { toggle: (e) => { moreOpen = e.currentTarget.open; } } },
+        el('summary', { id: 'more-sum' }, el('span', { textContent: $t('More apps') }), el('span', { className: 'count', textContent: String(more.length) })),
+        list(more, 'app-more')) : null);
+  }
+  function appRow(a, hasKey) {
+    const st = Object.hasOwn(APP_STATES, a.state) ? a.state : 'not_connected', name = String(a.name || a.id);
+    const go = st === 'error' ? $t('Reconnect') : st === 'not_connected' ? $t('Connect') : null;
+    const goName = st === 'error' ? $t('Reconnect {0}', name) : $t('Connect {0}', name);
+    return el('li', { className: `app-row is-${st}`, 'data-app': a.id },
+      el('div', { className: 'app-main' },
+        el('span', { className: 'app-name', textContent: name }),
+        st === 'error' && a.error ? el('span', { className: 'app-error', textContent: String(a.error) }) : null),
+      el('span', { className: `chip is-${st}`, textContent: $t(APP_STATES[st]) }),
+      el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go })) : null),
+      toggle({ className: 'app-switch', disabled: !hasKey, 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on));
+  }
+  function connectApp(a) {
+    send({ type: 'connection_connect', app: a.id });
+    connNote = $k('The sign-in page opens in your browser. Come back here when you are done.');
+    const n = $('conn-note'); if (n) n.textContent = $t(connNote);
+  }
+  function toggleApp(a) {
+    a.on = !a.on;
+    send({ type: 'connection_toggle', app: a.id, on: a.on });
+    const b = $('center').querySelector(`[data-app="${CSS.escape(String(a.id))}"] .app-switch`);
+    if (b) b.setAttribute('aria-checked', a.on ? 'true' : 'false');
+  }
+  function refreshApps() {
+    send({ type: 'connection_refresh' });
+    refreshing = true;
+    redraw('connections');
+  }
+  function gotConnections(m) {
+    conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
+    if (keySaving) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
+    if (!m.busy) refreshing = false;
+    redraw('connections');
+  }
+
+  // ---------------------------------------------------------------- Assistant
+  // The voice (from the list the sidecar sends, never one written here) with Listen, the language Balu speaks, the
+  // personality in your own words (up to 2,000 characters), the greeting when the app opens. Save sends it all; Discard
+  // goes back to what the sidecar last sent. Both wait until something changed.
+  const CAP = 2000;
+  const SPEAK = [['pt-BR', $k('Português · Portuguese')], ['en', $k('English')]];
+  let asst = null, form = null, asstSaving = false, asstNote = '';
+  const speakLang = (l) => (/^en\b/i.test(String(l ?? '')) ? 'en' : 'pt-BR');
+  const capOf = () => Math.max(1, Math.min(CAP, Number(asst?.maxPersonality) || CAP));
+  const fromAsst = (a) => ({ voice: String(a?.voice ?? ''), lang: speakLang(a?.lang), personality: String(a?.personality ?? '').slice(0, capOf()), greeting: a?.greeting !== false });
+  const same = (x, y) => !!x && !!y && x.voice === y.voice && x.lang === y.lang && x.personality === y.personality && x.greeting === y.greeting;
+  const changed = () => !!asst && !!form && !same(form, fromAsst(asst));
+  function assistantPage(sec) {
+    if (!asst || !form) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
+    const voices = (Array.isArray(asst.voices) ? asst.voices : []).filter((v) => v && v.id != null);
+    const known = voices.some((v) => String(v.id) === form.voice);
+    const select = el('select', { className: 'as-select', id: 'as-voice', disabled: !voices.length, on: { change: () => { form.voice = select.value; syncAssistant(); } } },
+      !known && form.voice ? el('option', { value: form.voice, textContent: form.voice, selected: true }) : null,
+      voices.map((v) => el('option', { value: String(v.id), selected: String(v.id) === form.voice, textContent: v.note ? `${v.label ?? v.id} · ${v.note}` : String(v.label ?? v.id) })));
+    const max = capOf(), dirty = changed();
+    const text = el('textarea', { className: 'as-text', id: 'as-personality', rows: 7, maxLength: max, value: form.personality, placeholder: $t('For example: talk in a light, direct way, with short answers.'), 'aria-describedby': 'as-personality-hint as-count',
+      on: { input: () => { if (text.value.length > max) text.value = text.value.slice(0, max); form.personality = text.value; syncAssistant(); } } });
+    sec.append(
+      el('p', { className: 'form-error', id: 'as-error', role: 'alert', hidden: !asst.error, textContent: asst.error ? String(asst.error) : '' }),
+      el('section', { className: 'card as-form', id: 'as-form', 'aria-label': $t('Assistant') },
+        el('div', { className: 'field' },
+          el('label', { className: 'field-label', for: 'as-voice', textContent: $t('Voice') }),
+          el('div', { className: 'voice-row' }, select,
+            el('button', { className: 'btn ghost', id: 'as-listen', type: 'button', disabled: !form.voice || !!asst.previewing, 'aria-busy': asst.previewing ? 'true' : null, on: { click: () => send({ type: 'assistant_preview', voice: form.voice }) } },
+              icon(ICONS.speaker), el('span', { textContent: asst.previewing ? $t('Playing…') : $t('Listen§voice') }))),
+          voices.length ? null : el('p', { className: 'card-hint', textContent: $t('No voices to pick from right now.') })),
+        el('fieldset', { className: 'keep field', id: 'as-lang' }, el('legend', { className: 'field-label', textContent: $t('Language Balu speaks') }),
+          el('div', { className: 'keep-opts' }, SPEAK.map(([id, label]) => el('label', { className: 'keep-opt' },
+            el('input', { type: 'radio', name: 'as-lang', value: id, checked: form.lang === id, on: { change: () => { form.lang = id; syncAssistant(); } } }),
+            el('span', { textContent: $t(label) }))))),
+        el('div', { className: 'field' },
+          el('label', { className: 'field-label', for: 'as-personality', textContent: $t('Personality') }),
+          el('p', { className: 'card-hint', id: 'as-personality-hint', textContent: $t('In your own words: how Balu should talk to you.') }),
+          text,
+          el('p', { className: `as-count${form.personality.length >= max ? ' is-full' : ''}`, id: 'as-count', 'aria-label': $t('{0} of {1} characters', form.personality.length, max), textContent: `${form.personality.length}/${max}` })),
+        el('div', { className: 'field greet-row' },
+          el('div', {},
+            el('span', { className: 'field-label', id: 'as-greet-label', textContent: $t('Greeting when the app opens') }),
+            el('p', { className: 'card-hint', id: 'as-greet-hint', textContent: $t('Balu says hello when you open the app.') })),
+          toggle({ id: 'as-greet', 'aria-labelledby': 'as-greet-label', 'aria-describedby': 'as-greet-hint', on: { click: () => { form.greeting = !form.greeting; syncAssistant(); } } }, form.greeting))),
+      el('div', { className: 'form-actions' },
+        el('p', { className: 'conn-note', id: 'as-note', role: 'status', textContent: asstNote ? $t(asstNote) : '' }),
+        el('button', { className: 'btn ghost', id: 'as-discard', type: 'button', disabled: !dirty || asstSaving, on: { click: discardAssistant } }, el('span', { textContent: $t('Discard') })),
+        el('button', { className: 'btn primary', id: 'as-save', type: 'button', disabled: !dirty || asstSaving, on: { click: saveAssistant } }, el('span', { textContent: asstSaving ? $t('Saving…') : $t('Save') }))));
+  }
+  // The counter, the greeting switch and whether Save and Discard can be used, after each change (no redraw: the caret stays).
+  function syncAssistant(quiet) {
+    if (!form || page !== 'assistant') return;
+    const dirty = changed(), max = capOf(), n = form.personality.length, c = $('as-count');
+    if (c) { c.textContent = `${n}/${max}`; c.setAttribute('aria-label', $t('{0} of {1} characters', n, max)); c.classList.toggle('is-full', n >= max); }
+    $('as-greet')?.setAttribute('aria-checked', form.greeting ? 'true' : 'false');
+    if ($('as-listen') && !asst?.previewing) $('as-listen').disabled = !form.voice;
+    if ($('as-save')) $('as-save').disabled = !dirty || asstSaving;
+    if ($('as-discard')) $('as-discard').disabled = !dirty || asstSaving;
+    if (!quiet && asstNote && dirty) { asstNote = ''; if ($('as-note')) $('as-note').textContent = ''; }
+  }
+  function saveAssistant() {
+    if (!changed() || asstSaving) return;
+    const { voice, lang, greeting } = form;
+    send({ type: 'assistant_save', voice, lang, personality: form.personality.slice(0, capOf()), greeting });
+    asstSaving = true; asstNote = '';
+    const b = $('as-save');
+    if (b) b.replaceChildren(el('span', { textContent: $t('Saving…') }));
+    syncAssistant(true);
+  }
+  function discardAssistant() {
+    if (!asst) return;
+    form = fromAsst(asst); asstNote = $k('Changes discarded.');
+    redraw('assistant');
+    $('as-voice')?.focus();
+  }
+  // What the sidecar sent: it becomes what Discard goes back to. Your unsaved changes stay unless it's the answer to Save.
+  function gotAssistant(m) {
+    const before = asst ? fromAsst(asst) : null, keep = !!form && !!before && !same(form, before) && !asstSaving;
+    asst = { voices: Array.isArray(m.voices) ? m.voices : [], voice: m.voice, lang: m.lang, personality: m.personality, greeting: m.greeting, maxPersonality: m.maxPersonality, previewing: !!m.previewing, error: m.error ?? null };
+    if (asstSaving) { asstSaving = false; asstNote = m.error ? '' : $k('Saved. It applies from the next reply.'); }
+    if (!keep) form = fromAsst(asst);
+    redraw('assistant');
+  }
+
   // ---------------------------------------------------------------- the "Live" column
   const box = (id, title, empty) => $(id).replaceChildren(el('h3', { id: `h-${id.slice(4)}`, textContent: $t(title) }), el('p', { className: 'empty', textContent: $t(empty) }));
   function drawLive() {
@@ -431,6 +660,8 @@
     else if (m?.kind === 'reviews') { reviews = Array.isArray(m.items) ? m.items.filter((v) => v && v.id != null) : []; drawWait(false); }
     else if (m?.kind === 'log') { log = Array.isArray(m.items) ? m.items.slice(-MAX) : []; drawLog(); }
     else if (m?.kind === 'log_add' && m.item) { log.push(m.item); if (log.length > MAX) log.shift(); drawLog(); }
+    else if (m?.kind === 'connections' || m?.type === 'connections') gotConnections(m);
+    else if (m?.kind === 'assistant' || m?.type === 'assistant') gotAssistant(m);
     else if (m?.kind === 'history') {
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
@@ -443,10 +674,13 @@
   drawAll();
   send({ type: 'dashboard', action: 'open' });
   if (page === 'history') askHistory();
+  else if (page === 'connections') send({ type: 'connections_get' });
+  else if (page === 'assistant') send({ type: 'assistant_get' });
 
   // ---------------------------------------------------------------- browser preview
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
-  // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start. Everything in it is made up.
+  // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start, ?nokey for Connections before a Composio
+  // key is saved. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
@@ -458,17 +692,40 @@
     const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, n = 0;
+    const C = { key: p.has('nokey') ? { set: false, masked: null } : { set: true, masked: '••••••••k3Q9' }, apps: p.has('nokey') ? S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected' })) : S.apps, askBeforeChange: true };
+    const A = { ...S.assistant };
+    const conn = (ms, more = {}) => say({ kind: 'connections', ...JSON.parse(JSON.stringify(C)), ...more }, ms);
+    const asst = (ms, more = {}) => say({ kind: 'assistant', ...JSON.parse(JSON.stringify(A)), ...more }, ms);
+    const app = (id) => C.apps.find((a) => a.id === id);
     window.__sent = [];
     push();
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
       const m = args.msg;
       window.__sent.push(m);
-      console.log('[preview] would send', JSON.stringify(m));
+      console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' ? { ...m, key: '…' } : m));
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
-      } else if (m.type === 'stop_all') {
+        conn(10); asst(10);
+      } else if (m.type === 'connections_get') conn(80);
+      else if (m.type === 'composio_key_set') {
+        C.key = { set: true, masked: `••••••••${String(m.key).slice(-4)}` };
+        if (!C.apps.some((a) => !a.featured)) C.apps = S.apps.map((a) => ({ ...a, on: true, state: 'not_connected', error: undefined }));
+        conn(400);
+      } else if (m.type === 'composio_key_remove') {
+        C.key = { set: false, masked: null }; C.apps = S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected', error: undefined })); conn(120);
+      } else if (m.type === 'connection_connect') {
+        const a = app(m.app); if (a) { a.state = 'connected'; a.on = true; delete a.error; } conn(1500);
+      } else if (m.type === 'connection_toggle') {
+        const a = app(m.app);
+        if (a && !m.on) { a.on = false; if (a.state !== 'off') a.was = a.state; a.state = 'off'; } else if (a) { a.on = true; a.state = a.was ?? 'connected'; }
+        conn(120);
+      } else if (m.type === 'connection_refresh') { conn(0, { busy: true }); conn(900); }
+      else if (m.type === 'assistant_get') asst(80);
+      else if (m.type === 'assistant_save') { Object.assign(A, { voice: m.voice, lang: m.lang, personality: String(m.personality).slice(0, 2000), greeting: m.greeting }); asst(300); }
+      else if (m.type === 'assistant_preview') { asst(0, { previewing: true }); asst(1800); }
+      else if (m.type === 'stop_all') {
         s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120);
         queue = []; say({ kind: 'reviews', items: [] }, 120); say({ kind: 'now', text: null }, 120);
       } else if (m.type === 'answer') {
@@ -551,6 +808,19 @@
     ];
     const when = [[at(6), at(0)], [ago(1, 17, 40)], [ago(3, 9, 15)], [ago(6, 20, 5)], [ago(12, 11, 30)], [ago(20, 8, 50)], [ago(41, 16, 10)]];
     const history = empty ? [] : T.h.map((title, i) => ({ id: `c${i + 1}`, title, startedAt: when[i][1] ?? when[i][0] - 9e5, updatedAt: when[i][0], count: [11, 8, 14, 6, 9, 4, 12][i] }));
-    return { current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
+    // Connections: the featured apps first, the others for "More apps"; a mix of states (one with an error).
+    const featured = [['gmail', 'Gmail', 'connected'], ['googlecalendar', pt ? 'Google Agenda' : 'Google Calendar', 'connected'], ['googledrive', 'Google Drive', 'off'],
+      ['googledocs', 'Google Docs', 'not_connected'], ['googlesheets', 'Google Sheets', 'error'], ['youtube', 'YouTube', 'not_connected'], ['github', 'GitHub', 'connected']];
+    const others = [['notion', 'Notion', 'connected'], ['slack', 'Slack', 'not_connected'], ['linear', 'Linear', 'off'], ['trello', 'Trello', 'not_connected'],
+      ['dropbox', 'Dropbox', 'not_connected'], ['outlook', 'Outlook', 'error'], ['todoist', 'Todoist', 'not_connected'], ['hubspot', 'HubSpot', 'not_connected']];
+    const expired = pt ? 'O acesso expirou. Conecte de novo.' : 'Access expired. Connect again.';
+    const apps = [...featured.map((a) => [...a, true]), ...others.map((a) => [...a, false])].map(([id, name, st, f]) => ({ id, name, featured: f, on: st !== 'off', state: st, ...(st === 'error' ? { error: expired } : {}) }));
+    // Assistant: a few of Gemini Live's voices (the real list comes from the sidecar), and a personality.
+    const notes = pt ? ['Brilhante', 'Animada', 'Informativa', 'Firme', 'Leve', 'Jovem', 'Acolhedora', 'Amigável'] : ['Bright', 'Upbeat', 'Informative', 'Firm', 'Breezy', 'Youthful', 'Warm', 'Friendly'];
+    const voices = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Aoede', 'Leda', 'Sulafat', 'Achird'].map((id, i) => ({ id, label: id, note: notes[i] }));
+    const personality = pt ? 'Fale comigo de um jeito leve e direto, com respostas curtas. Quando eu pedir algo do trabalho, confirme o que entendeu antes de agir. Pode me chamar pelo primeiro nome.'
+      : "Talk to me in a light, direct way, with short answers. When I ask for something work-related, confirm what you understood before acting. Call me by my first name.";
+    const assistant = { voices, voice: 'Aoede', lang: 'pt-BR', personality, greeting: true, maxPersonality: 2000 };
+    return { apps, assistant, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();

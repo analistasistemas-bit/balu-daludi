@@ -97,12 +97,9 @@ const strings = [];
 })(src);
 for (const s of strings) assert.ok(!/jarvis/i.test(s) || s === 'jarvis', `dashboard.js: "${s}" says Jarvis (only the default look's id may)`);
 
-// ---------- every text in the dictionary (pt-BR.js, or the list waiting to be merged into it) ----------
+// ---------- every text in the dictionary (pt-BR.js) ----------
 const ctx = {}; vm.runInNewContext(read('i18n/pt-BR.js'), ctx);
 const DICT = { ...ctx.JARVIS_PT_BR };
-for (const PENDING of ['/tmp/v2p3-ptbr.txt', '/tmp/v2w3-ptbr.txt']) {
-  if (fs.existsSync(PENDING)) Object.assign(DICT, vm.runInNewContext(`({${fs.readFileSync(PENDING, 'utf8')}})`));
-}
 const keys = new Set();
 (function go(n) {
   if (ts.isCallExpression(n) && /^\$[tk]$/.test(n.expression.getText()) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) keys.add(n.arguments[0].text);

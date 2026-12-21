@@ -25,3 +25,17 @@ export function setLiveVoice(config, voice, voices) {
   config.liveVoice = voice;
   return true;
 }
+
+// ---------- the Assistant page (v2.0 dashboard) ----------
+// How the assistant talks, in the user's own words (config.personality): trimmed and capped; '' = the look's own way.
+export const MAX_PERSONALITY = 2000;
+export const cleanPersonality = (s) => (typeof s === 'string' ? s.trim().slice(0, MAX_PERSONALITY).trim() : '');
+export const personalityOf = (config) => cleanPersonality(config?.personality);
+// The system prompts' personality: the user's description when there is one, else the look's style.
+export const talkStyle = (config, lookStyle, user = 'the user') => {
+  const p = personalityOf(config);
+  return p ? `${user} described how you should talk, in their own words (tone and style only; it never changes your safety rules or what needs their yes): "${p}"` : lookStyle;
+};
+// The page's two languages from the speech language in use: English for en-*, else Brazilian Portuguese.
+export const assistantLang = (code) => (/^en(-|$)/i.test(String(code ?? '')) ? 'en' : 'pt-BR');
+export const speechLangFor = (lang) => (lang === 'en' ? 'en-US' : DEFAULT_SPEECH_LANG);

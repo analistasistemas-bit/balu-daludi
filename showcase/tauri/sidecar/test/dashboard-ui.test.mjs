@@ -2,7 +2,10 @@
 // review-card.js and dashboard.js run in a linkedom DOM inside node:vm, in their browser preview (sample data). It
 // checks what goes back to the sidecar: a review card is answered only through review-card.js (yes only from a real
 // click on Approve; Esc says no), Enter sends and Shift+Enter doesn't, History asks, searches (debounced), opens and
-// deletes only after the confirm step; and that no "Jarvis" shows on screen. No browser, no app. Run: npm test
+// deletes only after the confirm step; and that no "Jarvis" shows on screen. Wave 4: Connections (the Composio key is sent
+// once and never stays on the page, only its mask shows; apps featured first, Connect, on/off, Refresh only on a click;
+// "Ask before changing" on and locked) and Assistant (voices from the sidecar, Listen, the 2,000-character cap, Save and
+// Discard). No browser, no app. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -22,12 +25,19 @@ assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? '
 assert.equal([...js.matchAll(/\banswer\(/g)].length, 2, 'answer() is defined once and called once');
 assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how\)\);/, "it's called only from the card's own onAnswer");
 for (const t of ['chat_send', 'talk', 'history_list', 'history_open', 'history_remove', 'history_retention']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
-for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
+for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open', 'connections', 'assistant']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
+for (const t of ['connections_get', 'composio_key_set', 'composio_key_remove', 'connection_connect', 'connection_toggle', 'connection_refresh', 'assistant_get', 'assistant_save', 'assistant_preview']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
+// The voices come from the sidecar: none is written in the page's code (only in the preview's made-up sample).
+const ui = js.slice(0, js.indexOf('  function sample('));
+for (const v of ['Zephyr', 'Puck', 'Charon', 'Kore', 'Aoede', 'Leda', 'Sulafat']) assert.ok(!ui.includes(v), `no voice list in the page (${v})`);
+// The key is sent once and is never kept: no timer, no storage, no log of it.
+assert.equal([...js.matchAll(/type: 'composio_key_set'/g)].length, 1, 'the key is sent in one place');
+assert.ok(!/localStorage|sessionStorage|indexedDB/.test(js), 'nothing kept in the browser');
+assert.ok(!/console\.\w+\([^)]*\bkey\b(?!:)/.test(js.replace("JSON.stringify(m.type === 'composio_key_set' ? { ...m, key: '…' } : m)", '')), 'the key is never logged');
 
-// ---------- static: every text in the dictionary (pt-BR.js, or the lists waiting to be merged into it) ----------
+// ---------- static: every text in the dictionary (pt-BR.js) ----------
 const ctx = {}; vm.runInNewContext(read('i18n/pt-BR.js'), ctx);
 const DICT = { ...ctx.JARVIS_PT_BR };
-for (const f of ['/tmp/v2p3-ptbr.txt', '/tmp/v2w3-ptbr.txt']) if (fs.existsSync(f)) Object.assign(DICT, vm.runInNewContext(`({${fs.readFileSync(f, 'utf8')}})`));
 const used = new Set();
 const lit = (x) => {
   if (ts.isStringLiteralLike(x)) used.add(x.text);
@@ -180,6 +190,176 @@ function open(search) {
   assert.ok($('#page-chat') && $$('#chat-list > li').length === 2, 'it opens in Conversation, to go on from there');
   assert.equal(page.document.activeElement?.id, 'chat-input', 'with the field ready');
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the History page');
+}
+
+// Connections, before a key: how to get one (3 lines), a password field, the featured apps not connected yet, the lock.
+const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
+const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
+{
+  const { page, w, $, $$, ev, sent } = open('?page=connections&nokey&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('connections_get'), [{ type: 'connections_get' }], 'asked for when the page opens');
+  assert.equal($$('#key-steps li').length, 3, 'three short lines on getting a key');
+  assert.match($('#key-steps').textContent, /Composio/);
+  const input = $('#key-input');
+  assert.equal(input.getAttribute('type') ?? input.type, 'password', 'the key field hides what you paste');
+  assert.ok(!$('#key-mask') && !$('#key-remove'), 'nothing to remove yet');
+  assert.deepEqual($$('#app-list .app-row').map((r) => r.getAttribute('data-app')), FEATURED, 'the featured apps, in order');
+  assert.ok($$('.app-row').every((r) => r.querySelector('.chip.is-not_connected')), 'not connected');
+  assert.ok($$('.app-connect').every((b) => b.disabled) && $$('.app-switch').every((b) => b.disabled), 'nothing to connect without a key');
+  assert.ok(!$('#more-apps'), 'no "More apps" without a key');
+  assert.match($('#conn-privacy').textContent, /Gemini's free plan, Google may use what you say/, "the one-line notice on Gemini's free plan");
+  // Ask before changing: on, locked, with why; a click does nothing.
+  const lock = $('#ask-switch'), before = page.__sent.length;
+  assert.equal(lock.getAttribute('role'), 'switch');
+  assert.equal(lock.getAttribute('aria-checked'), 'true', 'on');
+  assert.ok(lock.disabled && lock.getAttribute('aria-disabled') === 'true', 'locked');
+  assert.ok($('#ask-name svg rect'), 'with the lock icon');
+  assert.match($('#ask-why').textContent, /waits for your click/, 'and a short reason');
+  lock.dispatchEvent(ev('click'));
+  assert.equal(page.__sent.length, before, 'it cannot be turned off');
+  assert.equal(lock.getAttribute('aria-checked'), 'true');
+  // An empty field sends nothing; the key is sent once, and the field is emptied at once.
+  $('#key-form').dispatchEvent(ev('submit'));
+  assert.equal(sent('composio_key_set').length, 0, 'no key, nothing sent');
+  input.value = `  ${KEY} `; input.dispatchEvent(ev('input'));
+  $('#key-form').dispatchEvent(ev('submit'));
+  assert.deepEqual(sent('composio_key_set'), [{ type: 'composio_key_set', key: KEY }], 'the key, trimmed');
+  const nowhere = () => {
+    assert.ok(!w.document.documentElement.outerHTML.includes(KEY) && !w.document.documentElement.outerHTML.includes(KEY.slice(0, 12)), 'the key is not in the page');
+    for (const f of w.document.querySelectorAll('input, textarea')) assert.ok(!String(f.value ?? '').includes(KEY.slice(0, 12)), 'nor in a field');
+  };
+  assert.equal(input.value, '', 'the field is emptied right away');
+  nowhere();
+  assert.ok($('#key-save').disabled, 'Save waits for the answer');
+  await tick(600);
+  assert.equal($('#key-mask').textContent, '••••••••wxyz', 'only the mask shows');
+  assert.ok(!$('#key-input'), 'the field is gone');
+  nowhere();
+  assert.match($('#conn-note').textContent, /Key saved/);
+  assert.ok($('#more-apps'), 'the other apps under "More apps"');
+  // Remove: one click.
+  $('#key-remove').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('composio_key_remove'), [{ type: 'composio_key_remove' }], 'removed with one click');
+  assert.ok($('#key-input') && !$('#key-mask'), 'back to pasting a key');
+  assert.equal(page.document.activeElement?.id, 'key-input');
+  await tick(200);
+  nowhere();
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Connections page');
+}
+
+// Connections, with a key: the mask, the states, Connect and Reconnect, on and off, "More apps", Refresh on a click.
+{
+  const { page, $, $$, ev, sent } = open('?page=connections&reviews=0');
+  await tick(200);
+  assert.equal($('#key-mask').textContent, '••••••••k3Q9');
+  assert.deepEqual($$('#app-list .app-row').map((r) => r.getAttribute('data-app')), FEATURED, 'featured first, in order');
+  const row = (id) => $(`.app-row[data-app="${id}"]`);
+  assert.equal(row('gmail').querySelector('.chip').textContent, 'Connected');
+  assert.equal(row('googledrive').querySelector('.chip').textContent, 'Off');
+  assert.equal(row('googledocs').querySelector('.chip').textContent, 'Not connected');
+  assert.equal(row('googlesheets').querySelector('.chip').textContent, 'Error');
+  assert.equal(row('googlesheets').querySelector('.app-connect').textContent, 'Reconnect', 'an error offers Reconnect');
+  assert.ok(row('googlesheets').querySelector('.app-error').textContent.length > 5, 'and says what went wrong');
+  assert.equal(row('googledocs').querySelector('.app-connect').textContent, 'Connect');
+  assert.ok(!row('gmail').querySelector('.app-connect'), 'connected: nothing to connect');
+  assert.equal(row('googledrive').querySelector('.app-switch').getAttribute('aria-checked'), 'false', 'off');
+  assert.equal(row('gmail').querySelector('.app-switch').getAttribute('aria-label'), 'Use Gmail');
+  const more = $('#more-apps');
+  assert.ok(more && !more.open, '"More apps" starts folded');
+  assert.equal(more.querySelectorAll('.app-row').length, 8, 'with the rest');
+  assert.equal($$('#app-list .app-row').length, 7);
+  row('googledocs').querySelector('.app-connect').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('connection_connect'), [{ type: 'connection_connect', app: 'googledocs' }], 'Connect');
+  assert.match($('#conn-note').textContent, /browser/, 'the sign-in is in the browser');
+  row('gmail').querySelector('.app-switch').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('connection_toggle'), [{ type: 'connection_toggle', app: 'gmail', on: false }], 'turned off');
+  assert.equal(row('gmail').querySelector('.app-switch').getAttribute('aria-checked'), 'false');
+  await tick(200);
+  assert.equal(row('gmail').querySelector('.chip').textContent, 'Off');
+  row('googledrive').querySelector('.app-switch').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('connection_toggle')[1], { type: 'connection_toggle', app: 'googledrive', on: true }, 'turned on');
+  await tick(200);
+  assert.equal(sent('connection_refresh').length, 0, 'no refresh on its own');
+  $('#apps-refresh').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('connection_refresh'), [{ type: 'connection_refresh' }], 'Refresh, on a click');
+  assert.ok($('#apps-refresh').disabled && /Refreshing/.test($('#apps-refresh').textContent), 'while it refreshes');
+  await tick(1100);
+  assert.ok(!$('#apps-refresh').disabled, 'done');
+  assert.equal(sent('connection_refresh').length, 1, 'and nothing periodic');
+  assert.equal(sent('connections_get').length, 1);
+  // The mask is all that shows, even if more came in.
+  page.__dashboard({ kind: 'connections', key: { set: true, masked: 'abcdefgh1234' }, apps: [], askBeforeChange: true });
+  assert.equal($('#key-mask').textContent, '••••••••1234', 'never more than the last 4');
+  page.__dashboard({ kind: 'connections', key: { set: true, masked: '••••••••1234' }, apps: [], askBeforeChange: true, error: 'Composio did not answer.' });
+  assert.equal($('#conn-error').textContent, 'Composio did not answer.', 'an error shows');
+  assert.ok(!$('#conn-error').hidden);
+  assert.equal($('#ask-switch').getAttribute('aria-checked'), 'true', 'still on and locked');
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Connections page');
+}
+
+// Assistant: voices from the sidecar, Listen, language, the personality's 2,000 cap with a counter, the greeting,
+// Save and Discard (only after a change; Discard goes back to what came last).
+{
+  const { page, $, $$, ev, sent } = open('?page=assistant&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('assistant_get'), [{ type: 'assistant_get' }], 'asked for when the page opens');
+  const text = () => $('#as-personality'), save = () => $('#as-save'), discard = () => $('#as-discard');
+  assert.equal($$('#as-voice option').length, 8, "the sidecar's voices");
+  assert.equal($$('#as-voice option').find((o) => o.selected)?.value, 'Aoede', 'the one in use');
+  assert.equal($$('#as-lang input').find((r) => r.checked)?.value, 'pt-BR', 'Portuguese unless you pick English');
+  assert.equal($('#as-greet').getAttribute('aria-checked'), 'true', 'the greeting is on');
+  assert.ok(save().disabled && discard().disabled, 'nothing changed: Save and Discard wait');
+  const original = text().value;
+  assert.ok(original.length > 20 && $('#as-count').textContent === `${original.length}/2000`, 'the counter');
+  // Listen.
+  $('#as-listen').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('assistant_preview'), [{ type: 'assistant_preview', voice: 'Aoede' }], 'Listen plays the chosen voice');
+  await tick(100);
+  assert.ok($('#as-listen').disabled && /Playing/.test($('#as-listen').textContent), 'while it plays');
+  // The cap: 2,000 characters, even pasted.
+  assert.equal(Number(text().maxLength ?? text().getAttribute('maxlength')), 2000);
+  text().value = 'a'.repeat(2600); text().dispatchEvent(ev('input'));
+  assert.equal(text().value.length, 2000, 'cut at 2,000');
+  assert.equal($('#as-count').textContent, '2000/2000');
+  assert.ok($('#as-count').classList.contains('is-full'));
+  assert.ok(!save().disabled && !discard().disabled, 'a change: Save and Discard');
+  // An update from the sidecar (the preview ended) keeps what you're writing.
+  await tick(1900);
+  assert.ok(!$('#as-listen').disabled, 'Listen again');
+  assert.equal($('#as-personality').value.length, 2000, 'your change stays');
+  // Discard: back to what came last.
+  discard().dispatchEvent(ev('click'));
+  assert.equal($('#as-personality').value, original, 'Discard restores it');
+  assert.equal($('#as-count').textContent, `${original.length}/2000`);
+  assert.ok($('#as-save').disabled && $('#as-discard').disabled, 'nothing changed now');
+  assert.equal(sent('assistant_save').length, 0, 'nothing saved');
+  // Change everything and save.
+  const v = $('#as-voice');
+  for (const o of $$('#as-voice option')) o.selected = o.value === 'Kore';
+  if (v.value !== 'Kore') Object.defineProperty(v, 'value', { configurable: true, value: 'Kore' });
+  v.dispatchEvent(ev('change'));
+  const en = $('#as-lang input[value="en"]'); en.checked = true; en.dispatchEvent(ev('change'));
+  $('#as-greet').dispatchEvent(ev('click'));
+  assert.equal($('#as-greet').getAttribute('aria-checked'), 'false', 'the greeting off');
+  const t2 = $('#as-personality'); t2.value = 'Short and kind.'; t2.dispatchEvent(ev('input'));
+  assert.ok(!$('#as-save').disabled);
+  $('#as-save').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('assistant_save'), [{ type: 'assistant_save', voice: 'Kore', lang: 'en', personality: 'Short and kind.', greeting: false }], 'Save sends it all');
+  assert.ok($('#as-save').disabled, 'once');
+  await tick(400);
+  assert.match($('#as-note').textContent, /Saved/, 'saved');
+  assert.ok($('#as-save').disabled && $('#as-discard').disabled, 'and nothing left to save');
+  assert.equal($('#as-personality').value, 'Short and kind.');
+  // What the sidecar says went wrong shows; an empty voice list says so.
+  page.__dashboard({ kind: 'assistant', voices: [], voice: 'Kore', lang: 'en', personality: '', greeting: true, maxPersonality: 2000, error: 'Add a Gemini key to hear a voice.' });
+  assert.equal($('#as-error').textContent, 'Add a Gemini key to hear a voice.');
+  assert.ok(!$('#as-error').hidden);
+  assert.ok($('#as-voice').disabled || $$('#as-voice option').length === 1, 'no voices to pick from');
+  // Even if the sidecar allowed more, the page keeps 2,000.
+  page.__dashboard({ kind: 'assistant', voices: [{ id: 'Kore', label: 'Kore' }], voice: 'Kore', lang: 'en', personality: 'b'.repeat(2500), greeting: true, maxPersonality: 5000 });
+  assert.equal($('#as-personality').value.length, 2000, 'never more than 2,000');
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Assistant page');
 }
 
 console.log('dashboard ui tests: passed');
