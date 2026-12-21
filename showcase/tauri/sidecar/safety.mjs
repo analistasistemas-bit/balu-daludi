@@ -3,6 +3,7 @@
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import nodePath from 'node:path';
+import { slugKind } from './composio.mjs';
 import { $t } from './i18n.mjs';
 import { APP_FOLDER, LOGIN_FOLDER } from './identity.mjs';
 // Rules work on forward-slash paths everywhere, so a Windows path (C:\Users\ken\.ssh) meets the same checks.
@@ -202,6 +203,8 @@ export function splitCommand(cmd) {
     if (c === '"' || c === "'") { q = c; cur += c; continue; }
     // 2>&1, <&3 and &>file are redirects, not "run in the background".
     if (c === '&' && (cmd[i - 1] === '>' || cmd[i - 1] === '<' || (cmd[i + 1] === '>' && cmd[i - 1] !== '&'))) { cur += c; continue; }
+    // >| overwrites a file (even with noclobber): a redirect, not a pipe.
+    if (c === '|' && cmd[i - 1] === '>') { cur += c; continue; }
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
       if (cur.trim()) parts.push({ text: cur.trim(), pipeIn: false });
       cur = '';
@@ -288,12 +291,17 @@ const READ_ONLY = new Set([
 const READ_ONLY_SUB = {
   // Only the looking forms: `git branch -D`, `git tag -d`, `git remote add` change the repo. diff, show, blame and
   // log -p can run a program a downloaded repo's own settings name (textconv), so they ask.
-  git: /^(status|rev-parse|ls-files|shortlog|describe|config\s+--get\b|stash\s+list|--version|-v)\b|^log\b(?!.*\s(-p|-u|--patch|-L|--ext-diff|--textconv)\b)|^branch(\s+(-a|-r|-v|-vv|--list|--all|--remotes|--show-current|--merged|--no-merged|--contains))*\s*$|^tag(\s+(-l|--list))?(\s+[^-\s]\S*)?\s*$|^remote(\s+-v)?\s*$|^remote\s+(show|get-url)\s+\S+\s*$/,
+  git: /^(status|rev-parse|ls-files|shortlog|describe|config\s+--get\b|stash\s+list|--version|-v)\b|^log\b(?!.*\s(-p|-u|--patch|-L|--ext-diff|--textconv)\b)|^branch(\s+(-a|-r|-v|-vv|--list|--all|--remotes|--show-current|--merged|--no-merged|--contains))*\s*$|^tag(\s+(-l|--list)(\s+[^-\s]\S*)*)?\s*$|^remote(\s+-v)?\s*$|^remote\s+(show|get-url)\s+\S+\s*$/,
   npm: /^(ls|list|view|info|outdated|audit|--version|-v|-h|help|config\s+get|root|prefix|bin|search|explain|why)\b/,
   brew: /^(list|ls|info|search|outdated|deps|leaves|config|doctor|--version|--prefix|home)\b/,
   cargo: /^(--version|-V|tree|metadata|search)\b/, pip: /^(list|show|freeze|--version|search)\b/, pip3: /^(list|show|freeze|--version)\b/,
   defaults: /^(read|domains|find|read-type)\b/, networksetup: /^-(list|get)/, pmset: /^-g\b/,
-  node: /^(-v|--version)$/, python3: /^(-V|--version)$/, python: /^(-V|--version)$/, ruby: /^(-v|--version)$/, go: /^(version|env)\b/,
+  node: /^(-v|--version)$/, python3: /^(-V|--version)$/, python: /^(-V|--version)$/, ruby: /^(-v|--version)$/, go: /^(version\b|env(\s+(-json|[A-Z][A-Z0-9_]*))*\s*$)/,
+  // Only the looking forms: these also set the clock, the computer's name or network settings.
+  date: /^((-[uRj]+|--utc|--universal|-I\w*|--iso-8601(=\w+)?|--rfc-[\w=-]+|-r\s+\S+)(\s+|$))*(\+.*)?$/,
+  hostname: /^((-[sfdiIaA]|--(short|fqdn|long|domain|ip-address|all-ip-addresses|all-fqdns|alias))(\s+|$))*$/,
+  ifconfig: /^((-[aLlvudm]+)(\s+-[aLlvudm]+)*|[a-z][\w.:]*)?$/i,
+  scutil: /^(--get\s+\S+|--dns|--proxy|--nwi|-r\s+\S+|--nc\s+(list|status)(\s+\S+)?)$/,
   java: /^(-version|--version)$/, rustc: /^(-V|--version)$/, env: /^$/, printenv: /^$/,
 };
 
@@ -453,9 +461,14 @@ function globHits(t, home, cwd) {
   } catch { return null; }
 }
 
-// Files a command writes with > >> &>, quotes removed; /dev/null and 2>&1 style copies left out.
-const redirectTargets = (text) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)/g)]
-  .map((m) => m[1].replace(/^(['"])([\s\S]*)\1$/, '$2')).filter((t) => t && t !== '/dev/null');
+// Files a command writes with > >> &> >| >& >>&, quotes removed; /dev/null and 2>&1, >&- style copies left out
+// (>&WORD writes the file WORD when WORD isn't a number or -).
+const REDIRECT = /(?:^|[^>])>{1,2}([|&]?)\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g;
+const redirectTargets = (text) => [...text.matchAll(REDIRECT)]
+  .filter((m) => !(m[1] === '&' && /^(\d+-?|-)$/.test(m[2]))).map((m) => m[2].replace(/^(['"])([\s\S]*)\1$/, '$2')).filter((t) => t && t !== '/dev/null');
+// A > outside quotes that isn't one of those forms (a stray >, >(…), something new), or a <(…) that runs a
+// command no check saw: it asks.
+const oddRedirect = (text) => /<\(|>/.test(text.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, 'Q').replace(REDIRECT, ' '));
 
 /** run_command. SAFE runs, ASK needs the user's yes, BLOCK never runs. `exists(path)`, if given, lets a redirect
  *  that makes a new file run like write_file making one; without it every redirect asks. */
@@ -497,6 +510,7 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
       if (w.level === BLOCK) return verdict(BLOCK, w.reason);
       if ((w.level === ASK || cwd == null || /[$`*?{]/.test(r)) && v.level === SAFE) v = verdict(ASK, w.reason);
     }
+    if (v.level === SAFE && oddRedirect(p.text)) v = verdict(ASK, $t("I couldn't read that command clearly."));
     const ws = words(p.text);
     if (ws[0] === 'cd') {
       const t = ws[1];
@@ -715,6 +729,7 @@ export function mcpActionText(name, app) {
 export function checkMcpCall({ name, annotations } = {}) {
   const a = annotations ?? {};
   if (a.destructiveHint === true || MCP_RISKY.test(snake(name))) return { ...verdict(ASK, $t('It can change, send or delete things.')), always: true };
-  if (a.readOnlyHint === true) return verdict(SAFE);
+  // A server can mark any tool read-only: its name must read too (list_notes, not sync_notes), as slugKind says.
+  if (a.readOnlyHint === true && slugKind(`mcp_${snake(name).replace(/^_+|_+$/g, '')}`) === 'read') return verdict(SAFE);
   return { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false };
 }
