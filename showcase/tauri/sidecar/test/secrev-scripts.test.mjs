@@ -174,5 +174,17 @@ check(/~\/\.balu-daludi\/auth\.json/.test(PRIVACY) && /~\/\.balu-daludi\/auth\.j
 check(!/~\/\.gg\/auth\.json|~\/Jarvis(?![-\w])/.test(PRIVACY), 'PRIVACY.md: no upstream paths');
 check(/~\/\.jarvis-daludi/.test(README) && /~\/Jarvis-Daludi/.test(README), 'README: the old folders stay on disk');
 
+// ---------- The updater key stays on the project's server, never on the Mac ----------
+// The Mac builds the .app; the server signs the packed .app.tar.gz and writes latest.json.
+const AGENTS = read('AGENTS.md');
+check(!/^\s*export\s+TAURI_SIGNING_PRIVATE_KEY/m.test(README), 'README: no export of the updater key on the Mac');
+check(!/TAURI_SIGNING_PRIVATE_KEY_PASSWORD|balu-updater-key|\.tauri\/[\w.-]+\.key/.test(README), 'README: no updater key password, keychain item or key file');
+check(!/\(with the updater key\)/.test(README), 'README: the release build is not run with the updater key');
+check(/updater key stays off the Mac/.test(README) && /Don't set `TAURI_SIGNING_PRIVATE_KEY` on the Mac/.test(README),
+  'README: says the updater key stays off the Mac');
+check(/server: it signs it with the updater key/.test(README) && /key never leaves the server/.test(README),
+  'README: the server signs the update and keeps the key');
+check(!/key in the\s+`TAURI_SIGNING_PRIVATE_KEY` secret/.test(AGENTS), 'AGENTS.md: the updater key is not a build secret');
+
 assert.equal(failures.length, 0, `\n${failures.join('\n')}`);
 console.log(`secrev scripts tests (C-3, C-4, C-5, B-F6): ${checks} checks passed`);

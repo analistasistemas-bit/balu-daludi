@@ -35,7 +35,8 @@ GitHub release. Mac builds are signed and notarized only when the Apple secrets 
 The Linux leg may fail without stopping the release. Asset names carry no version (`Jarvis-macos-arm64.dmg`,
 `Jarvis-windows-x64-setup.exe`, ...) because the one-line installers `get.sh` (macOS, Linux) and `get.ps1` (Windows,
 stock PowerShell 5.1) download `releases/latest/download/<name>`. Keep the names in those scripts and in release.yml
-in step. `latest.json` is written only when the updater signing key is set.
+in step. The build never writes `latest.json`: the project's server signs the update and writes it, and the updater
+signing key stays there (never on the Mac or in CI).
 
 ## Commits
 
@@ -54,8 +55,8 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
   (tested in `test/safety.test.mjs`); the hands helpers also refuse to type or click in the apps in `HANDS_OFF`
   (by bundle id in `hands/main.swift`, by program name in `hands-win/src/logic.rs`).
   Add a test case with every rule change.
-- In-app updates read `latest.json` from the newest published release, signed with the key in the
-  `TAURI_SIGNING_PRIVATE_KEY` secret. Keep `plugins.updater.pubkey` in `tauri.conf.json` matching it.
+- In-app updates read `latest.json` from the newest published release, signed on the project's server with the
+  updater key (it is never copied to the Mac or to CI). Keep `plugins.updater.pubkey` in `tauri.conf.json` matching it.
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
   `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
 

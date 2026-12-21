@@ -96,6 +96,7 @@ if [ "$(uname)" = "Darwin" ]; then
   if [ -n "$DALUDI_SIGN_SHA1" ]; then SIGN_CHECK="--strict"; else SIGN_CHECK="--warn"; fi
 fi
 # Updater artifacts (.app.tar.gz/.AppImage/… + .sig) need the minisign private key; without it, build without them.
+# Releases leave it unset: the updater key stays on the project's server, which signs the packed .app.tar.gz.
 UPDATER_OFF=()
 if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   UPDATER_OFF=(--config '{"bundle":{"createUpdaterArtifacts":false}}')

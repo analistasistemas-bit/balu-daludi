@@ -40,14 +40,12 @@ cd showcase/tauri
 
 ```bash
 export DALUDI_SIGN_IDENTITY="Daludi Balu Local"        # or a "Developer ID Application: …" certificate
-export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/balu-daludi.key"   # the updater key: a path or the key itself
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(security find-generic-password -s balu-updater-key -w)"
 ./showcase/tauri/build.sh
 ```
 
-- Keep the updater key and its password outside the repo (a file only you can read, or the keychain). Never commit them
-- Without `TAURI_SIGNING_PRIVATE_KEY` the build still works, but makes no updater files (it says so)
-- Everything lands in `showcase/tauri/src-tauri/target/release/bundle/`: `macos/Balu - Daludi.app`, `macos/Balu - Daludi.app.tar.gz` and its `.sig` (updater), `dmg/Balu - Daludi_<version>_<arch>.dmg`. With `--target <triple>`: `target/<triple>/release/bundle/`
+- The updater key stays off the Mac: it is kept only on the project's server and never copied. Don't set `TAURI_SIGNING_PRIVATE_KEY` on the Mac
+- Without it, `build.sh` prints that it is building without the updater files (no `.app.tar.gz`, no `.sig`). That is expected: the server signs the update (see Release)
+- Everything lands in `showcase/tauri/src-tauri/target/release/bundle/`: `macos/Balu - Daludi.app` and `dmg/Balu - Daludi_<version>_<arch>.dmg`. With `--target <triple>`: `target/<triple>/release/bundle/`
 
 ### Signing on the Mac
 
@@ -66,9 +64,9 @@ else a Developer ID, else “Daludi Balu Local”, else ad-hoc (with a warning).
 
 ### Release
 
-1. Raise `version` in `showcase/tauri/src-tauri/tauri.conf.json`, build on the Mac as above (with the updater key)
-2. Copy the files to names without spaces (GitHub renames them), e.g. `Balu-Daludi-macos-arm64.app.tar.gz` (+ `.sig`) and `Balu-Daludi-macos-arm64.dmg`
-3. `node showcase/tauri/scripts/make-latest-json.mjs --version <x.y.z> --current <previous> --notes "…" --out latest.json darwin-aarch64 Balu-Daludi-macos-arm64.app.tar.gz`
+1. Raise `version` in `showcase/tauri/src-tauri/tauri.conf.json`, build on the Mac as above (no updater key there)
+2. Pack the app and copy the DMG to names without spaces (GitHub renames them): `tar -czf Balu-Daludi-macos-arm64.app.tar.gz -C showcase/tauri/src-tauri/target/release/bundle/macos "Balu - Daludi.app"` and `Balu-Daludi-macos-arm64.dmg`
+3. Hand the `.app.tar.gz` to the project's server: it signs it with the updater key (its `.sig`) and writes `latest.json`. The key never leaves the server
 4. In the folder with the renamed files: `shasum -a 256 Balu-Daludi-* > SHA256SUMS.txt` (the installers `get.sh` and `get.ps1` refuse a release without it). Names they look for: `Balu-Daludi-macos-arm64.dmg`, `Balu-Daludi-macos-x64.dmg`, `Balu-Daludi-linux-x64.AppImage`, `Balu-Daludi-windows-x64-setup.exe`
 5. Upload the `.app.tar.gz`, its `.sig`, `latest.json`, the DMG and `SHA256SUMS.txt` to the GitHub release `v<x.y.z>` of [balu-daludi](https://github.com/analistasistemas-bit/balu-daludi/releases), and publish it
 
