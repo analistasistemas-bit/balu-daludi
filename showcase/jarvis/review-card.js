@@ -2,7 +2,8 @@
 // where, on what, and the exact text. A plain script (no build step) shared by the overlay (host.js) and, later, the
 // dashboard's "Live" column; it knows nothing about either, only the element it fills and the answer it reports.
 // The sidecar sends the review with the ask (safety.mjs makeReview, sidekick.mjs showAsk):
-//   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk? }
+//   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk?,
+//     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks) }
 //   window.BaluLive.renderReview(el, review, t, onAnswer): fills el with the card (t translates, i18n.js $t) and
 //   returns it. onAnswer(approved, how): approved is true only for a real mouse click on Approve (how 'click'); Don't
 //   gives (false, 'click'), Esc (false, 'esc'). Enter, Space and typing never approve. A missing review empties el.
@@ -15,7 +16,7 @@
     button: $k('Button§review'), file: $k('File§review'), folder: $k('Folder§review'), recipient: $k('To§review'), url: $k('Link§review'), item: $k('What§review'),
   };
   const TEXTS = { message: $k('Message§review'), command: $k('Command§review'), content: $k('Content§review'), details: $k('Details§review') };
-  const WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review");
+  const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review");
   const MORE = $k('+{0} more characters not shown'), WARN = $k('Check carefully: this may not be undoable.');
   const HINT = $k("Only a click on Approve says yes. Esc or Don't says no.");
   // A click this soon after the card shows is one that was already on its way: it doesn't count.
@@ -88,6 +89,7 @@
     if (review.action) parts.push(node('div', 'balu-review-action', String(review.action)));
     const rows = node('dl', 'balu-review-rows');
     const row = (label, value) => { rows.append(node('dt', null, label)); const dd = node('dd'); if (value instanceof Node) dd.append(value); else dd.textContent = value; rows.append(dd); return dd; };
+    if (review.agent) row(say(AGENT), String(review.agent));
     if (review.app) row(say(WHERE), String(review.app));
     if (review.target) {
       const dd = row(say(TARGETS[review.targetKind] ?? TARGETS.item), String(review.target));

@@ -28,17 +28,19 @@ console.log(JSON.stringify(o));
 `);
 process.env.JARVIS_HANDS = handsFake;
 
-const events = [], handsUi = [];
+const events = [], handsUi = [], cards = [];
 let onEnd = null;
 const mgr = createAgents({
   fork, root: agentsRoot(), userName: 'Ken', home: tmp, runner: fileURLToPath(new URL('../agentrun.mjs', import.meta.url)), safety: { checkRead, checkWrite, checkOpen },
-  config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {} },
+  config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {},
+    // A stand-in review card: the user's click on its Approve (only a click says yes to a risky step).
+    review: async (o) => { cards.push(o); await new Promise((r) => setTimeout(r, 50)); return true; } },
   ui: (m) => {
     if (m.kind === 'hands') return handsUi.push(m);
     const { e } = m;
     events.push(e);
-    // The yes from the row's Allow button.
-    if (e.type === 'ask') setTimeout(() => mgr.answer(e.agent.id, true), 50);
+    // A plain ask: the yes from the row's Allow button (a risky one went to the card above).
+    if (e.type === 'ask' && !e.agent.ask?.review) setTimeout(() => mgr.answer(e.agent.id, true), 50);
     if (e.type === 'done' || e.type === 'fail' || e.type === 'gone') onEnd?.(e);
   },
 });
@@ -63,6 +65,10 @@ assert.ok(log[0].system.includes(`Your folder is ${a.dir}.`));
 const asks = events.filter((e) => e.type === 'ask');
 assert.equal(asks.length, 1);
 assert.match(asks[0].agent.ask.question, /^Run `node -e "require\('fs'\)\.writeFileSync\('work\/scratch/);
+assert.equal(asks[0].agent.ask.review, true, 'a command is a risky step: it went to the review card');
+assert.equal(cards.length, 1);
+assert.equal(cards[0].agent, 'Dog brand landing page');
+assert.equal(mgr.answer(a.id, true), false, 'nothing is waiting now');
 assert.ok(events.some((e) => e.type === 'update' && e.agent.step === 'Writing the page'), 'its progress line reached the row');
 // The folder: what it made, its scratch, its record.
 assert.equal(fs.readFileSync(path.join(a.dir, 'files', 'index.html'), 'utf8'), '<h1>Woof Co</h1>');
@@ -110,6 +116,7 @@ assert.deepEqual(acts.slice(0, 4).map((l) => l.isError), [false, false, false, t
 // that app for the rest of the job (up to 30 minutes). Each risky click there asks.
 assert.deepEqual(acts.slice(4).map((l) => l.isError), [false, false], 'both sends ran after a yes');
 assert.equal(events.filter((e) => e.type === 'ask' && e.agent.id === c.id && /Click "Send"/.test(e.agent.ask?.question ?? '')).length, 2, 'each Send in the job asked');
+assert.equal(cards.filter((o) => o.agent === 'YouTube info cards').length, 2, 'each on the review card');
 assert.match(acts[3].result, /nothing changed after 3 tries: stop, take_screenshot/);
 // Screenshots go through the hands helper on macOS and Windows; on Linux the app takes them, so an agent can't (and Live
 // never offers an operator there: its line needs the helper).
@@ -126,5 +133,29 @@ assert.equal(c.returns, 'answer');
 }
 
 mgr.stopAll();
+
+// No review card to show it on (agents code with no card handler): a risky step is refused at once, never put on the
+// row for a typed yes. The run goes on without it.
+{
+  const evs = [];
+  let end = null;
+  const noCard = createAgents({
+    fork, root: agentsRoot(), userName: 'Ken', home: tmp, runner: fileURLToPath(new URL('../agentrun.mjs', import.meta.url)), safety: { checkRead, checkWrite, checkOpen },
+    config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {} },
+    ui: (m) => { if (m.kind === 'hands') return; evs.push(m.e); if (['done', 'fail', 'gone'].includes(m.e.type)) end?.(m.e); },
+  });
+  process.env.FAKE_LOG = path.join(tmp, 'fake-nocard.log');
+  const over = new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error(`no result in 20 s: ${JSON.stringify(evs.map((e) => e.type))}`)), 20_000); end = (e) => { clearTimeout(t); resolve(e); }; });
+  const n = await noCard.start({ type: 'maker', title: 'No card page', brief: 'Make a landing page for Woof Co.' });
+  const endN = await over;
+  const logN = fs.readFileSync(process.env.FAKE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const run = logN.find((l) => l.name === 'run_command');
+  assert.equal(run.isError, true, 'the command was refused');
+  assert.match(run.result, /couldn't see a review card/);
+  assert.ok(!fs.existsSync(path.join(n.dir, 'work', 'scratch.txt')), 'and it did not run');
+  assert.deepEqual(evs.filter((e) => e.type === 'ask'), [], 'nothing waited on the row for a typed yes');
+  assert.equal(endN.type, 'done', endN.agent?.reason);
+  noCard.stopAll();
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('agentrun tests: passed');

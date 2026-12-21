@@ -2,7 +2,7 @@
 // It talks to the sidecar over Node's IPC channel and exits when the sidecar goes away.
 //
 // in:  {t:'start', agent, model, content} {t:'reply', id, value} {t:'steer', text} {t:'allow', on}
-// out: {t:'beat'} {t:'tick'} {t:'tool', name} {t:'ui', m} (an operator's {kind:'hands'} overlay message) {t:'turn', usage} {t:'plan', text} {t:'ask', id, question} {t:'ask_cancel', id}
+// out: {t:'beat'} {t:'tick'} {t:'tool', name} {t:'ui', m} (an operator's {kind:'hands'} overlay message) {t:'turn', usage} {t:'plan', text} {t:'ask', id, question, review?} {t:'ask_cancel', id}
 //      {t:'creds', id} {t:'finish', result} {t:'end', ok, error?}
 import { Agent } from '@kenkaiiii/gg-agent';
 import { pointScale, registerRuntimeModels } from '@kenkaiiii/gg-core';
@@ -14,6 +14,7 @@ import { agentEvents } from './agentstream.mjs';
 import { createTools } from './tools.mjs';
 import { guardTools } from './loopguard.mjs';
 import { $k } from './i18n.mjs';
+import { REVIEW_TIMED_OUT } from './safety.mjs';
 import { agentSystem, checkFinish, steersAfterTurn, toolsFor } from './agents.mjs';
 
 // stdout isn't the app's protocol here, but the sidecar only reads stderr from this process.
@@ -76,7 +77,15 @@ async function run({ agent: a, model: md, content }) {
     commitmentsText: () => '', userName: a.userName || 'The user', workdir: a.dir, own: a.dir, readOnly: () => a.readOnly ?? [], pointScale: () => pointScale(md.model ?? ''),
     // Its whole job is one request (nothing here starts a new one), so a yes covers one risky click, never the rest of the run.
     rememberAllow: false,
-    ask: (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300) }, signal).then((yes) => (yes ? 'yes' : null)),
+    // A risky step's review (safety.mjs makeReview, already cut short) goes along: the sidecar shows it on the same
+    // review card as the chat's, where only a click approves. Its answer: true, false, {timedOut} (no answer in
+    // time, which confirm tells the model) or {refused: why} (no card could be shown: a no, with the reason).
+    ask: (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300), ...(opts?.review ? { review: opts.review } : {}) }, signal).then((v) => {
+      if (v === true) return 'yes';
+      if (v?.timedOut) return REVIEW_TIMED_OUT;
+      if (typeof v?.refused === 'string') throw new Error(v.refused.slice(0, 400));
+      return null;
+    }),
     // web_search's side search runs on the same Anthropic sign-in as this agent; other providers use the keyless engines.
     sideSearch: async () => {
       if (md.provider !== 'anthropic') return null;

@@ -58,7 +58,7 @@ export function liveAgentsText(list, { now = Date.now(), userName = 'The user' }
   const line = (a) => {
     const head = `- ${a.id} "${a.title}" (${a.subLabel ? `${a.subLabel} subagent, ` : ''}${a.type}${a.request ? `, asked: ${exactWords(a.request, 160)}` : ''}): `;
     if (a.state === 'working') return `${head}working`;
-    if (a.state === 'waiting') return `${head}waiting for ${userName}'s yes: "${a.ask?.question ?? ''}" (they can answer on its row, or tell you: answer_agent)`;
+    if (a.state === 'waiting') return `${head}waiting for ${userName}'s yes: "${a.ask?.question ?? ''}" ${a.ask?.review ? `(on the review card on their screen: only their click on Approve says yes; a no can go through answer_agent)` : '(they can answer on its row, or tell you: answer_agent)'}`;
     const at = a.ended ? ` at ${clockOf(new Date(a.ended))}` : '';
     const told = a.told === false ? ' (not told yet)' : ' (told)';
     if (a.state === 'done') {
@@ -95,12 +95,12 @@ export function agentNews(list, { launchAt = 0 } = {}) {
       id: a.id, title: a.title, type: a.type, kind: kind[a.state], old: a.state !== 'waiting' && (a.ended ?? 0) < launchAt,
       outcome: a.result?.outcome ?? null, report: a.result?.report ?? null, needs_you: a.result?.needs_you ?? null,
       files: (a.result?.files ?? []).map((f) => f.name), place: a.result?.place?.url ?? a.result?.place?.path ?? null,
-      question: a.ask?.question ?? null, reason: a.reason ?? null, asked: a.request ?? null,
+      question: a.ask?.question ?? null, ...(a.ask?.review ? { review: true } : {}), reason: a.reason ?? null, asked: a.request ?? null,
     }));
 }
 const newsBlock = (items, userName) => items.map((i) => {
   const head = `- ${i.id} "${i.title}" (${i.type})`, asked = i.asked ? `\n  ${askedLine(userName, i.asked)}` : '';
-  if (i.kind === 'ask') return `${head}: waiting for ${userName}'s yes: "${i.question ?? ''}"${asked}`;
+  if (i.kind === 'ask') return `${head}: waiting for ${userName}'s yes: "${i.question ?? ''}"${i.review ? ` (on the review card on their screen: only their click on Approve says yes, never answer_agent)` : ''}${asked}`;
   if (i.kind === 'failed') return `${head}: couldn't finish: ${i.reason ?? 'unknown'}${asked}`;
   return `${head}: done: ${i.outcome ?? ''}${asked}${i.report ? `\n  Report: ${i.report.replace(/\n+/g, '\n  ')}` : ''}${i.needs_you ? `\n  Needs ${userName}: ${i.needs_you}` : ''}${i.files.length ? `\n  Files: ${i.files.slice(0, 6).join(', ')}` : ''}${i.place ? `\n  Where: ${i.place}` : ''}`;
 }).join('\n');
@@ -263,11 +263,23 @@ const GLYPH = { act_in_app: 'gear', read_window: 'eye', take_screenshot: 'eye', 
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
+// A risky step's review from an agent's process (safety.mjs makeReview there): only its known fields, as short text.
+const REVIEW_STR = { kind: 20, action: 200, app: 120, target: 200, targetKind: 20, text: 700, textKind: 20, risk: 200 };
+// What an agent hears when its risky step has no review card to go on (nothing approves it then).
+export const NO_CARD = "The user couldn't see a review card for this step, so it counts as no and nothing was done. Don't try it again in this run: carry on without it, or say in needs_you that it needs their click on the card.";
+export function cleanReview(r) {
+  if (!r || typeof r !== 'object') return null;
+  const out = {};
+  for (const [k, n] of Object.entries(REVIEW_STR)) if (typeof r[k] === 'string' && r[k] !== '') out[k] = r[k].slice(0, n);
+  for (const k of ['targetMore', 'textMore']) if (Number.isFinite(r[k]) && r[k] > 0) out[k] = Math.floor(r[k]);
+  return out.action || out.text || out.target ? out : null;
+}
 
 /**
  * deps: fork (node:child_process's), ui (to the overlay), root (~/Jarvis), userName, runner (agentrun.mjs),
  * config: { model() → what to run on, creds(model) → { apiKey, accountId }, allowActions(), image() → this request's
- * snap or null, open(path), reveal(path) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
+ * snap or null, open(path), reveal(path), review({agent, question, review}, signal) → a risky step's review card
+ * (sidekick.mjs: true only for a click on Approve; false, {timedOut} or {refused: why} otherwise) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
  */
 export function createAgents({ fork, ui, config, root, userName = 'The user', runner, safety, home = os.homedir(), log = () => {}, now = () => Date.now() }) {
   const dirOf = path.join(root, 'Agents'), launchAt = now();
@@ -276,7 +288,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const pub = (a) => ({
     id: a.id, title: a.title, type: a.type, sub: $t(a.subLabel ?? null), state: a.state, step: a.step ?? '', tool: a.tool ?? null, started: a.started, ended: a.ended ?? null,
     workMs: a.workMs + (a.state === 'working' && a.workFrom ? now() - a.workFrom : 0), live: a.state === 'working',
-    ask: a.ask ? { question: a.ask.question } : null, reason: reasonShown(a.reason) ?? null,
+    ask: a.ask ? { question: a.ask.question, ...(a.ask.review ? { review: true } : {}) } : null, reason: reasonShown(a.reason) ?? null,
     result: a.result ? { outcome: a.result.outcome, needs_you: a.result.needs_you, files: a.result.files.map((f) => ({ name: f.name, rel: f.rel, what: f.what, dir: !!f.dir })),
       place: a.result.place ? { kind: a.result.place.kind, name: a.result.place.name } : null } : null,
   });
@@ -427,16 +439,38 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       // "Skip Allow prompts": the agent's yes/no is answered yes here, and nothing else changes (BLOCK verdicts never ask).
       if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value: true });
     } else if (m.t === 'ask') {
+      // A risky step with a review: the same review card as the chat's (config.review, sidekick.mjs), where only a
+      // mouse click approves; its answer is the agent's. The row waits meanwhile, and no typed yes counts. With no
+      // card to show it on, it's a no right away (the agent is told why), never a yes typed somewhere else.
+      const review = m.review ? cleanReview(m.review) ?? { kind: 'other', action: one(m.question, 200) } : null;
+      if (review && !config.review) {
+        log('agent_review', { id: a.id, via: 'no_card', approved: false });
+        if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value: { refused: NO_CARD } });
+        return;
+      }
       if (a.state === 'working') { a.workMs += now() - a.workFrom; a.workFrom = null; }
-      a.state = 'waiting'; a.told = false; a.ask = { id: m.id, question: one(m.question, 300) };
+      a.state = 'waiting'; a.told = false; a.ask = { id: m.id, question: one(m.question, 300), ...(review ? { review: true } : {}) };
       tell('ask', a); saveState(a);
-    } else if (m.t === 'ask_cancel') { if (a.ask?.id === m.id) resume(a); }
+      if (review) {
+        const ctl = new AbortController();
+        p.card = { id: m.id, ctl };
+        Promise.resolve().then(() => config.review({ agent: a.title, question: a.ask.question, review }, ctl.signal)).catch(() => false).then((v) => {
+          if (p.card?.ctl !== ctl) return;
+          p.card = null;
+          if (ctl.signal.aborted || a.ask?.id !== m.id) return; // answered no from its row, cut off, or ended
+          if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value: v === true || (v && typeof v === 'object') ? v : false });
+          resume(a);
+        });
+      }
+    } else if (m.t === 'ask_cancel') { if (a.ask?.id === m.id) { closeCard(p); resume(a); } }
     else if (m.t === 'creds') {
       Promise.resolve().then(() => config.creds(a.model)).then((c) => ({ apiKey: c?.accessToken ?? c?.apiKey, accountId: c?.accountId }), (e) => ({ error: String(e?.message ?? e) }))
         .then((value) => { if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value }); });
     } else if (m.t === 'finish') a.result = m.result;
     else if (m.t === 'end') p.end = m;
   }
+  // Takes its review card down (it answers nothing more).
+  function closeCard(p) { const c = p?.card; if (!c) return; p.card = null; c.ctl.abort(); }
   function resume(a) {
     a.ask = null; a.told = true;
     if (a.state === 'waiting') { a.state = 'working'; a.workFrom = now(); const p = procs.get(a.id); if (p) p.event = now(); }
@@ -446,6 +480,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   async function finish(a, p, code, signal) {
     if (procs.get(a.id) !== p) return;
     procs.delete(a.id);
+    closeCard(p);
     clearTimeout(p.kill);
     for (; p.acting > 0; p.acting--) ui({ kind: 'hands', on: false });
     if (a.state === 'working' && a.workFrom) a.workMs += now() - a.workFrom;
@@ -497,9 +532,13 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const watch = setInterval(check, 5000);
   watch.unref?.();
 
+  // A typed, spoken or row answer. A step on a review card takes no yes but a click on the card's Approve: allow is
+  // refused there ('card'), and a no takes the card down. → true, false (nothing waiting) or 'card'.
   function answer(id, allow) {
     const a = agents.get(String(id)), p = procs.get(String(id));
     if (!a?.ask || !p) return false;
+    if (a.ask.review && allow) { log('agent_review', { id: a.id, via: 'typed', approved: false }); return 'card'; }
+    closeCard(p);
     p.child.send({ t: 'reply', id: a.ask.id, value: !!allow });
     resume(a);
     return true;
@@ -589,7 +628,12 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     {
       name: 'answer_agent', description: `Answer an agent that is waiting for ${userName}'s yes, when they say it to you ("allow it", "no, don't"). Only with their answer, never on your own.`,
       parameters: z.object({ id: z.string().max(12), allow: z.boolean() }),
-      execute: async ({ id, allow }) => { if (!answer(id, allow)) throw new Error(`${id} isn't waiting for an answer.`); return allow ? `Allowed; ${id} carries on.` : `Told ${id} no; it carries on without that.`; },
+      execute: async ({ id, allow }) => {
+        const r = answer(id, allow);
+        if (r === 'card') throw new Error(`Not allowed: ${id}'s step is on the review card on ${userName}'s screen, and only their click on its Approve says yes (a typed or spoken yes never does). Tell them to check the card and click Approve there if they want it.`);
+        if (!r) throw new Error(`${id} isn't waiting for an answer.`);
+        return allow ? `Allowed; ${id} carries on.` : `Told ${id} no; it carries on without that.`;
+      },
     },
     {
       name: 'agent_report', description: 'What an agent was asked, what it made and where: its history and file list.',

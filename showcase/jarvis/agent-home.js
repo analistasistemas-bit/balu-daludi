@@ -93,6 +93,7 @@
 .ah-chip.yes:hover { background: #5cffdf; color: #050505; }
 .ah-chip.yes:active { background: #00c2a8; color: #050505; }
 .ah-chip:focus-visible, .ahs-chip:focus-visible { outline: 2px solid #e6f1f0; outline-offset: 2px; clip-path: none; }
+.ah-chip[hidden] { display: none; }
 .ah-chip:disabled, .ahs-chip:disabled { background: #1a1f24; color: var(--ink-3); box-shadow: inset 0 0 0 1.5px var(--line-hi); cursor: default; }
 /* The made shelf: what one agent made, until it's closed. */
 .ahs { opacity: 0; transition: opacity .26s ease-out; }
@@ -220,7 +221,7 @@
       row.agent = { ...row.agent, state: 'working', ask: null, step: allow ? $t('Carrying on') : $t('Carrying on without that') };
       paint(row);
     };
-    yes.addEventListener('click', () => answer(true));
+    yes.addEventListener('click', () => { if (!row.agent.ask?.review) answer(true); });
     no.addEventListener('click', () => answer(false));
     rows.set(a.id, row);
     list.prepend(el);
@@ -239,7 +240,10 @@
     row.x.setAttribute('aria-label', armed === row ? $t`Confirm: stop ${a.title}` : failed ? $t`Dismiss ${a.title}` : $t`Stop ${a.title}`);
     if (failed) row.x.disabled = false;
     const waiting = a.state === 'waiting' && !!a.ask;
-    if (waiting) { row.q.textContent = a.ask.question; row.yes.disabled = row.no.disabled = false; }
+    // A risky step on the review card (sidekick.mjs agentReview): only a click on the card's Approve says yes, so the
+    // row has no Allow then, just Don't allow and a pointer to the card.
+    if (waiting) { row.q.textContent = a.ask.review ? `${a.ask.question} ${$t('Approve it on the review card.')}` : a.ask.question; row.yes.disabled = row.no.disabled = false; }
+    row.yes.hidden = waiting && !!a.ask.review;
     row.ask.classList.toggle('open', waiting);
     const pose = failed ? 'fail' : waiting ? 'wait' : 'work';
     if (pose !== row.pose && row.pose !== 'done' && row.pose !== 'stop') { row.pose = pose; row.poseAt = now(); }

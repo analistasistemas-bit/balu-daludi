@@ -811,6 +811,7 @@ const agents = createAgents({
     model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, readOnly: rawDirs, image: () => turnImage,
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
     reveal: async (p) => reveal(p),
+    review: (o, signal) => agentReview(o, signal),
   },
 });
 tools.push(...agents.tools);
@@ -1782,9 +1783,24 @@ function ask(opts, signal) {
 // Approve says yes. A typed or spoken answer (Enter, "yes", "sim") is a no, and so is no answer in REVIEW_MS (two
 // minutes), which the model is told about (REVIEW_TIMED_OUT). JARVIS_REVIEW_MS: tests only, a tiny wait.
 const reviewMs = () => Number(process.env.JARVIS_REVIEW_MS) || 120_000;
+// A background agent's risky step (agents.mjs): the same card, queue and rules as mine, with the agent's name on it.
+// With no card that can be seen (the overlay not up yet, or the setup guide open, which has no review card), it's a
+// no, and the agent is told why. → true only for a click on Approve; false, {timedOut} or {refused}.
+const NO_CARD = Symbol('no card');
+async function agentReview({ agent, question, review }, signal) {
+  const refused = { refused: `${userName} couldn't see the review card for this step just now, so it counts as no and nothing was done. Don't try it again in this run: carry on without it, or say in needs_you that it needs their click on the card.` };
+  if (!uiUp || onboarding) { logLine('review', { kind: review?.kind ?? 'other', via: 'no_card', approved: false, agent: true }); return refused; }
+  const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], cardOnly: true, review: { ...review, agent: String(agent ?? '').slice(0, 60) } }, signal);
+  if (answer === NO_CARD) return refused;
+  if (answer === REVIEW_TIMED_OUT) return { timedOut: true };
+  return answer === 'yes';
+}
 function showAsk(opts, signal) {
   const id = `a${++askSeq}`;
   const to = onboarding ? ob : ui;
+  // Waited its turn behind another yes/no and the card can't be seen now: a no, never a typed yes in the guide.
+  if (opts.cardOnly && (!uiUp || onboarding || !opts.review)) return Promise.resolve(NO_CARD);
+  if (opts.cardOnly) { const { cardOnly: _, ...rest } = opts; opts = rest; }
   // The setup guide has no buttons: its answer box takes a typed y. It has no review card either: a plain yes/no there.
   if (onboarding && opts.review) { const { review: _, ...rest } = opts; opts = rest; }
   if (onboarding && opts.choices) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
@@ -1873,6 +1889,7 @@ function heard() {
  * Stop everything: Esc twice (via 'esc2'), or the user took the mouse or keyboard back while I worked the Mac (via
  * 'user'). The reply and what was queued, speech, the hands helper mid-step, operators working the Mac, a Live call,
  * the mic, every question waiting (answered no) and drawings; then the shell lets go of Esc and of watching input.
+ * Esc twice leaves listening paused (setMicPaused, reason 'stop').
  */
 function stopAll(via) {
   logLine('stop_all', { via, busy, controlling });
@@ -1888,6 +1905,9 @@ function stopAll(via) {
   ink.stop(true);
   controlling = 0; borrowed = false;
   setControlWatch(false, true); setEscGuard(false, true);
+  // Esc twice also pauses listening, like the pause shortcut (Control+Option+M or the panel resume it). Not when they
+  // just took the mouse back from an act run: that only takes the Mac back.
+  if (via !== 'user') setMicPaused(true, 'stop');
   ui({ kind: 'stopped', via });
   menu();
 }

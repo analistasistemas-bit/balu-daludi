@@ -207,7 +207,15 @@ try {
     assert.ok(s.out.slice(from).some(isType('listen_cancel')), 'listening is cancelled');
     const stoppedAt = s.out.slice(from).findIndex(isStopped(via)), offAt = s.out.slice(from).findIndex(isType('esc_guard', false));
     assert.ok(offAt < stoppedAt, 'Esc is let go before the overlay hears stopped');
+    // Esc twice also pauses listening, like the pause shortcut (Control+Option+M resumes it); taking the mouse back doesn't.
+    if (via === 'esc2') {
+      await s.next(isType('mic_pause', true), 'Esc twice: the shell told to pause listening', from);
+      const paused = await s.next(isStatus('paused'), 'Esc twice: status paused', from);
+      assert.equal(paused.msg.status.reason, 'stop');
+    }
     await settle(300);
+    if (via === 'esc2') assert.equal(s.settings().micPaused, true, 'Esc twice: paused, and saved');
+    else { assert.ok(!s.out.slice(from).some(isType('mic_pause', true)), 'took over: listening stays on'); assert.notEqual(s.settings().micPaused, true); }
     assert.ok(chats.slice(asked).every((c) => c.closed), 'the model request was dropped');
     assert.ok(!s.out.slice(from).some(isType('esc_guard', true)), 'Esc stays let go');
     s.child.kill();

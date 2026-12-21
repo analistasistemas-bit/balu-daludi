@@ -418,15 +418,17 @@ await cp('CP-4 web: web_fetch blocks local addresses and reads a public page; we
 await cp('CP-8 subagents: researcher report reaches the chat; operator runs screen tools loop-guarded; one operator at a time', async () => {
   const { agentsRoot, createAgents } = await import('../agents.mjs');
   const { checkOpen, checkRead, checkWrite } = await import('../safety.mjs');
-  const events = [];
+  const events = [], cards = [];
   let onEnd = null;
   const mgr = createAgents({
     fork, root: agentsRoot(), userName: 'Eric', home: tmp, runner: fileURLToPath(new URL('../agentrun.mjs', import.meta.url)), safety: { checkRead, checkWrite, checkOpen },
-    config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {} },
+    config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {},
+      // A stand-in review card: the click on its Approve, the only yes to a risky step.
+      review: async (o) => { cards.push(o); await new Promise((r) => setTimeout(r, 20)); return true; } },
     ui: (m) => {
       if (m.kind === 'hands') return;
       events.push(m.e);
-      if (m.e.type === 'ask') setTimeout(() => mgr.answer(m.e.agent.id, true), 20);
+      if (m.e.type === 'ask' && !m.e.agent.ask?.review) setTimeout(() => mgr.answer(m.e.agent.id, true), 20);
       if (['done', 'fail', 'gone'].includes(m.e.type)) onEnd?.(m.e);
     },
   });
@@ -454,6 +456,28 @@ await cp('CP-8 subagents: researcher report reaches the chat; operator runs scre
     const opLog = fs.readFileSync(process.env.FAKE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual([...opLog[0].tools].sort(), ['act_in_app', 'finish', 'list_windows', 'open', 'plan', 'read_window', 'take_screenshot']);
     assert.deepEqual(opLog.filter((l) => l.name === 'act_in_app').map((l) => l.isError), [false, false, false, true, false, false], 'the operator is loop-guarded, then both sends run');
+    assert.equal(cards.filter((o) => o.agent === 'YouTube info cards').length, 2, 'each send was approved on the review card');
+
+    // No card handler: a send is refused at once, with the reason, and never waits on the row for a typed yes.
+    {
+      const evs = [];
+      let fin = null;
+      const noCard = createAgents({
+        fork, root: agentsRoot(), userName: 'Eric', home: tmp, runner: fileURLToPath(new URL('../agentrun.mjs', import.meta.url)), safety: { checkRead, checkWrite, checkOpen },
+        config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {} },
+        ui: (m) => { if (m.kind === 'hands') return; evs.push(m.e); if (['done', 'fail', 'gone'].includes(m.e.type)) fin?.(m.e); },
+      });
+      try {
+        process.env.FAKE_LOG = path.join(tmp, 'fake-operator-nocard.log');
+        const over = new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error('no result in 20 s')), 20_000); fin = (e) => { clearTimeout(t); resolve(e); }; });
+        await noCard.tools.find((t) => t.name === 'send_agent').execute({ type: 'operator', title: 'No card', brief: 'Add the cards.' });
+        assert.equal((await over).type, 'done');
+        const sends = fs.readFileSync(process.env.FAKE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.name === 'act_in_app').slice(4);
+        assert.deepEqual(sends.map((l) => l.isError), [true, true], 'both sends refused');
+        assert.match(sends[0].result, /couldn't see a review card/);
+        assert.deepEqual(evs.filter((e) => e.type === 'ask'), [], 'no ask left for a typed yes');
+      } finally { noCard.stopAll(); }
+    }
 
     await assert.rejects(send.execute({ type: 'researcher', title: 'Bad', brief: 'x', continue: 'nope42' }), /The launch failed, so there is no agent/);
 
