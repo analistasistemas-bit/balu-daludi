@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balu - Daludi</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<!-- The big window (v2.0 dashboard): the menu on the left, the page in the middle, the "Live" column on the right on
+     every page. Every text is drawn by dashboard.js through $t, so a language change redraws it in place. -->
+<div class="dash" id="dash">
+  <nav class="menu" id="menu">
+    <!-- The mascot (the same live drawing as the panel's header, your look) and Daludi's logo. Decorative. -->
+    <div class="menu-top">
+      <canvas class="mascot" id="mascot" aria-hidden="true"></canvas>
+      <div class="who">
+        <span class="name" id="name">Balu</span>
+        <img class="logo" src="../brand/daludi-logo-horizontal.png" alt="" width="79" height="24">
+      </div>
+    </div>
+    <ul class="nav" id="nav"></ul>
+    <!-- Back to the compact panel. -->
+    <button class="collapse" type="button" id="collapse"></button>
+  </nav>
+
+  <main class="center" id="center" tabindex="-1"></main>
+
+  <aside class="live" id="live" aria-labelledby="live-title">
+    <header class="live-head">
+      <h2 class="live-title" id="live-title"></h2>
+      <!-- The status chip (../jarvis/live-status.js): listening, paused, controlling the Mac or voice off. -->
+      <div class="live-status" id="live-status" role="status" aria-live="polite"></div>
+    </header>
+    <section class="live-box" id="box-now" aria-labelledby="h-now"></section>
+    <section class="live-box grow" id="box-wait" aria-labelledby="h-wait"></section>
+    <section class="live-box grow" id="box-log" aria-labelledby="h-log"></section>
+    <div class="live-foot">
+      <button class="stop" type="button" id="stop" aria-describedby="stop-why"></button>
+      <p class="stop-why" id="stop-why"></p>
+    </div>
+  </aside>
+</div>
+<script src="../i18n/pt-BR.js"></script>
+<script src="../i18n/i18n.js"></script>
+<script src="../jarvis/core.js"></script>
+<script src="../jarvis/jarvis.js"></script>
+<script src="../jarvis/people.js"></script>
+<script src="../jarvis/10-dither.js"></script>
+<script src="../jarvis/live-status.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

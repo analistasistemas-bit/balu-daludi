@@ -98,6 +98,17 @@ html, body { height: 100%; background: transparent; }
 /* The live status chip under the name (../jarvis/live-status.js draws it): listening, paused, controlling, voice off. */
 .head-live[hidden] { display: none; }
 .by { margin: 4px 0 0; min-height: 22px; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); display: flex; align-items: center; }
+/* Expand (the big window), pushed to the end with the logo and Quit; never shrinks or wraps. */
+#head-expand { flex: none; margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px; font-size: 11px; letter-spacing: 0.02em; line-height: 1.2; }
+#head-expand svg { flex: none; }
+#head-expand + .brand { margin-inline-start: 0; }
+/* With the update button showing there's no room for its word: the icon alone (its name stays for screen readers and
+   in the tooltip), and the row a little tighter, so the logo and Quit still fit at 560 px. */
+#head-update:not([hidden]) ~ #head-expand { padding-inline: 4px; }
+#head-update:not([hidden]) ~ #head-expand span { display: none; }
+.who:has(#head-update:not([hidden])) { gap: 6px; }
+.who:has(#head-update:not([hidden])) .brand { padding-inline: 1px; }
+.who:has(#head-update:not([hidden])) .head-quit { margin-inline-start: 0; }
 /* Quit, top right after the Daludi logo (.brand pushes both to the end): asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: 2px; font-size: var(--t-small); }
 

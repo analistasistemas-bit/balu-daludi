@@ -6,6 +6,7 @@
 #[cfg(target_os = "macos")]
 mod fullscreen;
 mod control;
+mod dashboard;
 mod i18n;
 mod migrate;
 #[cfg(target_os = "linux")]
@@ -118,10 +119,12 @@ fn to_overlays(app: &AppHandle, msg: &Value) {
     }
 }
 
+/// A panel message from the sidecar: to the compact panel, and the same to the big window (dashboard.rs).
 fn to_panel(app: &AppHandle, msg: &Value) {
     if let Some(w) = app.get_webview_window(PANEL_LABEL) {
         let _ = w.eval(format!("window.__panel&&__panel({msg})"));
     }
+    dashboard::on_panel_msg(app, msg);
 }
 
 fn to_onboarding(app: &AppHandle, msg: &Value) {
@@ -328,6 +331,10 @@ fn to_sidekick_buddy(app: &AppHandle, msg: &Value) {
 
 #[tauri::command]
 fn sidecar_send(app: AppHandle, msg: Value) {
+    // The big window's open, expand and collapse are the shell's own (dashboard.rs).
+    if msg.get("type").and_then(Value::as_str) == Some("dashboard") {
+        return dashboard::on_message(&app, &msg);
+    }
     to_sidecar(&app, &msg);
 }
 
@@ -697,8 +704,16 @@ pub(crate) fn hide_panel(app: &AppHandle, why: &'static str) {
         if let Some(w) = app.get_webview_window(PANEL_LABEL) {
             let _ = w.hide();
         }
-        to_sidecar(&app, &json!({ "type": "panel_closed", "why": why }));
+        // With the big window open the sidecar keeps sending the state (it shows the same).
+        if !dashboard::dashboard_up() {
+            to_sidecar(&app, &json!({ "type": "panel_closed", "why": why }));
+        }
     });
+}
+
+/// The compact panel is on screen and not on its way out.
+pub(crate) fn panel_up(app: &AppHandle) -> bool {
+    !PANEL_CLOSING.load(Ordering::SeqCst) && app.get_webview_window(PANEL_LABEL).is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
 /// Opens the panel by the icon (or closes it if it's open). `toggle`: false from the menu's Open Panel, which
@@ -920,7 +935,7 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
                 if let tauri::WindowEvent::Destroyed = e {
                     ONBOARDING.store(false, Ordering::Relaxed);
                     stop_perm_guide(&app2);
-                    set_dock(&app2, false);
+                    set_dock(&app2, dashboard::dashboard_up());
                     to_sidecar(&app2, &json!({ "type": "ob_closed" }));
                 }
             });
@@ -1759,6 +1774,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         Some("ui") => {
             if let Some(m) = msg.get("msg") {
                 to_overlays(app, m);
+                if m.get("kind").and_then(Value::as_str) == Some("status") {
+                    dashboard::on_status(app, m);
+                }
             }
         }
         Some("panel") => {
@@ -2016,7 +2034,16 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect(concat!("failed to run ", env!("APP_NAME")))
-        .run(|_, e| {
+        .run(|app, e| {
+            // The last window closed (the big window, say, with no overlay up): a menu bar app keeps running.
+            // Quitting (app.exit) comes with a code.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &e {
+                api.prevent_exit();
+                return;
+            }
+            if matches!(e, tauri::RunEvent::ExitRequested { .. }) {
+                dashboard::save_geometry(app);
+            }
             if matches!(e, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 sidecar::QUITTING.store(true, Ordering::SeqCst);
             }

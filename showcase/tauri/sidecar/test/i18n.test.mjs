@@ -35,7 +35,7 @@ I18N.set('pt-BR');
 // ---------- the code's texts and the dictionary's ----------
 const mjs = fs.readdirSync(side).filter((f) => f.endsWith('.mjs') && f !== 'i18n.mjs').map((f) => path.join(side, f));
 const jarvis = fs.readdirSync(path.join(show, 'jarvis')).filter((f) => f.endsWith('.js')).map((f) => path.join(show, 'jarvis', f));
-const windows = [path.join(show, 'panel/panel.js'), path.join(show, 'onboarding/onboarding.js'), ...jarvis];
+const windows = [path.join(show, 'panel/panel.js'), path.join(show, 'dashboard/dashboard.js'), path.join(show, 'onboarding/onboarding.js'), ...jarvis];
 const keyOf = (n) => (ts.isTemplateExpression(n) ? n.head.text + n.templateSpans.map((s, i) => `{${i}}${s.literal.text}`).join('') : n.text);
 const parse = (f) => ts.createSourceFile(f, read(f), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const called = (n, re) => ts.isCallExpression(n) && re.test(n.expression.getText());

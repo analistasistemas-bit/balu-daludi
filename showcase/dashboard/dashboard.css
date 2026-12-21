@@ -1,0 +1,124 @@
+/* The big window, in Daludi's dark theme: Sora for headings, Inter for everything you read, both bundled with the app
+   (onboarding/fonts, SIL OFL 1.1). The colours are the brand's (marca.md); no pink anywhere. */
+@font-face {
+  font-family: "Sora";
+  src: url("../onboarding/fonts/sora.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../onboarding/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+:root {
+  --bg: #050505;
+  --bg-2: #0b0f14;
+  --card: #11151a;
+  --surface: #1a1f24;
+  --accent: #00f5c4;
+  --accent-mid: #00c2a8;
+  --accent-dark: #00a38c;
+  --ink: #e6f1f0;
+  --ink-3: #8fa3a1;
+  --line: #1f2a33;
+  --line-hi: #2e3e4a;
+  --display: "Sora", "Inter", system-ui, sans-serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --menu: 220px;
+  --live: 300px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+h1, h2, h3 { font-family: var(--display); margin: 0; }
+button { font: inherit; color: inherit; }
+/* Focus: always visible, the brand's accent. */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.dash {
+  height: 100vh; min-width: 880px;
+  display: grid; grid-template-columns: var(--menu) minmax(0, 1fr) var(--live);
+}
+
+/* ---------- menu ---------- */
+.menu {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg-2); border-inline-end: 1px solid var(--line);
+  padding: 14px 12px 14px;
+}
+.menu-top { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.mascot { width: 120px; height: 88px; background: radial-gradient(closest-side, rgba(0, 245, 196, 0.12), transparent) 50% 92% / 70% 22% no-repeat; }
+.who { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.name { font: 700 20px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink); }
+.logo { display: block; width: 79px; height: 24px; opacity: 0.85; }
+
+.nav { list-style: none; margin: 0 -4px; padding: 4px; display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow: auto; }
+.navi {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: var(--ink-3); cursor: pointer; text-align: start;
+  font: 500 14px/1.2 var(--sans);
+  transition: background 120ms var(--ease), color 120ms var(--ease);
+}
+.navi svg { flex: none; width: 18px; height: 18px; }
+.navi:hover { background: var(--card); color: var(--ink); }
+.navi[aria-current="page"] { background: var(--card); color: var(--accent); border-color: rgba(0, 194, 168, 0.35); font-weight: 600; }
+.navi[aria-current="page"]::after { content: ""; margin-inline-start: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.collapse {
+  margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-hi);
+  background: transparent; color: var(--ink); cursor: pointer; font-weight: 500;
+}
+.collapse svg { width: 16px; height: 16px; flex: none; }
+.collapse:hover { border-color: var(--accent-dark); color: var(--accent); }
+
+/* ---------- the page in the middle ---------- */
+.center { min-width: 0; min-height: 0; overflow: auto; padding: 32px 36px; }
+.page { max-width: 720px; display: flex; flex-direction: column; gap: 18px; }
+.page-title { font: 700 26px/1.2 var(--display); color: var(--ink); letter-spacing: 0.01em; }
+.page-lead { margin: 0; color: var(--ink-3); font-size: 15px; }
+.soon {
+  border: 1px dashed var(--line-hi); border-radius: 14px; background: var(--card);
+  min-height: 300px; display: grid; place-items: center; padding: 24px;
+  color: var(--ink-3); font-size: 13px; text-align: center;
+}
+.soon-mark { display: inline-block; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(0, 194, 168, 0.4); color: var(--accent-mid); font: 600 12px/1.2 var(--display); letter-spacing: 0.04em; }
+
+/* ---------- the "Live" column ---------- */
+.live {
+  min-height: 0; display: flex; flex-direction: column; gap: 12px;
+  background: var(--bg-2); border-inline-start: 1px solid var(--line);
+  padding: 18px 16px 16px;
+}
+.live-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.live-title { font: 700 13px/1.2 var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+.live-status .balu-live { font-size: 12px; padding: 4px 10px 4px 9px; }
+.live-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 0; }
+.live-box.grow { flex: 1; overflow: auto; }
+.live-box h3 { font: 600 12px/1.2 var(--display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 8px; }
+.live-box .empty { margin: 0; color: var(--ink-3); font-size: 13px; opacity: 0.85; }
+.live-foot { display: flex; flex-direction: column; gap: 6px; }
+.stop {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  padding: 11px 14px; border-radius: 10px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--bg); cursor: pointer; font: 700 14px/1.2 var(--display); letter-spacing: 0.015em; word-spacing: 0.08em;
+}
+.stop:hover { background: var(--accent-mid); border-color: var(--accent-mid); }
+.stop:active { background: var(--accent-dark); }
+.stop .sq { width: 10px; height: 10px; border-radius: 2px; background: currentColor; flex: none; }
+.stop-why { margin: 0; color: var(--ink-3); font-size: 11.5px; line-height: 1.4; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

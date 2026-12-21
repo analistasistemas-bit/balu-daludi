@@ -26,7 +26,7 @@ for (const f of ['daludi-logo-horizontal.png', 'daludi-simbolo.png']) {
   assert.ok(b.length < 10_000, `${f} is a small, optimised copy`);
   assert.ok(b[25] === 6 || (b[25] === 3 && b.includes(Buffer.from('tRNS'))), `${f} keeps transparency (RGBA, or a palette with alpha)`);
 }
-assert.match(read('tauri/build.sh'), /cp -R [^\n]*\.\.\/brand dist\//, 'build.sh ships the brand folder');
+assert.match(read('tauri/build.sh'), /cp -R [^\n]*\.\.\/brand [^\n]*dist\/$/m, 'build.sh ships the brand folder');
 assert.match(read('../THIRD_PARTY_NOTICES.md'), /Daludi name and logo[\s\S]*trademarks of Daludi[\s\S]*not licensed under the AGPL-3\.0/, 'the trademark note');
 
 // ---------- colours: Daludi's dark theme, AA contrast ----------

@@ -261,6 +261,8 @@
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
   $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
+  // Expand: the big window (main.rs/dashboard.rs opens it and hides this panel).
+  $('head-expand').addEventListener('click', () => send({ type: 'dashboard', action: 'expand' }));
   // Daludi's logo: its site in the browser, like the other links (open_link).
   $('brand').addEventListener('click', () => send({ type: 'open_link', url: DALUDI_URL }));
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
