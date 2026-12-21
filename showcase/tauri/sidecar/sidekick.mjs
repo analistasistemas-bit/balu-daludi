@@ -58,7 +58,7 @@ import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL,
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity, describe as describeTool } from './activity.mjs';
-import { DEFAULT_RETENTION, RETENTION_CHOICES, createHistory, isHistoryId } from './history.mjs';
+import { DEFAULT_RETENTION, RETENTION_CHOICES, createHistory, dayKey, isHistoryId } from './history.mjs';
 import { canCircle, canSnap, cleanMics, highlightChord, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
@@ -77,10 +77,14 @@ import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skill
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { createFlows } from './flows.mjs';
+import { claudeLogin, pickClaudeKeychain } from './claudelogin.mjs';
+import { FILE_TOOLS, createFiles } from './files.mjs';
 import { z } from 'zod';
 import { $k, $n, $t, I18N, appLangOf, dateLocale } from './i18n.mjs';
 
 console.log = console.info = (...a) => console.error(...a);
+// Claude's Keychain item from before the rename (claudelogin.mjs), before any Claude Code process starts: macOS only.
+const claudeKeychain = pickClaudeKeychain();
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 // While the setup guide is open, Sidekick talks through it instead of the desktop overlay.
 let onboarding = false;
@@ -517,7 +521,8 @@ async function refreshAuthNow() {
   for (const p of MENU_PROVIDERS) jobs.push(auth.hasProviderAuth(p).catch(() => false).then(set(signedIn, p)));
   for (const p of Object.keys(OAUTH)) {
     const check = p === 'anthropic' ? auth.hasClaudeCodeLogin() : auth.hasCredentials(dualAuthProvider(p)?.oauthKey ?? p);
-    jobs.push(check.catch(() => false).then(set(oauthOn, p)));
+    // Claude Code said it isn't signed in (claudeLogin.stale): its marker in auth.json doesn't count as a sign-in.
+    jobs.push(check.catch(() => false).then((ok) => oauthOn.set(p, ok && !(p === 'anthropic' && claudeLogin.stale))));
   }
   for (const meta of AUTH_PROVIDERS.filter((x) => x.methods?.includes('apikey'))) {
     const kinds = keyKinds(meta);
@@ -847,13 +852,29 @@ const appsViaClaude = () => createAppsClaude({
   onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r),
 });
 // Flows (flows.mjs, the dashboard's Flows page): Claude plans and runs them on the subscription only; a click turns
-// one on; each step that changes something asks on the review card, and a connected app's exact call asks too.
+// one on; a step that changes something shows one review card, for the app's exact call, and that click allows only it.
 const flows = createFlows({
   claude: { route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, log: (r) => logLine('live_claude', r) },
   review: (o, signal) => agentReview(o, signal), about: linkedText, emit: (msg) => feed(msg), progress: (item) => logAction(item), show: (t) => showAnswer(t), log: (kind, data) => logLine(kind, data), userName,
   connectionTools: (ask) => createMcpTools({ mcp, ask, isYes, userName, checkCall: checkMcpCall, openUrl: (u) => openUrl(u), gate: connections.gate, allowActions: () => !!config.allowActions, skipAllow: () => false }).filter((t) => CONNECTION_TOOLS.has(t.name)),
 });
 tools.push(...flows.tools);
+// Files (files.mjs, the dashboard's Files page): kept on this computer only; what they say goes to Claude on the
+// subscription only. A caller that isn't Claude on the subscription (Gemini in a call or as the chat's model, any other
+// model) gets no names and no answer: the answer goes on screen. No tool deletes a file.
+const files = createFiles({
+  claude: { route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, log: (r) => logLine('live_claude', r) },
+  emit: (msg) => feed(msg), log: (kind, data) => logLine(kind, data), userName,
+  chat: (role, text) => (role === 'user' ? chatUser(text) : showAnswer(text)),
+  isPrivate: () => liveCall.open || !!config.lite || agentRoute !== 'claude-code',
+});
+tools.push(...files.tools);
+// What a file or a connected app said: kept off Gemini, out of memory and out of the voice when Gemini speaks.
+const PRIVATE_TOOLS = new Set([...APP_CONTENT_TOOLS, ...FILE_TOOLS]);
+// A conversation held with Claude on the subscription and then sent to another model: what earlier requests got from
+// files (and what was said after it) is taken out. The request running now keeps its own results: its model is the
+// one that called the tools, and a model that isn't Claude on the subscription got nothing of a file there.
+const offFiles = (msgs) => { const i = msgs.findLastIndex((m) => m.role === 'user'); return i <= 0 ? msgs : [...scrubPrivate(msgs.slice(0, i), FILE_TOOLS), ...msgs.slice(i)]; };
 let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
@@ -1171,9 +1192,11 @@ function makeAgent(cc) {
     tools: config.lite ? tools.filter((t) => LITE_TOOLS.has(t.name)) : google ? [...geminiTools(tools), (classicApps ??= appsViaClaude()).tool] : tools,
     maxTurns: config.lite ? LITE_TURNS : 24,
     transformContext: (msgs, o) => {
-      const fitted = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
-      // Fresh live block every call, on the newest user message; older copies are dropped.
-      const out = google ? scrubPrivate(withLive(fitted)) : withLive(fitted); // Gemini: nothing from connected apps
+      const fit = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
+      // Any model but Claude on the subscription: nothing an earlier request got from files.
+      const fitted = cc ? fit : offFiles(fit);
+      // Fresh live block every call, on the newest user message; older copies are dropped. Gemini: nothing from connected apps.
+      const out = google ? scrubPrivate(withLive(fitted)) : withLive(fitted);
       touchFacts(lastFactIds);
       return out;
     },
@@ -1331,6 +1354,7 @@ function maybeCompact() {
   const plan = planFold(session.messages, { trigger });
   logLine('compact_check', { session: session.id, tokens, measured: !!lastInput?.measured, trigger, ...(plan.ok ? { fold: plan.end - plan.start, foldTokens: plan.tokens } : { skip: plan.reason }) });
   if (!plan.ok) return;
+  plan.folded = scrubPrivate(plan.folded, FILE_TOOLS); // what files said never goes into the summary (any model reads it later)
   const s = session, t0 = Date.now();
   compacting = (async () => {
     try {
@@ -1377,7 +1401,7 @@ async function learnFacts(facts) {
 const memoryQueue = oneAtATime();
 const memoryPass = (s, why) => memoryQueue(() => memoryPassNow(s, why));
 async function memoryPassNow(s, why) {
-  const messages = scrubPrivate(s.messages.filter((m) => !isSummary(m))); // never learned from connected apps' content
+  const messages = scrubPrivate(s.messages.filter((m) => !isSummary(m)), PRIVATE_TOOLS); // never learned from connected apps' content or files
   if (!config.model || !transcript(messages, userName, stripNote).trim()) return [];
   const t0 = Date.now();
   try {
@@ -1398,7 +1422,7 @@ async function memoryPassNow(s, why) {
 let pendingLearn = null;
 function queueLearn(messages, used) {
   dropLearn();
-  pendingLearn = { messages, used, timer: setTimeout(() => runLearn('quiet'), 3 * 60_000) };
+  pendingLearn = { messages: scrubPrivate(messages, FILE_TOOLS), used, timer: setTimeout(() => runLearn('quiet'), 3 * 60_000) };
   pendingLearn.timer.unref?.();
 }
 function dropLearn() { if (pendingLearn) { clearTimeout(pendingLearn.timer); pendingLearn = null; } }
@@ -1444,6 +1468,9 @@ const logLine = (kind, data) => {
   const line = `${now.toISOString()} ${kind} ${typeof data === 'string' ? data : JSON.stringify(data)}\n`;
   fs.mkdir(LOG_DIR, { recursive: true, mode: 0o700 }).then(() => fs.appendFile(path.join(LOG_DIR, `${day}.log`), line, { mode: 0o600 })).catch(() => {});
 };
+if (claudeKeychain) logLine('claude_keychain', claudeKeychain);
+// Claude Code said it isn't signed in (any route: chat, Live, teach, flows, files): the panel offers its sign-in again.
+claudeLogin.onStale(() => { logLine('claude_signed_out', { at: 'claude-code' }); refreshAuth().then(() => { menu(); panel(); }).catch(() => {}); });
 
 // ---------- problems ----------
 // Every error someone sees is worded by errors.mjs: one short line. The raw error goes to the log (scrubbed) and is
@@ -1766,6 +1793,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         releaseBeat(true);
         if (SLOW_TOOLS.has(e.name)) voice?.beat(); // nothing said yet: "One sec." so it's never silent
         if (spoken && APP_CONTENT_TOOLS.has(e.name) && tts().id === 'gemini') hush = true;
+        if (spoken && FILE_TOOLS.has(e.name) && tts().id === 'gemini') hush = true; // a file's answer: on the screen, not in Gemini's voice
         use.tools++;
         noteTool(e.name);
         logLine('tool', toolLog({ turn, id: e.toolCallId, name: e.name, args: e.args }));
@@ -1810,6 +1838,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const listen = !stalled && !controller.signal.aborted && ((byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
     autoTurn = listen ? turn : null;
     ui({ kind: 'agent', e: stalled ? { type: 'error', message: stallMessage(), speech: voice?.id ?? null } : { type: 'done', speech: voice?.id ?? null, ...(listen ? { listen } : {}) } });
+    if (!stalled && agentRoute === 'claude-code' && claudeLogin.stale) { claudeLogin.clear(); refreshAuth().then(() => { menu(); panel(); }).catch(() => {}); } // Claude answered: signed in after all
     logUsage({ ...use, ms: Date.now() - use.t });
     learnAfter = !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
     logLine('request_done', { turn, ms: Date.now() - use.t, calls: use.calls, tools: use.tools, in: use.in, cacheRead: use.cacheRead, cacheWrite: use.cacheWrite, out: use.out });
@@ -1831,7 +1860,10 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     if (retryNext) ui({ kind: 'agent', e: { type: 'done' } });
     else if (controller.signal.aborted && quiet) ui({ kind: 'agent', e: { type: 'done' } });
     else {
+      // Claude Code says it isn't signed in: "Sign in to your Claude account." (E22), and the Model page opens on its sign-in.
+      const signedOut = !stalled && !controller.signal.aborted && agentRoute === 'claude-code' && !claudeLogin.stale && claudeLogin.check(err);
       const msg = stalled ? stallMessage() : controller.signal.aborted ? $t('Okay, stopping.') : aloud(problem('reply', err, { who: PROVIDER_LABELS[config.provider] }));
+      if (signedOut) openPanel('model');
       console.error('prompt failed', err);
       ui({ kind: 'agent', e: { type: 'error', message: msg, speech: voice?.id ?? null } });
     }
@@ -2013,6 +2045,11 @@ function showAnswer(text) {
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   chatAppend({ role: 'assistant', text: String(text) });
 }
+/** A question asked from the Files page, in the conversation as theirs (on screen only: no model gets it). */
+function chatUser(text) {
+  if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  chatAppend({ role: 'user', via: 'text', text: String(text) });
+}
 /** One more entry in this session's conversation (started in the History with its first one; never the intro chat). */
 function chatAppend(entry) {
   if (intro || !session || session.kind === 'intro') return null;
@@ -2166,7 +2203,19 @@ function homeState() {
 let homeAt = 0, homeTimer = null;
 function sendHome() {
   clearTimeout(homeTimer); homeTimer = null; homeAt = Date.now();
-  try { feed(homeState()); } catch (e) { console.error('home', e); }
+  try { feed(homeState()); } catch (e) {
+    console.error('home', e);
+    logLine('home_error', { error: String(e?.message ?? e).slice(0, 200) });
+    try { feed(emptyHome()); } catch (e2) { console.error('home', e2); }
+  }
+}
+// What the Home page gets when the numbers can't be worked out: zeros and the last 14 days empty, in the same shape as
+// homeState (history.mjs stats with no history), so the page fills at once instead of waiting.
+function emptyHome() {
+  const days = [];
+  for (let i = 13; i >= 0; i--) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); days.push({ date: dayKey(d.getTime()), voice: 0, text: 0 }); }
+  const since = Number.isFinite(config?.statsSince) ? config.statsSince : null;
+  return { type: 'home', name: userName, totals: { conversations: 0, messages: 0, approved: 0 }, days, since };
 }
 function homeSoon() {
   if (!homeTimer) homeTimer = setTimeout(sendHome, Math.max(0, homeAt + 1000 - Date.now()));
@@ -2252,6 +2301,7 @@ function stopAll(via) {
   handsStop.abort(); handsStop = new AbortController();
   agents.stopActing();
   flows.stopAll(); // before the review queue empties: a flow stopped here ends 'stopped', not 'waiting'
+  files.stopAll();
   liveCall.hangUp('stop');
   autoTurn = null; send({ type: 'listen_cancel' });
   // The review queue empties too: the card up now and every one still waiting its turn (a background agent's) are no.
@@ -2317,6 +2367,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     }, run.controller.signal);
     if (!live()) return;
     // Claude Code keeps Claude's token itself (signInWithClaudeCode saved the marker).
+    if (provider === 'anthropic') claudeLogin.clear();
     if (provider !== 'anthropic') await auth.setCredentials(dualAuthProvider(provider)?.oauthKey ?? provider, creds);
     await refreshAuth();
     if (!config.provider || !signedIn.get(config.provider)) { config.provider = null; ensureModel(); }
@@ -2945,7 +2996,9 @@ function panelState() {
     model: current ? { provider: config.provider, id: config.model, name: current.name, providerLabel: PROVIDER_LABELS[config.provider] ?? config.provider } : null,
     providers: MENU_PROVIDERS.map((p) => {
       const meta = AUTH_PROVIDERS.find((x) => x.value === p);
-      const on = !!signedIn.get(p);
+      // Claude whose sign-in Claude Code no longer has shows Sign in with Claude; it stays the model (signedIn), so
+      // nothing else answers in its place: each request says to sign in (E22) until they do.
+      const on = !!signedIn.get(p) && !(p === 'anthropic' && claudeLogin.stale && !oauthOn.get(p) && !keyOn.get(p));
       return {
         id: p, label: PROVIDER_LABELS[p] ?? p, on,
         method: p === 'local' ? 'local' : OAUTH[p] && (!meta || meta.methods.includes('oauth')) ? 'oauth' : meta?.methods?.includes('apikey') ? 'key' : null,
@@ -3676,10 +3729,21 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
   }
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
-  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); sendHome(); flows.send(); } }
+  else if (m.type === 'dashboard') {
+    if (m.action === 'open') {
+      // Each part of the window filled on its own: one that throws doesn't keep the rest from coming.
+      const each = (name, f) => { try { f(); } catch (e) { console.error(`dashboard ${name}`, e); } };
+      logLine('dashboard_open', {});
+      each('chat', () => chatAll()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
+      each('log', () => feed({ kind: 'log', items: actionLog }));
+      each('connections', () => connections.send().catch((e) => console.error('connections', e?.message)));
+      each('assistant', () => sendAssistant()); each('home', () => sendHome()); each('flows', () => flows.send()); each('files', () => files.send());
+    }
+  }
   // Its Connections page (composio.mjs) and Assistant page.
   else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
   else if (flows.handles(m.type)) flows.handle(m).catch((e) => console.error('flows', e?.message)); // its Flows page (flows.mjs)
+  else if (files.handles(m.type, m)) files.handle(m).catch((e) => console.error('files', e?.message)); // its Files page (files.mjs)
   else if (m.type === 'assistant_get') sendAssistant();
   else if (m.type === 'assistant_save') saveAssistant(m);
   else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));
@@ -3782,6 +3846,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   liveCall.hangUp('quit');
   agents.stopAll();
   flows.stopAll();
+  files.stopAll();
   mcp.dispose();
   closeSpare();
   Promise.race([flushWrites(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0));

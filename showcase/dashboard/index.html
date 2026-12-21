@@ -45,6 +45,9 @@
     </div>
   </aside>
 </div>
+<!-- Files: the system's file picker, opened by "Choose a file". Outside the page so a redraw never drops it while the
+     picker is open; the page reads what you pick and sends it to the sidecar in pieces (no path ever leaves here). -->
+<input type="file" id="file-pick" multiple hidden tabindex="-1" aria-hidden="true">
 <script src="../i18n/pt-BR.js"></script>
 <script src="../i18n/i18n.js"></script>
 <script src="../jarvis/core.js"></script>

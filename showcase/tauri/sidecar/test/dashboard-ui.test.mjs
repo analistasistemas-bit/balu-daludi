@@ -5,8 +5,9 @@
 // deletes only after the confirm step; and that no "Jarvis" shows on screen. Wave 4: Connections (the Composio key is sent
 // once and never stays on the page, only its mask shows; apps featured first, Connect, on/off, Refresh only on a click;
 // "Ask before changing" on and locked) and Assistant (voices from the sidecar, Listen, the 2,000-character cap, Save and
-// Discard). v2.1: Flows (plan, approve only by a real click, run after the estimate, edit, delete after a confirm). No
-// browser, no app. Run: npm test
+// Discard). v2.1: Flows (plan, approve only by a real click, run after the estimate, edit, delete after a confirm) and
+// Files (sent in pieces of 256 KB, checked against 50 MB first, Cancel, Ask goes to Conversation, delete after a
+// confirm). No browser, no app. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -57,14 +58,14 @@ assert.equal(DICT['Conversation'], 'Conversa'); assert.equal(DICT['History'], 'H
 assert.equal(DICT['Home'], 'Início'); assert.equal(DICT['Reset statistics'], 'Zerar estatísticas');
 
 // ---------- the page, in a DOM ----------
-function open(search) {
+function open(search, more = {}) {
   const w = parseHTML(html.replace(/<script[\s\S]*?<\/script>/g, ''));
   const page = {
     ...LANG,
     matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 1200, innerHeight: 760, devicePixelRatio: 1,
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, URLSearchParams,
-    location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
-    CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document,
+    btoa, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+    CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document, ...more,
   };
   for (const k of ['Event', 'Node', 'HTMLElement']) page[k] = w.window[k];
   page.window = page; page.self = page;
@@ -293,6 +294,42 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   assert.equal($$('.chart-cols > .col').length, 14, 'still 14 days, all zero');
   assert.ok($('#chart-empty') && $('#home-reset').disabled);
 }
+// Home when the numbers never come (the sidecar couldn't count them): "Loading…" only for a few seconds (5 s; 40 ms
+// here), then the fresh start's zeros with a short note, and it asks once more. The real numbers replace it later.
+{
+  const fast = (f, ms, ...a) => setTimeout(f, ms >= 5000 ? 40 : ms, ...a);
+  const { page, $, $$, ev, sent } = open('?page=home&nohome&reviews=0', { setTimeout: fast });
+  await tick(10);
+  assert.match($('#page-home').textContent, /Loading…/, 'Loading… at first');
+  assert.equal(sent('home_get').length, 0);
+  await tick(100);
+  assert.ok(!/Loading…/.test($('#page-home').textContent), 'not Loading… forever');
+  assert.match($('#home-hello').textContent, /^Good (morning|afternoon|evening)$/, 'a greeting, with no name');
+  assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['0', '0', '0'], 'zeros, as on a fresh start');
+  assert.equal($$('.chart-cols > .col').length, 14, '14 empty days');
+  assert.ok($('#chart-empty') && $('#home-reset').disabled, 'the empty chart, nothing to reset');
+  assert.equal($('#home-note').textContent, "The numbers haven't loaded yet. They show up here when they arrive.", 'says so');
+  assert.deepEqual(sent('home_get'), [{ type: 'home_get' }], 'asks once more');
+  // Away and back: no Loading… again, and it asks.
+  $('#nav-history').dispatchEvent(ev('click')); $('#nav-home').dispatchEvent(ev('click'));
+  assert.ok($('#home-stats') && sent('home_get').length === 2);
+  // The real numbers, late: they replace it, and the note goes.
+  page.__dashboard({ type: 'home', name: 'Ana', totals: { conversations: 3, messages: 9, approved: 1 }, days: [], since: null });
+  assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['3', '9', '1']);
+  assert.match($('#home-hello').textContent, /, Ana$/);
+  assert.equal($('#home-note').textContent, '');
+  assert.ok(!$('#home-reset').disabled);
+  await tick(100);
+  assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['3', '9', '1'], 'the zeros never come back');
+}
+// Numbers in time: no note, no second ask.
+{
+  const fast = (f, ms, ...a) => setTimeout(f, ms >= 5000 ? 40 : ms, ...a);
+  const { $, sent } = open('?page=home&reviews=0', { setTimeout: fast });
+  await tick(150);
+  assert.equal($('#home-note').textContent, '');
+  assert.equal(sent('home_get').length, 0, 'the opening brought them');
+}
 
 // Connections, before a key: how to get one (3 lines), a password field, the featured apps not connected yet, the lock.
 const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
@@ -477,7 +514,7 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   for (const t of ['flows_get', 'flow_plan', 'flow_approve', 'flow_pause', 'flow_resume', 'flow_run', 'flow_edit', 'flow_delete']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
   const { page, $, $$, ev, sent } = open('?page=flows&reviews=0');
   await tick(200);
-  assert.deepEqual($$('.navi').map((b) => b.dataset.page), ['home', 'chat', 'history', 'flows', 'connections', 'assistant'], 'Flows right after History');
+  assert.deepEqual($$('.navi').map((b) => b.dataset.page), ['home', 'chat', 'history', 'flows', 'files', 'connections', 'assistant'], 'Flows right after History');
   assert.equal($('#nav-flows').getAttribute('aria-current'), 'page');
   assert.equal($('#nav-flows').textContent, 'Flows');
   assert.ok($('#nav-flows svg'), 'with its icon');
@@ -627,6 +664,193 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   assert.equal($$('.flow').length, 0);
   assert.match($('#flow-empty').textContent, /No flows yet/);
   assert.ok($('#flow-text') && !$('#flow-plan').disabled && $('#flow-error').hidden);
+}
+
+// Files (v2.1): the list, adding one in 256 KB pieces with a bar and Cancel, the 50 MB check before anything goes,
+// Ask (then Conversation) and Delete (asks first), all from the keyboard.
+{
+  for (const t of ['files_get', 'file_chunk', 'file_done', 'file_cancel', 'file_ask', 'file_delete']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
+  assert.ok(!/__TAURI__\.(fs|dialog)|plugin-(fs|dialog)/.test(js), 'the page reads the file itself: no fs or dialog plugin');
+  const { page, $, $$, ev, sent } = open('?page=files&reviews=0');
+  await tick(200);
+  assert.deepEqual($$('.navi').map((b) => b.dataset.page).slice(3, 5), ['flows', 'files'], 'Files right after Flows');
+  assert.equal($('#nav-files').getAttribute('aria-current'), 'page');
+  assert.equal($('#nav-files').textContent, 'Files');
+  assert.ok($('#nav-files svg'), 'with its icon');
+  assert.deepEqual(sent('files_get'), [{ type: 'files_get' }], 'the files are asked for');
+  assert.equal($('#file-privacy').textContent, 'Questions about files go to Claude through your subscription. Never to Gemini.', 'where questions go, always in sight');
+  assert.equal($('#file-limit').textContent, 'Up to 50 MB per file. It stays only on this computer.', 'the limit, in sight');
+  assert.match($('#file-use').textContent, /^Files: 4 of 50\. Space: 6[.,]1 MB of 500 MB\.$/); // the number as the system writes it
+  assert.ok($('#file-choose') && !$('#file-choose').disabled && $('#file-choose').type === 'button');
+  assert.equal($('.file-drop')?.textContent, 'Or drop it here.', 'in a browser a file can be dropped too');
+  const row = (id) => $(`.file[data-id="${id}"]`);
+  assert.deepEqual($$('#file-list > .file').map((r) => r.dataset.id), ['fl_s1', 'fl_s2', 'fl_s3', 'fl_s4'], 'four files');
+  assert.equal(row('fl_s1').querySelector('.file-title').textContent, 'Lease agreement 2026.pdf');
+  assert.equal(row('fl_s1').querySelector('.file-kind').textContent, 'PDF');
+  assert.match(row('fl_s1').querySelector('.file-size').textContent, /^2[.,]4 MB$/);
+  assert.ok(row('fl_s1').querySelector('time.file-date').textContent.length > 2, 'when it was added');
+  assert.equal(row('fl_s2').querySelector('.file-kind').textContent, 'Text');
+  assert.equal(row('fl_s2').querySelector('.file-size').textContent, '18 KB');
+  assert.equal(row('fl_s3').querySelector('.file-kind').textContent, 'Image');
+  assert.equal(row('fl_s4').querySelector('.file-kind').textContent, 'Other');
+  assert.deepEqual($$('.file-warn').map((n) => n.closest('.file').dataset.id), ['fl_s4'], 'only the unknown type is warned about');
+  assert.equal(row('fl_s4').querySelector('.file-warn').textContent, 'Balu may not be able to read this type.');
+  assert.equal(row('fl_s1').querySelector('.file-ask').getAttribute('aria-label'), 'Ask about "Lease agreement 2026.pdf"');
+  assert.equal(row('fl_s1').querySelector('.file-del').getAttribute('aria-label'), 'Delete "Lease agreement 2026.pdf"');
+  for (const b of $$('.file button')) assert.ok(!b.hasAttribute('tabindex') && b.localName === 'button', 'every button reached with Tab');
+
+  // Add one: pieces of at most 256 KB, in order, name, size and type on the first; the bar while it goes; then done.
+  const pick = $('#file-pick');
+  assert.ok(pick && pick.getAttribute('type') === 'file' && pick.hasAttribute('multiple') && pick.hasAttribute('hidden') && !pick.closest('#center'), 'the picker sits outside the page');
+  $('#file-choose').dispatchEvent(ev('click')); // opens the system's picker (nothing to see here)
+  const choose = (list) => { Object.defineProperty(pick, 'files', { configurable: true, value: list }); pick.dispatchEvent(ev('change')); };
+  const bytes = new Uint8Array(600 * 1024).map((_, i) => (i * 7) % 251);
+  choose([new File([bytes], 'notes.txt', { type: 'text/plain' })]);
+  await tick(5);
+  assert.ok($('#file-up') && $('#file-bar').getAttribute('role') === 'progressbar', 'the bar');
+  assert.equal($('#file-up-name').textContent, 'notes.txt');
+  assert.equal($('#file-bar').getAttribute('aria-label'), 'Sending "notes.txt"');
+  assert.ok(!$('#file-choose'), 'one at a time');
+  assert.equal(page.document.activeElement?.id, 'file-cancel', 'Cancel has the focus');
+  const until = async (ok, what) => { for (let i = 0; i < 200 && !ok(); i++) await tick(10); assert.ok(ok(), what); };
+  await until(() => sent('file_done').length === 1, 'the last piece, then file_done');
+  const chunks = sent('file_chunk');
+  assert.equal(chunks.length, 3, '600 KB: three pieces');
+  assert.deepEqual(chunks.map((c) => c.seq), [0, 1, 2], 'in order');
+  assert.ok(chunks.every((c) => c.upload === chunks[0].upload && /^up\w+$/.test(c.upload)), 'one upload id');
+  assert.deepEqual([chunks[0].type, chunks[0].name, chunks[0].size, chunks[0].mime], ['file_chunk', 'notes.txt', 600 * 1024, 'text/plain'], 'name, size and the file type (as mime) on the first');
+  assert.ok(!('name' in chunks[1]) && !('size' in chunks[2]), 'only on the first');
+  const raw = chunks.map((c) => Buffer.from(c.data, 'base64'));
+  assert.ok(raw.every((b) => b.length <= 256 * 1024), 'none over 256 KB');
+  assert.ok(Buffer.concat(raw).equals(Buffer.from(bytes)), 'the bytes as they are');
+  assert.deepEqual(sent('file_done'), [{ type: 'file_done', upload: chunks[0].upload }]);
+  assert.equal($('#file-up-pct').textContent, 'Saving…');
+  await until(() => !$('#file-up') && $('#file-choose'), 'done: the button is back');
+  assert.equal($('#file-note').textContent, 'Added "notes.txt".');
+  assert.equal($$('#file-list > .file')[0].querySelector('.file-title').textContent, 'notes.txt', 'on the list');
+
+  // Over 50 MB, or empty: refused here, nothing sent.
+  const big = { name: 'video.mov', size: 51 * 1024 * 1024, type: 'video/quicktime', slice() { throw new Error('read'); } };
+  choose([big, new File([], 'blank.txt')]);
+  await tick(20);
+  assert.equal(sent('file_chunk').length, 3, 'no piece of either');
+  assert.equal($('#file-error').textContent, '"blank.txt" is empty.', 'the last problem shows');
+  choose([big]);
+  await tick(20);
+  assert.equal($('#file-error').textContent, '"video.mov" is over 50 MB. Pick a smaller file.');
+  assert.ok(!$('#file-error').hidden);
+  assert.equal(sent('file_chunk').length, 3);
+
+  // Cancel stops it (and Esc does too); the focus goes back to the button.
+  choose([new File([new Uint8Array(4 * 1024 * 1024)], 'long.pdf', { type: 'application/pdf' })]);
+  await tick(60);
+  const at = sent('file_chunk').length;
+  assert.ok(at > 3 && $('#file-bar'), 'going');
+  assert.match($('#file-up-sub').textContent, /^\d.* of 4 MB$/);
+  $('#file-cancel').dispatchEvent(ev('click'));
+  const id = sent('file_chunk').at(-1).upload;
+  assert.deepEqual(sent('file_cancel'), [{ type: 'file_cancel', upload: id }]);
+  assert.ok(!$('#file-up') && $('#file-choose'));
+  assert.equal($('#file-note').textContent, 'Sending cancelled.');
+  assert.equal(page.document.activeElement?.id, 'file-choose', 'the focus, back on the button');
+  await tick(100);
+  assert.ok(sent('file_chunk').length <= at + 1, 'no more pieces');
+  assert.equal(sent('file_done').length, 1);
+  choose([new File([new Uint8Array(4 * 1024 * 1024)], 'again.pdf')]);
+  await tick(40);
+  $('#file-up').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.equal(sent('file_cancel').length, 2, 'Esc cancels');
+  await tick(60);
+
+  // An error from the sidecar for the file going: it shows, and the button is back.
+  choose([new File([new Uint8Array(10)], 'x.txt')]);
+  await tick(5);
+  const up = sent('file_chunk').at(-1).upload;
+  page.__dashboard({ type: 'files', files: [], max: { size: 50 * 1024 * 1024, count: 50, total: 500 * 1024 * 1024 }, used: 0, upload: { upload: up, received: 0, error: 'No space left on the disk.' } });
+  assert.equal($('#file-error').textContent, 'No space left on the disk.');
+  assert.ok(!$('#file-up') && $('#file-choose'));
+  await tick(500); // the preview's own answers settle
+  const n = sent('file_chunk').length;
+  choose([]); // nothing picked: nothing happens
+  await tick(20);
+  assert.equal(sent('file_chunk').length, n);
+  $('#nav-flows').dispatchEvent(ev('click')); $('#nav-files').dispatchEvent(ev('click'));
+  await tick(200);
+  assert.ok($$('#file-list > .file').length >= 5, 'the list comes back from the sidecar');
+
+  // A drop on the box adds it, as the picker does.
+  const box = $('#file-add');
+  box.dispatchEvent(ev('dragenter', { dataTransfer: { types: ['Files'], files: [] } }));
+  assert.ok(box.classList.contains('is-over'), 'the box shows it can take it');
+  const before = sent('file_chunk').length;
+  box.dispatchEvent(ev('drop', { dataTransfer: { types: ['Files'], files: [new File([new Uint8Array(100)], 'dropped.md')] } }));
+  assert.ok(!$('#file-add').classList.contains('is-over'));
+  await until(() => /dropped/.test($('#file-note').textContent), 'added');
+  assert.equal(sent('file_chunk').length, before + 1);
+  assert.equal(sent('file_chunk').at(-1).name, 'dropped.md');
+  assert.equal($('#file-note').textContent, 'Added "dropped.md".');
+
+  // Ask: Esc steps back; an empty question isn't sent; Enter sends file_ask and you go to Conversation.
+  row('fl_s1').querySelector('.file-ask').dispatchEvent(ev('click'));
+  assert.ok($('#file-askbox') && row('fl_s1').querySelector('#file-askbox'), 'the field, on the row');
+  assert.equal(page.document.activeElement?.id, 'file-q', 'the field has the focus');
+  assert.equal($('label[for="file-q"]').textContent, 'Your question');
+  assert.equal($('#file-q-hint').textContent, 'The answer shows up in Conversation.');
+  $('#file-askbox').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!$('#file-askbox'), 'Esc steps back');
+  assert.ok(page.document.activeElement?.classList.contains('file-ask'), 'the focus, back on Ask');
+  row('fl_s1').querySelector('.file-ask').dispatchEvent(ev('click'));
+  $('#file-askbox').dispatchEvent(ev('submit'));
+  assert.equal(sent('file_ask').length, 0, 'nothing to ask');
+  $('#file-q').value = '  What are the main points? '; $('#file-q').dispatchEvent(ev('input'));
+  $('#file-askbox').dispatchEvent(ev('submit'));
+  assert.deepEqual(sent('file_ask'), [{ type: 'file_ask', ids: ['fl_s1'], question: 'What are the main points?', via: 'text' }], 'file_ask');
+  assert.equal($('#nav-chat').getAttribute('aria-current'), 'page', 'to Conversation');
+  assert.equal(page.document.activeElement?.id, 'chat-input');
+  await tick(200);
+  assert.match($('#chat-list > li:last-child').textContent, /About Lease agreement 2026\.pdf: What are the main points\?/, 'the question, in Conversation');
+  $('#nav-files').dispatchEvent(ev('click'));
+  await tick(100);
+  assert.ok(row('fl_s1').querySelector('.badge.is-running')?.textContent.includes('Claude is reading it…'), 'Claude reading it');
+  assert.ok($$('.file-ask').every((b) => b.disabled), 'one question at a time');
+  await tick(2600);
+  assert.ok(!row('fl_s1').querySelector('.badge.is-running') && $$('.file-ask').every((b) => !b.disabled), 'done');
+
+  // Delete: asks first, on the row; Cancel and Esc step back; then file_delete.
+  row('fl_s4').querySelector('.file-del').dispatchEvent(ev('click'));
+  const ask = () => row('fl_s4').querySelector('.flow-ask.is-delete');
+  assert.ok(ask(), 'asks first');
+  assert.match(ask().textContent, /Delete "Renovation budget\.xlsx"\? The file is removed from this computer and cannot be undone\./);
+  assert.ok(page.document.activeElement?.classList.contains('file-cancel'), 'Cancel has the focus');
+  assert.equal(sent('file_delete').length, 0, 'nothing deleted yet');
+  row('fl_s4').querySelector('.file-cancel').dispatchEvent(ev('click'));
+  assert.ok(!ask() && page.document.activeElement?.classList.contains('file-del'), 'Cancel steps back, the focus on Delete');
+  row('fl_s4').querySelector('.file-del').dispatchEvent(ev('click'));
+  ask().dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!ask(), 'Esc steps back');
+  row('fl_s4').querySelector('.file-del').dispatchEvent(ev('click'));
+  row('fl_s4').querySelector('.file-del-yes').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('file_delete'), [{ type: 'file_delete', id: 'fl_s4' }], 'deleted after the confirm');
+  assert.ok(!row('fl_s4'));
+  assert.equal($('#file-note').textContent, 'File deleted.');
+  assert.ok(page.document.activeElement?.closest('.file'), 'the focus stays on the list');
+
+  // A full list: the button is off and says why.
+  page.__dashboard({ type: 'files', files: Array.from({ length: 3 }, (_, i) => ({ id: `z${i}`, name: `z${i}.txt`, size: 10, kind: 'text', addedAt: Date.now() })), max: { size: 1024, count: 3, total: 4096 }, used: 30 });
+  assert.ok($('#file-choose').disabled && /You have 3 files, the most there can be/.test($('#file-use').textContent), 'at the limit');
+  assert.equal($('#file-limit').textContent, 'Up to 1 KB per file. It stays only on this computer.', 'the limit the sidecar says');
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Files page');
+}
+// Files on a fresh start: the empty state, and the button to add the first one.
+{
+  const { $, $$, sent } = open('?page=files&empty&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('files_get'), [{ type: 'files_get' }]);
+  assert.equal($$('.file').length, 0);
+  assert.ok(!$('#file-list'));
+  assert.equal($('#file-empty').textContent, 'No files yet. Add one above and ask Balu about it.');
+  assert.ok($('#file-choose') && !$('#file-choose').disabled && $('#file-error').hidden);
+  assert.match($('#file-privacy').textContent, /Never to Gemini/);
 }
 
 console.log('dashboard ui tests: passed');

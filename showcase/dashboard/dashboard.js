@@ -1,11 +1,11 @@
-// The big window (v2.0 dashboard): the menu (Home, Conversation, History, Flows, Connections, Assistant and Collapse), the
+// The big window (v2.0 dashboard): the menu (Home, Conversation, History, Flows, Files, Connections, Assistant and Collapse), the
 // page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
 // The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
-// assistant, home, flows) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
+// assistant, home, flows, files) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
-// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty; ?page=flows&empty; ?page=connections&nokey;
-// ?page=assistant).
+// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty|nohome; ?page=flows&empty; ?page=files&empty;
+// ?page=connections&nokey; ?page=assistant).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -65,6 +65,10 @@
     flows: '<rect x="3.5" y="4" width="7" height="5" rx="1.5"/><rect x="13.5" y="15" width="7" height="5" rx="1.5"/><path d="M7 9v4a2.5 2.5 0 0 0 2.5 2.5h4"/>',
     edit: '<path d="M5 19h4L19.5 8.5l-4-4L5 15z"/><path d="m13.5 6.5 4 4"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    files: '<path d="M6.5 3.5H14l4 4v13H6.5z"/><path d="M14 3.5V8h4"/><path d="M9.5 12.5h5M9.5 16h5"/>',
+    file: '<path d="M6.5 3.5H14l4 4v13H6.5z"/><path d="M14 3.5V8h4"/>',
+    image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3 2.5-2.5 4 4"/>',
+    upload: '<path d="M12 15V5M7.5 9.5 12 5l4.5 4.5"/><path d="M5 15v4h14v-4"/>',
   };
 
   // The menu's pages, in order: its label and the one line under the title.
@@ -73,6 +77,7 @@
     chat: { label: $k('Conversation'), lead: null },
     history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
     flows: { label: $k('Flows'), lead: $k('Tasks of a few steps that Balu does for you, now or on a schedule. Each one waits for your click before it turns on.') },
+    files: { label: $k('Files'), lead: $k('Add a file and ask Balu about it.') },
     connections: { label: $k('Connections'), lead: $k('Connect your apps with your own Composio key. You sign in on each service\'s own page; Balu never sees your passwords.') },
     assistant: { label: $k('Assistant'), lead: $k('How Balu sounds and talks to you. Changes apply from the next reply, no restart.') },
   };
@@ -130,10 +135,11 @@
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
     if (id === 'history') askHistory();
-    else if (id === 'home') send({ type: 'home_get' });
+    else if (id === 'home') { send({ type: 'home_get' }); waitHome(); }
     else if (id === 'connections') send({ type: 'connections_get' });
     else if (id === 'assistant') send({ type: 'assistant_get' });
     else if (id === 'flows') send({ type: 'flows_get' });
+    else if (id === 'files') send({ type: 'files_get' });
   }
   function drawPage() {
     const p = PAGES[page], center = $('center');
@@ -145,6 +151,7 @@
     else if (page === 'connections') connectionsPage(sec);
     else if (page === 'assistant') assistantPage(sec);
     else if (page === 'flows') flowsPage(sec);
+    else if (page === 'files') filesPage(sec);
     else homePage(sec);
     center.replaceChildren(sec);
     if (page === 'chat') toBottom(true);
@@ -314,7 +321,26 @@
   // a click on the review card). "Reset statistics" asks first, here on the page, as deleting a conversation does; the
   // conversations themselves stay.
   const STATS = [['conversations', $k('Conversations'), $k('Kept in your History')], ['messages', $k('Messages'), $k("Yours and Balu's")], ['approved', $k('Approved actions'), $k('Approved with your click')]];
-  let home = null, homeConfirm = false, homeNote = '';
+  let home = null, homeConfirm = false, homeNote = '', homeWait = 0;
+  // If the numbers don't come (the sidecar couldn't count them), the page doesn't stay on "Loading…": after a few
+  // seconds it shows what a fresh start shows, all zeros, with a short note, and asks once more. The real numbers
+  // replace it whenever they arrive.
+  const HOME_WAIT = 5000;
+  const LATE = $k("The numbers haven't loaded yet. They show up here when they arrive.");
+  function emptyDays() {
+    const d = new Date(); d.setHours(12, 0, 0, 0);
+    return Array.from({ length: 14 }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() - 13 + i); return { date: dayKey(x), voice: 0, text: 0 }; });
+  }
+  function waitHome() {
+    if (home || homeWait) return;
+    homeWait = setTimeout(() => {
+      homeWait = 0;
+      if (home) return;
+      home = { name: '', totals: {}, days: emptyDays(), since: null, late: true };
+      redraw('home');
+      send({ type: 'home_get' });
+    }, HOME_WAIT);
+  }
   const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
   const dayOf = (date) => { const [y, m, d] = String(date).split('-').map(Number); return new Date(y, m - 1, d); };
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -378,7 +404,7 @@
           el('button', { className: 'btn danger', id: 'home-yes', type: 'button', on: { click: resetStats } }, icon(ICONS.reset), el('span', { textContent: $t('Reset§stats') }))));
     }
     const since = Number.isFinite(home.since) ? home.since : null;
-    const note = homeNote ? $t(homeNote) : since != null ? $t('Counting since {0}.', `${new Date(since).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(since)}`) : '';
+    const note = homeNote ? $t(homeNote) : home.late ? $t(LATE) : since != null ? $t('Counting since {0}.', `${new Date(since).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(since)}`) : '';
     return el('div', { className: 'home-reset' },
       el('p', { className: 'home-note', id: 'home-note', role: 'status', textContent: note }),
       el('button', { className: 'btn ghost', id: 'home-reset', type: 'button', disabled: zero, on: { click: () => { homeConfirm = true; homeNote = ''; redraw('home'); $('home-cancel')?.focus(); } } },
@@ -392,7 +418,10 @@
     (b && !b.disabled ? b : $('center'))?.focus();
   }
   function gotHome(m) {
-    home = { name: String(m.name ?? ''), totals: m.totals && typeof m.totals === 'object' ? m.totals : {}, days: (Array.isArray(m.days) ? m.days : []).filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d.date)).slice(-14), since: m.since ?? null };
+    clearTimeout(homeWait); homeWait = 0;
+    const totals = m.totals && typeof m.totals === 'object' ? m.totals : {};
+    const days = (Array.isArray(m.days) ? m.days : []).filter((d) => d && typeof d === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(d.date)).slice(-14);
+    home = { name: String(m.name ?? ''), totals: Object.fromEntries(STATS.map(([k]) => [k, count(totals[k])])), days: days.length ? days : emptyDays(), since: Number.isFinite(m.since) ? m.since : null };
     redraw('home');
   }
 
@@ -833,6 +862,260 @@
     redraw('flows');
   }
 
+  // ---------------------------------------------------------------- Files
+  // Files you ask Balu about. They stay only on this computer (the app's data folder, files/); questions about them go
+  // to Claude through your subscription, never to Gemini (the note at the top says so, always). Adding one: the button
+  // opens the system's picker, or drop it on the box. The shell's own drop handler is on in this window (Tauri's
+  // default: dashboard.rs doesn't turn it off), so in the app a dropped file never reaches the page and the box says
+  // only "Choose a file"; in a browser (the preview) dropping works. The page reads the file and sends it in pieces
+  // (file_chunk, up to 256 KB each, base64; the file's own type goes as `mime`, `type` being the message's) through
+  // sidecar_send, one after another, then file_done; Cancel sends file_cancel. Over 50 MB (or the count or space left)
+  // is refused here before anything is sent, and the sidecar checks again. Ask opens a field: Enter sends file_ask and you go to Conversation, where the answer comes. Delete asks first,
+  // on the row. Everything works from the keyboard (nothing here needs a mouse click).
+  const CHUNK = 256 * 1024;
+  const FILE_KINDS = { text: $k('Text'), pdf: null, image: $k('Image'), other: $k('Other§file') };
+  const KIND_ICONS = { text: ICONS.files, pdf: ICONS.file, image: ICONS.image, other: ICONS.file };
+  // In the app the shell takes dropped files (see above); outside it, the page does.
+  const DROP = !TAURI;
+  let files = null, filesMax = { size: 50 * 1024 * 1024, count: 50, total: 500 * 1024 * 1024 }, filesUsed = 0, filesBusy = null, filesError = null;
+  let filesSig = '', fileProblem = null, fileNote = null, fileAsk = null, fileDel = null, upload = null, upQueue = [], upTimer = 0;
+  // A size as people read it: 18 KB, 2.4 MB, 500 MB.
+  function sizeOf(n) {
+    n = Number.isFinite(n) && n > 0 ? n : 0;
+    const [v, u] = n < 1024 ? [n, 'B'] : n < 1024 ** 2 ? [n / 1024, 'KB'] : n < 1024 ** 3 ? [n / 1024 ** 2, 'MB'] : [n / 1024 ** 3, 'GB'];
+    return `${(u === 'B' || v >= 10 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString(loc())} ${u}`;
+  }
+  const kindOf = (f) => (Object.hasOwn(FILE_KINDS, f?.kind) ? f.kind : 'other');
+  const kindName = (k) => (k === 'pdf' ? 'PDF' : $t(FILE_KINDS[k]));
+  const fileById = (id) => (files ?? []).find((f) => f.id === id) ?? null;
+  const said = (x) => (Array.isArray(x) ? $t(...x) : x ? String(x) : '');
+  function filesPage(sec) {
+    const err = said(fileProblem) || (filesError ? String(filesError) : '');
+    sec.append(
+      el('p', { className: 'file-privacy', id: 'file-privacy' }, icon(ICONS.shield), el('span', { textContent: $t('Questions about files go to Claude through your subscription. Never to Gemini.') })),
+      el('p', { className: 'form-error', id: 'file-error', role: 'alert', hidden: !err, textContent: err }),
+      addCard(),
+      el('p', { className: 'conn-note', id: 'file-note', role: 'status', textContent: said(fileNote) }));
+    if (!files) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
+    sec.append(el('h2', { className: 'flow-list-title', id: 'file-list-title', textContent: $t('Your files') }));
+    if (!files.length) { sec.append(el('p', { className: 'flow-empty', id: 'file-empty', textContent: $t('No files yet. Add one above and ask Balu about it.') })); return; }
+    sec.append(el('ul', { className: 'file-list', id: 'file-list', 'aria-labelledby': 'file-list-title' }, files.map(fileRow)));
+  }
+  function addCard() {
+    const full = !!files && files.length >= filesMax.count;
+    const drop = DROP ? {
+      dragenter: (e) => { if (hasFiles(e)) { e.preventDefault(); e.currentTarget.classList.add('is-over'); } },
+      dragover: (e) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; } },
+      dragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('is-over'); },
+      drop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('is-over'); addFiles(e.dataTransfer?.files); },
+    } : null;
+    return el('section', { className: `card file-add${upload ? ' is-busy' : ''}`, id: 'file-add', 'aria-labelledby': 'file-add-title', on: drop },
+      el('h2', { className: 'card-title', id: 'file-add-title' }, icon(ICONS.upload), el('span', { textContent: $t('Add a file') })),
+      el('p', { className: 'card-hint file-limit', id: 'file-limit', textContent: $t('Up to {0} per file. It stays only on this computer.', sizeOf(filesMax.size)) }),
+      upload ? upNode() : el('div', { className: 'file-pick-row' },
+        el('button', { className: 'btn primary', id: 'file-choose', type: 'button', disabled: full, 'aria-describedby': 'file-limit file-use', on: { click: () => { $('file-pick').value = ''; $('file-pick').click(); } } },
+          icon(ICONS.plus), el('span', { textContent: $t('Choose a file') })),
+        DROP && !full ? el('span', { className: 'file-drop', textContent: $t('Or drop it here.') }) : null),
+      el('p', { className: 'card-hint file-use', id: 'file-use', textContent: full ? $t('You have {0} files, the most there can be. Delete one to add another.', filesMax.count)
+        : $t('Files: {0} of {1}. Space: {2} of {3}.', files ? files.length : 0, filesMax.count, sizeOf(filesUsed), sizeOf(filesMax.total)) }));
+  }
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  // Outside the box a dropped file would replace the page in a browser: there it's refused.
+  if (DROP) document.addEventListener('dragover', (e) => { if (hasFiles(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+  if (DROP) document.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  $('file-pick')?.addEventListener('change', (e) => addFiles(e.target.files));
+  // The progress while a file goes: its name, how much, a bar and Cancel (Esc too).
+  function upNode() {
+    const pct = upPct();
+    return el('div', { className: 'file-up', id: 'file-up', role: 'group', 'aria-labelledby': 'file-up-name', on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancelUpload(); } } } },
+      el('p', { className: 'file-up-line' },
+        el('span', { className: 'file-up-name', id: 'file-up-name', textContent: upload.name }),
+        el('span', { className: 'file-up-pct', id: 'file-up-pct', textContent: upload.saving ? $t('Saving…') : `${pct}%` })),
+      el('div', { className: 'file-bar', id: 'file-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': $t('Sending "{0}"', upload.name) },
+        fill(pct)),
+      el('div', { className: 'file-up-foot' },
+        el('p', { className: 'card-hint', id: 'file-up-sub', textContent: upSub() }),
+        el('button', { className: 'btn ghost', id: 'file-cancel', type: 'button', disabled: upload.saving, on: { click: cancelUpload } }, icon(ICONS.cross), el('span', { textContent: $t('Cancel') }))));
+  }
+  const fill = (pct) => { const f = el('span', { className: 'file-bar-fill', id: 'file-bar-fill' }); f.setAttribute('style', `width: ${pct}%`); return f; };
+  const upPct = () => (upload.size ? Math.min(100, Math.floor((upload.sent / upload.size) * 100)) : 100);
+  const upSub = () => [$t('{0} of {1}', sizeOf(upload.sent), sizeOf(upload.size)), upQueue.length ? $n(upQueue.length, '{0} more file waiting', '{0} more files waiting') : ''].filter(Boolean).join(' · ');
+  // Each piece moves the bar in place (no redraw: the focus stays on Cancel).
+  function drawUpload() {
+    if (page !== 'files' || !upload) return;
+    const pct = upPct(), bar = $('file-bar');
+    if (!bar) { redraw('files'); return; }
+    bar.setAttribute('aria-valuenow', String(pct));
+    $('file-bar-fill').setAttribute('style', `width: ${pct}%`);
+    $('file-up-pct').textContent = upload.saving ? $t('Saving…') : `${pct}%`;
+    $('file-up-sub').textContent = upSub();
+    $('file-cancel').disabled = upload.saving;
+  }
+  // From the picker or a drop: in line, one at a time.
+  function addFiles(list) {
+    const got = [...(list ?? [])].filter((f) => f && typeof f.slice === 'function');
+    if (!got.length) return;
+    fileProblem = null; fileNote = null; filesError = null;
+    upQueue.push(...got);
+    if (upload) drawUpload(); else nextUpload();
+  }
+  // Checked here before anything is sent (the sidecar checks again): the size, how many and the space left.
+  function refuse(f) {
+    const name = String(f.name || '');
+    if (!(f.size > 0)) return [$k('"{0}" is empty.'), name];
+    if (f.size > filesMax.size) return [$k('"{0}" is over {1}. Pick a smaller file.'), name, sizeOf(filesMax.size)];
+    if (files && files.length >= filesMax.count) return [$k('You have {0} files, the most there can be. Delete one to add another.'), filesMax.count];
+    if (filesUsed + f.size > filesMax.total) return [$k('No room for "{0}": files can use {1} in all. Delete one to make room.'), name, sizeOf(filesMax.total)];
+    return null;
+  }
+  async function nextUpload() {
+    if (upload) return;
+    const f = upQueue.shift();
+    if (!f) return;
+    const no = refuse(f);
+    if (no) { fileProblem = no; redraw('files'); nextUpload(); return; }
+    const id = `up${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, me = { id, name: String(f.name || ''), size: f.size, sent: 0, saving: false };
+    upload = me;
+    redraw('files');
+    // The button that picked it is gone: the focus, if it was there (or nowhere), goes to Cancel.
+    const a = document.activeElement;
+    if (page === 'files' && (!a || a === document.body || !a.isConnected)) $('file-cancel')?.focus();
+    try {
+      for (let seq = 0, at = 0; at < f.size; seq++, at += CHUNK) {
+        const data = b64(await f.slice(at, Math.min(f.size, at + CHUNK)).arrayBuffer());
+        if (upload !== me) return; // cancelled
+        await send({ type: 'file_chunk', upload: id, seq, data, ...(seq === 0 ? { name: me.name, size: f.size, mime: String(f.type || '') } : {}) });
+        if (upload !== me) return;
+        me.sent = Math.min(f.size, at + CHUNK);
+        drawUpload();
+      }
+    } catch {
+      if (upload !== me) return;
+      send({ type: 'file_cancel', upload: id });
+      endUpload([$k('Could not read "{0}". Try again.'), me.name]);
+      return;
+    }
+    me.saving = true;
+    drawUpload();
+    send({ type: 'file_done', upload: id });
+    // The sidecar answers with upload.done (or error); if it never does, say so and ask for the list again.
+    clearTimeout(upTimer);
+    upTimer = setTimeout(() => { if (upload === me) { endUpload([$k('Sending "{0}" did not finish. Try again.'), me.name]); send({ type: 'files_get' }); } }, 60e3);
+  }
+  const b64 = (buf) => {
+    const u = new Uint8Array(buf); let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  // The file now is done (or not): the next one in line goes, and the focus, if it was on Cancel, goes to the button.
+  function endUpload(problem, note) {
+    clearTimeout(upTimer);
+    const had = document.activeElement?.id === 'file-cancel';
+    upload = null;
+    if (problem) fileProblem = problem;
+    if (note) fileNote = note;
+    if (problem && !note) fileNote = null;
+    redraw('files');
+    if (had && page === 'files') $('file-choose')?.focus();
+    nextUpload();
+  }
+  function cancelUpload() {
+    if (!upload || upload.saving) return;
+    send({ type: 'file_cancel', upload: upload.id });
+    upQueue = [];
+    endUpload(null, [$k('Sending cancelled.')]);
+  }
+  function fileRow(f) {
+    const k = kindOf(f), name = String(f.name || f.id), nid = `fn-${f.id}`, busy = filesBusy != null && filesBusy === f.id;
+    const row = el('li', { className: `card file is-${k}${busy ? ' is-busy' : ''}`, 'data-id': f.id, 'aria-labelledby': nid },
+      el('div', { className: 'file-head' },
+        el('span', { className: 'file-icon', 'aria-hidden': 'true' }, icon(KIND_ICONS[k])),
+        el('div', { className: 'file-name' },
+          el('h3', { className: 'file-title', id: nid, textContent: name }),
+          el('p', { className: 'file-meta' },
+            el('span', { className: 'file-kind', textContent: kindName(k) }),
+            el('span', { className: 'dot', 'aria-hidden': 'true', textContent: '·' }),
+            el('span', { className: 'file-size', textContent: sizeOf(f.size) }),
+            el('span', { className: 'dot', 'aria-hidden': 'true', textContent: '·' }),
+            el('time', { className: 'file-date', textContent: when(f.addedAt), dateTime: iso(f.addedAt) }))),
+        busy ? el('span', { className: 'badge is-running' }, icon(ICONS.run), el('span', { textContent: $t('Claude is reading it…') })) : null),
+      k === 'other' ? el('p', { className: 'file-warn' }, icon(ICONS.info), el('span', { textContent: $t('Balu may not be able to read this type.') })) : null);
+    if (fileAsk?.id === f.id) row.append(askForm(f, name));
+    else if (fileDel === f.id) row.append(delNode(f, name));
+    else row.append(el('div', { className: 'flow-buttons file-buttons' },
+      el('button', { className: 'btn primary file-ask', type: 'button', disabled: filesBusy != null, 'aria-label': $t('Ask about "{0}"', name), on: { click: () => openAsk(f) } }, icon(ICONS.chat), el('span', { textContent: $t('Ask') })),
+      el('button', { className: 'btn ghost file-del', type: 'button', disabled: busy, 'aria-label': $t('Delete "{0}"', name), on: { click: () => { fileDel = f.id; fileAsk = null; fileNote = null; redraw('files'); fileFocus(f.id, '.file-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+    return row;
+  }
+  const fileFocus = (id, sel) => $('file-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
+  function openAsk(f) {
+    fileAsk = { id: f.id, text: '' }; fileDel = null; fileNote = null; fileProblem = null;
+    redraw('files');
+    $('file-q')?.focus();
+  }
+  // The question: Enter or Send sends it, Esc or Cancel steps back.
+  function askForm(f, name) {
+    const cancel = () => { fileAsk = null; redraw('files'); fileFocus(f.id, '.file-ask'); };
+    const input = el('input', { className: 'key-input file-q', id: 'file-q', type: 'text', value: fileAsk.text, autocomplete: 'off', maxLength: 2000, placeholder: $t('For example: what are the main points?'), 'aria-describedby': 'file-q-hint',
+      on: { input: () => { fileAsk.text = input.value; } } });
+    return el('form', { className: 'flow-ask file-askbox', id: 'file-askbox', autocomplete: 'off', 'aria-label': $t('Ask about "{0}"', name),
+      on: { submit: (e) => { e.preventDefault(); askFile(f); }, keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+      el('label', { className: 'field-label', for: 'file-q', textContent: $t('Your question') }),
+      input,
+      el('div', { className: 'file-ask-foot' },
+        el('p', { className: 'card-hint', id: 'file-q-hint', textContent: $t('The answer shows up in Conversation.') }),
+        el('div', { className: 'hist-ask-buttons' },
+          el('button', { className: 'btn ghost file-cancel', id: 'file-q-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+          el('button', { className: 'btn primary', id: 'file-q-send', type: 'submit', disabled: filesBusy != null }, el('span', { textContent: $t('Send') }), icon(ICONS.send)))));
+  }
+  function askFile(f) {
+    const question = String(fileAsk?.text ?? '').trim();
+    if (!question) { $('file-q')?.focus(); return; }
+    if (filesBusy != null) return;
+    send({ type: 'file_ask', ids: [f.id], question, via: 'text' });
+    fileAsk = null;
+    show('chat');
+    $('chat-input')?.focus();
+  }
+  function delNode(f, name) {
+    const cancel = () => { fileDel = null; redraw('files'); fileFocus(f.id, '.file-del'); };
+    return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `fd-${f.id}`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+      el('p', { className: 'hist-ask', id: `fd-${f.id}` }, el('strong', { textContent: $t('Delete "{0}"?', name) }), ' ', el('span', { textContent: $t('The file is removed from this computer and cannot be undone.') })),
+      el('div', { className: 'hist-ask-buttons' },
+        el('button', { className: 'btn ghost file-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+        el('button', { className: 'btn danger file-del-yes', type: 'button', on: { click: () => deleteFile(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+  }
+  function deleteFile(f) {
+    send({ type: 'file_delete', id: f.id });
+    const i = files.findIndex((x) => x.id === f.id);
+    files = files.filter((x) => x.id !== f.id);
+    filesUsed = Math.max(0, filesUsed - (Number(f.size) || 0));
+    fileDel = null; fileProblem = null; fileNote = [$k('File deleted.')];
+    redraw('files');
+    const next = files[Math.min(i, files.length - 1)];
+    if (next) { fileFocus(next.id, '.file-ask'); if (!document.activeElement?.closest?.('.file')) fileFocus(next.id, '.file-del'); } else $('file-choose')?.focus();
+  }
+  function gotFiles(m) {
+    files = (Array.isArray(m.files) ? m.files : []).filter((f) => f && f.id != null);
+    const mx = m.max && typeof m.max === 'object' ? m.max : {};
+    for (const k of ['size', 'count', 'total']) if (Number.isFinite(mx[k]) && mx[k] > 0) filesMax[k] = mx[k];
+    filesUsed = Number.isFinite(m.used) && m.used >= 0 ? m.used : files.reduce((n, f) => n + (Number(f.size) || 0), 0);
+    filesBusy = m.busy ?? null;
+    filesError = m.error ? String(m.error) : null;
+    const sig = JSON.stringify([files, filesMax, filesUsed, filesBusy, filesError]), same = sig === filesSig;
+    filesSig = sig;
+    if (fileAsk && !fileById(fileAsk.id)) fileAsk = null;
+    if (fileDel != null && !fileById(fileDel)) fileDel = null;
+    const u = m.upload && typeof m.upload === 'object' ? m.upload : null;
+    if (u && upload && u.upload === upload.id) {
+      // The sidecar has dropped the piece it had; the ones still in line wait for you to pick them again.
+      if (u.error) { upQueue = []; endUpload(String(u.error)); return; }
+      if (u.done) { endUpload(null, [$k('Added "{0}".'), upload.name]); return; }
+      if (same) return; // only how much has arrived: the bar is the page's own count
+    }
+    redraw('files');
+  }
+
   // ---------------------------------------------------------------- the "Live" column
   const box = (id, title, empty) => $(id).replaceChildren(el('h3', { id: `h-${id.slice(4)}`, textContent: $t(title) }), el('p', { className: 'empty', textContent: $t(empty) }));
   function drawLive() {
@@ -998,6 +1281,7 @@
     else if (m?.kind === 'assistant' || m?.type === 'assistant') gotAssistant(m);
     else if (m?.kind === 'home' || m?.type === 'home') gotHome(m);
     else if (m?.kind === 'flows' || m?.type === 'flows') gotFlows(m);
+    else if (m?.kind === 'files' || m?.type === 'files') gotFiles(m);
     else if (m?.kind === 'history') {
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
@@ -1013,11 +1297,13 @@
   else if (page === 'connections') send({ type: 'connections_get' });
   else if (page === 'assistant') send({ type: 'assistant_get' });
   else if (page === 'flows') send({ type: 'flows_get' });
+  else if (page === 'files') send({ type: 'files_get' });
+  else if (page === 'home') waitHome();
 
   // ---------------------------------------------------------------- browser preview
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
   // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start, ?nokey for Connections before a Composio
-  // key is saved. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
+  // key is saved, ?nohome for a sidecar that never sends the Home numbers. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
@@ -1035,6 +1321,11 @@
     let F = S.flows.map((f) => JSON.parse(JSON.stringify(f))), fn = 0;
     const flowsOut = (ms, more = {}) => say({ type: 'flows', flows: JSON.parse(JSON.stringify(F)), max: 20, maxSteps: 10, ...more }, ms);
     const flow = (id) => F.find((f) => f.id === id);
+    // Files: kept in memory; the pieces arrive a little apart, as through the app.
+    let FL = S.files.map((f) => ({ ...f })), fbusy = null, fln = 0;
+    const ups = new Map();
+    const filesOut = (ms, more = {}) => say({ type: 'files', files: JSON.parse(JSON.stringify(FL)), max: { size: 50 * 1024 * 1024, count: 50, total: 500 * 1024 * 1024 }, used: FL.reduce((t, f) => t + f.size, 0), busy: fbusy, ...more }, ms);
+    const kindByName = (x) => (/\.pdf$/i.test(x) ? 'pdf' : /\.(png|jpe?g|gif|webp|heic)$/i.test(x) ? 'image' : /\.(txt|md|csv|json|html?|log)$/i.test(x) ? 'text' : 'other');
     const conn = (ms, more = {}) => say({ kind: 'connections', ...JSON.parse(JSON.stringify(C)), ...more }, ms);
     const asst = (ms, more = {}) => say({ kind: 'assistant', ...JSON.parse(JSON.stringify(A)), ...more }, ms);
     const app = (id) => C.apps.find((a) => a.id === id);
@@ -1044,12 +1335,12 @@
       if (cmd !== 'sidecar_send') return null;
       const m = args.msg;
       window.__sent.push(m);
-      console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' ? { ...m, key: '…' } : m));
+      console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
-        conn(10); asst(10); say({ ...H }, 10); flowsOut(10);
-      } else if (m.type === 'home_get') say({ ...H }, 60);
+        conn(10); asst(10); if (!p.has('nohome')) say({ ...H }, 10); flowsOut(10); filesOut(10);
+      } else if (m.type === 'home_get') { if (!p.has('nohome')) say({ ...H }, 60); }
       else if (m.type === 'stats_reset') {
         Object.assign(H, { totals: { conversations: 0, messages: 0, approved: 0 }, days: H.days.map((d) => ({ ...d, voice: 0, text: 0 })), since: Date.now() });
         say({ ...H }, 120);
@@ -1126,6 +1417,30 @@
         }
         flowsOut(100);
       } else if (m.type === 'flow_delete') { F = F.filter((f) => f.id !== m.id); flowsOut(100); }
+      else if (m.type === 'files_get') filesOut(60);
+      else if (m.type === 'file_chunk') {
+        await new Promise((r) => setTimeout(r, 25));
+        const u = ups.get(m.upload) ?? { name: m.name, size: m.size, type: m.mime, got: 0, seq: 0 };
+        if (m.seq !== u.seq) { ups.delete(m.upload); filesOut(0, { upload: { upload: m.upload, received: u.got, error: 'Piece out of order.' } }); return null; }
+        u.got += Math.floor((String(m.data).length * 3) / 4) - (String(m.data).match(/=*$/)[0].length); u.seq++;
+        ups.set(m.upload, u);
+        if (u.seq % 8 === 0) filesOut(0, { upload: { upload: m.upload, received: u.got } });
+      } else if (m.type === 'file_done') {
+        const u = ups.get(m.upload); ups.delete(m.upload);
+        if (u && u.got === u.size) FL.unshift({ id: `fl_p${++fln}`, name: u.name, size: u.size, type: u.type, kind: kindByName(u.name), addedAt: Date.now(), lastAskedAt: null });
+        filesOut(300, { upload: { upload: m.upload, received: u?.got ?? 0, ...(u && u.got === u.size ? { done: true } : { error: 'The file arrived incomplete.' }) } });
+      } else if (m.type === 'file_cancel') ups.delete(m.upload);
+      else if (m.type === 'file_delete') { FL = FL.filter((f) => f.id !== m.id); filesOut(100); }
+      else if (m.type === 'file_ask') {
+        // The sidecar asks Claude; here, a made-up answer in Conversation.
+        const f = FL.find((x) => x.id === m.ids?.[0]), id = `q${++n}`;
+        if (!f) return null;
+        fbusy = f.id; f.lastAskedAt = Date.now(); filesOut(0);
+        say({ kind: 'chat_add', id: S.current, item: { id: `${id}u`, role: 'user', via: 'text', text: `${S.about} ${f.name}: ${m.question}`, at: Date.now() } }, 60);
+        const words = S.fileAnswer.split(' ');
+        words.forEach((_, i) => say({ kind: 'chat_update', id: S.current, itemId: `${id}a`, text: words.slice(0, i + 1).join(' ') }, 900 + i * 90));
+        setTimeout(() => { fbusy = null; filesOut(0); }, 900 + words.length * 90);
+      }
       return null;
     };
   }
@@ -1152,6 +1467,8 @@
       fs2: ['Ler a planilha de gastos de dezembro', 'Comparar com o mês passado e achar o que mudou', 'Postar um aviso no canal da equipe no Slack'],
       fnote: 'O passo 3 pede sua aprovação em Aguardando você.',
       fplan: ['Ler o que você pediu e juntar o que precisa', 'Fazer a tarefa', 'Mandar o resultado por e-mail'],
+      files: ['Contrato de aluguel 2026.pdf', 'Notas da reunião de segunda.txt', 'Foto do quadro branco.jpg', 'Orçamento da reforma.xlsx'], about: 'Sobre',
+      fanswer: 'Os pontos principais: prazo de 12 meses, reajuste anual pelo IPCA e aviso de 30 dias para sair.',
       h: ['Agenda de amanhã e e-mail para a equipe', 'Resumo das notas da reunião', 'Planilha de gastos de novembro', 'Ideias para o fim de semana', 'Rascunho de post sobre produtividade', 'Lembretes da semana', 'Organizar a pasta Downloads'],
     } : {
       u1: "Balu, what's on my calendar tomorrow?", a1: "Read tomorrow's calendar", b1: 'Tomorrow you have three events: team meeting at 9 am, lunch at 12:30 pm and the project review at 4 pm.',
@@ -1170,6 +1487,8 @@
       fs2: ["Read December's expenses sheet", 'Compare it with last month and find what changed', "Post a note in the team's Slack channel"],
       fnote: 'Step 3 asks for your approval in Waiting for you.',
       fplan: ['Read what you asked for and gather what it needs', 'Do the task', 'Send you the result by email'],
+      files: ['Lease agreement 2026.pdf', "Monday's meeting notes.txt", 'Whiteboard photo.jpg', 'Renovation budget.xlsx'], about: 'About',
+      fanswer: 'The main points: a 12-month term, a yearly rent adjustment and 30 days notice to leave.',
       h: ["Tomorrow's calendar and an email to the team", 'Summary of the meeting notes', "November's expenses sheet", 'Ideas for the weekend', 'Draft post about productivity', "This week's reminders", 'Tidy up the Downloads folder'],
     };
     const act = (id, min, what, app, result, approved, reason) => ({ id, role: 'action', via: null, text: what, at: at(min), action: { what, app, result, approved, ...(reason ? { reason } : {}) } });
@@ -1223,6 +1542,10 @@
     const ran = { at: ago(3, 17, 0), result: 'waiting', note: T.fnote };
     const flows = empty ? [] : [flow('f1', T.fl[0], f1, 'draft'), flow('f2', T.fl[1], f2, 'active', { approvedAt: ago(10), lastRun: ran, runs: [ran] })];
     const planSteps = T.fplan.map((x, i) => ({ text: x, change: i === 2, app: i === 2 ? 'Gmail' : null }));
-    return { flows, planSteps, apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
+    // Files: a PDF, a text, a photo and a spreadsheet (a kind Balu may not read), newest first.
+    const fileKinds = [['pdf', 'application/pdf', 2516582, ago(0, 9, 40)], ['text', 'text/plain', 18432, ago(1, 16, 5)], ['image', 'image/jpeg', 3250585, ago(4, 11, 20)],
+      ['other', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 655360, ago(9, 15, 0)]];
+    const files = empty ? [] : T.files.map((name, i) => ({ id: `fl_s${i + 1}`, name, kind: fileKinds[i][0], type: fileKinds[i][1], size: fileKinds[i][2], addedAt: fileKinds[i][3], lastAskedAt: null }));
+    return { files, about: T.about, fileAnswer: T.fanswer, flows, planSteps, apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();
