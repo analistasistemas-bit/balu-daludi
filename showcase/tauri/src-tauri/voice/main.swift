@@ -341,6 +341,9 @@ enum OutputMute {
 
     static func begin() {
         guard enabled, device == nil, let dev = defaultOutput(), muted(dev) == false else { return }
+        // A headset (AirPods) is one device for the ear and the mic: leave it alone while it's the mic, so a call-quality
+        // link never sees a mute while it's listening. Its sound is in the ears anyway, not in the mic.
+        if dev == InputDevice.resolved(InputDevice.picked()) { return log("output not muted: it's also the mic") }
         if set(dev, true) { device = dev; log("output muted while listening") }
     }
     /// Unmute for a moment (a cue that must be heard while listening), then mute again if still listening.
@@ -365,6 +368,28 @@ final class Feed {
     private var target: Recognizer?
     func set(_ r: Recognizer?) { lock.lock(); target = r; lock.unlock() }
     func append(_ buffer: AVAudioPCMBuffer) { lock.lock(); let t = target; lock.unlock(); t?.append(buffer) }
+}
+
+// A mic can open fine and send nothing (AirPods on macOS 26: the engine starts, the tap never gets a sound). Whether
+// it sent any: set from the tap on the audio thread, read on the main thread MicHeard.wait after the mic opened.
+final class MicHeard {
+    /// How long a mic that just opened gets to send its first sound before the next one is tried.
+    static let wait = 1.5
+    private let lock = NSLock()
+    private var heard = false
+    var sounded: Bool { lock.lock(); defer { lock.unlock() }; return heard }
+    /// Any sample that isn't exactly zero counts (a working mic always hears some room noise).
+    func note(_ buffer: AVAudioPCMBuffer) {
+        if sounded { return }
+        // Samples that aren't float can't be checked here: count them as sound rather than drop a working mic.
+        guard let data = buffer.floatChannelData else { return mark() }
+        let lanes = buffer.format.isInterleaved ? 1 : Int(buffer.format.channelCount)
+        let count = Int(buffer.frameLength) * buffer.stride
+        for c in 0 ..< lanes {
+            for i in 0 ..< count where data[c][i] != 0 { return mark() }
+        }
+    }
+    private func mark() { lock.lock(); heard = true; lock.unlock() }
 }
 
 // Wake listening keeps the mic open. On a Bluetooth headset that drops it (AirPods too) to call-quality sound for as
@@ -427,6 +452,18 @@ enum InputDevice {
     /// The default input as this process sees it now, if it's a live mic.
     static func current() -> AudioDeviceID? { defaultInput().flatMap { hasInput($0) ? $0 : nil } }
     static func builtIn() -> AudioDeviceID? { all().first { transport($0) == kAudioDeviceTransportTypeBuiltIn && hasInput($0) } }
+    /// The mic a try of tries() opens: the one named, else the default input (nil when there's none).
+    static func resolved(_ dev: AudioDeviceID?) -> AudioDeviceID? { dev ?? current() }
+    /// A Bluetooth mic (AirPods and other headsets, at call quality while open).
+    static func isBluetooth(_ dev: AudioDeviceID) -> Bool {
+        let t = transport(dev)
+        return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
+    }
+    /// A try's mic by name, for the log and mic_silent.
+    static func label(_ dev: AudioDeviceID?) -> String {
+        guard let d = resolved(dev) else { return "default input" }
+        return text(d, kAudioObjectPropertyName) ?? "device \(d)"
+    }
     /// The mics a take tries, in order. AVAudioEngine's input unit is shared by the whole process, and once it's stuck
     /// on a mic that went away (an iPhone's Continuity mic dropping out) every new engine fails on it until a restart;
     /// naming a live mic unsticks it. Automatic tries the system's choice, then the default by name, then the built-in.
@@ -630,6 +667,11 @@ final class Voice {
     private var wakeCooldownUntil = 0.0, wakeRetryAt = 0.0, wakeAt = 0.0
     private var wakeStartedAt = 0.0, wakeDrops = 0 // wake listening that keeps stopping soon after it starts (backOffWake)
     private var engineRestarted = false // this engine was restarted once after a device change
+    private var takeRestarts = 0 // times this engine was opened again after a device change during a take
+    private var micWatch = 0 // the watchdog armed last (watchSilence): an earlier one does nothing
+    // This start's mics that opened but sent no sound (watchSilence; never tried again in it) and every mic it tried.
+    private var silentMics: [AudioDeviceID?] = [], triedMics: [String] = []
+    private var silentReported = false // wake listening said mic_silent already (once, until a mic sends sound)
     // The mic the open engine listens on (nil: the default input). With the wake word on, the engine stays open between
     // takes: closing and reopening it reconfigures the audio devices, which briefly drops what's playing.
     private var engineDevice: AudioDeviceID?
@@ -1165,10 +1207,52 @@ final class Voice {
         if phase == .wake { wakeLog("listening\(device == nil ? "" : InputDevice.picked() != nil ? " on the picked mic" : " on the built-in mic (the default input is Bluetooth)")") }
     }
 
-    /// Another mic was picked: wake listening, or a mic kept open between takes, starts again on it next time.
+    /// Another mic was picked: wake listening, or a mic kept open between takes, starts again on it next time; an
+    /// open Live call's mic moves to it now.
     func micChanged() {
         if phase == .wake { stopWake() }
         if phase == .idle { stopAudio(close: true) }
+        if liveMic.running { log("live mic: reopening on the newly picked mic"); liveMic.stop(); openLiveMic() }
+    }
+
+    // ---------- following the system's default input ----------
+    // Automatic (no mic picked) follows the default input as it changes: AirPods connecting, or another input chosen in
+    // System Settings > Sound, reopen the open mic on it with nothing to touch. CoreAudio reports it on the main queue;
+    // a headset switching to call quality reports several changes in a row, so it settles for 0.5 s first.
+    private var lastDefaultInput = InputDevice.current()
+    private var defaultSettle: DispatchWorkItem?
+
+    func followDefaultInput() {
+        let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.defaultInputMoved() }
+        for sel in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices] {
+            var a = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, DispatchQueue.main, changed)
+            if status != noErr { log("mic: can't follow the default input (\(status))") }
+        }
+    }
+
+    private func defaultInputMoved() {
+        defaultSettle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.defaultInputSettled() }
+        defaultSettle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func defaultInputSettled() {
+        emit(InputDevice.list()) // the panel's picker: the mics and what automatic uses now
+        let now = InputDevice.current()
+        guard now != lastDefaultInput else { return }
+        lastDefaultInput = now
+        log("mic: the default input is now \(InputDevice.label(nil))")
+        guard InputDevice.picked() == nil else { return } // a picked mic stays put
+        if liveMic.running, liveMic.mic != now { log("live mic: reopening on the new default input"); liveMic.stop(); openLiveMic() }
+        // Wake listening, or a mic kept open between takes, on the old default: closed, and wake listening starts again
+        // at once on its mic (the built-in one while the default is Bluetooth). A take in progress keeps its mic.
+        if phase == .wake || phase == .idle, engine != nil, engineDevice == nil || engineDevice != InputDevice.forListening() {
+            if phase == .wake { stopWake() }
+            stopAudio(close: true)
+            wakeRetryAt = 0
+        }
     }
 
     // Wake listening that stops soon after starting, again and again: wait longer each time (5 s, 30 s, 2 min, 10 min),
@@ -1280,7 +1364,8 @@ final class Voice {
     }
 
     /// device: a particular mic instead of the default one (wake listening, when the default is Bluetooth).
-    private func startAudio(device: AudioDeviceID? = nil) {
+    /// retry: the mic this start opened sent no sound (watchSilence); the next one in tries() opens instead.
+    private func startAudio(device: AudioDeviceID? = nil, retry: Bool = false) {
         failed = false
         // The wake word's open mic, on the mic this session wants: just a fresh recogniser on it.
         if let eng = engine, eng.isRunning, engineDevice == device, LiveTest.url == nil, let r = makeRecognizer() {
@@ -1288,13 +1373,15 @@ final class Voice {
             return
         }
         if engine != nil { stopAudio(close: true) }
+        if !retry { silentMics = []; triedMics = [] }
         // Wake listening fails quietly and tries again later; a take tells the user.
         let fail = { (code: String, extra: [String: Any]) in
             if self.phase == .wake { self.phase = .idle; self.wakeRetryAt = uptime() + 30; wakeLog("couldn't start (\(code))") } else { emit(["type": "error", "code": code].merging(extra) { a, _ in a }); self.cancel() }
         }
         guard let r = makeRecognizer() else { return fail("unavailable", [:]) }
-        let gain = autoGain, feed = feed
+        let gain = autoGain, feed = feed, heard = MicHeard()
         let ingest = { [weak self] (buffer: AVAudioPCMBuffer) in
+            heard.note(buffer)
             guard let samples = buffer.floatChannelData?[0] else { feed.append(buffer); return }
             let n = Int(buffer.frameLength)
             var sum: Float = 0
@@ -1309,19 +1396,26 @@ final class Voice {
         if LiveTest.url != nil { feed.set(r); rec = r; LiveTest.sink = ingest; return }
 
         feed.set(r)
-        var started: AVAudioEngine?, problem: String?
+        var started: AVAudioEngine?, startedDev: AudioDeviceID?, startedMic: AudioDeviceID?, problem: String?
         for dev in InputDevice.tries(picked: device, current: InputDevice.current(), builtIn: InputDevice.builtIn()) {
+            // A mic that opened but sent no sound isn't tried again in this start.
+            if silentMics.contains(InputDevice.resolved(dev)) { continue }
             let eng = AVAudioEngine()
             let input = eng.inputNode
             if let dev, !InputDevice.use(dev, on: input) { log("couldn't switch to mic \(dev)"); continue }
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0 else { continue }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
+            let label = InputDevice.label(dev)
+            if !triedMics.contains(label) { triedMics.append(label) }
             do {
                 eng.prepare()
                 try eng.start()
                 if dev != device { log("mic opened on device \(dev ?? 0) after the default one failed") }
+                if retry { log("mic: trying \(label)") }
                 started = eng
+                startedDev = dev
+                startedMic = InputDevice.resolved(dev)
                 break
             } catch {
                 log("engine start failed\(dev.map { " on device \($0)" } ?? ""): \(error)")
@@ -1332,6 +1426,7 @@ final class Voice {
         guard let eng = started else {
             feed.set(nil)
             r.cancel()
+            if retry { return micSilent() }
             // A mic that's there but won't open isn't a missing mic.
             return fail("no_input", problem.map { ["reason": "failed", "message": $0] } ?? [:])
         }
@@ -1339,9 +1434,23 @@ final class Voice {
         engineDevice = device
         rec = r
         engineRestarted = false
+        takeRestarts = 0
+        watchSilence(eng, heard: heard, mic: startedMic, device: device)
         // A mic plugged in or out stops the engine: wake listening starts again on the new one.
         configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { [weak self] _ in
-            guard let self, self.engine === eng, self.phase == .wake else { return }
+            guard let self, self.engine === eng else { return }
+            // A take's mic changing format stops the engine: AirPods opening switch to call quality (another sample rate)
+            // just after the engine starts, and nothing more came. Open it again on the same mic with the new format, a
+            // few times at most; the recogniser converts whatever format comes. The watchdog starts over for it.
+            if self.phase == .armed || self.phase == .holding || self.phase == .handsFree {
+                if self.takeRestarts < 3 {
+                    self.takeRestarts += 1
+                    _ = self.reopen(eng, on: startedDev, ingest: ingest)
+                    self.watchSilence(eng, heard: heard, mic: startedMic, device: device)
+                }
+                return
+            }
+            guard self.phase == .wake else { return }
             // Switching to the built-in mic (the default input is Bluetooth) reports a change of its own: restart on that
             // mic once rather than stopping, which reopened the mic every 5 s and kept interrupting what was playing.
             if let device, !self.engineRestarted, InputDevice.forListening() == device {
@@ -1358,6 +1467,7 @@ final class Voice {
                         try eng.start()
                         wakeLog("restarted on the built-in mic after a device change")
                         self.recycleWake(uptime()) // a fresh recogniser for the restarted mic's format
+                        self.watchSilence(eng, heard: heard, mic: startedMic, device: device)
                         return
                     } catch { wakeLog("restart on the built-in mic failed: \(error)") }
                 }
@@ -1366,6 +1476,63 @@ final class Voice {
             self.stopWake()
             self.backOffWake(uptime())
         }
+    }
+
+    /// A mic can open fine and send nothing (AirPods on macOS 26). No sound within MicHeard.wait: close it and open the
+    /// next mic in tries(), each at most once per start (silentMics); none left is mic_silent (micSilent). Takes and wake
+    /// listening only, armed when the engine starts; a closed or replaced engine (engine !== eng) is left alone.
+    private func watchSilence(_ eng: AVAudioEngine, heard: MicHeard, mic: AudioDeviceID?, device: AudioDeviceID?) {
+        micWatch += 1
+        let gen = micWatch
+        DispatchQueue.main.asyncAfter(deadline: .now() + MicHeard.wait) { [weak self] in
+            guard let self, self.micWatch == gen, self.engine === eng else { return }
+            if heard.sounded { self.silentReported = false; return }
+            guard self.phase == .wake || self.phase == .armed || self.phase == .holding || self.phase == .handsFree else { return }
+            log("mic: no audio in \(MicHeard.wait) s from \(InputDevice.label(mic)); closing it for the next mic")
+            self.silentMics.append(mic)
+            // Closed here rather than by stopAudio, which would also put back the output it muted for this take.
+            if let o = self.configObserver { NotificationCenter.default.removeObserver(o); self.configObserver = nil }
+            eng.inputNode.removeTap(onBus: 0)
+            eng.stop()
+            self.engine = nil
+            self.feed.set(nil)
+            let old = self.rec
+            self.rec = nil
+            old?.cancel()
+            self.startAudio(device: device, retry: true)
+        }
+    }
+
+    /// The open engine again on the same mic after a device change stopped it, tapped in the mic's new format.
+    private func reopen(_ eng: AVAudioEngine, on dev: AudioDeviceID?, ingest: @escaping (AVAudioPCMBuffer) -> Void) -> Bool {
+        let input = eng.inputNode
+        input.removeTap(onBus: 0)
+        eng.stop()
+        if let dev { _ = InputDevice.use(dev, on: input) }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { log("mic: no format after a device change"); return false }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
+        eng.prepare()
+        do {
+            try eng.start()
+            log("mic: reopened at \(Int(format.sampleRate)) Hz × \(format.channelCount) after a device change")
+            return true
+        } catch {
+            log("mic: reopening after a device change failed: \(error)")
+            input.removeTap(onBus: 0)
+            return false
+        }
+    }
+
+    /// Every mic this start tried opened without sending sound: the take ends as a failed start would; wake listening
+    /// waits (backOffWake) and says so only once until a mic sends sound.
+    private func micSilent() {
+        log("mic: no sound from any mic (tried \(triedMics.joined(separator: ", ")))")
+        if phase != .wake || !silentReported {
+            silentReported = true
+            emit(["type": "error", "code": "mic_silent", "mode": "classic", "mic": triedMics.first ?? InputDevice.label(nil), "tried": triedMics])
+        }
+        if phase == .wake { phase = .idle; backOffWake(uptime()) } else { cancel() }
     }
 
     /// With the wake word on, a running engine on the wake word's own mic stays open with its sound going nowhere (see
@@ -1769,6 +1936,7 @@ if let i = args.firstIndex(of: "--request"), i + 1 < args.count {
 
 var signalSources: [DispatchSourceSignal] = []
 let voice = Voice()
+voice.followDefaultInput()
 if args.contains("--no-mute") { OutputMute.enabled = false }
 if let i = args.firstIndex(of: "--chord"), i + 1 < args.count { voice.setChord(args[i + 1].components(separatedBy: ",")) }
 if let i = args.firstIndex(of: "--highlight"), i + 1 < args.count { voice.setHighlight(args[i + 1] == "off" ? [] : args[i + 1].components(separatedBy: ",")) }

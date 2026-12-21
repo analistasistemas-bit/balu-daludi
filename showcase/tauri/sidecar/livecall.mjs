@@ -13,7 +13,7 @@ import { toolLog } from './safety.mjs';
 
 const ERRORS = {
   key: $k('Live mode needs a Gemini key. Add one on the Speaking page in Settings, or switch to Classic.'),
-  quota: $k('Gemini Live is out of quota for now. Switch to Classic to keep talking?'),
+  quota: $k('The Live call stopped: your Gemini key is out of quota or credit. Check your plan in Google AI Studio, or try again later.'),
   network: $k("I couldn't reach Gemini Live. Check the internet, or switch to Classic."),
   dropped: $k('The Live call dropped. Switch to Classic to keep talking?'),
   mic: $k("I can't use the microphone for the Live call. Switch to Classic?"),
@@ -77,9 +77,10 @@ const frameLevel = (data) => {
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
  * enough (MIN_LEARN_CHARS), and never when the app quits. onSaid(who, text): each finished turn of the call as it's
  * kept ('user': his words, 'jarvis': hers), once, for the dashboard's conversation and the History (local only).
- * notice: awaited before a call opens (liveScreenNotice); false: the call doesn't open.
+ * notice: awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a line aloud
+ * (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false, noticing = false;
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
   let active = 0, idleTimer = null;
@@ -265,6 +266,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   async function fail(reason, message) {
     if (brain) { hangUp(reason); log('live_error', { reason, message: String(message ?? '').slice(0, 200) }); }
+    if (reason === 'quota') { try { speak(liveErrorText(reason)); } catch (err) { console.error('[live] speak', err?.message); } }
     const yes = await ask({ placeholder: liveErrorText(reason), choices: [$t(SWITCH_TO_CLASSIC), $t('Not now')] });
     if (yes) toClassic();
   }

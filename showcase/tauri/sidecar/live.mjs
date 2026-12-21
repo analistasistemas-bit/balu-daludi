@@ -29,7 +29,8 @@ export const geminiConnect = (key, load = () => import('@google/genai')) => asyn
 export function reasonFor(text) {
   const s = String(text ?? '');
   if (/api[ _-]?key|permission[ _-]?denied|unauthori[sz]ed|response: 40[13]\b/i.test(s)) return 'key';
-  if (/quota|resource[ _-]?exhausted|rate[ -]?limit/i.test(s)) return 'quota';
+  // Out of quota for now or out of credit (a 429, RESOURCE_EXHAUSTED, billing, as errors.mjs reads them): both 'quota'.
+  if (/quota|resource[ _-]?exhausted|rate[ -]?limit|too many requests|\b429\b|billing|credits?\b|payment required|\b402\b/i.test(s)) return 'quota';
   return null;
 }
 

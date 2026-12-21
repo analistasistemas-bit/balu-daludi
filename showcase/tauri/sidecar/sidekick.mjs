@@ -86,7 +86,16 @@ import { $k, $n, $t, I18N, appLangOf, dateLocale } from './i18n.mjs';
 console.log = console.info = (...a) => console.error(...a);
 // Claude's Keychain item from before the rename (claudelogin.mjs), before any Claude Code process starts: macOS only.
 const claudeKeychain = pickClaudeKeychain();
-const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+// The shell closing stdout (the app quitting, or restarting for an update) makes the next write fail with EPIPE; with no
+// listener that is an uncaught exception, which exits at once instead of after the last saves (stdin's close, below).
+// From then on writes are dropped, and the error is logged once.
+let stdoutGone = false;
+process.stdout.on('error', (e) => {
+  if (stdoutGone) return;
+  stdoutGone = true;
+  try { logLine('stdout_error', { code: String(e?.code ?? ''), message: String(e?.message ?? '').slice(0, 200) }); } catch {}
+});
+const send = (o) => (stdoutGone || process.stdout.destroyed || !process.stdout.writable ? false : process.stdout.write(JSON.stringify(o) + '\n'));
 // While the setup guide is open, Sidekick talks through it instead of the desktop overlay.
 let onboarding = false;
 let focusBlock = null, focusTimer = null; // focus mode (below)
@@ -1653,8 +1662,11 @@ const liveCall = createLiveCall({
   onSaid: (who, text) => liveSaid(who, text),
   // Before the first call, once: screenshots and window text go to Google Gemini, and its free plan may use them.
   notice: liveScreenNotice({ ask, seen: () => !!config.liveScreenNoticed, markSeen: () => { config.liveScreenNoticed = true; saveConfig(); } }),
+  // A call that stopped for quota is said aloud too (its card is the bubble), in the app's own voice once it's hung up.
+  speak: (text) => { const v = VOICE_ON() ? speech.start() : null; if (v) { v.say(text); v.end(); } },
 });
 function liveSaid(who, text) {
+  if (who === 'user') micHeard(); // the call's mic works
   if (who === 'user') teach.release(); // a new request of theirs: teach_done's hold ends (teach.mjs)
   if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text) && mentionsScreen(text)) teach.start(); else teach.touch(); } // no screen words: teach_me asks first
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
@@ -3170,6 +3182,22 @@ const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecog
 // The mics the voice helper last listed (asked whenever the panel opens), and the pick sent to it ('' is automatic).
 let mics = { list: [], auto: '' };
 const micPick = () => send({ type: 'voice_mic', id: config.mic ?? '' });
+// The helper got no sound from any mic it tried (mic_silent; a Bluetooth headset that opens but sends nothing): said
+// once per mic, again only after 10 minutes or once words were heard (micHeard). A Live call can't hear: it hangs up.
+const MIC_SILENT_AGAIN_MS = 10 * 60_000;
+const micSilentTold = new Map(); // mic name → when it was said
+const micHeard = () => micSilentTold.clear();
+const micSilentText = (mic) => (mic ? $t`I'm not getting any sound from the microphone ${mic}. Pick another in Listening > Microphone.` : $t("I'm not getting any sound from the microphone. Pick another in Listening > Microphone."));
+function micSilent(m) {
+  const mode = m.mode === 'live' ? 'live' : 'classic', mic = String(m.mic ?? '').trim().slice(0, 100);
+  const tried = Array.isArray(m.tried) ? m.tried.slice(0, 10).map((x) => String(x).slice(0, 100)) : [];
+  logLine('mic_silent', { mode, mic, tried });
+  const hungUp = mode === 'live' && liveCall.hangUp('mic_silent');
+  const told = micSilentTold.get(mic);
+  if (told !== undefined && Date.now() - told < MIC_SILENT_AGAIN_MS) { if (hungUp) say(micSilentText(mic), 'concerned'); return; } // a call never ends unexplained
+  micSilentTold.set(mic, Date.now());
+  speakLine(micSilentText(mic), 'concerned');
+}
 function onVoice(m) {
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); if (voiceBusy) heard(); }
   // Paused: whatever still comes in from the mic is dropped (the helper is told to stop listening too).
@@ -3179,7 +3207,7 @@ function onVoice(m) {
   else if (m.type === 'voice' && m.text?.trim()) {
     // Key release to the words arriving (mic tail and the recogniser finishing), to see what that step costs.
     if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
-    heard();
+    heard(); micHeard();
     onSpoken(m.text.trim(), m.area);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
@@ -3192,6 +3220,7 @@ function onVoice(m) {
       if (m.message) problem('hearing', `live_mic: ${m.message}`);
       return liveCall.fail(m.reason === 'permission' ? 'mic_permission' : 'mic', m.reason);
     }
+    if (m.code === 'mic_silent') return micSilent(m);
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
     if (m.code === 'model_missing') startVoiceDownload();
     else if (m.code === 'permission' && !MAC) {
