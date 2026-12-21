@@ -1935,6 +1935,7 @@ function chatAppend(entry) {
     try { e = chatHistory.append(chatConv.id, entry); } catch { session.historyId = chatHistory.start({ sessionId: session.id }); chatAll(); e = chatHistory.append(chatConv.id, entry); } // removed meanwhile
     const item = itemOf(chatConv.id, e, chatConv.n++);
     feed({ kind: 'chat_add', id: chatConv.id, item });
+    homeSoon(); // a new conversation, message or approved action: the Home numbers change
     return item;
   } catch (e) { console.error('history', e); return null; }
 }
@@ -2048,14 +2049,40 @@ function removeConversation(id) {
   if (gone && file && c.meta.sessionId !== session?.id) fs.unlink(file).catch(() => {});
   logLine('history_remove', { removed: gone });
   sendHistory();
+  if (gone) homeSoon();
 }
 function setRetention(days) {
   if (!RETENTION_CHOICES.includes(days)) return sendHistory();
   config.historyDays = days; saveConfig();
   try { chatHistory.setRetention(days); if (chatHistory.prune().includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
-  sendHistory();
+  sendHistory(); homeSoon();
 }
 resumed.then(() => chatAll());
+
+// The Home page: the History's own numbers (history.mjs stats, the same files, so they always match it): conversations,
+// messages (yours and Balu's, as the History counts them) and approved actions (action cards approved with a click on
+// their review card, the log's "Approved" lines), and the last 14 days, by voice and typed. Counted only here; nothing
+// is sent anywhere. "Reset statistics" (the window asks first) keeps a time (statsSince in the settings): only what
+// happened after it counts; no conversation is deleted. Sent on opening, when asked, and at most once a second after a
+// change.
+function homeState() {
+  const since = Number.isFinite(config.statsSince) ? config.statsSince : null;
+  const s = chatHistory.stats({ days: 14, since });
+  return { type: 'home', name: userName, totals: { conversations: s.totals.conversations, messages: s.totals.messages, approved: s.totals.approvedActions }, days: s.days, since };
+}
+let homeAt = 0, homeTimer = null;
+function sendHome() {
+  clearTimeout(homeTimer); homeTimer = null; homeAt = Date.now();
+  try { feed(homeState()); } catch (e) { console.error('home', e); }
+}
+function homeSoon() {
+  if (!homeTimer) homeTimer = setTimeout(sendHome, Math.max(0, homeAt + 1000 - Date.now()));
+}
+function resetStats() {
+  config.statsSince = Date.now(); saveConfig();
+  logLine('stats_reset', {});
+  sendHome();
+}
 
 // ---------- control and safety ----------
 // The live status, one source of truth for the overlay's chip and the panel's (and later the dashboard): 'controlling'
@@ -2665,6 +2692,7 @@ async function midnightClean() {
   pruneLogs(); pruneUsage();
   // Conversations older than the History keeps (30 or 90 days; never with "always").
   try { if (chatHistory.prune().includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
+  homeSoon(); // a new day on the Home chart
   const next = new Date(); next.setHours(24, 0, 5, 0);
   setTimeout(midnightClean, Math.min(next.getTime() - Date.now(), 6 * 3600_000));
 }
@@ -3551,7 +3579,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
   }
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
-  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); } }
+  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); sendHome(); } }
   // Its Connections page (composio.mjs) and Assistant page.
   else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
   else if (m.type === 'assistant_get') sendAssistant();
@@ -3563,6 +3591,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'history_open') openConversation(m.id);
   else if (m.type === 'history_remove') removeConversation(m.id);
   else if (m.type === 'history_retention') setRetention(m.days);
+  else if (m.type === 'home_get') sendHome();
+  else if (m.type === 'stats_reset') resetStats();
   else if (m.type === 'ui_ready') {
     uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }
     // What the notes can say (gg-core's words), for the dictionary.

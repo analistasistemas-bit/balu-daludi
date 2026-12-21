@@ -1,11 +1,10 @@
 // The big window (v2.0 dashboard): the menu (Home, Conversation, History, Connections, Assistant and Collapse), the
 // page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
-// Conversation, History, Connections and Assistant are real pages; Home is a placeholder for a later part.
 // The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
-// assistant) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
+// assistant, home) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
-// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=connections&nokey; ?page=assistant).
+// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty; ?page=connections&nokey; ?page=assistant).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -56,11 +55,13 @@
     open: '<path d="M14 5h5v5M19 5l-8 8"/><path d="M17 14v5H5V7h5"/>',
     key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2 2M14 9l2 2"/>',
     speaker: '<path d="M5 10v4h3l4 3.5v-11L8 10z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>',
+    chart: '<path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-7"/>',
+    reset: '<path d="M5 12a7 7 0 1 0 2.05-4.95"/><path d="M5 4.5V9h4.5"/>',
   };
 
-  // The menu's pages, in order: its label and the one line under the title (the placeholders say what's coming there).
+  // The menu's pages, in order: its label and the one line under the title.
   const PAGES = {
-    home: { label: $k('Home'), lead: $k('Your numbers and the last 14 days of use, by voice and by text, will show up here.') },
+    home: { label: $k('Home'), lead: null },
     chat: { label: $k('Conversation'), lead: null },
     history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
     connections: { label: $k('Connections'), lead: $k('Connect your apps with your own Composio key. You sign in on each service\'s own page; Balu never sees your passwords.') },
@@ -116,9 +117,11 @@
   function show(id) {
     if (!Object.hasOwn(PAGES, id)) id = 'home';
     page = id;
+    if (id === 'home') { homeConfirm = false; homeNote = ''; }
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
     if (id === 'history') askHistory();
+    else if (id === 'home') send({ type: 'home_get' });
     else if (id === 'connections') send({ type: 'connections_get' });
     else if (id === 'assistant') send({ type: 'assistant_get' });
   }
@@ -131,7 +134,7 @@
     else if (page === 'history') historyPage(sec);
     else if (page === 'connections') connectionsPage(sec);
     else if (page === 'assistant') assistantPage(sec);
-    else sec.append(el('div', { className: 'soon', 'aria-hidden': 'true' }, el('span', { className: 'soon-mark', textContent: $t('Coming soon') })));
+    else homePage(sec);
     center.replaceChildren(sec);
     if (page === 'chat') toBottom(true);
   }
@@ -291,6 +294,95 @@
     (next ?? $('hist-search'))?.focus();
     $('hist-note').hidden = false; $('hist-note').textContent = $t('Conversation deleted.');
     askHistory();
+  }
+
+  // ---------------------------------------------------------------- Home
+  // A greeting for the time of day, three numbers and the last 14 days, yours by voice and typed, as stacked bars drawn
+  // here with plain elements (no library, nothing loaded). The sidecar counts it all from the History's own files on
+  // this computer, so the numbers match the History, and approved actions are the log's "Approved" ones (approved with
+  // a click on the review card). "Reset statistics" asks first, here on the page, as deleting a conversation does; the
+  // conversations themselves stay.
+  const STATS = [['conversations', $k('Conversations'), $k('Kept in your History')], ['messages', $k('Messages'), $k("Yours and Balu's")], ['approved', $k('Approved actions'), $k('Approved with your click')]];
+  let home = null, homeConfirm = false, homeNote = '';
+  const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const dayOf = (date) => { const [y, m, d] = String(date).split('-').map(Number); return new Date(y, m - 1, d); };
+  const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // The chart's top: a round number above the busiest day (its middle line is a whole number too).
+  const niceMax = (n) => { if (n <= 4) return 4; const p = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 6, 8, 10].map((m) => m * p).find((v) => v >= n); };
+  function greeting(name) {
+    const h = new Date().getHours();
+    const key = h >= 5 && h < 12 ? $k('Good morning, {0}') : h >= 12 && h < 18 ? $k('Good afternoon, {0}') : $k('Good evening, {0}');
+    return $t(key, name || '').replace(/[,\s]+$/, '');
+  }
+  function homePage(sec) {
+    if (!home) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
+    const t = home.totals, none = home.days.every((d) => !count(d.voice) && !count(d.text));
+    sec.append(
+      el('p', { className: 'home-hello', id: 'home-hello', textContent: greeting(home.name) }),
+      el('p', { className: 'page-lead', textContent: $t('Counted on this computer, from your History. Nothing is sent anywhere.') }),
+      el('ul', { className: 'stats', id: 'home-stats' }, STATS.map(([k, label, hint]) => el('li', { className: `card stat is-${k}`, 'data-stat': k },
+        el('span', { className: 'stat-n', textContent: count(t[k]).toLocaleString(loc()) }),
+        el('span', { className: 'stat-label', textContent: $t(label) }),
+        el('span', { className: 'stat-hint', textContent: $t(hint) })))),
+      chartCard(home.days, none),
+      resetRow(none && STATS.every(([k]) => !count(t[k]))));
+  }
+  function chartCard(days, none) {
+    const top = niceMax(Math.max(0, ...days.map((d) => count(d.voice) + count(d.text)))), today = dayKey(new Date());
+    const pct = (n) => `${Math.round((n / top) * 1000) / 10}%`;
+    const cols = days.map((d) => {
+      const v = count(d.voice), x = count(d.text), date = dayOf(d.date), label = date.toLocaleDateString(loc(), { day: 'numeric', month: 'short' });
+      const bar = el('span', { className: 'bar' }, el('span', { className: 'seg is-voice' }), el('span', { className: 'seg is-text' }));
+      bar.setAttribute('style', `height: ${pct(v + x)}`);
+      bar.children[0].setAttribute('style', `flex-grow: ${v}`); bar.children[1].setAttribute('style', `flex-grow: ${x}`);
+      return el('li', { className: `col${d.date === today ? ' is-today' : ''}`, 'data-date': d.date, title: $t('{0}: {1} by voice, {2} typed', label, v, x) },
+        el('span', { className: 'col-plot' }, v + x ? el('span', { className: 'col-n', textContent: String(v + x) }) : null, bar),
+        el('span', { className: 'col-day', textContent: date.toLocaleDateString(loc(), { weekday: 'short' }).replace(/\.$/, '').slice(0, 3) }),
+        el('span', { className: 'col-date', textContent: String(date.getDate()) }));
+    });
+    const legend = (k, label) => el('li', { className: `key is-${k}` }, el('span', { className: 'swatch', 'aria-hidden': 'true' }), el('span', { textContent: $t(label) }));
+    return el('section', { className: 'card chart-card', id: 'home-chart', 'aria-labelledby': 'chart-title' },
+      el('div', { className: 'chart-head' },
+        el('h2', { className: 'card-title', id: 'chart-title' }, icon(ICONS.chart), el('span', { textContent: $t('Last 14 days') })),
+        el('ul', { className: 'legend', 'aria-hidden': 'true' }, legend('voice', 'Voice'), legend('text', 'Text'))),
+      el('p', { className: 'card-hint', textContent: $t('Your messages each day, by voice and typed.') }),
+      el('div', { className: 'chart', 'aria-hidden': 'true' },
+        el('div', { className: 'chart-axis' }, el('span', { textContent: String(top) }), el('span', { textContent: String(top / 2) }), el('span', { textContent: '0' })),
+        el('ol', { className: 'chart-cols' }, cols),
+        none ? el('p', { className: 'chart-empty', id: 'chart-empty', textContent: $t('Nothing in these 14 days yet. Talk or type to Balu and it shows up here.') }) : null),
+      // The same numbers for a screen reader.
+      el('table', { className: 'sr-only', id: 'chart-table' },
+        el('caption', { textContent: $t('Last 14 days') }),
+        el('thead', {}, el('tr', {}, el('th', { scope: 'col', textContent: $t('Day') }), el('th', { scope: 'col', textContent: $t('Voice') }), el('th', { scope: 'col', textContent: $t('Text') }))),
+        el('tbody', {}, days.map((d) => el('tr', {}, el('th', { scope: 'row', textContent: dayOf(d.date).toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' }) }),
+          el('td', { textContent: String(count(d.voice)) }), el('td', { textContent: String(count(d.text)) }))))));
+  }
+  function resetRow(zero) {
+    if (homeConfirm) {
+      const cancel = () => { homeConfirm = false; redraw('home'); $('home-reset')?.focus(); };
+      return el('div', { className: 'home-reset is-confirm', id: 'home-confirm', role: 'group', 'aria-labelledby': 'home-ask', on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+        el('p', { className: 'hist-ask', id: 'home-ask' }, el('strong', { textContent: $t('Reset the statistics?') }), ' ', el('span', { textContent: $t('The numbers and the chart start again from zero. Your conversations stay in History.') })),
+        el('div', { className: 'hist-ask-buttons' },
+          el('button', { className: 'btn ghost', id: 'home-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+          el('button', { className: 'btn danger', id: 'home-yes', type: 'button', on: { click: resetStats } }, icon(ICONS.reset), el('span', { textContent: $t('Reset§stats') }))));
+    }
+    const since = Number.isFinite(home.since) ? home.since : null;
+    const note = homeNote ? $t(homeNote) : since != null ? $t('Counting since {0}.', `${new Date(since).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(since)}`) : '';
+    return el('div', { className: 'home-reset' },
+      el('p', { className: 'home-note', id: 'home-note', role: 'status', textContent: note }),
+      el('button', { className: 'btn ghost', id: 'home-reset', type: 'button', disabled: zero, on: { click: () => { homeConfirm = true; homeNote = ''; redraw('home'); $('home-cancel')?.focus(); } } },
+        icon(ICONS.reset), el('span', { textContent: $t('Reset statistics') })));
+  }
+  function resetStats() {
+    send({ type: 'stats_reset' });
+    homeConfirm = false; homeNote = $k('Statistics reset.');
+    redraw('home');
+    const b = $('home-reset');
+    (b && !b.disabled ? b : $('center'))?.focus();
+  }
+  function gotHome(m) {
+    home = { name: String(m.name ?? ''), totals: m.totals && typeof m.totals === 'object' ? m.totals : {}, days: (Array.isArray(m.days) ? m.days : []).filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d.date)).slice(-14), since: m.since ?? null };
+    redraw('home');
   }
 
   // A page drawn again from what came in, keeping the focus and, in a text field, the caret where it was.
@@ -662,6 +754,7 @@
     else if (m?.kind === 'log_add' && m.item) { log.push(m.item); if (log.length > MAX) log.shift(); drawLog(); }
     else if (m?.kind === 'connections' || m?.type === 'connections') gotConnections(m);
     else if (m?.kind === 'assistant' || m?.type === 'assistant') gotAssistant(m);
+    else if (m?.kind === 'home' || m?.type === 'home') gotHome(m);
     else if (m?.kind === 'history') {
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
@@ -693,7 +786,7 @@
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, n = 0;
     const C = { key: p.has('nokey') ? { set: false, masked: null } : { set: true, masked: '••••••••k3Q9' }, apps: p.has('nokey') ? S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected' })) : S.apps, askBeforeChange: true };
-    const A = { ...S.assistant };
+    const A = { ...S.assistant }, H = { ...S.home };
     const conn = (ms, more = {}) => say({ kind: 'connections', ...JSON.parse(JSON.stringify(C)), ...more }, ms);
     const asst = (ms, more = {}) => say({ kind: 'assistant', ...JSON.parse(JSON.stringify(A)), ...more }, ms);
     const app = (id) => C.apps.find((a) => a.id === id);
@@ -707,7 +800,11 @@
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
-        conn(10); asst(10);
+        conn(10); asst(10); say({ ...H }, 10);
+      } else if (m.type === 'home_get') say({ ...H }, 60);
+      else if (m.type === 'stats_reset') {
+        Object.assign(H, { totals: { conversations: 0, messages: 0, approved: 0 }, days: H.days.map((d) => ({ ...d, voice: 0, text: 0 })), since: Date.now() });
+        say({ ...H }, 120);
       } else if (m.type === 'connections_get') conn(80);
       else if (m.type === 'composio_key_set') {
         C.key = { set: true, masked: `••••••••${String(m.key).slice(-4)}` };
@@ -808,6 +905,11 @@
     ];
     const when = [[at(6), at(0)], [ago(1, 17, 40)], [ago(3, 9, 15)], [ago(6, 20, 5)], [ago(12, 11, 30)], [ago(20, 8, 50)], [ago(41, 16, 10)]];
     const history = empty ? [] : T.h.map((title, i) => ({ id: `c${i + 1}`, title, startedAt: when[i][1] ?? when[i][0] - 9e5, updatedAt: when[i][0], count: [11, 8, 14, 6, 9, 4, 12][i] }));
+    // Home: the History's numbers (7 conversations, 64 messages) and your messages a day for 14 days, by voice and typed
+    // (today's are the sample chat's: 2 and 2).
+    const voice = [2, 0, 3, 1, 4, 0, 0, 5, 2, 3, 1, 6, 1, 2], typed = [1, 2, 0, 2, 1, 0, 0, 3, 4, 1, 2, 2, 3, 2];
+    const days = voice.map((v, i) => { const d = new Date(t0); d.setDate(d.getDate() - 13 + i); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, voice: empty ? 0 : v, text: empty ? 0 : typed[i] }; });
+    const home = { type: 'home', name: 'Ana', totals: { conversations: history.length, messages: history.reduce((n, h) => n + h.count, 0), approved: empty ? 0 : 5 }, days, since: null };
     // Connections: the featured apps first, the others for "More apps"; a mix of states (one with an error).
     const featured = [['gmail', 'Gmail', 'connected'], ['googlecalendar', pt ? 'Google Agenda' : 'Google Calendar', 'connected'], ['googledrive', 'Google Drive', 'off'],
       ['googledocs', 'Google Docs', 'not_connected'], ['googlesheets', 'Google Sheets', 'error'], ['youtube', 'YouTube', 'not_connected'], ['github', 'GitHub', 'connected']];
@@ -821,6 +923,6 @@
     const personality = pt ? 'Fale comigo de um jeito leve e direto, com respostas curtas. Quando eu pedir algo do trabalho, confirme o que entendeu antes de agir. Pode me chamar pelo primeiro nome.'
       : "Talk to me in a light, direct way, with short answers. When I ask for something work-related, confirm what you understood before acting. Call me by my first name.";
     const assistant = { voices, voice: 'Aoede', lang: 'pt-BR', personality, greeting: true, maxPersonality: 2000 };
-    return { apps, assistant, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
+    return { apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();

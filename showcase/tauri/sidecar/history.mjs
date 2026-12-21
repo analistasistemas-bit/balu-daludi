@@ -191,11 +191,14 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
   /**
    * Home numbers from the stored conversations: per local day for the last `days` days (oldest first), how many
    * user messages came by voice and by text; totals over everything kept: conversations, messages (user +
-   * assistant, same as the sum of list() counts) and approved actions.
+   * assistant, same as the sum of list() counts) and approved actions (action cards with approved: true, i.e. approved
+   * with a click on the review card, the log's "Approved" lines). since (ms, after "Reset statistics"): only entries at
+   * or after it count, and a conversation counts if it has one; nothing is deleted. Without it, every kept conversation.
    */
-  function stats({ days = 14 } = {}) {
+  function stats({ days = 14, since = null } = {}) {
     load();
     const t = now();
+    const from = Number.isFinite(since) ? since : null;
     const perDay = [];
     const byDate = new Map();
     for (let i = days - 1; i >= 0; i--) {
@@ -206,13 +209,17 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
       perDay.push(row);
       byDate.set(row.date, row);
     }
-    const totals = { conversations: convs.size, messages: 0, approvedActions: 0 };
+    const totals = { conversations: from == null ? convs.size : 0, messages: 0, approvedActions: 0 };
     for (const c of convs.values()) {
+      let seen = false;
       for (const m of c.messages) {
+        if (from != null && !(m.at >= from)) continue;
+        seen = true;
         if (m.role === 'user' || m.role === 'assistant') totals.messages++;
         if (m.action?.approved === true) totals.approvedActions++;
         if (m.role === 'user') { const row = byDate.get(dayKey(m.at)); if (row) row[m.via === 'voice' ? 'voice' : 'text']++; }
       }
+      if (from != null && seen) totals.conversations++;
     }
     return { days: perDay, totals };
   }

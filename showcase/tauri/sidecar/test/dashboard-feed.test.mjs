@@ -13,6 +13,7 @@ import { isAsk, killAll, ready, scriptedModel, settle, sidecar } from './scripte
 
 const model = await scriptedModel();
 const isPanel = (kind, also = () => true) => (m) => m.type === 'panel' && m.msg?.kind === kind && also(m.msg);
+const isHome = (also = () => true) => (m) => m.type === 'panel' && m.msg?.type === 'home' && also(m.msg);
 const isCancel = (id) => (m) => m.type === 'ui' && m.msg?.kind === 'cancel_ask' && m.msg.id === id;
 const panels = (s, kind, from) => s.out.slice(from).filter(isPanel(kind)).map((m) => m.msg);
 const historyDir = (s) => path.join(s.home, 'data', APP_FOLDER, 'Data', 'history');
@@ -84,6 +85,11 @@ try {
   await s.next(isPanel('reviews', (m) => m.items.length === 0), 'reviews on open', from);
   const log = (await s.next(isPanel('log'), 'log on open', from)).msg;
   assert.equal(log.items.length, 1);
+  const home0 = (await s.next(isHome(), 'Home on open', from)).msg;
+  assert.equal(home0.type, 'home');
+  assert.ok(typeof home0.name === 'string' && home0.name, "the user's name, for the greeting");
+  assert.deepEqual(home0.totals, { conversations: 1, messages: 4, approved: 0 }, 'one conversation: 2 messages and 2 replies (the action is not a message)');
+  assert.equal(home0.since, null, 'never reset');
 
   // 4. A review answered by a click on the dashboard: the overlay's card comes down, it's approved and done.
   let r = rmRequest(s);
@@ -198,6 +204,44 @@ try {
   s.send({ type: 'history_retention', days: 7 });
   h = (await s.next(isPanel('history'), 'a bad retention', from)).msg;
   assert.equal(h.retention, 30);
+
+  // Home: the History's numbers (same files) and the log's approved actions; the last 14 days by voice and typed.
+  from = s.out.length;
+  s.send({ type: 'history_list' });
+  const all = (await s.next(isPanel('history'), 'the whole list', from)).msg.items;
+  from = s.out.length;
+  s.send({ type: 'home_get' });
+  let home = (await s.next(isHome(), 'Home', from)).msg;
+  assert.equal(home.totals.conversations, all.length, 'conversations = the History list');
+  assert.equal(home.totals.messages, all.reduce((n, c) => n + c.count, 0), 'messages = the History counts');
+  const approvedInLog = panels(s, 'log_add', 0).filter((l) => l.item.approved === true).length;
+  assert.equal(approvedInLog, 1, 'one approved by a click (a typed yes, Esc and Stop are not)');
+  assert.equal(home.totals.approved, approvedInLog, "approved actions = the log's approved ones");
+  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.equal(home.days.length, 14, '14 days');
+  assert.equal(home.days.at(-1).date, today, 'oldest first, today last');
+  const users = panels(s, 'chat_add', 0).filter((a) => a.item.role === 'user');
+  assert.deepEqual(home.days.at(-1), { date: today, voice: users.filter((a) => a.item.via === 'voice').length, text: users.filter((a) => a.item.via === 'text').length }, 'by voice and typed');
+  assert.ok(home.days.at(-1).voice > 0 && home.days.at(-1).text > 0);
+  assert.ok(home.days.slice(0, -1).every((x) => x.voice === 0 && x.text === 0), 'zeros on the other days');
+  // Reset statistics: the numbers start again; the conversations stay; only what comes after counts.
+  from = s.out.length;
+  s.send({ type: 'stats_reset' });
+  home = (await s.next(isHome(), 'Home after the reset', from)).msg;
+  assert.ok(Number.isFinite(home.since), 'since when');
+  assert.deepEqual(home.totals, { conversations: 0, messages: 0, approved: 0 }, 'zero');
+  assert.ok(home.days.every((x) => x.voice === 0 && x.text === 0), 'the chart too');
+  const statsSince = () => { try { return JSON.parse(fs.readFileSync(path.join(s.home, 'data', APP_FOLDER, 'Data', 'settings.json'), 'utf8')).statsSince; } catch { return undefined; } };
+  await until(() => statsSince() === home.since, 'statsSince saved in the settings');
+  from = s.out.length;
+  s.send({ type: 'history_list' });
+  assert.deepEqual((await s.next(isPanel('history'), 'the list after the reset', from)).msg.items.map((c) => c.id), all.map((c) => c.id), 'no conversation deleted');
+  from = s.out.length;
+  s.send({ type: 'chat_send', text: 'after the reset' });
+  await s.next(isPanel('chat_add', (m) => m.item.role === 'assistant'), 'the reply after the reset', from, 30000);
+  home = (await s.next(isHome((m) => m.totals.messages === 2), 'Home sent by itself after the change', from, 5000)).msg;
+  assert.deepEqual(home.totals, { conversations: 1, messages: 2, approved: 0 }, 'what came after the reset');
+  assert.deepEqual([home.days.at(-1).voice, home.days.at(-1).text], [0, 1]);
 
   // Removing the second one (not on show), then the one on show (a new conversation starts).
   from = s.out.length;

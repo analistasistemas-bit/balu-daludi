@@ -25,8 +25,8 @@ assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? '
 assert.equal([...js.matchAll(/\banswer\(/g)].length, 2, 'answer() is defined once and called once');
 assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how\)\);/, "it's called only from the card's own onAnswer");
 for (const t of ['chat_send', 'talk', 'history_list', 'history_open', 'history_remove', 'history_retention']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
-for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open', 'connections', 'assistant']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
-for (const t of ['connections_get', 'composio_key_set', 'composio_key_remove', 'connection_connect', 'connection_toggle', 'connection_refresh', 'assistant_get', 'assistant_save', 'assistant_preview']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
+for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open', 'connections', 'assistant', 'home']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
+for (const t of ['home_get', 'stats_reset', 'connections_get', 'composio_key_set', 'composio_key_remove', 'connection_connect', 'connection_toggle', 'connection_refresh', 'assistant_get', 'assistant_save', 'assistant_preview']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
 // The voices come from the sidecar: none is written in the page's code (only in the preview's made-up sample).
 const ui = js.slice(0, js.indexOf('  function sample('));
 for (const v of ['Zephyr', 'Puck', 'Charon', 'Kore', 'Aoede', 'Leda', 'Sulafat']) assert.ok(!ui.includes(v), `no voice list in the page (${v})`);
@@ -53,6 +53,7 @@ const missing = [...used].filter((k) => !Object.hasOwn(DICT, k));
 assert.deepEqual(missing, [], 'every text has its Portuguese one');
 for (const k of used) assert.ok(!/jarvis/i.test(k) && !/jarvis/i.test(DICT[k]), `"${k}" says no Jarvis`);
 assert.equal(DICT['Conversation'], 'Conversa'); assert.equal(DICT['History'], 'Histórico'); assert.equal(DICT['Always§keep'], 'Sempre');
+assert.equal(DICT['Home'], 'Início'); assert.equal(DICT['Reset statistics'], 'Zerar estatísticas');
 
 // ---------- the page, in a DOM ----------
 function open(search) {
@@ -190,6 +191,62 @@ function open(search) {
   assert.ok($('#page-chat') && $$('#chat-list > li').length === 2, 'it opens in Conversation, to go on from there');
   assert.equal(page.document.activeElement?.id, 'chat-input', 'with the field ready');
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the History page');
+}
+
+// Home: a greeting, the 3 numbers (the same as the History's: 7 conversations, 64 messages), 14 days by voice and typed,
+// and "Reset statistics" only after the confirm step (Esc steps back). Nothing on the page is fetched or kept.
+{
+  const { page, $, $$, ev, sent } = open('?page=home&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('dashboard'), [{ type: 'dashboard', action: 'open' }], 'the numbers come with the opening');
+  assert.match($('#home-hello').textContent, /^Good (morning|afternoon|evening), Ana$/, 'a greeting with the name, for the time of day');
+  const n = Object.fromEntries($$('#home-stats [data-stat]').map((c) => [c.dataset.stat, c.querySelector('.stat-n').textContent]));
+  assert.deepEqual(n, { conversations: '7', messages: '64', approved: '5' }, 'conversations, messages, approved actions');
+  const cols = $$('.chart-cols > .col');
+  assert.equal(cols.length, 14, '14 days');
+  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.equal(cols.at(-1).dataset.date, today, 'today last');
+  assert.ok(cols.at(-1).classList.contains('is-today'));
+  assert.match(cols.at(-1).querySelector('.is-voice').getAttribute('style'), /flex-grow: 2\b/, 'voice');
+  assert.match(cols.at(-1).querySelector('.is-text').getAttribute('style'), /flex-grow: 2\b/, 'typed, stacked on it');
+  assert.match(cols[5].getAttribute('title'), /: 0 by voice, 0 typed$/, 'a day with nothing');
+  assert.equal($$('#chart-table tbody tr').length, 14, 'the same numbers for a screen reader');
+  assert.ok(!$('#chart-empty'), 'not empty');
+  // Back on Home from another page, it asks again.
+  $('#nav-history').dispatchEvent(ev('click')); $('#nav-home').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('home_get'), [{ type: 'home_get' }], 'asks for the numbers');
+  await tick(200);
+  // Reset: asks first; Esc and Cancel step back without sending anything.
+  $('#home-reset').dispatchEvent(ev('click'));
+  assert.ok($('#home-confirm'), 'asks first');
+  assert.match($('#home-ask').textContent, /conversations stay in History/, 'says the conversations stay');
+  assert.equal(page.document.activeElement?.id, 'home-cancel', 'Cancel has the focus');
+  $('#home-confirm').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!$('#home-confirm') && $('#home-reset'), 'Esc steps back');
+  $('#home-reset').dispatchEvent(ev('click')); $('#home-cancel').dispatchEvent(ev('click'));
+  assert.ok(!$('#home-confirm'));
+  assert.equal(sent('stats_reset').length, 0, 'nothing reset yet');
+  $('#home-reset').dispatchEvent(ev('click')); $('#home-yes').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('stats_reset'), [{ type: 'stats_reset' }], 'reset after the confirm');
+  await tick(300);
+  assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['0', '0', '0'], 'the numbers start again');
+  assert.ok($('#chart-empty'), 'the chart is empty');
+  assert.equal($('#home-note').textContent, 'Statistics reset.');
+  assert.ok($('#home-reset').disabled, 'nothing left to reset');
+  // A Home from the sidecar after a reset says since when.
+  page.__dashboard({ type: 'home', name: 'Ana', totals: { conversations: 1, messages: 2, approved: 0 }, days: [], since: Date.now() });
+  $('#nav-history').dispatchEvent(ev('click')); $('#nav-home').dispatchEvent(ev('click'));
+  assert.match($('#home-note').textContent, /^Counting since /);
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on Home');
+  assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|https?:\/\//.test(js.slice(js.indexOf('// ---------------------------------------------------------------- Home'), js.indexOf('  // A page drawn again'))), 'Home loads nothing from anywhere');
+}
+// Home on a fresh start: zeros and the empty chart, nothing to reset.
+{
+  const { $, $$ } = open('?page=home&empty&reviews=0');
+  await tick(200);
+  assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['0', '0', '0']);
+  assert.equal($$('.chart-cols > .col').length, 14, 'still 14 days, all zero');
+  assert.ok($('#chart-empty') && $('#home-reset').disabled);
 }
 
 // Connections, before a key: how to get one (3 lines), a password field, the featured apps not connected yet, the lock.

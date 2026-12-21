@@ -70,6 +70,47 @@ assert.deepEqual(idx.items.map((i) => i.id), [a, b], 'index kept in step');
   assert.equal(s.totals.messages, 6); // a: 4, b: 2 (the action card isn't a message)
 }
 
+// ---------- stats for Home: 14 local days (zeros filled), voice/text split, and a reset (since) ----------
+{
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'balu-history-stats-'));
+  let t = new Date(2026, 11, 21, 9, 0, 0).getTime(); // 21 Dec 2026, 9:00 local
+  const at = (daysAgo, h) => { const d = new Date(2026, 11, 21 - daysAgo, h, 0, 0); return d.getTime(); };
+  const r = createHistory({ dir: sdir, now: () => t });
+  const old = r.start();
+  r.append(old, { role: 'user', via: 'voice', text: 'há vinte dias', at: at(20, 10) }); // outside the 14 days
+  r.append(old, { role: 'user', via: 'voice', text: 'há treze dias', at: at(13, 23) }); // the first day shown
+  r.append(old, { role: 'assistant', text: 'ok', at: at(13, 23) });
+  r.append(old, { role: 'action', action: { what: 'Enviou e-mail', app: 'Gmail', result: 'ok', approved: true }, at: at(13, 23) });
+  const mid = r.start();
+  r.append(mid, { role: 'user', via: 'text', text: 'há três dias', at: at(3, 0) }); // just after midnight: that day
+  r.append(mid, { role: 'user', via: 'voice', text: 'de novo', at: at(3, 1) });
+  r.append(mid, { role: 'action', action: { what: 'Apagar', app: 'Mac', result: 'error', approved: false }, at: at(3, 1) });
+  r.append(mid, { role: 'action', action: { what: 'Ler', app: 'Mac', result: 'ok' }, at: at(3, 1) });
+  let s = r.stats();
+  assert.equal(s.days.length, 14, '14 days');
+  assert.deepEqual([s.days[0].date, s.days.at(-1).date], ['2026-12-08', '2026-12-21'], 'oldest first, local dates, today last');
+  assert.ok(s.days.every((d, i) => i === 0 || d.date > s.days[i - 1].date), 'in order, no gaps');
+  assert.deepEqual(s.days[0], { date: '2026-12-08', voice: 1, text: 0 });
+  assert.deepEqual(s.days[10], { date: '2026-12-18', voice: 1, text: 1 }, 'voice and typed apart');
+  assert.equal(s.days.filter((d) => d.voice || d.text).length, 2, 'every other day is a zero');
+  const listed = r.list();
+  assert.deepEqual(s.totals, { conversations: listed.length, messages: listed.reduce((n, c) => n + c.count, 0), approvedActions: 1 }, 'the History\'s numbers; approved = approved: true only');
+  // Reset at 9:00 today: only what comes after counts; nothing is deleted.
+  const since = t;
+  s = r.stats({ since });
+  assert.deepEqual(s.totals, { conversations: 0, messages: 0, approvedActions: 0 }, 'zero after the reset');
+  assert.ok(s.days.every((d) => !d.voice && !d.text), 'the chart too');
+  assert.equal(r.list().length, 2, 'the conversations stay');
+  t += 3_600_000;
+  r.append(mid, { role: 'user', via: 'text', text: 'depois de zerar', at: t });
+  r.append(mid, { role: 'action', action: { what: 'Criar evento', app: 'Agenda', result: 'ok', approved: true }, at: t });
+  s = createHistory({ dir: sdir, now: () => t }).stats({ since });
+  assert.deepEqual(s.totals, { conversations: 1, messages: 1, approvedActions: 1 }, 'a conversation counts once it has something after the reset');
+  assert.deepEqual(s.days.at(-1), { date: '2026-12-21', voice: 0, text: 1 });
+  assert.deepEqual(r.stats({ since: null }).totals, r.stats().totals, 'no reset: everything kept');
+  fs.rmSync(sdir, { recursive: true, force: true });
+}
+
 // ---------- remove deletes from disk ----------
 {
   const c = createHistory({ dir, now });
