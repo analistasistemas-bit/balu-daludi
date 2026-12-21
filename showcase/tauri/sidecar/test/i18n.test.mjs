@@ -135,7 +135,7 @@ const menuText = (m) => m.type === 'menu' && JSON.stringify(m);
 const settings = path.join(home, APP_FOLDER, 'Data', 'settings.json');
 try {
   await run(async ({ until, say }) => {
-    say({ type: 'ob_hello' });
+    say({ type: 'ob_hello', from: 'onboarding' });
     assert.equal((await until('the guide gets its state', state)).msg.appLang, 'pt-BR', 'a fresh start is in Portuguese');
     assert.match(menuText(await until('a menu', menuText)), /Abrir painel/, 'and so is the menu');
     say({ type: 'ob_lang', lang: 'en' });
@@ -147,7 +147,7 @@ try {
   });
   assert.equal(JSON.parse(read(settings)).appLang, 'en', 'kept in the settings');
   await run(async ({ until, say }) => {
-    say({ type: 'ob_hello' });
+    say({ type: 'ob_hello', from: 'onboarding' });
     assert.equal((await until('the state after a restart', state)).msg.appLang, 'en', 'still English after a restart');
     say({ type: 'menu', id: 'applang:pt-BR' });
     await until('back to Portuguese from the panel', (m) => state(m) && m.msg.appLang === 'pt-BR');
@@ -155,7 +155,7 @@ try {
   // Someone who used the app before the choice existed.
   const old = JSON.parse(read(settings)); delete old.appLang; fs.writeFileSync(settings, JSON.stringify(old));
   await run(async ({ until, say }) => {
-    say({ type: 'ob_hello' });
+    say({ type: 'ob_hello', from: 'onboarding' });
     assert.equal((await until('the state with older settings', state)).msg.appLang, 'pt-BR');
   });
 } finally { fs.rmSync(home, { recursive: true, force: true }); }

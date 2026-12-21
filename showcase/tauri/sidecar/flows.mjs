@@ -234,10 +234,11 @@ export function createFlows({
   }
 
   // ---------- the person's own actions (the dashboard) ----------
-  // Turning a flow on (approve, resume) or running it from the dashboard takes a click: anything else is ignored and logged.
+  // Turning a flow on (approve, resume) or running it takes a click in the dashboard itself (from: the window main.rs
+  // says sent it; security review A-F6): anything else is ignored and logged.
   const clicked = (m, action) => {
-    if (m.via === 'click') return true;
-    log('flow_ignored', { action, id: String(m.id ?? '').slice(0, 20), via: String(m.via ?? 'none').slice(0, 20) });
+    if (m.via === 'click' && m.from === 'dashboard') return true;
+    log('flow_ignored', { action, id: String(m.id ?? '').slice(0, 20), via: String(m.via ?? 'none').slice(0, 20), from: String(m.from ?? 'none').slice(0, 20) });
     return false;
   };
   async function approve(f) {

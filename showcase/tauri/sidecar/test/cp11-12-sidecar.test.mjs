@@ -55,7 +55,7 @@ async function saved(pred, what) {
   for (let i = 0; i < 200; i++) { try { if (pred(config())) return config(); } catch {} await settle(50); }
   assert.fail(`${what}: settings.json is ${fs.existsSync(path.join(data, APP_FOLDER, 'Data', 'settings.json')) ? JSON.stringify(config()) : 'missing'}`);
 }
-async function hello(s) { const from = s.out.length; s.send({ type: 'ob_hello' }); return (await s.next(isState, 'ob_hello state', from)).msg; }
+async function hello(s) { const from = s.out.length; s.send({ type: 'ob_hello', from: 'onboarding' }); return (await s.next(isState, 'ob_hello state', from)).msg; }
 
 const FAKE_KEY = 'sk-cp12-FAKE-0123456789abcdef';
 try {

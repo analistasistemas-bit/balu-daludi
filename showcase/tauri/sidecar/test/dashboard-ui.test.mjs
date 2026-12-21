@@ -23,9 +23,9 @@ const html = read('dashboard/index.html'), js = read('dashboard/dashboard.js');
 // ---------- static: one way to answer a card, and it's review-card.js's ----------
 assert.match(html, /<script src="\.\.\/jarvis\/review-card\.js"><\/script>[\s\S]*<script src="dashboard\.js"><\/script>/, 'the review card loads before the page');
 assert.equal([...js.matchAll(/type: 'answer'/g)].length, 1, 'the answer is sent in one place');
-assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? 'yes' : null, \.\.\.\(how === 'click' \? \{ via: 'click' \} : \{\}\) \}\);/, 'yes only from a click');
+assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? 'yes' : null, \.\.\.\(how === 'click' \? \{ via: 'click' \} : \{\}\), \.\.\.\(typeof nonce === 'string' \? \{ nonce \} : \{\}\) \}\);/, 'yes only from a click, with the card\'s nonce (security review A-F6)');
 assert.equal([...js.matchAll(/\banswer\(/g)].length, 2, 'answer() is defined once and called once');
-assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how\)\);/, "it's called only from the card's own onAnswer");
+assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how, first\.nonce\)\);/, "it's called only from the card's own onAnswer");
 for (const t of ['chat_send', 'talk', 'history_list', 'history_open', 'history_remove', 'history_retention']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
 for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open', 'connections', 'assistant', 'home']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
 for (const t of ['home_get', 'stats_reset', 'connections_get', 'composio_key_set', 'composio_key_remove', 'connection_connect', 'connection_toggle', 'connection_refresh', 'assistant_get', 'assistant_save', 'assistant_preview']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
@@ -145,9 +145,9 @@ function open(search, more = {}) {
   assert.equal($$('.log-row').length, 7, 'both answers are in the log');
   assert.ok($('.log-row .log-res.is-error') && $('.log-row .log-appr.no'), "errors and refusals show");
   // Don't, by click: no.
-  page.__dashboard({ kind: 'reviews', items: [{ id: 'r9', kind: 'delete', action: 'Delete a file', app: 'Finder', target: 'notes.txt', targetKind: 'file' }] });
+  page.__dashboard({ kind: 'reviews', items: [{ id: 'r9', kind: 'delete', action: 'Delete a file', app: 'Finder', target: 'notes.txt', targetKind: 'file', nonce: 'ab'.repeat(16) }] });
   no().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
-  assert.deepEqual(sent('answer')[2], { type: 'answer', id: 'r9', text: null, via: 'click' }, "Don't says no");
+  assert.deepEqual(sent('answer')[2], { type: 'answer', id: 'r9', text: null, via: 'click', nonce: 'ab'.repeat(16) }, "Don't says no, with the card's nonce");
   // Stop everything.
   $('#stop').dispatchEvent(ev('click'));
   assert.deepEqual(sent('stop_all'), [{ type: 'stop_all', via: 'dashboard' }]);

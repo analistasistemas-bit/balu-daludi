@@ -19,9 +19,9 @@ import {
 } from '@kenkaiiii/gg-core';
 import { execFile, execFileSync, fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -95,7 +95,7 @@ let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, 
 let intro = null; // the get-to-know-you chat, while it's on
 // Control and safety (below): the live status shown on the overlay and the panel, how many acting runs are working
 // the Mac now, what the shell was last told about Esc and watching for the user's own input, and stopping everything.
-let liveNow = null, pausedWhy = null, controlling = 0, borrowed = false, escGuardOn = false, controlWatchOn = false;
+let liveNow = null, pausedWhy = null, controlling = 0, handsEndedAt = 0, borrowed = false, escGuardOn = false, controlWatchOn = false;
 let handsStop = new AbortController(), stopGen = 0, autoPauseTimer = null;
 // The get-to-know-you chat runs in the guide window: its replies and voice go there, not to the desktop.
 // A reply's voice keeps going where it started, even after the chat ends mid-sentence; "stop" goes to both.
@@ -1653,6 +1653,7 @@ const liveCall = createLiveCall({
   onSaid: (who, text) => liveSaid(who, text),
 });
 function liveSaid(who, text) {
+  if (who === 'user') teach.release(); // a new request of theirs: teach_done's hold ends (teach.mjs)
   if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text) && mentionsScreen(text)) teach.start(); else teach.touch(); } // no screen words: teach_me asks first
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   chatAppend(who === 'user' ? { role: 'user', via: 'voice', text } : { role: 'assistant', text: plain(text) || text });
@@ -1749,7 +1750,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
-    bridge.begin(turn, { theirs: !!turnWords && !news && !intro, outside: !!image || !!along, words: turnWords });
+    bridge.begin(turn, { theirs: !!turnWords && !news && !intro, outside: !!image || !!along, words: turnWords, conv: session?.id ?? null });
     const stamped = `[${stampNow()}] ${text}${onScreen ? `\n(${onScreen})` : ''}${along}`;
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
@@ -1973,17 +1974,21 @@ const stallMessage = () => $t`${PROVIDER_LABELS[config.provider] ?? $t('The AI')
 // ---------- asking the user (input bubble in the overlay) ----------
 let askSeq = 0;
 const pending = new Map();
+const reviewNonces = new Map(); // review card id → its nonce (ask), until it's answered or gone
 let askQueued = null;
 function ask(opts, signal) {
   askQueued ??= oneYesNoAtATime(showAsk);
   if (!opts?.review || onboarding) return askQueued(opts, signal);
   // A review card (mine or a background agent's): in the big window's queue from now until it's answered, under the
   // id its card will have, so that window can answer it (a click only) even before its turn on the overlay.
-  const id = `a${++askSeq}`;
-  const r = { id, review: { ...opts.review, id }, early: null };
+  // Its nonce (security review A-F6, C-1): random, sent with the card to the windows that show it, echoed back with a
+  // click on Approve (onAnswer), used once and gone when the card is answered, times out or is stopped.
+  const id = `a${++askSeq}`, nonce = randomBytes(16).toString('hex');
+  reviewNonces.set(id, nonce);
+  const r = { id, review: { ...opts.review, id, nonce }, early: null };
   reviewQ.push(r); sendReviews();
-  const out = () => { const i = reviewQ.indexOf(r); if (i >= 0) { reviewQ.splice(i, 1); sendReviews(); } };
-  const p = askQueued({ ...opts, askId: id }, signal);
+  const out = () => { reviewNonces.delete(id); const i = reviewQ.indexOf(r); if (i >= 0) { reviewQ.splice(i, 1); sendReviews(); } };
+  const p = askQueued({ ...opts, review: { ...opts.review, nonce }, askId: id }, signal);
   p.then(out, out);
   return p;
 }
@@ -2010,8 +2015,9 @@ function showAsk(opts, signal) {
   // Waited its turn behind another yes/no and the card can't be seen now: a no, never a typed yes in the guide.
   if (opts.cardOnly && (!uiUp || onboarding || !opts.review)) return Promise.resolve(NO_CARD);
   if (opts.cardOnly) { const { cardOnly: _, ...rest } = opts; opts = rest; }
-  // The setup guide has no buttons: its answer box takes a typed y. It has no review card either: a plain yes/no there.
-  if (onboarding && opts.review) { const { review: _, ...rest } = opts; opts = rest; }
+  // The setup guide has no review card, and a review is never turned into a typed y there (security review A-F10): no.
+  if (onboarding && opts.review) { logLine('review', { kind: opts.review.kind ?? 'other', via: 'no_card', approved: false }); return Promise.resolve(NO_CARD); }
+  // A plain yes/no (no review) in the guide: it has no buttons, so its answer box takes a typed y.
   if (onboarding && opts.choices) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
   const review = opts.review ? { ...opts.review, id } : null;
   // Answered in the big window (or emptied by Stop everything) while it waited its turn: never shown.
@@ -2022,7 +2028,8 @@ function showAsk(opts, signal) {
     reviewed(review, yes, early.via === 'stop' ? 'stop' : 'answer');
     return Promise.resolve(yes ? 'yes' : null);
   }
-  to({ kind: 'ask', id, ...opts, ...(review ? { review } : {}) });
+  const shown = { kind: 'ask', id, ...opts, ...(review ? { review } : {}) };
+  to(shown);
   return new Promise((resolve) => {
     let timer = null;
     const done = (v) => { clearTimeout(timer); resolve(v); };
@@ -2031,7 +2038,7 @@ function showAsk(opts, signal) {
       logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
       reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
       done(yes ? 'yes' : null);
-    }, { review: true }) : done);
+    }, { review: true, again: () => to(shown) }) : done);
     if (review) {
       timer = setTimeout(() => {
         if (!pending.has(id)) return;
@@ -2284,7 +2291,7 @@ function setControlWatch(on, force = false) { if (on !== controlWatchOn || force
 // hands on/off/borrow (tools.mjs, or an operator agent through agents.mjs), on their way to the overlay.
 function onHands(m) {
   if (m.on === true) controlling++;
-  else if (m.on === false) { controlling = Math.max(0, controlling - 1); if (!controlling) borrowed = false; }
+  else if (m.on === false) { controlling = Math.max(0, controlling - 1); handsEndedAt = Date.now(); if (!controlling) borrowed = false; }
   else if (m.borrow) borrowed = true;
   else return;
   panel();
@@ -2342,6 +2349,7 @@ function stopAll(via) {
   for (const [id, resolve] of [...pending]) { pending.delete(id); (onboarding ? ob : ui)({ kind: 'cancel_ask', id }); resolve(null, 'stop'); }
   ink.stop(true);
   teach.end('esc');
+  if (controlling) handsEndedAt = Date.now();
   controlling = 0; borrowed = false;
   setControlWatch(false, true); setEscGuard(false, true);
   // Esc twice also pauses listening, like the pause shortcut (Control+Option+M or the panel resume it). Not when they
@@ -3488,10 +3496,32 @@ async function onMenu(id, via) {
 // ---------- area snap (⌃⌥A) ----------
 // The next question (typed in the bubble, or spoken with the talk keys) is sent with the picture.
 let snap = null;
+// Temp pictures (security review C-1.3): only ones made here (tempIssued) or the voice helper's circled area (ink.swift,
+// voice-win ink.rs: sidekick-marked-<ms>.png straight in the temp folder) are ever read or deleted. A path from anywhere
+// else, or one that leads out of the temp folder, is left alone.
+const tempIssued = new Set();
+// The helper's temp folder is the user's (NSTemporaryDirectory on macOS, which is TMPDIR when that is set).
+let tempDirs = null;
+function tempFolders() {
+  if (tempDirs) return tempDirs;
+  const real = (d) => { try { return realpathSync(d); } catch { return null; } };
+  const dirs = [os.tmpdir()];
+  if (process.platform === 'darwin') { try { dirs.push(execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', timeout: 2000 }).trim()); } catch {} }
+  return (tempDirs = new Set(dirs.filter(Boolean).map(real).filter(Boolean)));
+}
+function ownTemp(file) {
+  if (typeof file !== 'string' || !file || file.length > 1000) return false;
+  if (tempIssued.has(file)) return true;
+  let real;
+  try { real = realpathSync(file); } catch { return false; }
+  return tempFolders().has(path.dirname(real)) && /^sidekick-marked-\d{1,16}\.png$/.test(path.basename(real)) && path.basename(real) === path.basename(file);
+}
+const dropTemp = (file) => { if (ownTemp(file)) fs.unlink(file).catch(() => {}); tempIssued.delete(file); };
 async function areaSnap() {
   if (!SNAP_OK || snapping) return;
   snapping = true;
   const file = path.join(os.tmpdir(), `sidekick-area-${Date.now()}.png`);
+  tempIssued.add(file);
   try {
     const res = await hands('select', file);
     if (res.cancelled) return;
@@ -3505,7 +3535,7 @@ async function areaSnap() {
     await askAboutSnap();
   } catch (e) {
     say(problem('screen', e).text, 'concerned');
-  } finally { snapping = false; fs.unlink(file).catch(() => {}); }
+  } finally { snapping = false; dropTemp(file); }
 }
 let snapping = false;
 // Snap, then just talk: start listening straight away (hands-free, ends when you pause). Whatever is heard goes out
@@ -3518,8 +3548,8 @@ const askAboutSnap = () => listenThenAsk({
 // waits like a ⌃⌥A snap: the mic keeps listening hands-free for the question, then the "What about this?" field.
 async function onHighlight(area) {
   const file = area?.file;
-  if (typeof file !== 'string' || !file) return;
-  if (snapping) { fs.unlink(file).catch(() => {}); return; }
+  if (!ownTemp(file)) { if (file) logLine('temp_refused', { type: 'highlight' }); return; }
+  if (snapping) { dropTemp(file); return; }
   snapping = true;
   try {
     await fitImage(file);
@@ -3527,18 +3557,18 @@ async function onHighlight(area) {
     await askAboutSnap();
   } catch (e) {
     say(problem('screen', e).text, 'concerned');
-  } finally { snapping = false; fs.unlink(file).catch(() => {}); }
+  } finally { snapping = false; dropTemp(file); }
 }
 // Words said while the talk or highlight keys were held, maybe with an area circled with the highlight keys.
 async function onSpoken(text, area) {
-  if (!area?.file) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
+  if (!area?.file || !ownTemp(area.file)) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
   try {
     await fitImage(area.file);
     const image = await imageBlock(area.file, 'image/png');
     takeSnap(); // the drawing replaces an older ⌃⌥A snap
     enqueue(text, { interrupt: true, image, note: describeMarks(area.strokes, area.rect), byVoice: true });
   } catch {
-    fs.unlink(area.file).catch(() => {});
+    dropTemp(area.file);
     enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
   }
 }
@@ -3735,10 +3765,73 @@ async function onGuide(m) {
   }
 }
 
+// ---------- who sent it (security review A-F5, F6, F10, F11 and C-1) ----------
+// main.rs sidecar_send sets `from` to the sending window's kind (overlay, panel, dashboard, onboarding) over anything the
+// page put there, and drops what that kind may not send. The shell's and the voice helper's own messages never carry
+// it. So `from` means a page sent it, and no `from` is never a window's click.
+const SHELL_ONLY = new Set([
+  'voice', 'voice_state', 'voice_ready', 'voice_error', 'voice_lang', 'voice_mics', 'user_click', 'user_took_over',
+  'update_status', 'update', 'highlight', 'live_look', 'live_open', 'live_pcm', 'live_toggle', 'live_cancel', 'live_wake',
+  'snap', 'screenshot_done', 'clipboard_done', 'diagnostics', 'login_item_status', 'keybind_error', 'panel_closed',
+  'ob_closed', 'notch_screen', 'system_sleep', 'write_tap', 'show_list', 'quit',
+]);
+const CARD_WINDOWS = new Set(['overlay', 'dashboard']); // the windows that show review cards (the panel shows none)
+// A click that approves (a review's Approve, a flow's approve, run or resume, a bridge target on) right after a
+// synthetic one from the hands helper may be that one landing on Balu's own window: none counts while an act runs
+// (acts counted: the chat's and the agents' at once) or HANDS_QUIET_MS after the last one ended.
+const HANDS_QUIET_MS = 500;
+const handsHeld = () => controlling > 0 || Date.now() - handsEndedAt < HANDS_QUIET_MS;
+const fromOf = (m) => String(m.from ?? 'none').slice(0, 20);
+/** False: the message is dropped (logged by type and window only, never its content). */
+function pageMayAsk(m) {
+  const page = m.from != null, type = String(m.type ?? '').slice(0, 40);
+  let why = null;
+  if (page && SHELL_ONLY.has(m.type)) why = 'shell_only';
+  else if (m.type === 'ob_hello' && m.from !== 'onboarding') why = 'window';
+  else if (m.type === 'set_actions' && m.from !== 'onboarding') why = 'window';
+  else if (m.type === 'menu' && page && (m.id === 'actions' || m.id === 'skipallow') && m.from !== 'panel') why = 'window';
+  if (why) logLine('page_ignored', { type, from: fromOf(m), why });
+  return !why;
+}
+const sameNonce = (want, got) => typeof want === 'string' && typeof got === 'string' && want.length === got.length && timingSafeEqual(Buffer.from(want), Buffer.from(got));
+const APPROVING = new Set(['flow_approve', 'flow_run', 'flow_resume', 'bridge_toggle']);
+/** A dashboard click that would turn something on while the hands helper acts (or just did): not taken. */
+function heldClick(m) {
+  if (m.via !== 'click' || !APPROVING.has(m.type) || (m.type === 'bridge_toggle' && m.on !== true) || !handsHeld()) return false;
+  logLine('click_held', { type: m.type, from: fromOf(m) });
+  return true;
+}
+// A review's answer. via 'click' (Approve or Don't clicked with the mouse, review-card.js) counts only from a window
+// that shows review cards and with that card's nonce; anything else is a typed answer, which a review takes as no.
+// The same answer from the big window: its review card on the overlay is taken down (and the other way round, the
+// queue it shows is sent again). A card still waiting its turn is answered there before it's ever shown.
+function onAnswer(m) {
+  const id = String(m.id ?? ''), r = pending.get(id), q = r ? null : reviewQ.find((x) => x.id === id);
+  const isReview = !!(r?.review || q);
+  let via = m.via === 'click' ? 'click' : null;
+  if (isReview && via) {
+    const why = !CARD_WINDOWS.has(m.from) ? 'window' : !sameNonce(reviewNonces.get(id), m.nonce) ? 'nonce' : null;
+    if (why) { logLine('review_click_refused', { from: fromOf(m), why }); via = null; }
+    else if (m.text === 'yes' && handsHeld()) {
+      // Right after a synthetic click: ignored, and the card is put back where it was clicked.
+      logLine('click_held', { type: 'answer', from: fromOf(m) });
+      if (r && m.from === 'overlay') r.again?.();
+      sendReviews();
+      return;
+    }
+  }
+  if (isReview) reviewNonces.delete(id); // used once
+  pending.delete(id);
+  if (r?.review) (onboarding ? ob : ui)({ kind: 'cancel_ask', id });
+  if (r) r(m.text ?? null, via);
+  else if (q) q.early ??= { text: m.text ?? null, via };
+}
+
 // ---------- main ----------
 createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
+  if (!m || typeof m !== 'object' || !pageMayAsk(m)) return;
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
@@ -3754,16 +3847,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
-  // via 'click': the review card's Approve was clicked with the mouse (host.js); a review takes no other yes.
-  // The same answer from the big window: its review card on the overlay is taken down (and the other way round, the
-  // queue it shows is sent again). A card still waiting its turn is answered there before it's ever shown.
-  else if (m.type === 'answer') {
-    const r = pending.get(m.id), via = m.via === 'click' ? 'click' : null;
-    pending.delete(m.id);
-    if (r?.review) (onboarding ? ob : ui)({ kind: 'cancel_ask', id: m.id });
-    if (r) r(m.text ?? null, via);
-    else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
-  }
+  // A review card's answer (onAnswer): a click on Approve is the only yes a review takes.
+  else if (m.type === 'answer') onAnswer(m);
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
   else if (m.type === 'dashboard') {
     if (m.action === 'open') {
@@ -3778,6 +3863,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   // Its Connections page (composio.mjs) and Assistant page.
   else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
+  else if (heldClick(m)) (m.type === 'bridge_toggle' ? bridge : flows).send();
   else if (flows.handles(m.type)) flows.handle(m).catch((e) => console.error('flows', e?.message)); // its Flows page (flows.mjs)
   else if (files.handles(m.type, m)) files.handle(m).catch((e) => console.error('files', e?.message)); // its Files page (files.mjs)
   else if (bridge.handles(m.type)) bridge.handle(m).catch((e) => console.error('bridge', e?.name)); // Equipe OpenBot (bridge.mjs), with the flag only
@@ -3808,7 +3894,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
   else if (m.type?.startsWith('voice')) onVoice(m);
   else if (m.type === 'snap') areaSnap();
-  else if (m.type === 'highlight') { if (voiceModeOf(config) !== 'live') onHighlight(m.area); else if (typeof m.area?.file === 'string') fs.unlink(m.area.file).catch(() => {}); }
+  else if (m.type === 'highlight') { if (voiceModeOf(config) !== 'live') onHighlight(m.area); else dropTemp(m.area?.file); }
   // Live mode: a tap of the talk chord opens or hangs up the call, the call's mic frames, and the Mac going to sleep.
   // "Hey Jarvis" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
   // Control and safety (the shell's pause hotkey, Esc twice, the user's own input while I work the Mac).
@@ -3825,7 +3911,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   // That hold was a shortcut after all (⌃⌘Q, a ⌃⌘-click): the call it opened is hung up.
   else if (m.type === 'live_cancel') cancelHighlightOpen(liveCall);
   // A circle drawn with the highlight keys in a call: the circled area goes in as a look (the call stays as it is, or opens).
-  else if (m.type === 'live_look') { if (voiceModeOf(config) === 'live') lookAtArea(liveCall, m.area, { prepare: fitImage, read: (f) => fs.readFile(f), remove: (f) => { fs.unlink(f).catch(() => {}); }, quiet: () => { interruptQuietly('live'); speech.stop(); } }).catch((e) => say(problem('screen', e).text, 'concerned')); else if (typeof m.area?.file === 'string') fs.unlink(m.area.file).catch(() => {}); }
+  else if (m.type === 'live_look' && !ownTemp(m.area?.file)) logLine('temp_refused', { type: 'live_look' }); // only the helper's own picture (security review C-1.3)
+  else if (m.type === 'live_look') { if (voiceModeOf(config) === 'live') lookAtArea(liveCall, m.area, { prepare: fitImage, read: (f) => fs.readFile(f), remove: dropTemp, quiet: () => { interruptQuietly('live'); speech.stop(); } }).catch((e) => say(problem('screen', e).text, 'concerned')); else dropTemp(m.area.file); }
   else if (m.type === 'live_hangup') { if (!liveCall.hangUp(m.via === 'esc' ? 'esc' : 'tap')) ui({ kind: 'live', state: 'closed' }); }
   else if (m.type === 'live_pcm' && typeof m.data === 'string') liveCall.pcm(m.data);
   else if (m.type === 'system_sleep') liveCall.hangUp('sleep');

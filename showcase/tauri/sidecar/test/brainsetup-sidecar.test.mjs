@@ -43,7 +43,7 @@ function start(home) {
   return {
     send,
     config: () => JSON.parse(fs.readFileSync(path.join(data, APP_FOLDER, 'Data', 'settings.json'), 'utf8')),
-    async hello() { const from = out.length; send({ type: 'ob_hello' }); return (await next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'state', from)).msg; },
+    async hello() { const from = out.length; send({ type: 'ob_hello', from: 'onboarding' }); return (await next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'state', from)).msg; },
     // Sends one ob_brain and resolves with the guide's answer (kind 'brain').
     async brain(m) { const from = out.length; send({ type: 'ob_brain', ...m }); return (await next((x) => x.type === 'onboard' && x.msg?.kind === 'brain', 'brain reply', from)).msg; },
     async stop() { child.stdin.end(); child.kill(); await new Promise((r) => (child.exitCode != null ? r() : child.once('exit', r))); },

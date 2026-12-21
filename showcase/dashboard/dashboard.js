@@ -1270,7 +1270,7 @@
     if (!force && shownReview === first.id && b.querySelector('.wait-first')) { drawRest(); return; }
     shownReview = first.id;
     const card = el('div', { className: 'wait-first', tabIndex: 0 });
-    window.BaluLive?.renderReview(card, first, $t, (yes, how) => answer(first.id, yes, how));
+    window.BaluLive?.renderReview(card, first, $t, (yes, how) => answer(first.id, yes, how, first.nonce));
     b.replaceChildren(el('h3', { id: 'h-wait' }, el('span', { textContent: $t('Waiting for you') }), el('span', { className: 'count', textContent: String(reviews.length), 'aria-label': $n(reviews.length, '{0} waiting', '{0} waiting') })),
       card, el('div', { className: 'wait-rest', id: 'wait-rest' }));
     drawRest();
@@ -1286,9 +1286,9 @@
         el('span', { className: 'mini-sub', textContent: [v.agent ? $t('Agent: {0}', v.agent) : null, v.app].filter(Boolean).join(' · ') })))),
     ] : []));
   }
-  // The answer, as the assistant's: yes only from a click on Approve; Esc and Don't say no.
-  function answer(id, yes, how) {
-    send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' ? { via: 'click' } : {}) });
+  // The answer, as the assistant's: yes only from a click on Approve, sent back with the card's nonce; Esc and Don't say no.
+  function answer(id, yes, how, nonce) {
+    send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' ? { via: 'click' } : {}), ...(typeof nonce === 'string' ? { nonce } : {}) });
     reviews = reviews.filter((v) => v.id !== id);
     drawWait(true);
   }

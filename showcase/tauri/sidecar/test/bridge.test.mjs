@@ -63,7 +63,7 @@ function make({ flag = true, fetch, review, t = 1_700_000_000_000 } = {}) {
 }
 const setUp = async (st, to = 'maestro', url = 'https://team.example/hook', key = FAKE_KEY) => {
   await st.b.handle({ type: 'bridge_save', to, url, key });
-  await st.b.handle({ type: 'bridge_toggle', to, on: true, via: 'click' });
+  await st.b.handle({ type: 'bridge_toggle', to, on: true, via: 'click', from: 'dashboard' });
 };
 const tool = (st) => st.b.tools().find((x) => x.name === 'send_to_team');
 
@@ -98,13 +98,13 @@ const tool = (st) => st.b.tools().find((x) => x.name === 'send_to_team');
   assert.equal(st.secrets.all.get(secretName('maestro')), FAKE_KEY, 'the key is in the store');
   assert.deepEqual(st.last().targets[0], { to: 'maestro', url: 'https://team.example/hook', hasKey: true, on: false });
   assert.equal(st.last().error, undefined);
-  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true });
+  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, from: 'dashboard' });
   assert.equal(st.last().targets[0].on, false, 'on without a click: refused'); assert.ok(st.last().error);
-  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'typed' });
+  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'typed', from: 'dashboard' });
   assert.equal(st.last().targets[0].on, false);
-  await st.b.handle({ type: 'bridge_toggle', to: 'hermes', on: true, via: 'click' });
+  await st.b.handle({ type: 'bridge_toggle', to: 'hermes', on: true, via: 'click', from: 'dashboard' });
   assert.equal(st.last().targets[1].on, false, 'hermes without address and key stays off');
-  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click' });
+  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click', from: 'dashboard' });
   assert.equal(st.last().targets[0].on, true, 'a click turns it on');
   assert.ok(st.changed > 0, 'the chat agent is told the tools changed');
   assert.deepEqual(tool(st).parameters.shape.to.options, ['maestro'], 'only the target that is on');
@@ -114,7 +114,7 @@ const tool = (st) => st.b.tools().find((x) => x.name === 'send_to_team');
   await st.b.handle({ type: 'bridge_save', to: 'maestro', url: 'https://team.example/hook2' });
   assert.equal(st.last().targets[0].on, false, 'saving the address turns it off');
   await setUp(st, 'hermes', 'https://mac.example/hook', RAW_KEY);
-  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click' });
+  await st.b.handle({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click', from: 'dashboard' });
   assert.deepEqual(tool(st).parameters.shape.to.options, ['maestro', 'hermes']);
   assert.match(tool(st).description, /ONLY when they explicitly ask for Hermes/);
   await st.b.handle({ type: 'bridge_save', to: 'hermes', key: RAW_KEY });
@@ -321,7 +321,7 @@ else {
       const s = await sidecar({ env, prefix: 'jarvis-bridge-off-' });
       await ready(s, baseUrl);
       s.send({ type: 'dashboard', action: 'open' });
-      for (const m of [{ type: 'bridge_get' }, { type: 'bridge_save', to: 'maestro', url: HOOK, key: FAKE_KEY }, { type: 'bridge_toggle', to: 'maestro', on: true, via: 'click' }]) s.send(m);
+      for (const m of [{ type: 'bridge_get' }, { type: 'bridge_save', to: 'maestro', url: HOOK, key: FAKE_KEY }, { type: 'bridge_toggle', to: 'maestro', on: true, via: 'click', from: 'dashboard' }]) s.send(m);
       plans.set('off1', [['send_to_team', { to: 'maestro', text: 'Hi' }]]);
       s.send({ type: 'chat_send', text: '[[off1]] tell Maestro hi' });
       assert.match(await resultOf('off1'), /Unknown tool: send_to_team/, 'the model has no send_to_team');
@@ -345,10 +345,10 @@ else {
       s.send({ type: 'bridge_save', to: 'maestro', url: HOOK, key: FAKE_KEY });
       await s.next((m) => isBridge(m) && m.msg.targets[0].hasKey && m.msg.targets[0].url === HOOK && !m.msg.targets[0].on, 'saved', from);
       from = s.out.length;
-      s.send({ type: 'bridge_toggle', to: 'maestro', on: true });
+      s.send({ type: 'bridge_toggle', to: 'maestro', on: true, from: 'dashboard' });
       assert.ok((await s.next((m) => isBridge(m), 'toggle without a click', from)).msg.error, 'on without a click refused');
       from = s.out.length;
-      s.send({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click' });
+      s.send({ type: 'bridge_toggle', to: 'maestro', on: true, via: 'click', from: 'dashboard' });
       await s.next((m) => isBridge(m) && m.msg.targets[0].on, 'on with a click', from);
 
       // A typed or spoken yes is a no: nothing sent.
@@ -357,7 +357,7 @@ else {
       s.send({ type: 'chat_send', text: '[[s1]] ask Maestro to book the room' });
       const ask1 = (await s.next((m) => isAsk(m) && m.msg.review, 'the review card', from)).msg;
       assert.equal(ask1.review.text, 'Book the room for Friday'); assert.equal(ask1.review.target, 'Maestro');
-      s.send({ type: 'answer', id: ask1.id, text: 'yes' });
+      s.send({ type: 'answer', id: ask1.id, text: 'yes', from: 'overlay', nonce: ask1.review.nonce });
       assert.match(await resultOf('s1'), /didn't approve/);
       assert.equal(hooks.length, 0, 'no click, no send');
       assert.ok(toolNames(bodies.findLast((b) => b.tools?.length)).includes('send_to_team'), 'the chat\'s own request has the tool');
@@ -367,7 +367,7 @@ else {
       from = s.out.length;
       s.send({ type: 'chat_send', text: '[[s2]] ask Maestro to book it' });
       const ask2 = (await s.next((m) => isAsk(m) && m.msg.review, 'the review card', from)).msg;
-      s.send({ type: 'answer', id: ask2.id, text: 'yes', via: 'click' });
+      s.send({ type: 'answer', id: ask2.id, text: 'yes', via: 'click', from: 'overlay', nonce: ask2.review.nonce });
       assert.match(await resultOf('s2'), /^Sent to Maestro/);
       assert.equal(hooks.length, 1);
       const hk = hooks[0], hb = JSON.parse(hk.body);

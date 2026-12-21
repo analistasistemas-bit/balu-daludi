@@ -134,7 +134,7 @@ assert.ok(!looks.some((m) => m[1] === 'ken'), 'Ken is not a pickable look');
     const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
     const s = {
       send,
-      async guide() { const from = out.length; send({ type: 'ob_hello' }); return (await next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'guide state', from)).msg; },
+      async guide() { const from = out.length; send({ type: 'ob_hello', from: 'onboarding' }); return (await next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'guide state', from)).msg; },
       async panel() { const from = out.length; send({ type: 'panel_open' }); return (await next((m) => m.type === 'panel' && m.msg?.kind === 'state', 'panel state', from)).msg.state; },
     };
     try { await work(s); } finally { child.stdin.end(); child.kill(); await new Promise((r) => (child.exitCode != null ? r() : child.once('exit', r))); }

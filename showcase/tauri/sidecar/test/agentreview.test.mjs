@@ -206,7 +206,7 @@ try {
     await settle(600);
     assert.ok(!s.out.slice(at).some(isCancel(ask.id)), 'the row\'s Allow message leaves the card up');
     assert.equal(logOf(log).length, 0, 'and the agent heard nothing');
-    s.send({ type: 'answer', id: ask.id, text: 'yes' }); // typed (Enter in the field)
+    s.send({ type: 'answer', id: ask.id, text: 'yes', from: 'overlay', nonce: ask.review.nonce }); // typed (Enter in the field)
     await until(() => logOf(log).length >= 1, 'the first step\'s result');
     assert.equal(logOf(log)[0].isError, true);
     assert.match(logOf(log)[0].result, /said no/, 'a typed yes is a no');
@@ -222,7 +222,7 @@ try {
     assert.match(model.resultFor('aa'), /review card/, 'answer_agent allow:true is refused');
     assert.ok(!s.out.slice(at).some(isCancel(ask.id)), 'the card is still up');
     assert.equal(logOf(log).length, 1);
-    s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' });
+    s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'overlay', nonce: ask.review.nonce });
     await until(() => logOf(log).length >= 2, 'the second step\'s result');
     assert.equal(logOf(log)[1].isError, false, 'a click on Approve says yes');
     assert.ok(!fs.existsSync(files[1]), 'the second file is gone');
@@ -276,7 +276,7 @@ try {
     fs.writeFileSync(p, 'x');
     const from = s.out.length;
     await sendAgent(s, 'Guide Bot', [['sleep', 1500], ['run_command', { command: `rm ${p}` }], ['finish', { outcome: 'Tried.', report: 'Tried.' }]]);
-    s.send({ type: 'ob_hello' });
+    s.send({ type: 'ob_hello', from: 'onboarding' });
     await until(() => logOf(log).length >= 1, 'the step\'s result', 30000);
     assert.match(logOf(log)[0].result, /couldn't see the review card/);
     assert.ok(fs.existsSync(p));

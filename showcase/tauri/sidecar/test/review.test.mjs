@@ -43,7 +43,8 @@ try {
   {
     const s = await sidecar({ settings: { allowActions: true } });
     await ready(s, model.baseUrl);
-    const said = (text, via) => async (ask) => s.send({ type: 'answer', id: ask.id, text, ...(via ? { via } : {}) });
+    // What the overlay sends (security review A-F6): its window (set by the shell) and the card's nonce.
+    const said = (text, via) => async (ask) => s.send({ type: 'answer', id: ask.id, text, ...(via ? { via } : {}), from: 'overlay', nonce: ask.review.nonce });
     for (const [how, answer] of [
       ['typed "yes" (Enter in the field)', said('yes')],
       ['typed "Allow"', said('Allow')],
@@ -73,7 +74,7 @@ try {
       assert.ok(ask.review);
       s.send({ type: 'stop_all', via: 'esc2' });
       await s.next(isCancel(ask.id), 'the review taken down on Stop', from);
-      s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' }); // too late: it's gone
+      s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'overlay', nonce: ask.review.nonce }); // too late: it's gone
       await settle(800);
       assert.ok(fs.existsSync(p), 'stopped: the file is still there');
     }
@@ -94,9 +95,9 @@ try {
   {
     const s = await sidecar({ settings: { allowActions: true, skipAllow: true } });
     await ready(s, model.baseUrl);
-    const no = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes' }));
+    const no = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes', from: 'overlay', nonce: ask.review.nonce }));
     assert.equal(no.gone, false, 'skip on: a typed yes still does not run it');
-    const yes = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' }));
+    const yes = await rmTurn(s, async (ask) => s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'overlay', nonce: ask.review.nonce }));
     assert.equal(yes.gone, true, 'skip on: a click on Approve runs it');
     s.child.kill();
   }
@@ -121,7 +122,7 @@ try {
       assert.equal(r.targetKind, 'button');
       assert.equal(r.text, message, 'the exact message about to be sent');
       assert.equal(r.textKind, 'message');
-      s.send({ type: 'answer', id: ask.id, ...answer });
+      s.send({ type: 'answer', id: ask.id, ...answer, from: 'overlay', nonce: r.nonce });
       await s.next(isDone, 'the reply after Send', from, 30000);
       assert.equal(hands.calls().filter((c) => c[0] === 'act').length - acts, sent ? 1 : 0, sent ? 'clicked: the steps ran' : 'not approved: nothing ran');
       if (!sent) assert.match(model.resultFor(marker) ?? '', /said no/);

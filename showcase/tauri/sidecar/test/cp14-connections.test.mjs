@@ -183,7 +183,7 @@ function startSidekick(home) {
   assert.equal((await sk.next((m) => m.type === 'voice_config')).live, true, 'CP-14 unknown mode ignored');
 
   // Computer control: "Allow File Edits & Commands" from the menu is saved, and the hands helper runs only with it on.
-  sk.send({ type: 'set_actions', on: true });
+  sk.send({ type: 'set_actions', on: true, from: 'onboarding' }); // the setup guide's switch
   const cfgPath = path.join(home, 'data', APP_FOLDER, 'Data', 'settings.json');
   for (let i = 0; i < 100 && !(fs.existsSync(cfgPath) && JSON.parse(fs.readFileSync(cfgPath, 'utf8')).allowActions === true); i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).allowActions, true, 'CP-14 allowActions saved');

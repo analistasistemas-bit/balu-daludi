@@ -95,7 +95,7 @@ for (const k of ['authFile', 'mcpAuthFile', 'claudeCodeDir', 'claudeCodeConfigDi
   };
   const mine = (...p) => path.join(home, ...p);
   await until('it starts', () => out.includes('\n'));
-  child.stdin.write(`${JSON.stringify({ type: 'ob_hello' })}\n${JSON.stringify({ type: 'ob_step', step: 3 })}\n`);
+  child.stdin.write(`${JSON.stringify({ type: 'ob_hello', from: 'onboarding' })}\n${JSON.stringify({ type: 'ob_step', step: 3 })}\n`);
   await until('its sign-in folder is its own', () => fs.existsSync(mine(LOGIN_FOLDER)));
   const settings = mine(APP_FOLDER, 'Data', 'settings.json');
   await until('its settings are saved in its own folder', () => fs.existsSync(settings));

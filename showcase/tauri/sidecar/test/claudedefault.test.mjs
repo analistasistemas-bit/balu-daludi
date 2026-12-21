@@ -126,7 +126,7 @@ const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe',
 let err = ''; child.stderr.on('data', (d) => { err += d; }); child.stdout.on('data', () => {});
 const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
 try {
-  send({ type: 'ob_hello' });
+  send({ type: 'ob_hello', from: 'onboarding' });
   send({ type: 'ob_apikey', provider: 'gemini', key: 'AIzaFAKE-claudedefault-0123456789abcdef' });
   const auto = await saved((c) => c.provider === 'gemini', 'a Gemini key makes the app pick Gemini');
   assert.equal(auto.modelAuto, true, 'ensureModel marks its pick auto');

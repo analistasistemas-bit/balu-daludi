@@ -27,8 +27,9 @@
     hide: () => invoke('buddy', { msg: { on: false } }).catch(() => {}),
   };
   window.__jarvisBuddy = (m) => { Jarvis.wake?.(); Jarvis.buddy.onEvent?.(m); };
-  // handsBusy: Jarvis is acting in another app (it may take the real cursor), so clicks always go through.
-  let hot = null, cursor = null, handsBusy = false;
+  // handsBusy: how many acts Jarvis has going in other apps (the chat's and agents' at once; they may take the real
+  // cursor), so clicks always go through until the last one ends.
+  let hot = null, cursor = null, handsBusy = 0;
   // Linux ("x11" or "wayland", set by the shell): clicks are let through by region instead (below).
   const LINUX = !!window.JARVIS_LINUX;
   const setHot = (h) => { if (!LINUX && h !== hot) { hot = h; invoke('set_hot', { hot: h }).catch(() => { hot = null; }); } };
@@ -104,17 +105,18 @@
     if (e.key === 'Enter' && !e.isComposing && !(lines && e.shiftKey)) { e.preventDefault(); finishAsk(text); }
     else if (e.key === 'Escape') { e.preventDefault(); finishAsk(null); }
   };
-  // via 'click': a mouse click on a review card's Approve, the only yes a review takes (sidekick.mjs showAsk).
+  // via 'click': a mouse click on a review card's Approve, the only yes a review takes (sidekick.mjs onAnswer), sent
+  // back with the card's nonce.
   const finishAsk = (text, via) => {
     if (!ask) return;
-    const { id, h, label } = ask;
+    const { id, h, label, nonce } = ask;
     const ask0 = ask;
     ask = null;
     if (label != null) field.setAttribute('aria-label', label);
     field.blur(); field.value = '';
     typing(false);
     h.close();
-    if (id) send({ type: 'answer', id, text, ...(via ? { via } : {}) });
+    if (id) send({ type: 'answer', id, text, ...(via ? { via } : {}), ...(nonce ? { nonce } : {}) });
     // A typed request: the capsule comes out now, not when the brain gets round to starting the turn.
     if (id && text && ask0?.bar && notchOn()) N().begin();
   };
@@ -212,7 +214,7 @@
   function openReview(m) {
     endTalk();
     const h = { close: () => { reviewEl.hidden = true; reviewEl.replaceChildren(); }, focus() {}, set() {}, select() {} };
-    ask = { id: m.id, h, choices: null, review: true, sel: -1, label: null };
+    ask = { id: m.id, h, choices: null, review: true, sel: -1, label: null, nonce: typeof m.review.nonce === 'string' ? m.review.nonce : null };
     window.BaluLive.renderReview(reviewEl, m.review, $t, (yes, how) => { if (ask?.h === h) finishAsk(yes && how === 'click' ? 'yes' : null, how === 'click' ? 'click' : undefined); });
     placeReview();
     Jarvis.sfx?.play('remind');
@@ -616,7 +618,7 @@
     responding = false; research = waveTurn = hearing = false;
     a.working?.(false);
     endTalk(); listen?.close(); listen = null;
-    if (handsBusy) { handsBusy = false; a.hand?.end(); }
+    if (handsBusy) { handsBusy = 0; a.hand?.end(); }
     Jarvis.voiceOut?.stop();
     const text = via === 'user' ? $t("You moved the mouse, so I stopped. You're in control.") : $t('Stopped everything.');
     if (capR()) N().say(text); else a.say(text, { mood: 'happy' });
@@ -661,7 +663,8 @@
         // A spot on another display isn't this overlay's to show.
         if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) { hand?.begin(); hand?.at(px, py); }
       } else if (m.borrow) hand?.begin();
-      else { handsBusy = !!m.on; if (handsBusy) setHot(false); else hand?.end(); }
+      else if (m.on === true) { handsBusy++; setHot(false); }
+      else if (m.on === false) { handsBusy = Math.max(0, handsBusy - 1); if (!handsBusy) hand?.end(); }
       showLive();
       return;
     }

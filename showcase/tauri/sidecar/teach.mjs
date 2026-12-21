@@ -97,11 +97,15 @@ const CANCELLED = { content: 'Cancelled: no step is coming for this. Nothing to 
  */
 export function createTeach({ geminiNow = () => false, claude = null, onChange = () => {}, show = () => {}, idleMs = TEACH_IDLE_MS, askMs = TEACH_ASK_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let on = false, timer = null, talk = null, asking = 0, drew = false, said = '', finished = false;
+  // teach_done ended the mode inside the model's own turn (security review A-F11): that turn still only looks, until
+  // their next request (heard, release) or the mode starts again.
+  let latched = false;
   let pending = null, pendingTimer = null; // a "me ensina…" without screen words, waiting for their yes
   const inner = new Map(), defs = new Map(); // a looking tool's own execute (under the gate) and its definition, for Claude's copies
 
   const arm = () => { clearTimer(timer); timer = setTimer(() => end('timeout'), idleMs); timer?.unref?.(); };
   function start() {
+    latched = false;
     if (on) { arm(); return false; }
     on = true; finished = false; arm();
     onChange(true, 'start');
@@ -112,6 +116,7 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
   /** One message of theirs (not a stop word while on): the text to answer now (their original request after a yes or
    *  a no to the question), or null when Balu should ask "Want me to show you on the screen?" first. */
   function heard(text) {
+    latched = false;
     const asked = pending;
     unask();
     if (asked !== null && isYesShow(text)) { start(); return asked; }
@@ -134,8 +139,8 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
   // Why this call is refused now, or null. While the mode is on only looking and marking run; with a Gemini brain,
   // Gemini itself gets nothing but teach_me (Claude's own calls: byClaude).
   function refusal(name, args = {}, { byClaude = false } = {}) {
-    if (!on || name === TEACH_DONE_TOOL || name === TEACH_LIVE_TOOL) return null;
-    if (geminiNow() && !byClaude) return `${TEACH_REFUSED} (Teach me mode is on: call ${TEACH_LIVE_TOOL} with what they said; never look at their screen yourself.)`;
+    if ((!on && !latched) || name === TEACH_DONE_TOOL || name === TEACH_LIVE_TOOL) return null;
+    if (on && geminiNow() && !byClaude) return `${TEACH_REFUSED} (Teach me mode is on: call ${TEACH_LIVE_TOOL} with what they said; never look at their screen yourself.)`;
     if (!TEACH_LOOK.has(name)) return TEACH_REFUSED;
     if (name === 'draw') {
       const acts = (args.beats ?? []).flatMap((b) => b?.marks ?? []).filter((m) => DRAW_ACTS.has(m?.kind) || m?.action);
@@ -153,7 +158,7 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
       if (typeof run !== 'function' || run.teachGated) continue;
       if (TEACH_LOOK.has(t.name) && !defs.has(t.name)) { inner.set(t.name, run); defs.set(t.name, { ...t }); }
       t.execute = async function execute(args, ctx) {
-        if (!on) return run(args, ctx);
+        if (!on && !latched) return run(args, ctx);
         const no = refusal(t.name, args);
         return no ?? run(tidy(t.name, args), ctx);
       };
@@ -209,7 +214,7 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
     parameters: z.object({}),
     execute: async () => {
       if (!on) return 'Teach me mode is not on.';
-      finished = true; end('done');
+      finished = true; end('done'); latched = true;
       return 'Teach me mode ended and the marks are cleared. Reply with one short line that it is finished, in their language.';
     },
   };
@@ -246,6 +251,10 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
     get drew() { return drew; },
     /** Their "me ensina…" waiting for a yes to "Want me to show you on the screen?" (2 minutes), or null. */
     get pending() { return pending; },
+    /** Still only looking after teach_done, until their next request. */
+    get latched() { return latched; },
+    /** Their next request (a Live call's turn): what teach_done held back runs again. */
+    release() { latched = false; },
     start, touch, heard, end, refusal, tidy, gate, look, ask, signedOut, doneTool, liveTool,
   };
 }

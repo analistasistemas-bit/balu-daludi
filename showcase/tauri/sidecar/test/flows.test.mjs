@@ -182,20 +182,20 @@ const id = h.last().flows[0].id;
 // ---------- approving takes a click ----------
 {
   for (const via of [undefined, 'voice', 'typed', 'tool', 'model', 'key', 'CLICK']) {
-    await h.flows.handle({ type: 'flow_approve', id, ...(via ? { via } : {}) });
+    await h.flows.handle({ type: 'flow_approve', id, ...(via ? { via } : {}), from: 'dashboard' });
     assert.equal(h.get(id).state, 'draft', `approve via ${via} is ignored`);
     assert.equal(h.get(id).approvedAt, null);
   }
   assert.equal(h.logs.filter(([k, d]) => k === 'flow_ignored' && d.action === 'approve').length, 7, 'each ignored attempt is logged');
-  await h.flows.handle({ type: 'flow_resume', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_resume', id, via: 'click', from: 'dashboard' });
   assert.equal(h.get(id).state, 'draft', "a draft can't be resumed into active");
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_run', id, via: 'click', from: 'dashboard' });
   assert.equal(h.get(id).state, 'draft'); assert.match(h.last().error, /Approve the flow with a click/);
   assert.equal(h.claude.asked().length, 1, 'a draft never ran');
   ok('flow_approve without via "click" (none, voice, typed, tool…) is ignored and logged; a draft neither resumes nor runs');
 }
 {
-  await h.flows.handle({ type: 'flow_approve', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_approve', id, via: 'click', from: 'dashboard' });
   const f = h.get(id);
   assert.equal(f.state, 'active'); assert.equal(f.approvedAt, T0);
   assert.equal(h.timers.length, 1, 'scheduled');
@@ -236,13 +236,13 @@ const CALL_REVIEW = makeReview({ kind: 'send', action: 'Send an email', app: 'Gm
 const runOnce = async (x = h) => {
   x.shown.length = 0; x.progress.length = 0; x.reviews.length = 0; x.appCalls.length = 0; x.appAsks.length = 0;
   const before = x.claude.asked().length;
-  await x.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await x.flows.handle({ type: 'flow_run', id, via: 'click', from: 'dashboard' });
   await until(() => !x.flows.running.length);
   return x.claude.asked().slice(before);
 };
 {
   h.shown.length = 0; h.progress.length = 0; h.reviews.length = 0;
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_run', id, via: 'click', from: 'dashboard' });
   assert.equal(h.last().busy, id, 'the page shows it running');
   await until(() => !h.flows.running.length);
   const f = h.get(id);
@@ -312,9 +312,9 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
 { // Stop everything mid-run: 'stopped', not 'waiting'.
   let held = null;
   h.answer = (o, signal) => new Promise((res) => { held = o; signal.addEventListener('abort', () => res(false), { once: true }); });
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_run', id, via: 'click', from: 'dashboard' });
   await until(() => held);
-  await h.flows.handle({ type: 'flow_run', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_run', id, via: 'click', from: 'dashboard' });
   assert.match(h.last().error, /already running/, 'one run per flow at a time');
   h.flows.stopAll();
   await until(() => !h.flows.running.length);
@@ -348,10 +348,10 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   h.t = new Date(2027, 1, 10, 12, 0).getTime();
   await h.flows.tick();
   assert.equal(h.flows.running.length, 0, 'a paused flow never runs on its schedule');
-  await h.flows.handle({ type: 'flow_resume', id, via: 'voice' });
+  await h.flows.handle({ type: 'flow_resume', id, via: 'voice', from: 'dashboard' });
   assert.equal(h.get(id).state, 'paused', 'resume needs a click');
   assert.ok(h.logs.some(([k, d]) => k === 'flow_ignored' && d.action === 'resume'));
-  await h.flows.handle({ type: 'flow_resume', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_resume', id, via: 'click', from: 'dashboard' });
   assert.equal(h.get(id).state, 'active');
   assert.equal(h.get(id).schedule.due, new Date(2027, 1, 15, 8, 0).getTime(), 'resumed: from the next Monday still to come');
   ok('pause stops the schedule; resume only with a click, from the next time still to come');
@@ -371,7 +371,7 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   assert.match(h.last().error, /couldn't understand the time "nunca jamais"/); assert.equal(h.get(id).schedule.repeat, 'daily', 'unchanged');
   await h.flows.handle({ type: 'flow_edit', id, schedule: null });
   assert.equal(h.get(id).schedule, null);
-  await h.flows.handle({ type: 'flow_approve', id, via: 'click' });
+  await h.flows.handle({ type: 'flow_approve', id, via: 'click', from: 'dashboard' });
   assert.equal(h.get(id).state, 'active');
   await h.flows.handle({ type: 'flow_edit', id, steps: [{ text: 'Ler meus e-mails não lidos' }] });
   assert.equal(h.get(id).state, 'draft'); assert.equal(h.get(id).approvedAt, null, 'an approved flow edited needs a new click');
@@ -432,10 +432,10 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   planReply = () => JSON.stringify({ ...PLAN, schedule: null });
   await r.flows.handle({ type: 'flow_plan', text: 'lê meus e-mails' });
   const fid = r.last().flows[0].id;
-  await r.flows.handle({ type: 'flow_approve', id: fid, via: 'click' });
+  await r.flows.handle({ type: 'flow_approve', id: fid, via: 'click', from: 'dashboard' });
   on = false;
   const before = r.claude.asked().length;
-  await r.flows.handle({ type: 'flow_run', id: fid, via: 'click' });
+  await r.flows.handle({ type: 'flow_run', id: fid, via: 'click', from: 'dashboard' });
   await until(() => !r.flows.running.length);
   assert.equal(r.get(fid).lastRun.result, 'error'); assert.equal(r.get(fid).lastRun.note, SIGNED_OUT);
   assert.equal(r.claude.asked().length, before, 'nothing asked');
@@ -456,7 +456,7 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   planReply = () => JSON.stringify({ ...PLAN, schedule: null });
   await g.flows.handle({ type: 'flow_plan', text: 'lê meus e-mails' });
   const fid = g.last().flows[0].id;
-  await g.flows.handle({ type: 'flow_approve', id: fid, via: 'click' });
+  await g.flows.handle({ type: 'flow_approve', id: fid, via: 'click', from: 'dashboard' });
   const said = await g.call('flow_run', { id: fid });
   await until(() => !g.flows.running.length);
   assert.ok(!said.includes('e-mails novos')); assert.match(said, /^Started/);

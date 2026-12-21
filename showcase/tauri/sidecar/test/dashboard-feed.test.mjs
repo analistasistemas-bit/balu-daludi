@@ -99,7 +99,8 @@ try {
   assert.equal(q.items[0].kind, 'delete');
   assert.equal(q.items[0].agent, undefined, 'the chat\'s own');
   from = s.out.length;
-  s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' });
+  assert.equal(q.items[0].nonce, ask.review.nonce, 'the queued card carries the card\'s nonce');
+  s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'dashboard', nonce: q.items[0].nonce });
   await s.next(isCancel(ask.id), 'the overlay\'s card closed', from);
   await s.next(isPanel('chat_add', (m) => m.item.role === 'assistant'), 'the reply after approving', from, 30000);
   assert.ok(!fs.existsSync(r.file), 'approved: the file is gone');
@@ -114,7 +115,7 @@ try {
   r = rmRequest(s);
   ask = (await s.next(isAsk, 'the second review card', r.from, 30000)).msg;
   from = s.out.length;
-  s.send({ type: 'answer', id: ask.id, text: 'yes' });
+  s.send({ type: 'answer', id: ask.id, text: 'yes', from: 'dashboard', nonce: ask.review.nonce });
   await until(() => model.resultFor(r.marker), 'the tool result');
   assert.match(model.resultFor(r.marker), /said no/);
   assert.ok(fs.existsSync(r.file), 'a typed yes deletes nothing');
@@ -130,7 +131,7 @@ try {
   r = rmRequest(s);
   ask = (await s.next(isAsk, 'the card for Esc', r.from, 30000)).msg;
   from = s.out.length;
-  s.send({ type: 'answer', id: ask.id, text: null });
+  s.send({ type: 'answer', id: ask.id, text: null, from: 'dashboard', nonce: ask.review.nonce });
   await s.next(isCancel(ask.id), 'the overlay\'s card closed by Esc', from);
   await until(() => model.resultFor(r.marker), 'the tool result after Esc');
   assert.ok(fs.existsSync(r.file), 'Esc deletes nothing');
@@ -151,7 +152,7 @@ try {
   logs = panels(s, 'log_add', from);
   assert.ok(logs.length >= 1 && logs.every((l) => l.item.result === 'cancelled' && l.item.approved !== true), 'logged as not done');
   // A late click on the stopped card does nothing.
-  s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click' });
+  s.send({ type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'dashboard', nonce: ask.review.nonce });
   await settle(300);
   assert.ok(fs.existsSync(r.file));
 
@@ -302,7 +303,7 @@ export default class FakeAgent {
     assert.equal(q.items[0].id, card.id);
     assert.equal(q.items[0].agent, 'Cleanup Bot', 'says which agent asks');
     at = a.out.length;
-    a.send({ type: 'answer', id: card.id, text: 'no', via: 'click' });
+    a.send({ type: 'answer', id: card.id, text: 'no', via: 'click', from: 'dashboard', nonce: q.items[0].nonce });
     await a.next(isCancel(card.id), 'the overlay\'s card closed', at);
     await a.next(isPanel('log_add', (m) => m.item.agent === 'Cleanup Bot'), 'the agent\'s no in the log', at);
     const item = panels(a, 'log_add', at).find((l) => l.item.agent).item;
