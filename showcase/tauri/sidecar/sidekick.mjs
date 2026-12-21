@@ -1566,7 +1566,13 @@ const liveCall = createLiveCall({
   inkStarted: (id, seg) => ink.started(id, seg),
   // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
   onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
+  // Each finished turn of the call in the big window's conversation and the History, as Classic's are (local only).
+  onSaid: (who, text) => liveSaid(who, text),
 });
+function liveSaid(who, text) {
+  if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  chatAppend(who === 'user' ? { role: 'user', via: 'voice', text } : { role: 'assistant', text: plain(text) || text });
+}
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
 async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen) {
