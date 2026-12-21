@@ -68,9 +68,9 @@ import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
-import { COMPOSIO_URL, createConnections } from './composio.mjs';
-import { createLiveBrain, langLine } from './livebrain.mjs';
-import { CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createLiveClaude } from './liveclaude.mjs';
+import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections } from './composio.mjs';
+import { APP_CONTENT_TOOLS, CONNECTION_TOOLS, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
+import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
@@ -834,6 +834,17 @@ tools.push(...createMcpTools({
   allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow,
   keyStore: MAC ? $k('Keychain') : LINUX ? $k('keyring') : $k('Windows key store'),
 }));
+// Privacy (Gemini's free tier): what connected apps return never goes to Gemini (livebrain.mjs). In a Live call, or with
+// a Gemini model answering, app requests go to Claude (ask_claude_apps), its answer goes on screen (the conversation)
+// and Gemini only hears that it's done. No Claude sign-in: Gemini says so; no other model steps in.
+const geminiBrain = () => !config.lite && isGoogleModel(config.provider, config.model);
+const linkedText = () => [mcp.liveText(), connections.liveText()].filter(Boolean).join('\n');
+const appsViaClaude = () => createAppsClaude({
+  route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, about: linkedText,
+  tools: () => tools.filter((t) => CONNECTION_TOOLS.has(t.name)), show: showAnswer,
+  onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r),
+});
+let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
 // Every call's outcome in the log and a stop for loops (loopguard.mjs), for Classic and Live alike.
@@ -973,9 +984,10 @@ const LIVE_VOICE_LINE = () => `- Voice: this is a Live call: ${userName} just ta
 const livePrompt = (context = '', { live = false } = {}) => {
   const facts = pickFacts(context, 40), total = listFacts().length;
   if (!live) lastFactIds = facts.map((f) => f.id);
-  const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = [mcp.liveText(), connections.liveText()].filter(Boolean).join('\n');
+  const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = linkedText();
+  const viaClaude = live || geminiBrain(); // Gemini: the apps are Claude's (ask_claude_apps)
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" ("Ei ${wakeName(config)}" in Portuguese) to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" or "Ei ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Balu app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -985,7 +997,7 @@ ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${f
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
 const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.jarvis, style: talkStyle(config, LOOK_STYLE[config.look], userName), user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
 // The second brain's part (its path, how to use it, its AGENTS.md capped) goes last, so the rest stays the same.
-const system = () => (config.lite ? litePrompt() : stablePrompt()) + replyLine() + secondBrainBlock(brain());
+const system = () => (config.lite ? litePrompt() : stablePrompt()) + replyLine() + (geminiBrain() ? `\n${APPS_GUIDANCE}` : '') + secondBrainBlock(brain());
 const LIVE_OPEN = '<live-state>', LIVE_CLOSE = '</live-state>';
 const stripLive = (text) => (typeof text === 'string' && text.startsWith(LIVE_OPEN) ? text.slice(text.indexOf(LIVE_CLOSE) + LIVE_CLOSE.length).replace(/^\n+/, '') : text);
 // Each request's live block is made once and kept on that message from then on, so earlier messages
@@ -1126,16 +1138,17 @@ function makeAgent(cc) {
   const prior = forProvider(session?.messages ?? [], session?.provider, config.provider);
   if (session) { session.provider = config.provider; session.model = config.model; }
   agentRoute = cc ? 'claude-code' : 'api';
+  const google = geminiBrain();
   const common = {
     model: config.model,
     system: system(),
     priorMessages: prior,
-    tools: config.lite ? tools.filter((t) => LITE_TOOLS.has(t.name)) : tools,
+    tools: config.lite ? tools.filter((t) => LITE_TOOLS.has(t.name)) : google ? [...geminiTools(tools), (classicApps ??= appsViaClaude()).tool] : tools,
     maxTurns: config.lite ? LITE_TURNS : 24,
     transformContext: (msgs, o) => {
       const fitted = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
       // Fresh live block every call, on the newest user message; older copies are dropped.
-      const out = withLive(fitted);
+      const out = google ? scrubPrivate(withLive(fitted)) : withLive(fitted); // Gemini: nothing from connected apps
       touchFacts(lastFactIds);
       return out;
     },
@@ -1297,7 +1310,7 @@ function maybeCompact() {
   compacting = (async () => {
     try {
       const facts = listFacts();
-      const { text, model } = await oneShot({ ...(await sideRoute()), system: foldPrompt(userName), text: foldInput({ facts, summary: plan.summary, turns: transcript(plan.folded, userName, stripNote), name: userName }) });
+      const { text, model } = await oneShot({ ...(await sideRoute()), system: foldPrompt(userName), text: foldInput({ facts, summary: plan.summary, turns: transcript(scrubPrivate(plan.folded), userName, stripNote), name: userName }) });
       const out = parseBrain(text, { knownIds: facts.map((f) => f.id), wantSummary: true });
       const learned = await learnFacts(out.facts);
       if (s !== session) { logLine('compact_dropped', { session: s.id, why: 'new conversation' }); return; }
@@ -1339,7 +1352,7 @@ async function learnFacts(facts) {
 const memoryQueue = oneAtATime();
 const memoryPass = (s, why) => memoryQueue(() => memoryPassNow(s, why));
 async function memoryPassNow(s, why) {
-  const messages = s.messages.filter((m) => !isSummary(m));
+  const messages = scrubPrivate(s.messages.filter((m) => !isSummary(m))); // never learned from connected apps' content
   if (!config.model || !transcript(messages, userName, stripNote).trim()) return [];
   const t0 = Date.now();
   try {
@@ -1376,7 +1389,7 @@ async function runLearn(why) {
   const t0 = Date.now();
   try {
     const used = p.used.map((n) => readSkill(n)).filter(Boolean);
-    const { text, model } = await oneShot({ ...(await sideRoute()), system: skillPrompt(userName), text: skillInput({ index: skillIndex(), used, turns: transcript(p.messages, userName, stripNote).slice(-12_000) }) });
+    const { text, model } = await oneShot({ ...(await sideRoute()), system: skillPrompt(userName), text: skillInput({ index: skillIndex(), used, turns: transcript(scrubPrivate(p.messages), userName, stripNote).slice(-12_000) }) });
     const k = parseSkill(text);
     if (!k) { logLine('skill_learn', { why, model, ms: Date.now() - t0, saved: false }); return; }
     const s = await saveSkill(k); // checkSkill and key scrubbing happen here; an unsafe one throws
@@ -1536,12 +1549,12 @@ const desk = newsDesk({
 const stir = desk.stir;
 // Live mode (livecall.mjs): a tap of the talk chord opens a Gemini Live call with this same prompt and these same
 // tools; Classic never makes one. The key is the Gemini voice key (or the Model page's Gemini key).
-const liveSystem = () => { const l = livePrompt('', { live: true }); return `${system()}\n\n${l.turn}\n${l.memory}\n\n${CLAUDE_GUIDANCE}`; };
+const liveSystem = () => { const l = livePrompt('', { live: true }); return `${system()}\n\n${l.turn}\n${l.memory}\n\n${CLAUDE_GUIDANCE}${geminiBrain() ? '' : `\n${APPS_GUIDANCE}`}`; };
 const liveCall = createLiveCall({
   makeBrain: async (emit) => {
     const [key] = await voiceKey('gemini').catch(() => [null]);
     // Claude thinks in the call whatever the Model page's chat runs on; not signed in: she says so and that page opens.
-    const claude = createLiveClaude({ route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r) });
+    const claude = createLiveClaude({ route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r), apps: appsViaClaude() });
     void claude.warm();
     return createLiveBrain({ emit, key, model: config.liveModel || DEFAULT_LIVE_MODEL, voice: liveVoiceOf(config, geminiVoice()), tools: () => [...tools, ...claude.tools], system: liveSystem, speechLang: speechLangId });
   },
@@ -1608,12 +1621,14 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       const t = beatText; beatText = null;
       if (drop && t.trim()) trimNext = true; else if (t) showText(t);
     };
+    // A connected app's content came in this turn and the voice is Gemini's: from then on it says only a neutral line.
+    let hush = false;
     const cues = voice ? new CueFilter() : null; // voice cues are for the voice only, never shown
     const echo = new EchoFilter(); // tool calls written out as text never reach the screen or the voice
     const thoughts = new ThoughtFilter(); // Gemini's reasoning summary sent as reply text, dropped (reply.mjs)
     const reply = new ReplyStream((ev) => {
       if (spoken && ev.type === 'emote') spoken.emote(ev.action);
-      if (spoken && ev.type === 'text') spoken.push(ev.text);
+      if (spoken && ev.type === 'text' && !hush) spoken.push(ev.text);
       if (ev.type !== 'text') return ui({ kind: 'agent', e: ev });
       if (cues) { ev = { ...ev, text: cues.push(ev.text) }; if (!ev.text) return; }
       if (beatText == null) return showText(ev.text);
@@ -1705,6 +1720,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         spoken?.flush(); // a beat before a tool is said now, not after the tool
         releaseBeat(true);
         if (SLOW_TOOLS.has(e.name)) voice?.beat(); // nothing said yet: "One sec." so it's never silent
+        if (spoken && APP_CONTENT_TOOLS.has(e.name) && tts().id === 'gemini') hush = true;
         use.tools++;
         noteTool(e.name);
         logLine('tool', toolLog({ turn, id: e.toolCallId, name: e.name, args: e.args }));
@@ -1740,6 +1756,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // Balu's reply in the big window and History, once it's finished: a stopped or empty one isn't kept.
     chatPartial.cancel();
     { const said = plain(lastReply); if (said && !controller.signal.aborted && !intro) chatAppend({ role: 'assistant', text: said }); }
+    if (hush && !controller.signal.aborted) spoken.push($t("Done, it's on the screen."));
     if (controller.signal.aborted) voice?.abort(); else { spoken?.flush(); voice?.end(); }
     trail.end();
     ink.endRequest();
@@ -1903,6 +1920,11 @@ function chatAll() {
     feed({ kind: 'chat', id: chatConv.id, items: itemsOf(c) });
   } catch (e) { console.error('history', e); }
 }
+/** Claude's answer from a connected app (ask_claude_apps), on screen in the conversation; a call may come before any. */
+function showAnswer(text) {
+  if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  chatAppend({ role: 'assistant', text: String(text) });
+}
 /** One more entry in this session's conversation (started in the History with its first one; never the intro chat). */
 function chatAppend(entry) {
   if (intro || !session || session.kind === 'intro') return null;
@@ -1951,6 +1973,7 @@ function reviewed(review, approved, how) {
 function actionApp(name, args) {
   const t = String(args.target ?? '').trim();
   if (['act_in_app', 'read_window', 'take_screenshot'].includes(name) && t && t !== 'screen' && t !== 'front' && !t.startsWith('window:')) return t.slice(0, 40);
+  if (name === 'use_connection' && args.server === COMPOSIO) return String(composioApp(args.tool, args.args)).slice(0, 40); // Gmail, not composio
   if (['use_connection', 'connection_tools'].includes(name) && args.server) return String(args.server).slice(0, 40);
   if (['web_fetch', 'see_photo', 'open'].includes(name)) { try { return new URL(String(args.url ?? args.target)).hostname.replace(/^www\./, ''); } catch {} }
   return 'Mac';

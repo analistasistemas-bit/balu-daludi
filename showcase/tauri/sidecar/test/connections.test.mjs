@@ -185,6 +185,15 @@ const fake = await startFakeComposio();
   await c.handle({ type: 'connection_toggle', app: 'gmail', on: true });
   assert.deepEqual(config.composioOff, []);
   assert.match(await T.connection_tools.execute({ server: COMPOSIO }), /GMAIL_SEND_EMAIL/);
+  // Part B (test/composio-classify.test.mjs): a batch that only reads runs with no card; a send still asks, the card naming Gmail.
+  asked = [];
+  assert.match(await T.use_connection.execute({ server: COMPOSIO, tool: 'COMPOSIO_MULTI_EXECUTE_TOOL', args: JSON.stringify({ tools: [{ tool_slug: 'GMAIL_FETCH_EMAILS', arguments: {} }] }) }), /ran COMPOSIO_MULTI_EXECUTE_TOOL/);
+  assert.equal(asked.length, 0, 'a read: no card');
+  const sentBefore = fake.calls.length;
+  answers.push(null);
+  await assert.rejects(T.use_connection.execute({ server: COMPOSIO, tool: 'GMAIL_SEND_EMAIL', args: '{"to":"someone"}' }), /said no/);
+  assert.deepEqual([asked[0].review.kind, asked[0].review.app, asked[0].review.action], ['send', 'Gmail', 'Send email']);
+  assert.equal(fake.calls.length, sentBefore, 'a no sends nothing');
 
   // Remove: one click, the key gone from the store.
   await c.handle({ type: 'composio_key_remove' });

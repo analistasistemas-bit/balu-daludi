@@ -6,6 +6,7 @@
 // Every call the model makes still goes through mcp.mjs use_connection and safety.mjs (a review card, only a click says yes).
 // The apps' state and sign-in links come from Composio's own MCP tool, only when the user clicks (nothing periodic).
 import { $t } from './i18n.mjs';
+import { checkMcpCall, mcpReviewKind } from './safety.mjs';
 
 export const COMPOSIO = 'composio';
 export const COMPOSIO_URL = 'https://connect.composio.dev/mcp';
@@ -110,6 +111,84 @@ export function offHit(tool, args, off) {
   walk(args, '', 0);
   return hit;
 }
+
+// ---------- read or change (Connections, part B) ----------
+// A Composio app tool is named TOOLKIT_VERB_THING (GMAIL_FETCH_EMAILS, GMAIL_SEND_EMAIL); COMPOSIO_MULTI_EXECUTE_TOOL runs
+// a list of them ({ tools: [{ tool_slug, arguments }] }). A call only READS when every app tool it runs has a word that
+// reads in its name and none that acts (nor a destructive mark, nor a send/delete/pay… name for safety.mjs). Anything
+// else (an unknown word or shape, another meta tool, a batch with one step that acts) CHANGES: a review card, always.
+const READ_WORDS = new Set(['fetch', 'fetches', 'get', 'gets', 'list', 'lists', 'search', 'searches', 'find', 'finds', 'read', 'reads', 'retrieve', 'retrieves', 'query', 'lookup', 'look', 'view', 'show', 'describe', 'count', 'browse']);
+const CHANGE_WORDS = new Set(('send sends create creates update updates delete deletes remove removes add adds set sets insert patch put post move moves ' +
+  'modify edit write upload star unstar follow unfollow merge close reopen archive unarchive trash untrash mark unmark apply replace append clear copy ' +
+  'duplicate share unshare invite reply forward pay charge refund cancel approve reject accept decline run execute trigger dispatch start stop enable ' +
+  'disable lock unlock rename assign unassign subscribe unsubscribe import sync publish unpublish schedule reschedule transfer withdraw purchase buy ' +
+  'deploy kill terminate destroy erase wipe drop purge truncate tweet react like unlike vote pin unpin mute unmute block unblock ban kick join leave restore ' +
+  'revoke grant reset save store submit confirm generate convert resolve attach detach connect disconnect install uninstall login logout register rate empty ' +
+  'compose new make mutate upsert increment decrement toggle flag snooze spam watch unwatch fork push').split(' '));
+const SLUG = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
+const EXECUTE = 'COMPOSIO_MULTI_EXECUTE_TOOL';
+const plainObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** 'read' when an app tool's name only reads (GMAIL_FETCH_EMAILS), else 'change' (Composio's own tools included). */
+export function slugKind(slug) {
+  const s = typeof slug === 'string' ? slug.trim() : '';
+  if (!SLUG.test(s) || /^composio_/i.test(s) || checkMcpCall({ name: s }).always) return 'change';
+  const w = s.toLowerCase().split('_');
+  if (w.some((x) => CHANGE_WORDS.has(x))) return 'change';
+  return w.slice(1).some((x) => READ_WORDS.has(x)) ? 'read' : 'change';
+}
+/** The app tools a call runs, [{ slug, args }], or null when that can't be told (another meta tool, an unknown shape). */
+export function callSteps(tool, args) {
+  const t = String(tool ?? '').trim();
+  if (t.toUpperCase() === EXECUTE) {
+    const list = plainObject(args) && Array.isArray(args.tools) ? args.tools : null;
+    if (!list?.length) return null;
+    const out = [];
+    for (const x of list) {
+      if (!plainObject(x) || typeof x.tool_slug !== 'string' || Object.keys(x).some((k) => k !== 'tool_slug' && k !== 'arguments')) return null;
+      const a = x.arguments ?? {};
+      if (!plainObject(a)) return null;
+      out.push({ slug: x.tool_slug.trim(), args: a });
+    }
+    return out;
+  }
+  if (!SLUG.test(t) || /^composio_/i.test(t)) return null;
+  return [{ slug: t, args: plainObject(args) ? args : {} }];
+}
+/** 'read' or 'change' for a Composio call (annotations: the called tool's own, read only for a direct app tool);
+ *  null for Composio's lookups (finding tools, reading schemas), which keep their own rule. */
+export function classifyCall(tool, args, annotations = null) {
+  const t = String(tool ?? '').trim().toUpperCase();
+  if (LOOKUPS.has(t)) return null;
+  if (t !== EXECUTE && annotations?.destructiveHint === true) return 'change';
+  const steps = callSteps(tool, args);
+  return steps && steps.every((s) => slugKind(s.slug) === 'read') ? 'read' : 'change';
+}
+// The app (toolkit) of a slug, and what it does in words: GOOGLECALENDAR_CREATE_EVENT → Google Calendar, "Create event".
+const slugApp = (slug) => { const l = slug.toLowerCase(); const f = FEATURED.find(([id]) => l.startsWith(`${id}_`)); return f ? f[1] : appName(appId(l.split('_')[0]) ?? 'composio'); };
+const slugWords = (slug) => { const l = slug.toLowerCase(), f = FEATURED.find(([id]) => l.startsWith(`${id}_`)); const w = (f ? l.slice(f[0].length + 1) : l.split('_').slice(1).join('_')).replace(/_+/g, ' ').trim() || l; return w.charAt(0).toUpperCase() + w.slice(1); };
+const KIND_ORDER = ['delete', 'pay', 'send'];
+const CHANGE_RISK = () => $t('It can change, send or delete things.');
+const parsed = (a) => { if (typeof a !== 'string') return a; try { return JSON.parse(a); } catch { return null; } };
+/** What a Composio call does, for its review card and the session log: { kind, action, app, args, risk } (args: the one
+ *  app tool's own arguments, or all of them). The app names come from the toolkits (Gmail; "Gmail, GitHub" for a batch). */
+export function describeCall(tool, args) {
+  const a = parsed(args), steps = callSteps(tool, a);
+  if (!steps) {
+    const kit = plainObject(a) && typeof a.toolkit_slug === 'string' ? appId(a.toolkit_slug) : null;
+    return { kind: mcpReviewKind(tool), action: $t`Run ${String(tool ?? '')}`, app: kit ? appName(kit) : 'Composio', args: plainObject(a) ? a : {}, ...(LOOKUPS.has(String(tool ?? '').trim().toUpperCase()) ? {} : { risk: CHANGE_RISK() }) };
+  }
+  const acting = steps.filter((s) => slugKind(s.slug) !== 'read'), kinds = (acting.length ? acting : steps).map((s) => mcpReviewKind(s.slug));
+  return {
+    kind: KIND_ORDER.find((k) => kinds.includes(k)) ?? 'other',
+    action: steps.length === 1 ? slugWords(steps[0].slug) : $t`${steps.length} steps: ${steps.map((s) => slugWords(s.slug)).join('; ')}`,
+    app: [...new Set(steps.map((s) => slugApp(s.slug)))].join(', '),
+    args: steps.length === 1 ? steps[0].args : a,
+    ...(acting.length ? { risk: CHANGE_RISK() } : {}),
+  };
+}
+/** The app(s) a Composio call works in, for the session log: Gmail, or Composio when it can't be told. args: object or JSON text. */
+export const composioApp = (tool, args) => { try { return describeCall(tool, args).app; } catch { return 'Composio'; } };
 
 // ---------- the dashboard's Connections page ----------
 // mcp: createMcp's. config(): the settings (composioOff: switched-off apps; composioMore: apps signed in from "More
@@ -221,7 +300,8 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
     send,
     state,
     /** For mcp.mjs createMcpTools: switched-off apps' tools are hidden and their calls refused; every Composio call but
-     *  its two lookups asks, even if marked read-only or with Allow prompts skipped ("Ask before changing" is locked on). */
+     *  its two lookups and the ones that only read (classifyCall) asks, even if marked read-only or with Allow prompts
+     *  skipped ("Ask before changing" is locked on). */
     gate: {
       hidden: (server, tool) => server === COMPOSIO && !!offHit(tool, null, off()),
       blocked: (server, tool, args) => {
@@ -230,6 +310,10 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
         return id ? `${appName(id)} is switched off in Connections, so its tools can't be used (not even through Composio's own tools). Tell the user in a few words; they can switch it on there.` : null;
       },
       alwaysAsk: (server, tool) => server === COMPOSIO && !LOOKUPS.has(String(tool).toUpperCase()),
+      // Part B: a call that only reads runs with no card; every other one keeps alwaysAsk's card, which says what it
+      // does and in which app.
+      reads: (server, tool, args, annotations) => server === COMPOSIO && classifyCall(tool, args, annotations) === 'read',
+      describe: (server, tool, args) => (server === COMPOSIO ? describeCall(tool, args) : null),
     },
     /** A line for the model's live state about switched-off apps ('' when none). */
     liveText: () => { const o = off(); return hasKey() && o.length ? `- ${COMPOSIO}: switched off by the user in Connections, never use them: ${o.map((id) => appName(id)).join(', ')}` : ''; },

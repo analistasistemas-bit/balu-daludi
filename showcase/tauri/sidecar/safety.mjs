@@ -682,7 +682,14 @@ export function checkMcpServer({ name, command, args = [], url } = {}) {
 const MCP_RISKY = /(?:^|_)(send|delete|remove|destroy|erase|wipe|drop|purge|truncate|pay|purchase|buy|charge|transfer|withdraw|refund|publish|post|tweet|reply|forward|invite|share|cancel|revoke|unsubscribe|deploy|kill|terminate)(?:_|$)/;
 const snake = (s) => String(s ?? '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
 /** The review card's kind for a connected server's tool, by the action verb in its name (send_email → send); other without one. */
-export const mcpReviewKind = (name) => { const m = MCP_RISKY.exec(snake(name)); return m ? reviewKind(m[1]) : 'other'; };
+export const mcpReviewKind = (name) => { const s = snake(name), m = MCP_RISKY.exec(s); return m ? reviewKind(m[1]) : MCP_KIND_MORE.find(([re]) => re.test(s))?.[1] ?? 'other'; };
+// Names the verbs above miss (Composio's app tools: GMAIL_MOVE_TO_TRASH, STRIPE_CREATE_PAYMENT_INTENT,
+// GMAIL_CREATE_EMAIL_DRAFT, SLACK_SENDS_A_MESSAGE…): only the card's kind, never whether a call asks.
+const MCP_KIND_MORE = [
+  [/(?:^|_)(trash|trashes|untrash)(?:_|$)/, 'delete'],
+  [/(?:^|_)(payments?|pays|charges|checkout)(?:_|$)/, 'pay'],
+  [/(?:^|_)(sends|replies|posts?_(?:a_|an_|the_)?(?:message|messages|comment|status|tweet)|(?:create|creates|compose|new|draft)_(?:\w+_)*?(?:messages?|emails?|mails?|posts?|comments?|tweets?|replies|reply|drafts?))(?:_|$)/, 'send'],
+];
 
 /** A call to a connected server's tool: { name, annotations }. A read-only tool (readOnlyHint, not destructive, not
  *  named like an action) is SAFE. Anything else ASKs; `always` (destructive, or named send/delete/pay…) means even

@@ -202,8 +202,10 @@ async function defaultManager() {
 // straight to the secret store and never into the conversation.
 const clipText = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // gate (composio.mjs): hidden(server, tool) leaves a tool out of connection_tools, blocked(server, tool, args) refuses a
-// call before it's sent (a reason), alwaysAsk(server, tool) asks for that call even when it's marked read-only or prompts are skipped.
-const NO_GATE = { hidden: () => false, blocked: () => null, alwaysAsk: () => false };
+// call before it's sent (a reason), alwaysAsk(server, tool) asks for that call even when it's marked read-only or prompts are skipped,
+// reads(server, tool, args, annotations) lets a call that only reads run with no card, describe(server, tool, args) gives its
+// card's { kind, action, app, args, risk } (null: the tool's name and the server).
+const NO_GATE = { hidden: () => false, blocked: () => null, alwaysAsk: () => false, reads: () => false, describe: () => null };
 export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall, gate = NO_GATE }) {
   // review: the overlay's review card (safety.mjs makeReview); only a click on its Approve says yes, and no answer in
   // time is a no the model is told about.
@@ -221,14 +223,15 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
   // A tool call's card: who or what it goes to and the words it sends, when its arguments name them (to, path, url…;
   // text, body, message…); otherwise all its arguments, as given.
   const pick = (o, keys) => { for (const k of Object.keys(o)) if (keys.test(k) && o[k] != null && typeof o[k] !== 'object') return [k, String(o[k])]; return null; };
-  const callReview = (server, tool, args, risk) => {
-    const to = pick(args, /^(to|recipients?|email|emails|channel|chat|user|username|phone|number|address)$/i), file = pick(args, /^(path|file|filename|file_path|filepath)$/i), url = pick(args, /^(url|link|uri)$/i);
+  const callReview = (server, tool, all, risk) => {
+    const d = gate.describe?.(server, tool, all) ?? null, args = d?.args ?? all;
+    const to = pick(args, /^(to|recipients?|recipient_email|to_email|email|emails|channel|chat|user|username|phone|number|address)$/i), file = pick(args, /^(path|file|filename|file_path|filepath)$/i), url = pick(args, /^(url|link|uri)$/i);
     const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption|subject|status)$/i);
     const target = to ?? file ?? url ?? id;
     return {
-      kind: mcpReviewKind(tool), action: $t`Run ${tool}`, app: server,
+      kind: d?.kind ?? mcpReviewKind(tool), action: d?.action ?? $t`Run ${tool}`, app: d?.app ?? server,
       ...(target ? { target: target[1], targetKind: to ? 'recipient' : file ? 'file' : url ? 'url' : 'item' } : {}),
-      ...(words ? { text: words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk,
+      ...(words ? { text: words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
     };
   };
   const SOURCES = { gg: 'GG Coder', 'claude-desktop': 'Claude Desktop' };
@@ -310,8 +313,9 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const t = await mcp.tool(server, tool);
         const v = checkCall({ name: tool, annotations: t.annotations });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
-        const must = gate.alwaysAsk(server, tool);
-        if ((v.level !== 'safe' || must) && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always || must, callReview(server, tool, parsed, v.reason)))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
+        const read = gate.reads?.(server, tool, parsed, t.annotations) === true;
+        const must = !read && gate.alwaysAsk(server, tool);
+        if (!read && (v.level !== 'safe' || must) && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always || must, callReview(server, tool, parsed, v.reason)))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
         return t.execute(parsed, ctx);
       },
     },

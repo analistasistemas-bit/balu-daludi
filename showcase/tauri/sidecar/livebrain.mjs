@@ -14,6 +14,48 @@ import { unknownToolMessage } from '@kenkaiiii/gg-agent';
 import { createLive, val } from './live.mjs';
 import { SLOW_TOOLS } from './tools.mjs';
 
+// Privacy (Gemini's free tier: Google may use what it gets). What comes from a connected app (e-mail, a sheet, a doc,
+// the calendar, any MCP or Composio connection) never goes to Gemini: these tools are never declared to it, and
+// app requests go to Claude through ask_claude_apps (liveclaude.mjs), which shows the answer on screen and hands
+// Gemini only a neutral line. CONNECTION_TOOLS: the ones kept from Gemini; APP_CONTENT_TOOLS: the ones whose results
+// carry app content (scrubPrivate takes them out of a conversation before it goes to Gemini or into memory).
+export const APPS_TOOL = 'ask_claude_apps';
+export const CONNECTION_TOOLS = new Set(['use_connection', 'connection_tools']);
+export const APP_CONTENT_TOOLS = new Set(['use_connection']);
+/** The tools Gemini may have: all but the connection ones. */
+export const geminiTools = (tools) => tools.filter((t) => !CONNECTION_TOOLS.has(t.name));
+/** Is this model one of Google's (on its own API or through a router such as OpenRouter)? A local model never is. */
+export const isGoogleModel = (provider, model) => provider === 'gemini' || (provider !== 'local' && /(^|[/:])gemini/i.test(String(model ?? '')));
+export const KEPT_OFF = '[content from a connected app: kept off this model]';
+/**
+ * A conversation with what came from connected apps taken out: in each request (a user message up to the next one),
+ * from its first app-content tool call on, tool results and the assistant's text are replaced by KEPT_OFF and tool
+ * call arguments emptied (a reply or a tool call may repeat that content). Tool call names and ids stay, so the
+ * calls and results still pair up. Messages without it are returned as they were (the same objects).
+ */
+export function scrubPrivate(messages, names = APP_CONTENT_TOOLS) {
+  let tainted = false, changed = false;
+  const out = messages.map((m) => {
+    if (m.role === 'user') { tainted = false; return m; }
+    if (m.role === 'assistant' && Array.isArray(m.content)) {
+      let touched = false;
+      const content = m.content.map((p) => {
+        if (p.type === 'tool_call' && names.has(p.name)) tainted = true;
+        if (!tainted) return p;
+        touched = true;
+        return p.type === 'text' ? { ...p, text: KEPT_OFF } : p.type === 'tool_call' ? { ...p, args: {} } : p.type === 'thinking' ? null : p;
+      }).filter(Boolean);
+      if (!touched) return m;
+      changed = true;
+      return { ...m, content };
+    }
+    if (m.role === 'assistant' && tainted) { changed = true; return { ...m, content: KEPT_OFF }; }
+    if (m.role === 'tool' && tainted) { changed = true; return { ...m, content: m.content.map((r) => ({ ...r, content: KEPT_OFF })) }; }
+    return m;
+  });
+  return changed ? out : messages;
+}
+
 export const liveGuidance = (language = 'Brazilian Portuguese') => `You're in a live voice call: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links, code, file paths, bracketed cues or tags like [happy]: they'd be read aloud. Name the site, file or app instead. Before anything slow (the web, a page, the screen, an app, a command), say a short beat in their language, like "On it, one sec.", and keep talking with them while it runs. When a result comes back, tell them briefly. Never say you don't know something about them before looking it up with your tools (their second brain, if they have one). Reply in the language they're speaking and keep that one language for the whole call: never switch because a bit of audio was unclear or sounded foreign, only when they clearly switch themselves. If you're not sure, use ${language}.`;
 
 /** The tools as Live function declarations: [{functionDeclarations}] for the session's config.tools. gemini-live-1 takes
@@ -50,7 +92,8 @@ export const langLine = (code) => (langName(code) ? `\nThey've set their languag
  * voice, connect). speechLang: 'auto' or a locale like 'ar-SA' (a value or a function, read on every connect); a locale
  * is named in the prompt and sent as speechConfig.languageCode (live.mjs), which sets the voice's accent.
  */
-export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speechLang = 'auto', ...liveOpts }) {
+export function createLiveBrain({ emit, tools: allTools, system, slow = new Set([...SLOW_TOOLS, APPS_TOOL]), speechLang = 'auto', ...liveOpts }) {
+  const tools = () => geminiTools(val(allTools)); // never the connection ones (above), whatever the caller passes
   const running = new Map(); // call id → AbortController
   const held = []; // agent news waiting for a quiet moment
   const quiet = () => live.state === 'listening' && !running.size;

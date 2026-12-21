@@ -1768,5 +1768,7 @@ globalThis.JARVIS_PT_BR = {
   "Balu says hello when you open the app.": "O Balu cumprimenta você quando o app abre.",
   "Discard": "Descartar",
   "Changes discarded.": "Mudanças descartadas.",
-  "Saved. It applies from the next reply.": "Salvo. Vale a partir da próxima resposta."
+  "Saved. It applies from the next reply.": "Salvo. Vale a partir da próxima resposta.",
+  "{0} steps: {1}": "{0} passos: {1}",
+  "Done, it's on the screen.": "Pronto, está na tela."
 };
