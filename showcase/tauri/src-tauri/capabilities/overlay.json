@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "The desktop overlays (desktop.html, jarvis/host.js): the cursor, click-through, keyboard focus and the sidecar.",
+  "windows": ["overlay-*"],
+  "permissions": [
+    "allow-sidecar-send",
+    "allow-set-typing",
+    "allow-buddy",
+    "allow-set-hot",
+    "allow-set-hit-rects",
+    "allow-esc-watch",
+    "allow-ink-wait"
+  ]
+}

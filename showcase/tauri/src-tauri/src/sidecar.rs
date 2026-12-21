@@ -4,6 +4,11 @@ use super::*;
 use std::io::{BufRead, BufReader};
 
 fn find_node() -> Option<PathBuf> {
+    // A release build runs only the Node.js shipped inside the app: no JARVIS_NODE and no node from PATH. If it's
+    // missing, the sidecar doesn't start (fallback_menu: reinstall).
+    if !cfg!(debug_assertions) {
+        return helper_binary("jarvis-node");
+    }
     if let Ok(p) = std::env::var("JARVIS_NODE") {
         return Some(PathBuf::from(p));
     }

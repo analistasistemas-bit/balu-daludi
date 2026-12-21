@@ -140,6 +140,7 @@ pub(crate) fn show_dashboard(app: &AppHandle) {
     let (w, h, at) = place(load_geometry(app), &screens(app));
     let mut b = WebviewWindowBuilder::new(app, DASHBOARD_LABEL, WebviewUrl::App("dashboard/index.html".into()))
         .initialization_script(app_name_js())
+        .on_navigation(super::nav_guard(app))
         .title(env!("APP_NAME"))
         .inner_size(w, h)
         .min_inner_size(MIN_W.min(w), MIN_H.min(h))

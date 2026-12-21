@@ -15,7 +15,14 @@ fn main() {
         build_swift_helper("voice", &name, &id);
         build_swift_helper("hands", &name, &id);
     }
-    tauri_build::build()
+    // The app's commands get permissions (allow-<command>), so a window can call only the ones its capability in
+    // capabilities/ grants it, and only from the app's own pages. Keep this list the same as generate_handler! in main.rs.
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "buddy", "ink_wait", "set_hot", "set_hit_rects", "sidecar_send", "set_typing", "perm_status", "perm_request",
+        "perm_guide", "screen_check", "open_settings", "onboarding_finish", "guide_close", "panel_hide", "pick_folder",
+        "esc_watch", "relaunch", "focus_guide", "guide_aside", "drag_window",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).expect("tauri build")
 }
 
 fn identity() -> (String, String) {

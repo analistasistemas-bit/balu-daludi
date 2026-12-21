@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel",
+  "description": "The compact panel (panel/panel.js).",
+  "windows": ["panel"],
+  "permissions": [
+    "allow-sidecar-send",
+    "allow-panel-hide",
+    "allow-pick-folder"
+  ]
+}

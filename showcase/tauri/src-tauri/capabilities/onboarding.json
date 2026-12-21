@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "onboarding",
+  "description": "The setup guide (onboarding/onboarding.js): permissions, relaunch and its own window.",
+  "windows": ["onboarding"],
+  "permissions": [
+    "allow-sidecar-send",
+    "allow-perm-status",
+    "allow-perm-request",
+    "allow-perm-guide",
+    "allow-screen-check",
+    "allow-open-settings",
+    "allow-onboarding-finish",
+    "allow-guide-close",
+    "allow-focus-guide",
+    "allow-guide-aside",
+    "allow-pick-folder",
+    "allow-relaunch",
+    "allow-drag-window"
+  ]
+}

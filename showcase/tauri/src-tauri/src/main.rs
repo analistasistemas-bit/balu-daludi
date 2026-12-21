@@ -7,6 +7,7 @@
 mod fullscreen;
 mod control;
 mod dashboard;
+mod guard;
 mod i18n;
 mod migrate;
 #[cfg(target_os = "linux")]
@@ -330,13 +331,41 @@ fn to_sidekick_buddy(app: &AppHandle, msg: &Value) {
     }
 }
 
+/// A page's message for the sidecar. Tagged with the kind of window it came from (`from`, whatever the page put there)
+/// and passed on only if that kind of page sends that type (guard.rs). The shell's and the voice helper's own messages
+/// never come this way and carry no `from`.
 #[tauri::command]
-fn sidecar_send(app: AppHandle, msg: Value) {
-    // The big window's open, expand and collapse are the shell's own (dashboard.rs).
-    if msg.get("type").and_then(Value::as_str) == Some("dashboard") {
-        return dashboard::on_message(&app, &msg);
+fn sidecar_send(app: AppHandle, window: WebviewWindow, mut msg: Value) {
+    let Some(kind) = guard::window_kind(window.label()) else { return };
+    let ty = msg.get("type").and_then(Value::as_str).unwrap_or("");
+    if !guard::may_send(kind, ty) {
+        // The type only (cut short), never what the message holds.
+        eprintln!("sidecar_send: dropped {:?} from {kind}", ty.chars().take(40).collect::<String>());
+        return;
     }
+    // The big window's open, expand and collapse are the shell's own (dashboard.rs).
+    if ty == "dashboard" {
+        if guard::dashboard_action_ok(kind, msg.get("action").and_then(Value::as_str)) {
+            dashboard::on_message(&app, &msg);
+        }
+        return;
+    }
+    let Some(m) = msg.as_object_mut() else { return };
+    m.insert("from".into(), json!(kind));
     to_sidecar(&app, &msg);
+}
+
+/// Every webview stays on the app's own pages (and, in a debug build, the dev server if one is set): links go out
+/// through the sidecar's open_link, never by navigating the window.
+fn nav_guard(app: &AppHandle) -> impl Fn(&tauri::Url) -> bool + Send + 'static {
+    let dev = if cfg!(debug_assertions) { app.config().build.dev_url.clone() } else { None };
+    move |url| {
+        let ok = guard::app_origin(url.scheme(), url.host_str()) || dev.as_ref().is_some_and(|d| d.origin() == url.origin());
+        if !ok {
+            eprintln!("navigation blocked: {}://{}", url.scheme(), url.host_str().unwrap_or(""));
+        }
+        ok
+    }
 }
 
 /// The input bubble needs keystrokes: make the overlay key while typing, then hand focus back.
@@ -748,6 +777,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
         None => {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
                 .initialization_script(app_name_js())
+                .on_navigation(nav_guard(app))
                 .title(env!("APP_NAME"))
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
@@ -929,6 +959,7 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
         .initialization_script(app_name_js())
+        .on_navigation(nav_guard(app))
         .title(onboarding_title(chat))
         .inner_size(780.0, 540.0)
         .resizable(false)
@@ -1122,6 +1153,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         let unmanaged = false;
         let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App("desktop.html".into()))
             .title(env!("APP_NAME"))
+            .on_navigation(nav_guard(app))
             .visible(!unmanaged)
             .transparent(true)
             .decorations(false)
@@ -1627,7 +1659,15 @@ fn log_stdio(name: &str) -> Stdio {
         .and_then(|h| log_path(std::path::Path::new(&h), name))
         .and_then(|p| {
             rotate_log(&p);
-            OpenOptions::new().create(true).append(true).open(p).ok()
+            let mut o = OpenOptions::new();
+            o.create(true).append(true);
+            // Only this user reads the logs (a new one is made 0600, an older one is set to it).
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            let f = o.open(p).ok()?;
+            #[cfg(unix)]
+            let _ = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600));
+            Some(f)
         })
         .map(Stdio::from)
         .unwrap_or_else(Stdio::null)
@@ -1642,6 +1682,16 @@ fn data_root(home: &std::path::Path) -> PathBuf {
 /// Where the app's own logs go: Data/logs in its folder.
 fn log_path(home: &std::path::Path, name: &str) -> Option<PathBuf> {
     let logs = data_root(home).join("Data").join("logs");
+    #[cfg(unix)]
+    {
+        // The folder, Data and logs are this user's only (0700), the ones made now and the ones already there.
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&logs).ok()?;
+        for d in [data_root(home), data_root(home).join("Data"), logs.clone()] {
+            let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    #[cfg(not(unix))]
     std::fs::create_dir_all(&logs).ok()?;
     Some(logs.join(name))
 }
@@ -1744,6 +1794,16 @@ fn update(app: &AppHandle, install: bool) {
         let found = match app.updater() {
             Ok(u) => u.check().await,
             Err(e) => Err(e),
+        };
+        // Never to the installed version or an older one, whatever the feed says (guard.rs is_newer; the plugin's
+        // comparator in main() is the same rule): a signed but older build announced as newer is refused here.
+        let installed = app.package_info().version.to_string();
+        let found = match found {
+            Ok(Some(u)) if !guard::is_newer(&installed, &u.version) => {
+                eprintln!("update check: refused {:?}, not newer than {installed}", u.version.chars().take(40).collect::<String>());
+                Ok(None)
+            }
+            other => other,
         };
         match found {
             Ok(None) => status("none", json!({})),
@@ -1971,7 +2031,8 @@ fn main() {
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
         // Signed updates (UPDATES_ENABLED): the feed and public key are plugins.updater in tauri.conf.json.
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Only ever a newer version than this one (guard.rs is_newer, checked again before installing in update()).
+        .plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| guard::is_newer(&current.to_string(), &release.version.to_string())).build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))
@@ -2144,6 +2205,36 @@ mod tests {
         }
         assert!(!home.join(env!("APP_FOLDER")).join("Data").join("settings.json").exists(), "and nothing brought across");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_apps_folder_data_and_logs_are_this_users_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("jarvis-logmode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let root = home.join(env!("APP_FOLDER"));
+        let dirs = [root.clone(), root.join("Data"), root.join("Data").join("logs")];
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert!(log_path(&home, "sidekick.log").is_some());
+        for d in &dirs {
+            assert_eq!(mode(d), 0o700, "made 0700: {}", d.display());
+            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(log_path(&home, "sidekick.log").is_some());
+        for d in &dirs {
+            assert_eq!(mode(d), 0o700, "an older one set to 0700: {}", d.display());
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn our_window_labels_have_their_kind() {
+        assert_eq!(guard::window_kind(PANEL_LABEL), Some("panel"));
+        assert_eq!(guard::window_kind(ONBOARDING_LABEL), Some("onboarding"));
+        assert_eq!(guard::window_kind(dashboard::DASHBOARD_LABEL), Some("dashboard"));
+        let overlay = format!("overlay-{}-{}", 2, 1);
+        assert!(is_overlay(&overlay) && guard::window_kind(&overlay) == Some("overlay"));
     }
 
     #[test]
