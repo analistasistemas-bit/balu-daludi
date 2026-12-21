@@ -1690,6 +1690,13 @@ fn log_path(home: &std::path::Path, name: &str) -> Option<PathBuf> {
         for d in [data_root(home), data_root(home).join("Data"), logs.clone()] {
             let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
         }
+        // Logs already there (made before the 0600 fix, say an old sidekick-guide.log) are tightened too: only regular
+        // files right in logs, never a symlink (lstat) or a folder; nothing moved or removed, each error skipped.
+        for e in std::fs::read_dir(&logs).into_iter().flatten().flatten() {
+            if e.path().symlink_metadata().is_ok_and(|m| m.file_type().is_file() && m.permissions().mode() & 0o077 != 0) {
+                let _ = std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(0o600));
+            }
+        }
     }
     #[cfg(not(unix))]
     std::fs::create_dir_all(&logs).ok()?;
@@ -2225,6 +2232,32 @@ mod tests {
         for d in &dirs {
             assert_eq!(mode(d), 0o700, "an older one set to 0700: {}", d.display());
         }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn logs_made_before_the_fix_are_set_to_this_users_only_and_symlinks_are_left_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("jarvis-oldlogs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let logs = home.join(env!("APP_FOLDER")).join("Data").join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let mode = |p: &std::path::Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777;
+        let (old, sub, outside) = (logs.join("sidekick-guide.log"), logs.join("sub"), home.join("outside.txt"));
+        std::fs::write(&old, "x").unwrap();
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&outside, "x").unwrap();
+        for p in [&old, &sub, &outside] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::os::unix::fs::symlink(&outside, logs.join("link.log")).unwrap();
+        assert!(log_path(&home, "sidekick.log").is_some());
+        assert_eq!(mode(&old), 0o600, "an older log set to 0600");
+        assert_eq!(mode(&outside), 0o755, "a symlink's target is left alone");
+        assert!(logs.join("link.log").symlink_metadata().unwrap().file_type().is_symlink(), "and the symlink kept");
+        assert_eq!(std::fs::read_dir(&logs).unwrap().count(), 3, "nothing removed");
+        assert_eq!(mode(&logs), 0o700);
         let _ = std::fs::remove_dir_all(&home);
     }
 
