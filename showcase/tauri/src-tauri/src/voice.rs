@@ -318,7 +318,8 @@ fn hold_esc(any: bool) {
 /// `live_open` (the highlight keys held in Live: open the call so it listens), `live_cancel` (that hold was a shortcut:
 /// hang up the call it opened), `live_look` (a circle drawn with the
 /// highlight keys in Live, with the circled area) and `highlight` (a Classic circle with no words yet, with its area)
-/// pass as is; and `sleep` (the Mac is going to sleep) becomes `system_sleep`.
+/// pass as is; `sleep` (the Mac is going to sleep) becomes `system_sleep`; and `paused_press` (the talk chord
+/// pressed while listening is paused) becomes `voice_paused_press`.
 fn live_line(msg: &Value) -> Option<Value> {
     match msg.get("type").and_then(Value::as_str) {
         Some("pcm") => Some(json!({ "type": "live_pcm", "data": msg.get("data") })),
@@ -334,6 +335,8 @@ fn live_line(msg: &Value) -> Option<Value> {
         Some("highlight") => Some(json!({ "type": "highlight", "area": msg.get("area") })),
         // The Mac is going to sleep: the sidecar hangs up an open Live call.
         Some("sleep") => Some(json!({ "type": "system_sleep" })),
+        // The talk chord pressed while listening is paused: the sidecar says how to resume.
+        Some("paused_press") => Some(json!({ "type": "voice_paused_press" })),
         _ => None,
     }
 }
@@ -423,6 +426,11 @@ mod tests {
     #[test]
     fn sleep_goes_to_the_sidecar_as_system_sleep() {
         assert_eq!(live_line(&json!({ "type": "sleep" })), Some(json!({ "type": "system_sleep" })));
+    }
+
+    #[test]
+    fn a_paused_chord_press_goes_to_the_sidecar() {
+        assert_eq!(live_line(&json!({ "type": "paused_press" })), Some(json!({ "type": "voice_paused_press" })));
     }
 
     #[test]

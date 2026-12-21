@@ -716,6 +716,8 @@ globalThis.JARVIS_PT_BR = {
   "Link§review": "Link",
   "Listen after reminders": "Ouvir depois dos lembretes",
   "Listening": "Escuta",
+  "Listening is paused. Click Resume to turn it back on.": "A escuta está pausada. Clique em Retomar para ligar de novo.",
+  "Listening is paused. Press {0} or click Resume.": "A escuta está pausada. Aperte {0} ou clique em Retomar.",
   "Listening…": "Escutando…",
   "Listening… tap again to send": "Ouvindo… toque de novo para enviar",
   "list§card": "lista",

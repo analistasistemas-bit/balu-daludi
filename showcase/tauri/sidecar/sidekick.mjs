@@ -2310,11 +2310,44 @@ function onHands(m) {
   else return;
   panel();
 }
+// Paused, and they tried to talk anyway (the talk keys, the wake word, a Live tap: the Mac helper's voice_paused_press,
+// or what Windows and Linux, whose helpers have no pause, still send and is dropped): told once per pause, spoken (when
+// replies are spoken) and in a bubble, how to resume, with a Resume button. Later tries are only logged, as before.
+let pausedTold = false, pausedCard = null; // said in this pause; its bubble, closed when listening resumes another way
+const pausedText = () => {
+  const k = HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null;
+  return k ? $t`Listening is paused. Press ${k} or click Resume.` : $t('Listening is paused. Click Resume to turn it back on.');
+};
+// The Mac's press comes as soon as the talk chord goes down, which is also how the pause shortcut (⌃⌥M) starts: a short
+// wait, and no notice if that press was the shortcut resuming. JARVIS_PAUSED_PRESS_MS: tests only.
+const PAUSED_PRESS_WAIT_MS = 600;
+const pausedPressMs = () => Number(process.env.JARVIS_PAUSED_PRESS_MS) || PAUSED_PRESS_WAIT_MS;
+let pauseGen = 0; // bumped on every pause and resume: a press waits out only its own pause
+async function pausedNotice(via) {
+  if (pausedTold || !config.micPaused || onboarding) return;
+  if (via === 'press') {
+    const gen = pauseGen;
+    await new Promise((r) => setTimeout(r, pausedPressMs()));
+    if (gen !== pauseGen || pausedTold || !config.micPaused || onboarding) return;
+  }
+  pausedTold = true;
+  const text = pausedText(), card = (pausedCard = new AbortController());
+  logLine('paused_notice', { via });
+  try {
+    const v = VOICE_ON() ? speech.start() : null;
+    if (v) { v.say(text); v.end(); }
+    const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')] }, card.signal);
+    if (pausedCard === card) pausedCard = null; // answered: nothing left to close
+    if (answer === 'yes' && config.micPaused) setMicPaused(false, 'notice');
+  } catch (e) { console.error('paused notice', e); } finally { if (pausedCard === card) pausedCard = null; }
+}
 /** Pause or resume listening (the pause shortcut, the panel, or quiet for a while: why). Saved, and told to the shell. */
 function setMicPaused(on, why) {
   on = !!on;
   if (on === !!config.micPaused) return;
   config.micPaused = on; pausedWhy = on ? why : null;
+  pausedTold = false; pauseGen++; // a new pause, or listening again: the next pause tells once more
+  if (!on && pausedCard) { pausedCard.abort(); pausedCard = null; } // resumed another way: its bubble goes
   saveConfig();
   send({ type: 'mic_pause', on });
   logLine('mic_pause', { on, why });
@@ -3201,7 +3234,9 @@ function micSilent(m) {
 function onVoice(m) {
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); if (voiceBusy) heard(); }
   // Paused: whatever still comes in from the mic is dropped (the helper is told to stop listening too).
-  if (m.type === 'voice' && config.micPaused) { logLine('voice_paused', { chars: String(m.text ?? '').trim().length }); return; }
+  if (m.type === 'voice' && config.micPaused) { logLine('voice_paused', { chars: String(m.text ?? '').trim().length }); pausedNotice('voice'); return; }
+  // The Mac helper's talk keys held while paused (it doesn't listen then): the same notice.
+  if (m.type === 'voice_paused_press') { logLine('voice_paused', { press: true }); pausedNotice('press'); return; }
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
   else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
   else if (m.type === 'voice' && m.text?.trim()) {
@@ -3933,7 +3968,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'stop_all') stopAll(m.via === 'esc2' ? 'esc2' : String(m.via ?? 'esc2').slice(0, 20));
   else if (m.type === 'user_took_over') { logLine('user_took_over', { input: m.input === 'keyboard' ? 'keyboard' : 'mouse' }); controlWatchOn = false; stopAll('user'); }
   // Paused: no wake word, and no tap opens a call (one already open can still be hung up).
-  else if (config.micPaused && (m.type === 'live_wake' || m.type === 'live_open' || (m.type === 'live_toggle' && !liveCall.open))) logLine('live_paused', { type: m.type });
+  else if (config.micPaused && (m.type === 'live_wake' || m.type === 'live_open' || (m.type === 'live_toggle' && !liveCall.open))) { logLine('live_paused', { type: m.type }); pausedNotice(m.type); }
   else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } }
   else if (m.type === 'live_toggle') { if (voiceModeOf(config) === 'live') { if (!liveCall.open) { interruptQuietly('live'); speech.stop(); } liveCall.toggle().catch((e) => console.error('live', e)); } }
   // The overlay's Esc in a call. No call to hang up (the sidecar respawned mid-call): still say closed, so Esc is let go.

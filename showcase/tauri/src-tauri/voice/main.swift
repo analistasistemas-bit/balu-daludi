@@ -949,6 +949,8 @@ final class Voice {
         }
 
         // Paused: the chords and the wake word are ignored until the app unpauses (a take is never started here).
+        // A talk chord newly pressed is told to the app once (started is only set on the press), so it can say how to resume.
+        if micPaused && started == .talk { emit(["type": "paused_press"]) }
         if micPaused {
             if phase == .wake { stopWake() }
             return
