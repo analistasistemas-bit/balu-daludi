@@ -13,10 +13,11 @@ const read = (p) => fs.readFileSync(at(p), 'utf8');
 const html = read('dashboard/index.html'), css = read('dashboard/dashboard.css'), js = read('dashboard/dashboard.js');
 
 // ---------- the page loads the shared pieces ----------
-for (const src of ['../i18n/pt-BR.js', '../i18n/i18n.js', '../jarvis/10-dither.js', '../jarvis/live-status.js', 'dashboard.js']) {
+for (const src of ['../i18n/pt-BR.js', '../i18n/i18n.js', '../jarvis/10-dither.js', '../jarvis/live-status.js', '../jarvis/review-card.js', 'dashboard.js']) {
   assert.ok(html.includes(`<script src="${src}"></script>`), `index.html loads ${src}`);
 }
 assert.ok(html.indexOf('"../i18n/i18n.js"') < html.indexOf('"dashboard.js"'), 'the dictionary before the page');
+assert.ok(html.indexOf('"../jarvis/review-card.js"') < html.indexOf('"dashboard.js"'), 'the review card before the page');
 assert.match(html, /<link rel="stylesheet" href="dashboard\.css">/);
 assert.match(html, /<img class="logo" src="\.\.\/brand\/daludi-logo-horizontal\.png" alt=""/, "Daludi's logo at the top of the menu");
 assert.match(html, /<canvas class="mascot" id="mascot" aria-hidden="true"><\/canvas>/, 'the mascot at the top of the menu');
@@ -99,8 +100,9 @@ for (const s of strings) assert.ok(!/jarvis/i.test(s) || s === 'jarvis', `dashbo
 // ---------- every text in the dictionary (pt-BR.js, or the list waiting to be merged into it) ----------
 const ctx = {}; vm.runInNewContext(read('i18n/pt-BR.js'), ctx);
 const DICT = { ...ctx.JARVIS_PT_BR };
-const PENDING = '/tmp/v2p3-ptbr.txt';
-if (fs.existsSync(PENDING)) Object.assign(DICT, vm.runInNewContext(`({${fs.readFileSync(PENDING, 'utf8')}})`));
+for (const PENDING of ['/tmp/v2p3-ptbr.txt', '/tmp/v2w3-ptbr.txt']) {
+  if (fs.existsSync(PENDING)) Object.assign(DICT, vm.runInNewContext(`({${fs.readFileSync(PENDING, 'utf8')}})`));
+}
 const keys = new Set();
 (function go(n) {
   if (ts.isCallExpression(n) && /^\$[tk]$/.test(n.expression.getText()) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) keys.add(n.arguments[0].text);

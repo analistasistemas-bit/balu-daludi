@@ -57,7 +57,8 @@ import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
-import { createActivity } from './activity.mjs';
+import { createActivity, describe as describeTool } from './activity.mjs';
+import { DEFAULT_RETENTION, RETENTION_CHOICES, createHistory, isHistoryId } from './history.mjs';
 import { canCircle, canSnap, cleanMics, highlightChord, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
@@ -1380,6 +1381,7 @@ async function runLearn(why) {
 function freshSession(why) {
   const old = session;
   session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; pruneSessions();
+  chatAll(); // the big window's conversation starts over too
   return why && old?.messages.length ? memoryPass(old, why) : Promise.resolve([]);
 }
 
@@ -1559,11 +1561,14 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
   if (notReady) return say(notReady, 'concerned');
+  // The big window's conversation and History: what they said (a retry after a usage limit isn't said again).
+  chatReview = null;
+  if (turnWords && !retrying) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
   saidPending = true; clearTimeout(saidCap); stir(); heard();
   holdWake(true);
   if (!intro && !text.startsWith('(')) activity.asked(text);
-  menu();
+  menu(); sendNow();
   controller = new AbortController();
   agent.setSignal(controller.signal);
   // "Send an agent to…": the agents' corner hatches one instead of the thought cloud while the brief is written.
@@ -1621,7 +1626,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because })}` : toAgent;
-    const sent = brief ? `${asked}\n(${brief.note})` : asked;
+    const briefed = brief ? `${asked}\n(${brief.note})` : asked;
+    // A conversation reopened from the History whose model session is gone: its earlier messages go along once.
+    const carry = !intro && session?.carry ? session.carry : '';
+    if (carry) delete session.carry;
+    const sent = carry ? `(Earlier in this conversation, reopened from the History: for context only, already answered.\n${carry})\n\n${briefed}` : briefed;
     // An area snap rides along as an image in the same message.
     const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
@@ -1636,14 +1645,14 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const release = () => {
       if (hold == null) return;
       const h = hold; hold = null; hatchOff();
-      if (h) { reply.push(h); lastReply = h; fresh = false; }
+      if (h) { reply.push(h); lastReply = h; fresh = false; chatPartial(); }
     };
     // A heading ThoughtFilter held to the end of a model turn turned out to be the answer: it goes out as text would.
     const heldThought = () => {
       const t = echo.push(thoughts.flush());
       if (!t || launched) return;
       if (hold != null) { hold += t; return; }
-      reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t;
+      reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t; chatPartial();
     };
     const ctl = controller;
     watch = stallWatch(STALL_MS, () => { stalled = true; logLine('stalled', { turn, ms: Date.now() - use.t }); ctl.abort(); });
@@ -1653,7 +1662,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         const t = echo.push(thoughts.push(e.text));
         if (launched) continue;
         if (hold != null) { hold += t; continue; }
-        reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t;
+        reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t; chatPartial();
       }
       else if (e.type === 'turn_end') {
         doneWriting();
@@ -1690,9 +1699,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         noteTool(e.name);
         logLine('tool', toolLog({ turn, id: e.toolCallId, name: e.name, args: e.args }));
         toolNames.set(e.toolCallId, e.name);
+        toolInfo.set(e.toolCallId, { name: e.name, args: e.args ?? {} });
         if (process.env.JARVIS_USAGE) { toolT.set(e.toolCallId, Date.now()); console.error(`[tool] ${e.name} ${JSON.stringify(e.args ?? {}).slice(0, 160)}`); }
         ui({ kind: 'agent', e: { type: 'tool', id: e.toolCallId, anim: anim(e.name, e.args ?? {}) } });
         if (activity.start(e.toolCallId, e.name, e.args ?? {})) panel();
+        sendNow();
       } else if (e.type === 'tool_call_end') {
         if (toolNames.get(e.toolCallId) === 'send_agent') { if (e.isError) release(); else { launched = true; hold = null; hatching = false; } }
         { const n = toolNames.get(e.toolCallId); if (e.isError) learn.bad++; else if (n !== 'plan_steps' && n !== 'use_skill') learn.ok++; if (n === 'save_skill' && !e.isError) learn.saved = true; }
@@ -1701,6 +1712,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (e.isError && toolNames.get(e.toolCallId) !== 'plan_steps') trail.error(typeof e.result === 'string' ? e.result : '');
         if (process.env.JARVIS_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
         ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolCallId, isError: e.isError } });
+        actionDone(e.toolCallId, e.isError, e.result); sendNow();
       }
       else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
       else if (e.type === 'server_tool_result') { ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolUseId ?? e.id, isError: false } }); activity.end(e.toolUseId ?? e.id, false); panel(); }
@@ -1715,6 +1727,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     releaseBeat(false);
     // Stop from the menu ends the stream quietly; an interruption by a new request (quiet) doesn't count.
     if (controller.signal.aborted && !quiet) lastFailed = true;
+    // Balu's reply in the big window and History, once it's finished: a stopped or empty one isn't kept.
+    chatPartial.cancel();
+    { const said = plain(lastReply); if (said && !controller.signal.aborted && !intro) chatAppend({ role: 'assistant', text: said }); }
     if (controller.signal.aborted) voice?.abort(); else { spoken?.flush(); voice?.end(); }
     trail.end();
     ink.endRequest();
@@ -1754,7 +1769,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     stir(); saidCap = setTimeout(() => { saidPending = false; stir(); }, 90_000);
     // A tool cut off by Stop never reports back: end its tag too, or the Sidekick kept showing it ("looking at
     // CapCut") on every later request, with their own tags queued behind it.
-    for (const id of activity.stopped()) ui({ kind: 'agent', e: { type: 'tool_end', id, isError: true } });
+    for (const id of activity.stopped()) { ui({ kind: 'agent', e: { type: 'tool_end', id, isError: true } }); actionDone(id, true, '', true); }
+    chatPartial.cancel(); toolInfo.clear(); chatReview = null; sendNow();
     syncSession();
     // This request's turns, once they're in the session: the skill pass may learn from them (after their next message).
     if (learnAfter && session) { const from = session.messages.findLastIndex((m) => m.role === 'user'); if (from >= 0) queueLearn(session.messages.slice(from), [...skillsUsed]); }
@@ -1777,7 +1793,16 @@ const pending = new Map();
 let askQueued = null;
 function ask(opts, signal) {
   askQueued ??= oneYesNoAtATime(showAsk);
-  return askQueued(opts, signal);
+  if (!opts?.review || onboarding) return askQueued(opts, signal);
+  // A review card (mine or a background agent's): in the big window's queue from now until it's answered, under the
+  // id its card will have, so that window can answer it (a click only) even before its turn on the overlay.
+  const id = `a${++askSeq}`;
+  const r = { id, review: { ...opts.review, id }, early: null };
+  reviewQ.push(r); sendReviews();
+  const out = () => { const i = reviewQ.indexOf(r); if (i >= 0) { reviewQ.splice(i, 1); sendReviews(); } };
+  const p = askQueued({ ...opts, askId: id }, signal);
+  p.then(out, out);
+  return p;
 }
 // A review (tools.mjs and mcp.mjs confirm: the card with what, where, on what and the exact text): only a click on its
 // Approve says yes. A typed or spoken answer (Enter, "yes", "sim") is a no, and so is no answer in REVIEW_MS (two
@@ -1796,7 +1821,8 @@ async function agentReview({ agent, question, review }, signal) {
   return answer === 'yes';
 }
 function showAsk(opts, signal) {
-  const id = `a${++askSeq}`;
+  const id = opts.askId ?? `a${++askSeq}`;
+  if (opts.askId) { const { askId: _, ...rest } = opts; opts = rest; }
   const to = onboarding ? ob : ui;
   // Waited its turn behind another yes/no and the card can't be seen now: a no, never a typed yes in the guide.
   if (opts.cardOnly && (!uiUp || onboarding || !opts.review)) return Promise.resolve(NO_CARD);
@@ -1805,6 +1831,14 @@ function showAsk(opts, signal) {
   if (onboarding && opts.review) { const { review: _, ...rest } = opts; opts = rest; }
   if (onboarding && opts.choices) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
   const review = opts.review ? { ...opts.review, id } : null;
+  // Answered in the big window (or emptied by Stop everything) while it waited its turn: never shown.
+  const early = review && reviewQ.find((r) => r.id === id)?.early;
+  if (early) {
+    const yes = early.via === 'click' && early.text === 'yes';
+    logLine('review', { kind: review.kind, via: early.via === 'click' ? 'click' : early.text == null ? 'none' : 'typed', approved: yes });
+    reviewed(review, yes, early.via === 'stop' ? 'stop' : 'answer');
+    return Promise.resolve(yes ? 'yes' : null);
+  }
   to({ kind: 'ask', id, ...opts, ...(review ? { review } : {}) });
   return new Promise((resolve) => {
     let timer = null;
@@ -1812,6 +1846,7 @@ function showAsk(opts, signal) {
     pending.set(id, review ? Object.assign((text, via) => {
       const yes = via === 'click' && text === 'yes';
       logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
+      reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
       done(yes ? 'yes' : null);
     }, { review: true }) : done);
     if (review) {
@@ -1819,13 +1854,175 @@ function showAsk(opts, signal) {
         if (!pending.has(id)) return;
         pending.delete(id); to({ kind: 'cancel_ask', id });
         logLine('review', { kind: review.kind, via: 'timeout', approved: false });
+        reviewed(review, false, 'timeout');
         done(REVIEW_TIMED_OUT);
       }, reviewMs());
     }
     // Another route finished first (e.g. the OAuth callback server): close the input bubble.
-    signal?.addEventListener('abort', () => { pending.delete(id); to({ kind: 'cancel_ask', id }); done(null); }, { once: true });
+    signal?.addEventListener('abort', () => { if (review && pending.has(id)) reviewed(review, false, 'stop'); pending.delete(id); to({ kind: 'cancel_ask', id }); done(null); }, { once: true });
   });
 }
+
+// ---------- the big window's feed (v2.0 dashboard: Conversation, Live, History) ----------
+// Sent on the panel's channel ({type:'panel', msg}) whether or not a window is open (main.rs hands every one to the
+// dashboard): the conversation (chat, chat_add), what's going on now (now), the review queue (reviews), this run's
+// action log (log, log_add) and the History (history, history_open). The conversations are kept on this computer
+// only, in DATA_DIR/history (history.mjs); the action log only in memory, for this run of the app.
+const chatHistory = createHistory();
+const retentionOf = (d) => (RETENTION_CHOICES.includes(d) ? d : DEFAULT_RETENTION);
+try { chatHistory.setRetention(retentionOf(config.historyDays)); chatHistory.prune(); } catch (e) { console.error('history', e); }
+const feed = (msg) => send({ type: 'panel', msg });
+let chatConv = { id: null, n: 0 }; // the History conversation on show (the session's), and how many entries it has
+const reviewQ = []; // [{ id, review, early }]: review cards waiting, the one on the overlay first
+let chatReview = null; // the chat's latest review answer, for the tool call it was asked in: { approved, how }
+const toolInfo = new Map(); // tool call id → { name, args }, for its action card
+const actionLog = []; // this run's actions, oldest first (at most 200)
+let nowShown;
+
+const itemOf = (convId, m, i) => ({
+  id: `${convId}:${i}`, role: m.role, via: m.role === 'user' ? (m.via === 'voice' ? 'voice' : 'text') : null, text: m.text, at: m.at,
+  ...(m.action ? { action: { ...m.action, approved: typeof m.action.approved === 'boolean' ? m.action.approved : null } } : {}),
+});
+const itemsOf = (c) => (c ? c.messages.map((m, i) => itemOf(c.id, m, i)).slice(-200) : []);
+/** The whole conversation on show (the session's), to the big window: on opening it, and when the session changes. */
+function chatAll() {
+  try {
+    const id = intro || session?.kind === 'intro' ? null : session?.historyId;
+    const c = id ? chatHistory.get(id) : null;
+    chatConv = { id: c?.id ?? null, n: c?.messages.length ?? 0 };
+    feed({ kind: 'chat', id: chatConv.id, items: itemsOf(c) });
+  } catch (e) { console.error('history', e); }
+}
+/** One more entry in this session's conversation (started in the History with its first one; never the intro chat). */
+function chatAppend(entry) {
+  if (intro || !session || session.kind === 'intro') return null;
+  try {
+    if (!session.historyId || (session.historyId !== chatConv.id && !chatHistory.get(session.historyId))) session.historyId = chatHistory.start({ sessionId: session.id });
+    if (chatConv.id !== session.historyId) chatAll();
+    let e;
+    try { e = chatHistory.append(chatConv.id, entry); } catch { session.historyId = chatHistory.start({ sessionId: session.id }); chatAll(); e = chatHistory.append(chatConv.id, entry); } // removed meanwhile
+    const item = itemOf(chatConv.id, e, chatConv.n++);
+    feed({ kind: 'chat_add', id: chatConv.id, item });
+    return item;
+  } catch (e) { console.error('history', e); return null; }
+}
+// Balu's reply while it's being written (chat_update, at most 4 a second): the whole text so far, on the id its
+// chat_add will have once it's finished (the next entry's). Text before a tool call isn't kept (the reply is the last
+// turn's text), so the action card that comes next takes that id over, as it does in the History.
+let partialAt = 0, partialTimer = null;
+function chatPartial() {
+  if (partialTimer) return;
+  const wait = Math.max(0, partialAt + 250 - Date.now());
+  partialTimer = setTimeout(() => {
+    partialTimer = null; partialAt = Date.now();
+    if (!busy || intro || !chatConv.id || session?.historyId !== chatConv.id) return;
+    const text = plain(lastReply);
+    if (text) feed({ kind: 'chat_update', id: chatConv.id, itemId: `${chatConv.id}:${chatConv.n}`, text });
+  }, wait);
+}
+chatPartial.cancel = () => { clearTimeout(partialTimer); partialTimer = null; };
+const sendReviews = () => feed({ kind: 'reviews', items: reviewQ.map((r) => r.review) });
+function sendNow(force = false) {
+  const text = busy ? activity.doing() ?? $t('Thinking') : null;
+  if (force || text !== nowShown) { nowShown = text; feed({ kind: 'now', text }); }
+}
+function logAction(item) {
+  actionLog.push(item);
+  if (actionLog.length > 200) actionLog.shift();
+  feed({ kind: 'log_add', item });
+}
+/** A review card was answered (how: 'answer', 'timeout' or 'stop'). The chat's goes on its tool call's action card;
+ *  a background agent's no goes in the log (its outcome is the agent's to tell). */
+function reviewed(review, approved, how) {
+  if (!review.agent) { chatReview = { approved, how }; return; }
+  if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')), app: String(review.app || 'Mac'), result: 'cancelled', approved: false, agent: review.agent });
+}
+// The app an action card names: the one worked in, the connection or the site, else the computer.
+function actionApp(name, args) {
+  const t = String(args.target ?? '').trim();
+  if (['act_in_app', 'read_window', 'take_screenshot'].includes(name) && t && t !== 'screen' && t !== 'front' && !t.startsWith('window:')) return t.slice(0, 40);
+  if (['use_connection', 'connection_tools'].includes(name) && args.server) return String(args.server).slice(0, 40);
+  if (['web_fetch', 'see_photo', 'open'].includes(name)) { try { return new URL(String(args.url ?? args.target)).hostname.replace(/^www\./, ''); } catch {} }
+  return 'Mac';
+}
+// Why an action didn't happen, in a short plain line (never the raw error's stack or a key).
+function actionReason(result, rv, stopped) {
+  if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');
+  if (rv?.how === 'timeout') return $t("No answer on the review card in time, so it wasn't done.");
+  if (rv && !rv.approved) return $t("You said no, so it wasn't done.");
+  const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
+  const first = (/^.{8,}?[.!?](?=\s|$)/.exec(s)?.[0] ?? s).slice(0, 160);
+  return redact(first) || $t("It didn't work.");
+}
+/** A tool call ended (stopped: cut off by Stop): its card in the conversation and its line in the log. */
+function actionDone(id, isError, result, stopped = false) {
+  const t = toolInfo.get(id);
+  toolInfo.delete(id);
+  const rv = chatReview; chatReview = null;
+  if (!t) return;
+  const d = describeTool(t.name, t.args);
+  if (!d) return; // plan steps, a hand-off: not an action of its own
+  const failed = isError || stopped;
+  const what = failed ? d[0] : d[1];
+  const app = actionApp(t.name, t.args);
+  const approved = rv ? rv.approved : null;
+  logAction({ at: Date.now(), what, app, result: stopped || rv?.approved === false ? 'cancelled' : isError ? 'error' : 'ok', approved });
+  chatAppend({ role: 'action', text: what, action: { what, app, result: failed ? 'error' : 'ok', ...(failed ? { reason: actionReason(result, rv, stopped) } : {}), ...(approved == null ? {} : { approved }) } });
+}
+
+// A conversation from the History, continued: the session it was held in when that's still on disk (the newest 60
+// are kept), so the model picks up where it left off. Older than that, the model's own session is gone and can't be
+// resumed: a new session starts, and the earlier messages go along with the next one as context (session.carry).
+function carryText(c) {
+  const lines = c.messages.filter((m) => String(m.text ?? '').trim()).slice(-40).map((m) => (m.role === 'user' ? `${userName}: ${m.text}`
+    : m.role === 'assistant' ? `${lookName()}: ${m.text}` : `(action: ${m.action?.what ?? m.text} in ${m.action?.app ?? 'Mac'}, ${m.action?.result ?? 'ok'}${m.action?.reason ? `: ${m.action.reason}` : ''})`));
+  const s = lines.join('\n');
+  return s.length > 8000 ? `…${s.slice(-8000)}` : s;
+}
+const SESSION_ID = /^\d{8}-\d{6}-[a-z0-9]{6}$/;
+const sessionFile = (sid) => (typeof sid === 'string' && SESSION_ID.test(sid) ? path.join(STORE_DIR, 'sessions', `${sid}.json`) : null);
+function openConversation(id) {
+  const c = isHistoryId(id) ? chatHistory.get(id) : null;
+  if (!c) return sendHistory();
+  feed({ kind: 'history_open', id: c.id, items: itemsOf(c) });
+  if (!intro && session?.historyId === c.id) return chatAll();
+  // After what's running now (interrupted): its turn is saved to its own conversation first.
+  interruptQuietly('history');
+  running = running.then(() => {
+    endIntro();
+    freshSession('history'); // the conversation it leaves gets its memory pass
+    const file = sessionFile(c.meta?.sessionId);
+    const kept = file ? readJson(file) : null;
+    if (kept?.version === 1 && Array.isArray(kept.messages) && kept.messages.length && kept.kind !== 'intro') session = kept;
+    else session.carry = carryText(c);
+    session.historyId = c.id;
+    logLine('history_open', { resumed: session === kept, entries: c.messages.length });
+    chatAll(); menu();
+  }).catch((e) => console.error('history open', e));
+}
+function sendHistory(query = '') {
+  const q = String(query ?? '').slice(0, 200);
+  try { { const days = chatHistory.getRetention(); feed({ kind: 'history', items: chatHistory.list({ query: q }), query: q, retention: days, retentionDays: days }); } } catch (e) { console.error('history', e); }
+}
+// Deleted (the window asked first): the History file, and the model's own copy of that conversation too. Deleting the
+// one going on now also starts a new conversation, so nothing of it is saved again.
+function removeConversation(id) {
+  if (!isHistoryId(id)) return sendHistory();
+  const c = chatHistory.get(id);
+  const gone = chatHistory.remove(id);
+  const file = sessionFile(c?.meta?.sessionId);
+  if (gone && session?.historyId === id) freshSession(null);
+  if (gone && file && c.meta.sessionId !== session?.id) fs.unlink(file).catch(() => {});
+  logLine('history_remove', { removed: gone });
+  sendHistory();
+}
+function setRetention(days) {
+  if (!RETENTION_CHOICES.includes(days)) return sendHistory();
+  config.historyDays = days; saveConfig();
+  try { chatHistory.setRetention(days); if (chatHistory.prune().includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
+  sendHistory();
+}
+resumed.then(() => chatAll());
 
 // ---------- control and safety ----------
 // The live status, one source of truth for the overlay's chip and the panel's (and later the dashboard): 'controlling'
@@ -1901,7 +2098,9 @@ function stopAll(via) {
   agents.stopActing();
   liveCall.hangUp('stop');
   autoTurn = null; send({ type: 'listen_cancel' });
-  for (const [id, resolve] of [...pending]) { pending.delete(id); (onboarding ? ob : ui)({ kind: 'cancel_ask', id }); resolve(null); }
+  // The review queue empties too: the card up now and every one still waiting its turn (a background agent's) are no.
+  for (const r of reviewQ) r.early ??= { text: null, via: 'stop' };
+  for (const [id, resolve] of [...pending]) { pending.delete(id); (onboarding ? ob : ui)({ kind: 'cancel_ask', id }); resolve(null, 'stop'); }
   ink.stop(true);
   controlling = 0; borrowed = false;
   setControlWatch(false, true); setEscGuard(false, true);
@@ -2383,6 +2582,8 @@ async function midnightClean() {
   const n = await clearFinished().catch(() => 0);
   if (n) { menu(); showList(); }
   pruneLogs(); pruneUsage();
+  // Conversations older than the History keeps (30 or 90 days; never with "always").
+  try { if (chatHistory.prune().includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
   const next = new Date(); next.setHours(24, 0, 5, 0);
   setTimeout(midnightClean, Math.min(next.getTime() - Date.now(), 6 * 3600_000));
 }
@@ -2716,7 +2917,11 @@ async function onCli(action) {
   logLine('cli', { action });
   if (action === 'list') return showList({ seconds: 20, toggle: true });
   if (action === 'ask') return onMenu('ask');
-  if (action !== 'talk' || !VOICE_OK) return;
+  if (action === 'talk') return talkNow();
+}
+// Talk (jarvis --talk, the big window's mic): the same as the talk shortcut, through the shell.
+function talkNow() {
+  if (!VOICE_OK) return;
   if (!config.voice) return say($t`Voice is off. Switch it on on the Listening page in ${panelShown()}.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
   send({ type: 'talk_toggle' });
@@ -3080,6 +3285,7 @@ function endIntro() {
   const learned = freshSession(answered ? 'intro' : null);
   if (beforeIntro) session = beforeIntro;
   beforeIntro = null;
+  chatAll(); // the conversation from before the chat, on the big window again
   menu();
   return learned;
 }
@@ -3254,7 +3460,23 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   // via 'click': the review card's Approve was clicked with the mouse (host.js); a review takes no other yes.
-  else if (m.type === 'answer') { const r = pending.get(m.id); pending.delete(m.id); r?.(m.text ?? null, m.via === 'click' ? 'click' : null); }
+  // The same answer from the big window: its review card on the overlay is taken down (and the other way round, the
+  // queue it shows is sent again). A card still waiting its turn is answered there before it's ever shown.
+  else if (m.type === 'answer') {
+    const r = pending.get(m.id), via = m.via === 'click' ? 'click' : null;
+    pending.delete(m.id);
+    if (r?.review) (onboarding ? ob : ui)({ kind: 'cancel_ask', id: m.id });
+    if (r) r(m.text ?? null, via);
+    else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
+  }
+  // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
+  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); } }
+  else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true }); }
+  else if (m.type === 'talk') talkNow();
+  else if (m.type === 'history_list') sendHistory(m.query);
+  else if (m.type === 'history_open') openConversation(m.id);
+  else if (m.type === 'history_remove') removeConversation(m.id);
+  else if (m.type === 'history_retention') setRetention(m.days);
   else if (m.type === 'ui_ready') {
     uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }
     // What the notes can say (gg-core's words), for the dictionary.

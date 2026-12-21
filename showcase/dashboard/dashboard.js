@@ -1,9 +1,10 @@
-// The big window (v2.0 dashboard), its base: the menu (Home, Conversation, History, Connections, Assistant and
-// Collapse), the page in the middle and the "Live" column on every page (status, now, waiting for you, session log,
-// Stop everything). The pages are placeholders for now; later parts fill them.
-// The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) through
+// The big window (v2.0 dashboard): the menu (Home, Conversation, History, Connections, Assistant and Collapse), the
+// page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
+// Conversation and History are real pages; Home, Connections and Assistant are placeholders for later parts.
+// The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
+// dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open) through
 // window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send). Opened in a plain
-// browser it shows a preview with sample data instead (?page=chat&lang=en&paused|controlling|voiceoff).
+// browser it shows a preview with sample data instead (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -36,19 +37,51 @@
     connections: '<path d="M10 14a4 4 0 0 1 0-5.6l2-2a4 4 0 0 1 5.6 5.6l-1 1"/><path d="M14 10a4 4 0 0 1 0 5.6l-2 2a4 4 0 0 1-5.6-5.6l1-1"/>',
     assistant: '<path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     collapse: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14 9l-3 3 3 3"/>',
+    mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+    keys: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',
+    send: '<path d="M5 12h13M13 6l6 6-6 6"/>',
+    trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    cross: '<path d="M7 7l10 10M17 7 7 17"/>',
+    alert: '<path d="M12 4 21 19H3z"/><path d="M12 10v4M12 16.5v.01"/>',
+    run: '<circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/>',
+    action: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+    down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    shield: '<path d="M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
   };
 
-  // The menu's pages, in order: its label and the one line saying what's coming there.
+  // The menu's pages, in order: its label and the one line under the title (the placeholders say what's coming there).
   const PAGES = {
     home: { label: $k('Home'), lead: $k('Your numbers and the last 14 days of use, by voice and by text, will show up here.') },
-    chat: { label: $k('Conversation'), lead: $k('The conversation in large, with your speech transcribed and a card for each action, will show up here.') },
-    history: { label: $k('History'), lead: $k('Your past conversations, with search, will show up here. They stay on this computer.') },
+    chat: { label: $k('Conversation'), lead: null },
+    history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
     connections: { label: $k('Connections'), lead: $k("Here you'll connect your apps with your own Composio key.") },
     assistant: { label: $k('Assistant'), lead: $k('Voice, language, personality and the greeting will be set here.') },
   };
   const q = new URLSearchParams(location.search);
   const startPage = q.get('page') ?? q.get('tab');
   let state = null, page = Object.hasOwn(PAGES, startPage) ? startPage : 'home';
+
+  // What the sidecar sent: the conversation now (its last 200 items), what Balu is doing, the cards waiting for a click,
+  // this session's log, and the history list (null until it comes).
+  const MAX = 200;
+  let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90;
+  let draft = '', stick = true, histQuery = '', histTimer = 0, confirmId = null, shownReview = null;
+
+  // Times and dates, in the app's language.
+  const loc = () => JARVIS_I18N.locale;
+  const clock = (at) => (Number.isFinite(at) ? new Date(at).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : '');
+  const day0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  function when(at) {
+    if (!Number.isFinite(at)) return '';
+    const d = new Date(at), days = Math.round((day0(new Date()) - day0(d)) / 864e5);
+    if (days === 0) return $t('Today, {0}', clock(at));
+    if (days === 1) return $t('Yesterday, {0}', clock(at));
+    const same = d.getFullYear() === new Date().getFullYear();
+    return `${d.toLocaleDateString(loc(), { day: 'numeric', month: 'short', ...(same ? {} : { year: 'numeric' }) })}, ${clock(at)}`;
+  }
+  const iso = (at) => (Number.isFinite(at) ? new Date(at).toISOString() : null);
 
   // ---------------------------------------------------------------- menu
   const nav = $('nav');
@@ -78,29 +111,242 @@
     page = id;
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
+    if (id === 'history') askHistory();
   }
   function drawPage() {
-    const p = PAGES[page];
-    $('center').replaceChildren(el('section', { className: 'page', id: `page-${page}`, 'aria-labelledby': 'page-title' },
-      el('h1', { className: 'page-title', id: 'page-title', textContent: $t(p.label) }),
-      el('p', { className: 'page-lead', textContent: $t(p.lead) }),
-      el('div', { className: 'soon', 'aria-hidden': 'true' }, el('span', { className: 'soon-mark', textContent: $t('Coming soon') }))));
+    const p = PAGES[page], center = $('center');
+    center.classList.toggle('is-chat', page === 'chat');
+    const head = [el('h1', { className: 'page-title', id: 'page-title', textContent: $t(p.label) }), p.lead && el('p', { className: 'page-lead', textContent: $t(p.lead) })];
+    const sec = el('section', { className: `page page-${page}`, id: `page-${page}`, 'aria-labelledby': 'page-title' }, head);
+    if (page === 'chat') chatPage(sec);
+    else if (page === 'history') historyPage(sec);
+    else sec.append(el('div', { className: 'soon', 'aria-hidden': 'true' }, el('span', { className: 'soon-mark', textContent: $t('Coming soon') })));
+    center.replaceChildren(sec);
+    if (page === 'chat') toBottom(true);
+  }
+
+  // ---------------------------------------------------------------- Conversation
+  // Large messages in order: what you said (a mic for speech, keys for typed text), Balu's replies (the last one grows
+  // while it speaks) and a short card for each action. Below, the field, Send and the mic, as in the compact panel.
+  const RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), running: $k('Running…'), cancelled: $k('Cancelled§action') };
+  const RESULT_ICONS = { ok: ICONS.check, error: ICONS.alert, running: ICONS.run, cancelled: ICONS.cross };
+  const appOf = (a) => (a?.app ? String(a.app) : 'Mac');
+  function approvedBadge(approved) {
+    if (approved === true) return el('span', { className: 'badge is-approved' }, icon(ICONS.shield), el('span', { textContent: $t('Approved by you') }));
+    if (approved === false) return el('span', { className: 'badge is-refused' }, icon(ICONS.cross), el('span', { textContent: $t('Not approved') }));
+    return null;
+  }
+  function itemNode(it) {
+    const time = el('time', { className: 'msg-time', textContent: clock(it.at), dateTime: iso(it.at) });
+    if (it.role === 'action') {
+      const a = it.action ?? {}, res = Object.hasOwn(RESULTS, a.result) ? a.result : 'running';
+      return el('li', { className: `msg act is-${res}`, 'data-id': it.id },
+        el('div', { className: 'act-card' },
+          el('span', { className: 'act-icon', 'aria-hidden': 'true' }, icon(ICONS.action)),
+          el('div', { className: 'act-body' },
+            el('p', { className: 'act-what', textContent: a.what || it.text || '' }),
+            el('p', { className: 'act-meta' }, el('span', { className: 'act-app', textContent: appOf(a) }), el('span', { className: 'dot', 'aria-hidden': 'true', textContent: '·' }), time),
+            res === 'error' && a.reason ? el('p', { className: 'act-reason', textContent: String(a.reason) }) : null),
+          el('div', { className: 'act-badges' },
+            el('span', { className: `badge is-${res}` }, icon(RESULT_ICONS[res]), el('span', { textContent: $t(RESULTS[res]) })),
+            approvedBadge(a.approved))));
+    }
+    const user = it.role === 'user';
+    const via = user && it.via === 'voice' ? el('span', { className: 'via', title: $t('Said by voice') }, icon(ICONS.mic), el('span', { className: 'sr-only', textContent: $t('Said by voice') }))
+      : user && it.via === 'text' ? el('span', { className: 'via', title: $t('Typed') }, icon(ICONS.keys), el('span', { className: 'sr-only', textContent: $t('Typed') }))
+        : null;
+    return el('li', { className: `msg ${user ? 'from-user' : 'from-balu'}`, 'data-id': it.id },
+      el('div', { className: 'msg-meta' }, el('span', { className: 'who', textContent: user ? $t('You§chat') : state?.name || 'Balu' }), via, time),
+      el('div', { className: 'bubble', textContent: it.text ?? '' }));
+  }
+  function chatPage(sec) {
+    const list = el('ol', { className: 'chat-list', id: 'chat-list', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions text', 'aria-label': $t('Messages') }, chat.items.map(itemNode));
+    const scroller = el('div', { className: 'chat-scroll', id: 'chat-scroll', tabIndex: 0, 'aria-label': $t('Conversation'), on: { scroll: onChatScroll } },
+      list, el('p', { className: 'chat-empty', id: 'chat-empty', hidden: chat.items.length > 0, textContent: $t('Say something or type below. The conversation shows up here.') }));
+    const jump = el('button', { className: 'chat-jump', id: 'chat-jump', type: 'button', hidden: true, on: { click: () => { toBottom(true); $('chat-input')?.focus(); } } },
+      icon(ICONS.down), el('span', { textContent: $t('New messages') }));
+    const input = el('textarea', { className: 'chat-input', id: 'chat-input', rows: 1, value: draft, placeholder: $t('Type a message'), 'aria-label': $t('Message to {0}', state?.name || 'Balu'), 'aria-describedby': 'chat-keys',
+      on: { input: () => { draft = input.value; grow(input); }, keydown: onChatKey } });
+    const form = el('form', { className: 'composer', id: 'composer', on: { submit: (e) => { e.preventDefault(); sendChat(); } } },
+      el('button', { className: 'mic', id: 'chat-talk', type: 'button', title: $t('Talk'), 'aria-label': $t('Talk'), on: { click: () => send({ type: 'talk' }) } }, icon(ICONS.mic)),
+      input,
+      el('button', { className: 'send', id: 'chat-send', type: 'submit', 'aria-label': $t('Send') }, el('span', { textContent: $t('Send') }), icon(ICONS.send)));
+    sec.append(el('div', { className: 'chat-wrap' }, scroller, jump), form, el('p', { className: 'chat-keys', id: 'chat-keys', textContent: $t('Enter sends. Shift+Enter starts a new line.') }));
+    requestAnimationFrame(() => grow(input));
+  }
+  const grow = (t) => { t.style.height = 'auto'; t.style.height = `${Math.min(160, t.scrollHeight)}px`; };
+  // Enter sends; Shift+Enter is a new line; while an accent or a CJK word is being composed, Enter is the input method's.
+  function onChatKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendChat(); }
+  }
+  function sendChat() {
+    const input = $('chat-input'), text = (input?.value ?? draft).trim();
+    if (!text) return;
+    send({ type: 'chat_send', text });
+    draft = ''; if (input) { input.value = ''; grow(input); input.focus(); }
+    toBottom(true);
+  }
+  // The newest stays in view unless you scrolled up to read; then a button takes you back down.
+  function onChatScroll() {
+    const s = $('chat-scroll');
+    stick = s.scrollHeight - s.scrollTop - s.clientHeight < 48;
+    if (stick) $('chat-jump').hidden = true;
+  }
+  function toBottom(force) {
+    const s = $('chat-scroll');
+    if (!s) return;
+    if (force) stick = true;
+    if (stick) { s.scrollTop = s.scrollHeight; $('chat-jump').hidden = true; } else $('chat-jump').hidden = false;
+  }
+  // New and changed items go in place (the field, your selection and the scroll stay as they are).
+  function putItem(it) {
+    if (!it || it.id == null) return;
+    const i = chat.items.findIndex((x) => x.id === it.id);
+    if (i >= 0) chat.items[i] = it; else chat.items.push(it);
+    const list = $('chat-list');
+    if (list) {
+      const old = list.querySelector(`[data-id="${CSS.escape(String(it.id))}"]`);
+      if (old) old.replaceWith(itemNode(it)); else list.append(itemNode(it));
+    }
+    while (chat.items.length > MAX) { const gone = chat.items.shift(); list?.querySelector(`[data-id="${CSS.escape(String(gone.id))}"]`)?.remove(); }
+    if ($('chat-empty')) $('chat-empty').hidden = chat.items.length > 0;
+    toBottom(false);
+  }
+  // The reply Balu is speaking: its text so far replaces what's shown (the item may not exist yet).
+  function updateItem(itemId, text) {
+    let it = chat.items.find((x) => x.id === itemId);
+    if (!it) { putItem({ id: itemId, role: 'assistant', via: null, text, at: Date.now() }); return; }
+    it.text = text;
+    const b = $('chat-list')?.querySelector(`[data-id="${CSS.escape(String(itemId))}"] .bubble`);
+    if (b) b.textContent = text ?? '';
+    toBottom(false);
+  }
+
+  // ---------------------------------------------------------------- History
+  // The conversations, newest first: search (as you type), open (it goes on in Conversation), delete (after a confirm
+  // step here on the page) and how long they're kept (30 days, 90 days or always; 90 unless you pick another).
+  const KEEP = [[30, $k('30 days')], [90, $k('90 days')], [0, $k('Always§keep')]];
+  function historyPage(sec) {
+    const search = el('input', { className: 'hist-search', id: 'hist-search', type: 'search', value: histQuery, placeholder: $t('Search by a word'), 'aria-label': $t('Search conversations'), autocomplete: 'off', spellcheck: false,
+      on: { input: () => { histQuery = search.value; clearTimeout(histTimer); histTimer = setTimeout(askHistory, 250); }, keydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; histQuery = ''; askHistory(); } } } });
+    const keep = el('fieldset', { className: 'keep', id: 'hist-keep' }, el('legend', { textContent: $t('Keep conversations for') }),
+      el('div', { className: 'keep-opts' }, KEEP.map(([days, label]) => el('label', { className: 'keep-opt' },
+        el('input', { type: 'radio', name: 'keep', value: String(days), checked: days === retention, on: { change: () => { retention = days; send({ type: 'history_retention', days }); } } }),
+        el('span', { textContent: $t(label) })))));
+    sec.append(
+      el('div', { className: 'hist-tools' }, el('div', { className: 'search-box' }, icon(ICONS.search), search), keep),
+      el('ul', { className: 'hist-list', id: 'hist-list', 'aria-label': $t('Conversations') }),
+      el('p', { className: 'hist-note', id: 'hist-note', role: 'status' }));
+    drawHistoryList();
+  }
+  function askHistory() {
+    const query = histQuery.trim();
+    send({ type: 'history_list', ...(query ? { query } : {}) });
+  }
+  function drawHistoryList() {
+    const list = $('hist-list'), note = $('hist-note');
+    if (!list) return;
+    const items = hist?.items ?? null, query = histQuery.trim();
+    note.textContent = items == null ? $t('Loading…') : items.length ? '' : query ? $t('No conversation has "{0}".', query) : $t('No conversations yet. They show up here after you talk to Balu.');
+    note.hidden = !note.textContent;
+    list.replaceChildren(...(items ?? []).map((h) => {
+      const title = h.title || $t('Untitled conversation');
+      if (h.id === confirmId) {
+        const cancel = () => { confirmId = null; drawHistoryList(); $('hist-list').querySelector(`[data-id="${CSS.escape(String(h.id))}"] .hist-del`)?.focus(); };
+        return el('li', { className: 'hist-row is-confirm', 'data-id': h.id, role: 'group', 'aria-labelledby': `hc-${h.id}`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+          el('p', { className: 'hist-ask', id: `hc-${h.id}` }, el('strong', { textContent: $t('Delete "{0}"?', title) }), ' ', el('span', { textContent: $t('It is removed from this computer and cannot be undone.') })),
+          el('div', { className: 'hist-ask-buttons' },
+            el('button', { className: 'btn ghost hist-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+            el('button', { className: 'btn danger hist-confirm', type: 'button', on: { click: () => removeConversation(h.id) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+      }
+      const current = chat.id != null && h.id === chat.id;
+      return el('li', { className: `hist-row${current ? ' is-current' : ''}`, 'data-id': h.id },
+        el('button', { className: 'hist-open', type: 'button', 'aria-label': $t('Open "{0}"', title), on: { click: () => send({ type: 'history_open', id: h.id }) } },
+          el('span', { className: 'hist-title', textContent: title }),
+          el('span', { className: 'hist-sub' },
+            el('time', { textContent: when(h.updatedAt ?? h.startedAt), dateTime: iso(h.updatedAt ?? h.startedAt) }),
+            Number.isFinite(h.count) ? el('span', { textContent: $n(h.count, '{0} message', '{0} messages') }) : null,
+            current ? el('span', { className: 'badge is-current', textContent: $t('Open now') }) : null)),
+        el('button', { className: 'hist-del', type: 'button', title: $t('Delete§history'), 'aria-label': $t('Delete "{0}"', title), on: { click: () => { confirmId = h.id; drawHistoryList(); $('hist-list').querySelector('.hist-cancel')?.focus(); } } }, icon(ICONS.trash)));
+    }));
+  }
+  function removeConversation(id) {
+    send({ type: 'history_remove', id });
+    const rows = hist?.items ?? [], i = rows.findIndex((h) => h.id === id);
+    if (hist) hist.items = rows.filter((h) => h.id !== id);
+    confirmId = null;
+    drawHistoryList();
+    const next = $('hist-list')?.querySelectorAll('.hist-open')[Math.max(0, Math.min(i, (hist?.items.length ?? 0) - 1))];
+    (next ?? $('hist-search'))?.focus();
+    $('hist-note').hidden = false; $('hist-note').textContent = $t('Conversation deleted.');
+    askHistory();
   }
 
   // ---------------------------------------------------------------- the "Live" column
   const box = (id, title, empty) => $(id).replaceChildren(el('h3', { id: `h-${id.slice(4)}`, textContent: $t(title) }), el('p', { className: 'empty', textContent: $t(empty) }));
   function drawLive() {
     $('live-title').textContent = $t('Live§dashboard');
-    box('box-now', $k('Now§live'), $k('Nothing going on right now.'));
-    // Each one will be a review card (../jarvis/review-card.js), with Approve and Don't.
-    box('box-wait', $k('Waiting for you'), $k('Nothing waiting for your approval.'));
-    box('box-log', $k('Session log'), $k('No actions in this session yet.'));
+    drawNow(); drawWait(true); drawLog();
     $('stop').replaceChildren(el('span', { className: 'sq', 'aria-hidden': 'true' }), el('span', { textContent: $t('Stop everything') }));
     $('stop-why').textContent = $t('Cancels the current action, empties the queue and pauses listening.');
     drawStatus();
   }
   const drawStatus = () => window.BaluLive?.renderStatus($('live-status'), state?.status, $t);
   $('stop').addEventListener('click', () => send(STOP_ALL));
+
+  function drawNow() {
+    if (!now) { box('box-now', $k('Now§live'), $k('Nothing going on right now.')); return; }
+    $('box-now').replaceChildren(el('h3', { id: 'h-now', textContent: $t('Now§live') }),
+      el('p', { className: 'now' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: String(now) })));
+  }
+  // Waiting for you: the first card in full (review-card.js: only a mouse click on Approve says yes; Esc or Don't says
+  // no), the others below it, short, with how many there are.
+  function drawWait(force) {
+    const b = $('box-wait'), first = reviews[0] ?? null;
+    if (!first) { shownReview = null; box('box-wait', $k('Waiting for you'), $k('Nothing waiting for your approval.')); return; }
+    const had = !!document.activeElement && b.contains(document.activeElement);
+    if (!force && shownReview === first.id && b.querySelector('.wait-first')) { drawRest(); return; }
+    shownReview = first.id;
+    const card = el('div', { className: 'wait-first', tabIndex: 0 });
+    window.BaluLive?.renderReview(card, first, $t, (yes, how) => answer(first.id, yes, how));
+    b.replaceChildren(el('h3', { id: 'h-wait' }, el('span', { textContent: $t('Waiting for you') }), el('span', { className: 'count', textContent: String(reviews.length), 'aria-label': $n(reviews.length, '{0} waiting', '{0} waiting') })),
+      card, el('div', { className: 'wait-rest', id: 'wait-rest' }));
+    drawRest();
+    if (had) card.focus();
+  }
+  function drawRest() {
+    const rest = reviews.slice(1), r = $('wait-rest');
+    if (!r) return;
+    r.replaceChildren(...(rest.length ? [
+      el('p', { className: 'wait-more', textContent: $n(rest.length, '{0} more after this one', '{0} more after this one') }),
+      el('ul', { className: 'wait-list' }, rest.map((v) => el('li', { className: `wait-mini is-${v.kind ?? 'other'}`, title: [v.action, v.agent, v.app].filter(Boolean).join(' · ') },
+        el('span', { className: 'mini-what', textContent: v.action || $t(window.BaluLive?.REVIEW_TITLES?.[v.kind] ?? 'Review before I go ahead') }),
+        el('span', { className: 'mini-sub', textContent: [v.agent ? $t('Agent: {0}', v.agent) : null, v.app].filter(Boolean).join(' · ') })))),
+    ] : []));
+  }
+  // The answer, as the assistant's: yes only from a click on Approve; Esc and Don't say no.
+  function answer(id, yes, how) {
+    send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' ? { via: 'click' } : {}) });
+    reviews = reviews.filter((v) => v.id !== id);
+    drawWait(true);
+  }
+
+  // The session log, newest first: when, what, where, how it went and whether you approved it.
+  const LOG_RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), cancelled: $k('Cancelled§action') };
+  function drawLog() {
+    if (!log.length) { box('box-log', $k('Session log'), $k('No actions in this session yet.')); return; }
+    $('box-log').replaceChildren(el('h3', { id: 'h-log', textContent: $t('Session log') }),
+      el('ol', { className: 'log-list', reversed: true }, [...log].reverse().map((l) => {
+        const res = Object.hasOwn(LOG_RESULTS, l.result) ? l.result : 'ok';
+        return el('li', { className: `log-row is-${res}` },
+          el('time', { className: 'log-time', textContent: clock(l.at), dateTime: iso(l.at) }),
+          el('span', { className: 'log-main' },
+            el('span', { className: 'log-what', textContent: l.what ?? '' }),
+            el('span', { className: 'log-sub' }, el('span', { textContent: appOf(l) }),
+              el('span', { className: `log-res is-${res}`, textContent: $t(LOG_RESULTS[res]) }),
+              l.approved === true ? el('span', { className: 'log-appr', textContent: $t('Approved§log') }) : l.approved === false ? el('span', { className: 'log-appr no', textContent: $t('Not approved') }) : null)));
+      })));
+  }
 
   // Esc: nothing here closes, stops or collapses (Esc twice is the app-wide stop, handled by the shell).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
@@ -149,9 +395,12 @@
   function drawAll() {
     document.documentElement.lang = JARVIS_I18N.lang;
     document.title = TAURI ? $t('Balu - Daludi') : $t('Balu - Daludi (preview with sample data)');
+    const focus = document.activeElement?.id;
     drawMenu(); drawPage(); drawLive();
+    if (focus && $(focus)) $(focus).focus();
   }
-  // From the sidecar: the whole state. A language change redraws every text in place (no reload: nothing is lost).
+  // From the sidecar: the whole state, and the dashboard's own messages. A language change redraws every text in place
+  // (no reload: nothing is lost, not even what you were typing).
   window.__dashboard = (m) => {
     if (m?.kind === 'state' && m.state) {
       const first = !state; state = m.state;
@@ -164,27 +413,144 @@
       look = l;
       if (first && Object.hasOwn(PAGES, m.state.page ?? '')) show(m.state.page);
     } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); }
+    else if (m?.kind === 'chat') {
+      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] };
+      if (page === 'chat') drawPage(); else if (page === 'history') drawHistoryList();
+    } else if (m?.kind === 'chat_add') {
+      if (m.id != null && chat.id != null && m.id !== chat.id) return; // another conversation's: a 'chat' brings the new one
+      if (chat.id == null) chat.id = m.id ?? null;
+      putItem(m.item);
+    } else if (m?.kind === 'chat_update') {
+      if (m.id != null && chat.id != null && m.id !== chat.id) return;
+      updateItem(m.itemId, m.text);
+    } else if (m?.kind === 'history_open') {
+      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] };
+      show('chat');
+      $('chat-input')?.focus();
+    } else if (m?.kind === 'now') { now = m.text || null; drawNow(); }
+    else if (m?.kind === 'reviews') { reviews = Array.isArray(m.items) ? m.items.filter((v) => v && v.id != null) : []; drawWait(false); }
+    else if (m?.kind === 'log') { log = Array.isArray(m.items) ? m.items.slice(-MAX) : []; drawLog(); }
+    else if (m?.kind === 'log_add' && m.item) { log.push(m.item); if (log.length > MAX) log.shift(); drawLog(); }
+    else if (m?.kind === 'history') {
+      // An answer to a search you've since changed is skipped (the newer one is on its way).
+      if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
+      hist = { items: Array.isArray(m.items) ? m.items : [] };
+      if ([0, 30, 90].includes(m.retention)) retention = m.retention;
+      if (confirmId != null && !hist.items.some((h) => h.id === confirmId)) confirmId = null;
+      if (page === 'history') { for (const r of document.querySelectorAll('#hist-keep input')) r.checked = Number(r.value) === retention; drawHistoryList(); }
+    }
   };
   drawAll();
   send({ type: 'dashboard', action: 'open' });
+  if (page === 'history') askHistory();
 
   // ---------------------------------------------------------------- browser preview
-  // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa.
+  // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
+  // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start. Everything in it is made up.
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
       status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
     };
-    const push = (ms = 0) => setTimeout(() => window.__dashboard({ kind: 'state', state: { ...s } }), ms);
+    const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
+    const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
+    const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
+    const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, n = 0;
     window.__sent = [];
     push();
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
-      window.__sent.push(args.msg);
-      console.log('[preview] would send', JSON.stringify(args.msg));
-      if (args.msg.type === 'stop_all') { s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120); }
+      const m = args.msg;
+      window.__sent.push(m);
+      console.log('[preview] would send', JSON.stringify(m));
+      if (m.type === 'dashboard' && m.action === 'open') {
+        say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
+        say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
+      } else if (m.type === 'stop_all') {
+        s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120);
+        queue = []; say({ kind: 'reviews', items: [] }, 120); say({ kind: 'now', text: null }, 120);
+      } else if (m.type === 'answer') {
+        const r = queue.find((v) => v.id === m.id);
+        queue = queue.filter((v) => v.id !== m.id);
+        say({ kind: 'reviews', items: queue }, 80);
+        if (r) say({ kind: 'log_add', item: { at: Date.now(), what: r.action, app: r.app, result: m.text === 'yes' ? 'ok' : 'cancelled', approved: m.text === 'yes' } }, 120);
+      } else if (m.type === 'chat_send') {
+        const id = `p${++n}`;
+        say({ kind: 'chat_add', id: S.current, item: { id: `${id}u`, role: 'user', via: 'text', text: m.text, at: Date.now() } }, 60);
+        const words = S.reply.split(' ');
+        words.forEach((_, i) => say({ kind: 'chat_update', id: S.current, itemId: `${id}a`, text: words.slice(0, i + 1).join(' ') }, 500 + i * 90));
+      } else if (m.type === 'talk') {
+        say({ kind: 'now', text: S.listening }, 60); say({ kind: 'now', text: S.now }, 2500);
+      } else if (m.type === 'history_list') {
+        const want = fold(m.query ?? '');
+        say({ kind: 'history', items: S.history.filter((h) => !want || fold(h.title).includes(want)), retention: keep, ...(m.query ? { query: m.query } : {}) }, 120);
+      } else if (m.type === 'history_open') {
+        const h = S.history.find((x) => x.id === m.id);
+        S.current = m.id;
+        say({ kind: 'history_open', id: m.id, items: m.id === 'c1' ? S.chat : [
+          { id: `${m.id}-1`, role: 'user', via: 'voice', text: h?.title ?? '', at: h?.startedAt },
+          { id: `${m.id}-2`, role: 'assistant', via: null, text: S.reopened, at: (h?.startedAt ?? 0) + 4000 }] }, 120);
+      } else if (m.type === 'history_remove') S.history = S.history.filter((h) => h.id !== m.id);
+      else if (m.type === 'history_retention') keep = m.days;
       return null;
     };
+  }
+  // The preview's made-up conversation, in the window's language: speech and typing, one action that worked, one that
+  // didn't (and isn't tried again), one running, two cards waiting (one from a background agent), a log and a history.
+  function sample(lang, empty) {
+    const t0 = new Date(); t0.setHours(14, 2, 0, 0);
+    const at = (min) => t0.getTime() + min * 60e3, ago = (days, h = 10, m = 0) => { const d = new Date(t0); d.setDate(d.getDate() - days); d.setHours(h, m); return d.getTime(); };
+    const pt = lang === 'pt-BR';
+    const T = pt ? {
+      u1: 'Balu, o que tenho na agenda amanhã?', a1: 'Ler a agenda de amanhã', b1: 'Amanhã você tem três compromissos: reunião de equipe às 9h, almoço às 12h30 e a revisão do projeto às 16h.',
+      u2: 'Manda um e-mail para a equipe avisando que a revisão vai começar 15 minutos mais tarde.', a2: 'Enviar e-mail para equipe@exemplo.com', b2: 'Enviado. Avisei a equipe que a revisão começa às 16h15.',
+      u3: 'Agora cria uma pasta Relatórios na área de trabalho e move para ela os PDFs de dezembro da pasta Downloads.', a3: 'Mover 12 arquivos PDF para a pasta Relatórios',
+      r3: 'Não tenho permissão para abrir a pasta Downloads. Libere o acesso em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas.',
+      b3: 'Não consegui mover os arquivos: falta permissão para abrir a pasta Downloads. Não vou tentar de novo sozinho; quando você liberar o acesso, é só pedir.',
+      u4: 'Tá bom. E salva o link do relatório final: exemplo.com/relatorios/2026/dezembro/resumo-final-versao-definitiva-revisada-pela-equipe.pdf', a4: 'Ler a lista de notas',
+      now: 'Lendo a lista de notas', listening: 'Ouvindo você', reply: 'Certo, anotado. Mais alguma coisa?', reopened: 'Claro! Vamos continuar de onde paramos.',
+      rv1: { id: 'r1', kind: 'other', agent: 'Organizar downloads', action: 'Rodar um comando no Terminal', app: 'Terminal', body: 'find ~/Downloads -maxdepth 1 -name "*.pdf" -newermt 2026-12-01 -exec mv -n {} ~/Desktop/Relatorios/ \\; && ls -la ~/Desktop/Relatorios/', textKind: 'command' },
+      rv2: { id: 'r2', kind: 'send', action: 'Enviar mensagem no canal da equipe', app: 'Slack', target: '#geral', targetKind: 'recipient', body: 'Bom dia, pessoal! A revisão do projeto foi para 16h15.', textKind: 'message' },
+      l5: 'Apagar 3 rascunhos antigos', l6: 'Abrir o Finder',
+      h: ['Agenda de amanhã e e-mail para a equipe', 'Resumo das notas da reunião', 'Planilha de gastos de novembro', 'Ideias para o fim de semana', 'Rascunho de post sobre produtividade', 'Lembretes da semana', 'Organizar a pasta Downloads'],
+    } : {
+      u1: "Balu, what's on my calendar tomorrow?", a1: "Read tomorrow's calendar", b1: 'Tomorrow you have three events: team meeting at 9 am, lunch at 12:30 pm and the project review at 4 pm.',
+      u2: "Email the team that the review will start 15 minutes late.", a2: 'Send an email to team@example.com', b2: 'Sent. I told the team the review starts at 4:15 pm.',
+      u3: "Now make a Reports folder on the desktop and move December's PDFs from Downloads into it.", a3: 'Move 12 PDF files to the Reports folder',
+      r3: "I'm not allowed to open the Downloads folder. Allow it in System Settings > Privacy & Security > Files and Folders.",
+      b3: "I couldn't move the files: I'm not allowed to open the Downloads folder. I won't try again on my own; once you allow it, just ask.",
+      u4: "OK. And save the final report's link: example.com/reports/2026/december/final-summary-definitive-version-reviewed-by-the-team.pdf", a4: 'Read the notes list',
+      now: 'Reading the notes list', listening: 'Listening to you', reply: 'Got it, noted. Anything else?', reopened: "Sure! Let's pick up where we left off.",
+      rv1: { id: 'r1', kind: 'other', agent: 'Tidy up downloads', action: 'Run a command in Terminal', app: 'Terminal', body: 'find ~/Downloads -maxdepth 1 -name "*.pdf" -newermt 2026-12-01 -exec mv -n {} ~/Desktop/Reports/ \\; && ls -la ~/Desktop/Reports/', textKind: 'command' },
+      rv2: { id: 'r2', kind: 'send', action: "Send a message to the team's channel", app: 'Slack', target: '#general', targetKind: 'recipient', body: 'Morning, everyone! The project review moved to 4:15 pm.', textKind: 'message' },
+      l5: 'Delete 3 old drafts', l6: 'Open Finder',
+      h: ["Tomorrow's calendar and an email to the team", 'Summary of the meeting notes', "November's expenses sheet", 'Ideas for the weekend', 'Draft post about productivity', "This week's reminders", 'Tidy up the Downloads folder'],
+    };
+    const act = (id, min, what, app, result, approved, reason) => ({ id, role: 'action', via: null, text: what, at: at(min), action: { what, app, result, approved, ...(reason ? { reason } : {}) } });
+    const chat = empty ? [] : [
+      { id: 'm1', role: 'user', via: 'voice', text: T.u1, at: at(0) },
+      act('m2', 0.2, T.a1, pt ? 'Google Agenda' : 'Google Calendar', 'ok', null),
+      { id: 'm3', role: 'assistant', via: null, text: T.b1, at: at(0.4) },
+      { id: 'm4', role: 'user', via: 'text', text: T.u2, at: at(2) },
+      act('m5', 2.5, T.a2, 'Gmail', 'ok', true),
+      { id: 'm6', role: 'assistant', via: null, text: T.b2, at: at(2.6) },
+      { id: 'm7', role: 'user', via: 'voice', text: T.u3, at: at(4) },
+      act('m8', 4.6, T.a3, null, 'error', true, T.r3),
+      { id: 'm9', role: 'assistant', via: null, text: T.b3, at: at(4.7) },
+      { id: 'm10', role: 'user', via: 'text', text: T.u4, at: at(6) },
+      act('m11', 6.1, T.a4, pt ? 'Notas' : 'Notes', 'running', null),
+    ];
+    const log = empty ? [] : [
+      { at: at(0.2), what: T.a1, app: pt ? 'Google Agenda' : 'Google Calendar', result: 'ok', approved: null },
+      { at: at(2.5), what: T.a2, app: 'Gmail', result: 'ok', approved: true },
+      { at: at(4.6), what: T.a3, app: null, result: 'error', approved: true },
+      { at: at(5.2), what: T.l5, app: 'Gmail', result: 'cancelled', approved: false },
+      { at: at(5.6), what: T.l6, app: null, result: 'ok', approved: null },
+    ];
+    const when = [[at(6), at(0)], [ago(1, 17, 40)], [ago(3, 9, 15)], [ago(6, 20, 5)], [ago(12, 11, 30)], [ago(20, 8, 50)], [ago(41, 16, 10)]];
+    const history = empty ? [] : T.h.map((title, i) => ({ id: `c${i + 1}`, title, startedAt: when[i][1] ?? when[i][0] - 9e5, updatedAt: when[i][0], count: [11, 8, 14, 6, 9, 4, 12][i] }));
+    return { current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();

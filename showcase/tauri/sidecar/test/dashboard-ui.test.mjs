@@ -1,0 +1,186 @@
+// The big window's Conversation, History and "Live" column (showcase/dashboard, v2.0 wave 3): the real index.html,
+// review-card.js and dashboard.js run in a linkedom DOM inside node:vm, in their browser preview (sample data). It
+// checks what goes back to the sidecar: a review card is answered only through review-card.js (yes only from a real
+// click on Approve; Esc says no), Enter sends and Shift+Enter doesn't, History asks, searches (debounced), opens and
+// deletes only after the confirm step; and that no "Jarvis" shows on screen. No browser, no app. Run: npm test
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { parseHTML } from 'linkedom';
+import ts from 'typescript'; // installed with ggcoder: reads the code's texts
+import { LANG } from './windowlang.mjs';
+
+const SHOW = new URL('../../../', import.meta.url);
+const read = (p) => fs.readFileSync(new URL(p, SHOW), 'utf8');
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const html = read('dashboard/index.html'), js = read('dashboard/dashboard.js');
+
+// ---------- static: one way to answer a card, and it's review-card.js's ----------
+assert.match(html, /<script src="\.\.\/jarvis\/review-card\.js"><\/script>[\s\S]*<script src="dashboard\.js"><\/script>/, 'the review card loads before the page');
+assert.equal([...js.matchAll(/type: 'answer'/g)].length, 1, 'the answer is sent in one place');
+assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? 'yes' : null, \.\.\.\(how === 'click' \? \{ via: 'click' \} : \{\}\) \}\);/, 'yes only from a click');
+assert.equal([...js.matchAll(/\banswer\(/g)].length, 2, 'answer() is defined once and called once');
+assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how\)\);/, "it's called only from the card's own onAnswer");
+for (const t of ['chat_send', 'talk', 'history_list', 'history_open', 'history_remove', 'history_retention']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
+for (const k of ['chat', 'chat_add', 'chat_update', 'now', 'reviews', 'log', 'log_add', 'history', 'history_open']) assert.ok(js.includes(`m?.kind === '${k}'`), `reads ${k}`);
+
+// ---------- static: every text in the dictionary (pt-BR.js, or the lists waiting to be merged into it) ----------
+const ctx = {}; vm.runInNewContext(read('i18n/pt-BR.js'), ctx);
+const DICT = { ...ctx.JARVIS_PT_BR };
+for (const f of ['/tmp/v2p3-ptbr.txt', '/tmp/v2w3-ptbr.txt']) if (fs.existsSync(f)) Object.assign(DICT, vm.runInNewContext(`({${fs.readFileSync(f, 'utf8')}})`));
+const used = new Set();
+const lit = (x) => {
+  if (ts.isStringLiteralLike(x)) used.add(x.text);
+  else if (ts.isConditionalExpression(x)) { lit(x.whenTrue); lit(x.whenFalse); } else if (ts.isParenthesizedExpression(x)) lit(x.expression);
+  else if (ts.isBinaryExpression(x) && /^(\?\?|\|\|)$/.test(x.operatorToken.getText())) { lit(x.left); lit(x.right); }
+};
+(function go(n) {
+  if (ts.isCallExpression(n) && /^\$[tk]$/.test(n.expression.getText()) && n.arguments[0]) lit(n.arguments[0]);
+  if (ts.isCallExpression(n) && n.expression.getText() === '$n') { lit(n.arguments[1]); lit(n.arguments[2]); }
+  ts.forEachChild(n, go);
+})(ts.createSourceFile('dashboard.js', js, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+const missing = [...used].filter((k) => !Object.hasOwn(DICT, k));
+assert.deepEqual(missing, [], 'every text has its Portuguese one');
+for (const k of used) assert.ok(!/jarvis/i.test(k) && !/jarvis/i.test(DICT[k]), `"${k}" says no Jarvis`);
+assert.equal(DICT['Conversation'], 'Conversa'); assert.equal(DICT['History'], 'Histórico'); assert.equal(DICT['Always§keep'], 'Sempre');
+
+// ---------- the page, in a DOM ----------
+function open(search) {
+  const w = parseHTML(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+  const page = {
+    ...LANG,
+    matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 1200, innerHeight: 760, devicePixelRatio: 1,
+    requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, URLSearchParams,
+    location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+    CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document,
+  };
+  for (const k of ['Event', 'Node', 'HTMLElement']) page[k] = w.window[k];
+  page.window = page; page.self = page;
+  page.addEventListener = () => {}; page.removeEventListener = () => {};
+  w.window.HTMLElement.prototype.focus = function () { w.document.__focus = this; };
+  Object.defineProperty(w.document, 'activeElement', { configurable: true, get() { return this.__focus ?? null; } });
+  const c = vm.createContext(page);
+  for (const f of ['jarvis/live-status.js', 'jarvis/review-card.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
+  const $ = (q) => w.document.querySelector(q), $$ = (q) => [...w.document.querySelectorAll(q)];
+  const ev = (type, props = {}) => { const e = new page.Event(type, { bubbles: true, cancelable: true }); for (const [k, v] of Object.entries(props)) Object.defineProperty(e, k, { value: v }); return e; };
+  const sent = (type) => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === type))); // out of the page's realm
+  return { page, w, $, $$, ev, sent };
+}
+
+// Conversation: the sample chat, voice and typed, the action cards, and the field.
+{
+  const { page, $, $$, ev, sent } = open('?page=chat&reviews=2');
+  await tick(40);
+  assert.deepEqual(sent('dashboard'), [{ type: 'dashboard', action: 'open' }], 'asks for the chat, now, reviews and log');
+  assert.equal($$('#chat-list > li').length, 11, 'the conversation');
+  assert.ok($$('.from-user .via').length >= 4, 'your messages say how they came');
+  assert.equal($$('.from-user .via svg rect[x="9"]').length, 2, 'two by voice (the mic)');
+  assert.ok($('.act.is-ok .badge.is-ok') && $('.act.is-running .badge.is-running'), 'actions that worked and one running');
+  const err = $('.act.is-error');
+  assert.ok(err && err.querySelector('.act-reason').textContent.length > 20, 'the one that failed says why, plainly');
+  assert.ok(err.querySelector('.badge.is-approved'), 'and that you approved it');
+  assert.equal($$('.act-app').find((n) => n.textContent === 'Mac') != null, true, 'no app: "Mac"');
+  // A reply as Balu speaks it: its text so far, in place.
+  page.__dashboard({ kind: 'chat_add', id: 'c1', item: { id: 'n1', role: 'assistant', via: null, text: '', at: Date.now() } });
+  page.__dashboard({ kind: 'chat_update', id: 'c1', itemId: 'n1', text: 'Half a' });
+  page.__dashboard({ kind: 'chat_update', id: 'c1', itemId: 'n1', text: 'Half a sentence' });
+  assert.equal($('#chat-list > li:last-child .bubble').textContent, 'Half a sentence', 'chat_update fills the last reply');
+  assert.equal($$('#chat-list > li').length, 12, 'one item, not three');
+  page.__dashboard({ kind: 'chat_add', id: 'other', item: { id: 'x', role: 'user', text: 'not this one' } });
+  assert.equal($$('#chat-list > li').length, 12, "another conversation's item stays out");
+  // Enter sends, Shift+Enter doesn't, empty doesn't.
+  const input = $('#chat-input');
+  input.value = 'first line';
+  input.dispatchEvent(ev('keydown', { key: 'Enter', shiftKey: true }));
+  assert.equal(sent('chat_send').length, 0, 'Shift+Enter is a new line');
+  input.value = '   ';
+  input.dispatchEvent(ev('keydown', { key: 'Enter' }));
+  assert.equal(sent('chat_send').length, 0, 'nothing to send');
+  input.value = 'Hello there'; input.dispatchEvent(ev('input'));
+  input.dispatchEvent(ev('keydown', { key: 'Enter', isComposing: true }));
+  assert.equal(sent('chat_send').length, 0, "Enter while composing an accent is the input method's");
+  input.dispatchEvent(ev('keydown', { key: 'Enter' }));
+  assert.deepEqual(sent('chat_send'), [{ type: 'chat_send', text: 'Hello there' }], 'Enter sends');
+  assert.equal(input.value, '', 'and empties the field');
+  $('#chat-talk').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('talk'), [{ type: 'talk' }], 'the mic talks');
+
+  // Waiting for you: the first card in full, the other short, with the count.
+  assert.ok($('#box-wait .wait-first.balu-review'), 'the first card, from review-card.js');
+  assert.equal($('#box-wait .count').textContent, '2');
+  assert.equal($$('#box-wait .wait-mini').length, 1, 'the other one, short');
+  assert.match($('#box-wait .wait-first').textContent, /Agent/, 'a background agent says who asks');
+  const card = () => $('#box-wait .wait-first');
+  const yes = () => card().querySelector('.balu-review-yes'), no = () => card().querySelector('.balu-review-no');
+  await tick(500); // past the card's arming time
+  // Enter, Space, a click made by a script or by the keyboard: never a yes.
+  card().dispatchEvent(ev('keydown', { key: 'Enter' }));
+  card().dispatchEvent(ev('keydown', { key: ' ' }));
+  yes().dispatchEvent(ev('click', { isTrusted: false, detail: 1 }));
+  yes().dispatchEvent(ev('click', { isTrusted: true, detail: 0 }));
+  assert.equal(sent('answer').length, 0, 'only a real click on Approve says yes');
+  // Esc: no (and no "click").
+  card().dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.deepEqual(sent('answer'), [{ type: 'answer', id: 'r1', text: null }], 'Esc says no');
+  assert.equal($$('#box-wait .wait-mini').length, 0, 'the next one is in full now');
+  await tick(500);
+  yes().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.deepEqual(sent('answer')[1], { type: 'answer', id: 'r2', text: 'yes', via: 'click' }, 'a real click on Approve: yes');
+  assert.ok($('#box-wait .empty'), 'nothing waiting');
+  await tick(200);
+  // The log: newest first, with how it went and whether you approved.
+  assert.equal($$('.log-row').length, 7, 'both answers are in the log');
+  assert.ok($('.log-row .log-res.is-error') && $('.log-row .log-appr.no'), "errors and refusals show");
+  // Don't, by click: no.
+  page.__dashboard({ kind: 'reviews', items: [{ id: 'r9', kind: 'delete', action: 'Delete a file', app: 'Finder', target: 'notes.txt', targetKind: 'file' }] });
+  no().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.deepEqual(sent('answer')[2], { type: 'answer', id: 'r9', text: null, via: 'click' }, "Don't says no");
+  // Stop everything.
+  $('#stop').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('stop_all'), [{ type: 'stop_all', via: 'dashboard' }]);
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Conversation page');
+}
+
+// History: asked on open, searched as you type (once, after a pause), opened into Conversation, deleted only after the
+// confirm step (Esc steps back), and how long to keep them.
+{
+  const { page, $, $$, ev, sent } = open('?page=history&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('history_list'), [{ type: 'history_list' }], 'the list is asked for');
+  assert.equal($$('.hist-row').length, 7, 'newest first, with title and date');
+  assert.match($('.hist-row .hist-sub').textContent, /Today/, 'the date');
+  assert.ok($('.hist-row.is-current .badge.is-current'), 'the one open now');
+  assert.deepEqual($$('#hist-keep input').filter((r) => r.checked).map((r) => r.value), ['90'], '90 days unless you pick another');
+  const search = $('#hist-search');
+  for (const s of ['w', 'we', 'weekend']) { search.value = s; search.dispatchEvent(ev('input')); }
+  await tick(100);
+  assert.equal(sent('history_list').length, 1, 'not on every key');
+  await tick(400);
+  assert.deepEqual(sent('history_list').at(-1), { type: 'history_list', query: 'weekend' }, 'the search, after a pause');
+  assert.equal($$('.hist-row').length, 1, 'what it found');
+  search.value = ''; search.dispatchEvent(ev('input')); await tick(500);
+  // Delete: a confirm step first; Esc goes back.
+  $$('.hist-row')[2].querySelector('.hist-del').dispatchEvent(ev('click'));
+  assert.ok($('.hist-row.is-confirm'), 'asks first');
+  assert.ok(page.document.activeElement?.classList.contains('hist-cancel'), 'Cancel has the focus');
+  assert.equal(sent('history_remove').length, 0, 'nothing deleted yet');
+  $('.hist-row.is-confirm').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!$('.hist-row.is-confirm'), 'Esc steps back');
+  assert.equal(sent('history_remove').length, 0);
+  $$('.hist-row')[2].querySelector('.hist-del').dispatchEvent(ev('click'));
+  $('.hist-confirm').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('history_remove'), [{ type: 'history_remove', id: 'c3' }], 'deleted after the confirm');
+  assert.equal($$('.hist-row').length, 6);
+  $('#hist-keep input[value="0"]').checked = true;
+  $('#hist-keep input[value="0"]').dispatchEvent(ev('change'));
+  assert.deepEqual(sent('history_retention'), [{ type: 'history_retention', days: 0 }], 'keep them always');
+  $$('.hist-open')[1].dispatchEvent(ev('click'));
+  assert.deepEqual(sent('history_open'), [{ type: 'history_open', id: 'c2' }]);
+  await tick(200);
+  assert.ok($('#page-chat') && $$('#chat-list > li').length === 2, 'it opens in Conversation, to go on from there');
+  assert.equal(page.document.activeElement?.id, 'chat-input', 'with the field ready');
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the History page');
+}
+
+console.log('dashboard ui tests: passed');
+process.exit(0); // the preview's timers would keep it running
