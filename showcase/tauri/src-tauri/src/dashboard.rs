@@ -118,6 +118,8 @@ pub(crate) fn show_dashboard(app: &AppHandle) {
     };
     match b.build() {
         Ok(w) => {
+            #[cfg(target_os = "windows")]
+            super::exclude_from_capture(&w);
             let app2 = app.clone();
             w.on_window_event(move |e| match e {
                 tauri::WindowEvent::CloseRequested { .. } => save_geometry(&app2),

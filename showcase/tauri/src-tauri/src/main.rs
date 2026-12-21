@@ -243,10 +243,11 @@ fn other_input_down() -> bool {
     false
 }
 
-/// Windows: leaves an overlay out of every capture, so Jarvis never shows up in its own screenshots, area snaps
-/// or the pictures it reads text from.
+/// Windows: leaves a window out of every capture. Overlays: so Jarvis never shows up in its own screenshots, area
+/// snaps or the pictures it reads text from. Panel and dashboard: privacy, content from connected apps shown there
+/// stays out of the screenshots the assistant takes (macOS 14+ already leaves every app window out, shot.swift).
 #[cfg(target_os = "windows")]
-fn exclude_from_capture(w: &WebviewWindow) {
+pub(crate) fn exclude_from_capture(w: &WebviewWindow) {
     #[link(name = "user32")]
     extern "system" {
         fn SetWindowDisplayAffinity(hwnd: isize, affinity: u32) -> i32;
@@ -766,6 +767,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 Ok(w) => {
                     #[cfg(target_os = "macos")]
                     over_fullscreen(&w);
+                    #[cfg(target_os = "windows")]
+                    exclude_from_capture(&w);
                     let app2 = app.clone();
                     w.on_window_event(move |e| {
                         if let tauri::WindowEvent::Focused(false) = e {
