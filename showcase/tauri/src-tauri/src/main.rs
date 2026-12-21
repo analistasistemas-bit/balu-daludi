@@ -5,6 +5,7 @@
 
 #[cfg(target_os = "macos")]
 mod fullscreen;
+mod control;
 mod i18n;
 mod migrate;
 #[cfg(target_os = "linux")]
@@ -1791,7 +1792,7 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         }
         Some("onboarding") => open_onboarding(app, msg.get("mode").and_then(Value::as_str)),
         Some("keybinds") => {
-            for (slot, which) in [(0usize, "summon"), (1, "snap"), (2, "list")] {
+            for (slot, which) in [(0usize, "summon"), (1, "snap"), (2, "list"), (3, "pause")] {
                 if let Some(accel) = msg.get(which).and_then(Value::as_str) {
                     if let Err(e) = set_hotkey(slot, accel) {
                         eprintln!("{which} shortcut {accel}: {e}");
@@ -1842,6 +1843,13 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         Some("talk_toggle") => to_voice(app, &json!({ "cmd": "toggle" })),
         // Jarvis is answering or speaking: the wake word waits, so it can't wake itself.
         Some("wake_hold") => to_voice(app, &json!({ "cmd": "wake_hold", "on": msg.get("on").and_then(Value::as_bool) == Some(true) })),
+        // The mic is paused or unpaused (the pause shortcut, the panel, or a long silence): the helper is told, and
+        // told again whenever it restarts.
+        Some("mic_pause") => voice::set_mic_pause(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
+        // The agent is working or controlling the Mac: Esc stays held even with Jarvis off screen.
+        Some("esc_guard") => voice::set_esc_guard(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
+        // The agent controls the Mac: real mouse or keyboard input sends user_took_over (once) and ends the watch.
+        Some("control_watch") => control::set_control_watch(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
         // Esc while it's listening: drop the take.
         Some("listen_cancel") => to_voice(app, &json!({ "cmd": "cancel" })),
         // Notch mode: the capsule at the notch shows the listening, so the pill by the cursor stays off.
@@ -1990,6 +1998,9 @@ fn main() {
             }
             if let Err(e) = set_hotkey(1, "Control+Alt+KeyA") {
                 eprintln!("could not register the area shortcut: {e}");
+            }
+            if let Err(e) = set_hotkey(3, "Control+Alt+KeyM") {
+                eprintln!("could not register the pause shortcut: {e}");
             }
             #[cfg(target_os = "macos")]
             refresh_screen_notches();

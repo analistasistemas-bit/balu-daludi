@@ -88,6 +88,14 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
         }
         end_orphans(pid, child.wait().ok());
         *app.state::<Sidecar>().0.lock().unwrap() = None;
+        // Its agent is gone: Esc isn't held for it any more, and nothing is controlling the Mac.
+        {
+            let app2 = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                crate::voice::set_esc_guard(&app2, false);
+                crate::control::set_control_watch(&app2, false);
+            });
+        }
         if QUITTING.load(Ordering::SeqCst) || GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }

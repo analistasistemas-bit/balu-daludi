@@ -624,6 +624,8 @@ final class Voice {
     var wakeHold = false {
         didSet { if wakeOn && wakeHold != oldValue { wakeLog(wakeHold ? "paused while Jarvis answers" : "resumed") } }
     }
+    // {"cmd":"pause"}: the mic is paused (the app's pause shortcut, or silence): no wake word, no chord, no auto-listen.
+    private(set) var micPaused = false
     private var wakeLoud = 0.0, wakeLevelAt = 0.0 // seconds loud enough to be speech in this wake window
     private var wakeCooldownUntil = 0.0, wakeRetryAt = 0.0, wakeAt = 0.0
     private var wakeStartedAt = 0.0, wakeDrops = 0 // wake listening that keeps stopping soon after it starts (backOffWake)
@@ -904,6 +906,12 @@ final class Voice {
             if shortcut { dropShortcut(); return }
         }
 
+        // Paused: the chords and the wake word are ignored until the app unpauses (a take is never started here).
+        if micPaused {
+            if phase == .wake { stopWake() }
+            return
+        }
+
         switch phase {
         case .idle:
             if let c = started { arm(now, highlight: c == .highlight) }
@@ -1106,7 +1114,7 @@ final class Voice {
     /// Start listening hands-free without a key press (after an area snap). Ends on a pause or a tap.
     func listenNow(wait: Double? = nil) {
         if phase == .wake { stopWake() }
-        guard phase == .idle, !liveMode else { return }
+        guard phase == .idle, !liveMode, !micPaused else { return }
         arm(uptime())
         nothingWait = min(15, max(3, wait ?? 8))
         phase = .handsFree
@@ -1117,6 +1125,18 @@ final class Voice {
     func externalCancel() {
         if phase == .armed || phase == .holding || phase == .handsFree { cancel() }
         blocked = true
+    }
+
+    /// {"cmd":"pause"}: on stops wake listening and closes the mic; a take under way is dropped. Off: the wake word and
+    /// the chords work again as configured. Either way a chord still held (the pause shortcut is ⌃⌥M) isn't a talk.
+    func setPaused(_ on: Bool) {
+        blocked = true
+        guard on != micPaused else { return }
+        micPaused = on
+        log("mic \(on ? "paused" : "resumed")")
+        guard on else { return }
+        if phase == .wake { stopWake() } else if phase == .armed || phase == .holding || phase == .handsFree { cancel() }
+        if phase == .idle { stopAudio(close: true) }
     }
 
     // ---------- wake word ----------
@@ -1131,7 +1151,7 @@ final class Voice {
 
     // Never asks for permission: wake listening starts only once talking has been allowed.
     private func wakeAllowed(_ now: Double) -> Bool {
-        wakeOn && !wakeHold && !dryRun && !(liveMode && liveWanted) && now >= wakeCooldownUntil && now >= wakeRetryAt && authorized(wake: true)
+        wakeOn && !wakeHold && !micPaused && !dryRun && !(liveMode && liveWanted) && now >= wakeCooldownUntil && now >= wakeRetryAt && authorized(wake: true)
     }
 
     private func startWake(_ now: Double) {
@@ -1782,6 +1802,8 @@ Thread.detachNewThread {
             DispatchQueue.main.async { log(WakeWord.setName(word) ? "wake name: \(WakeWord.custom == nil ? "Balu" : "custom")" : "wake name refused") }
         // Jarvis is answering or speaking: don't listen for the phrase (it mustn't wake itself).
         case "wake_hold": let on = msg["on"] as? Bool == true; DispatchQueue.main.async { voice.wakeHold = on }
+        // The mic is paused (the pause shortcut, or a long silence): no wake word, no talk chord, no auto-listen.
+        case "pause": let on = msg["on"] as? Bool == true; DispatchQueue.main.async { voice.setPaused(on) }
         case "mute": if let on = msg["on"] as? Bool { DispatchQueue.main.async { OutputMute.enabled = on; if !on { OutputMute.end() } } }
         // The speech language for takes: a locale id such as "ar-SA", or "auto" / "" for the Mac's own languages.
         case "lang": let id = msg["id"] as? String ?? ""; DispatchQueue.main.async { voice.setSpeechLang(id) }

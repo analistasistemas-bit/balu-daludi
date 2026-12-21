@@ -11,12 +11,22 @@ static SUMMON_ID: AtomicU32 = AtomicU32::new(0);
 /// Id of the registered "ask about an area" hotkey.
 static SNAP_ID: AtomicU32 = AtomicU32::new(0);
 static LIST_ID: AtomicU32 = AtomicU32::new(0);
+/// Id of the "pause the mic" hotkey (0 when there is none).
+static PAUSE_ID: AtomicU32 = AtomicU32::new(0);
+/// The mic is paused ({type:'mic_pause'} from the sidecar): told again to a voice helper that (re)starts.
+static MIC_PAUSED: AtomicBool = AtomicBool::new(false);
+/// The agent is working or controlling the Mac ({type:'esc_guard'}): Esc stays held even with Jarvis off screen.
+static ESC_GUARD: AtomicBool = AtomicBool::new(false);
+/// When Esc was last pressed (a second press soon after stops everything), cleared once it made a pair.
+static LAST_ESC: Mutex<Option<Instant>> = Mutex::new(None);
+/// How soon a second Esc must follow the first to stop everything.
+const DOUBLE_ESC: Duration = Duration::from_millis(700);
 /// Id of the Esc hotkey, held only while Jarvis is on screen (0 when it isn't).
 static ESC_ID: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     // The hotkey manager must live on the main thread; it also owns the current show/hide hotkey.
-    static HOTKEYS: RefCell<Option<(global_hotkey::GlobalHotKeyManager, [Option<global_hotkey::hotkey::HotKey>; 3])>> = const { RefCell::new(None) };
+    static HOTKEYS: RefCell<Option<(global_hotkey::GlobalHotKeyManager, [Option<global_hotkey::hotkey::HotKey>; 4])>> = const { RefCell::new(None) };
     // The overlays that have Jarvis (or its card, or its ask field) on screen right now.
     static ESC_UP: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
 }
@@ -60,6 +70,10 @@ pub(crate) fn start_voice(app: &AppHandle) {
     let stdout = child.stdout.take().expect("piped stdout");
     let pid = child.id();
     *state.0.lock().unwrap() = Some(child);
+    // A started (or restarted) helper doesn't know the mic is paused.
+    if MIC_PAUSED.load(Ordering::Relaxed) {
+        to_voice(app, &json!({ "cmd": "pause", "on": true }));
+    }
     let app = app.clone();
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -121,12 +135,24 @@ fn cancel_voice(app: &AppHandle) {
     to_voice(app, &json!({ "cmd": "cancel" }));
 }
 
+/// {type:'mic_pause', on} from the sidecar: the voice helper stops the wake word and ignores the talk chord and
+/// auto-listen while on. Remembered, so a helper that (re)starts is told too (start_voice).
+pub(crate) fn set_mic_pause(app: &AppHandle, on: bool) {
+    MIC_PAUSED.store(on, Ordering::Relaxed);
+    to_voice(app, &json!({ "cmd": "pause", "on": on }));
+}
+
+/// Whether this Esc press is the second of a pair: the last one came at most 700 ms before.
+pub(crate) fn double_esc(prev: Option<Instant>, now: Instant) -> bool {
+    prev.is_some_and(|p| now.checked_duration_since(p).is_some_and(|d| d <= DOUBLE_ESC))
+}
+
 /// Show/hide shortcut (default ⌃⌥S): brings the sidekick forward, or sends it away if it's out.
 /// Must run on the main thread.
 pub(crate) fn init_hotkeys(app: &AppHandle) {
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
     match GlobalHotKeyManager::new() {
-        Ok(m) => HOTKEYS.with(|h| *h.borrow_mut() = Some((m, [None, None, None]))),
+        Ok(m) => HOTKEYS.with(|h| *h.borrow_mut() = Some((m, [None, None, None, None]))),
         Err(e) => return eprintln!("hotkeys unavailable: {e}"),
     }
     let app = app.clone();
@@ -137,8 +163,17 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
         let summon = e.id() == SUMMON_ID.load(Ordering::Relaxed);
         let snap = e.id() == SNAP_ID.load(Ordering::Relaxed);
         let list = e.id() == LIST_ID.load(Ordering::Relaxed);
+        let pause = e.id() != 0 && e.id() == PAUSE_ID.load(Ordering::Relaxed);
         let esc = e.id() != 0 && e.id() == ESC_ID.load(Ordering::Relaxed);
         if esc {
+            // A second Esc soon after the first also stops everything (the agent, speech, control of the Mac).
+            let pair = {
+                let mut last = LAST_ESC.lock().unwrap();
+                let now = Instant::now();
+                let pair = double_esc(*last, now);
+                *last = if pair { None } else { Some(now) };
+                pair
+            };
             // The panel has the keyboard: Esc closes it, as it would without this hotkey.
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || {
@@ -148,17 +183,22 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
                 } else {
                     to_overlays(&app2, &json!({ "kind": "esc" }));
                 }
+                if pair {
+                    to_sidecar(&app2, &json!({ "type": "stop_all", "via": "esc2" }));
+                }
             });
             return;
         }
-        if !summon && !snap && !list {
+        if !summon && !snap && !list && !pause {
             return;
         }
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
-            // Both shortcuts share modifiers with the talk chord; that press wasn't a request to talk.
+            // The shortcuts share modifiers with the talk chord (⌃⌥M pauses); that press wasn't a request to talk.
             cancel_voice(&app2);
-            if summon {
+            if pause {
+                to_sidecar(&app2, &json!({ "type": "mic_pause_toggle", "via": "hotkey" }));
+            } else if summon {
                 to_overlays(&app2, &json!({ "kind": "summon" }));
             } else if list {
                 to_sidecar(&app2, &json!({ "type": "show_list" }));
@@ -169,12 +209,23 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
     }));
 }
 
-/// Swaps one global shortcut (0 = show/hide, 1 = ask about an area, 2 = show the list). On failure (bad format, or
-/// another app owns it) the old one stays.
+/// Swaps one global shortcut (0 = show/hide, 1 = ask about an area, 2 = show the list, 3 = pause the mic). On failure
+/// (bad format, or another app owns it) the old one stays. An empty one removes the shortcut.
 pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
     use global_hotkey::hotkey::HotKey;
+    let id_slot = [&SUMMON_ID, &SNAP_ID, &LIST_ID, &PAUSE_ID][slot];
+    if accel.trim().is_empty() {
+        HOTKEYS.with(|h| {
+            if let Some((manager, keys)) = h.borrow_mut().as_mut() {
+                if let Some(old) = keys[slot].take() {
+                    let _ = manager.unregister(old);
+                }
+            }
+        });
+        id_slot.store(0, Ordering::Relaxed);
+        return Ok(());
+    }
     let new: HotKey = accel.parse().map_err(|e| format!("{e}"))?;
-    let id_slot = [&SUMMON_ID, &SNAP_ID, &LIST_ID][slot];
     HOTKEYS.with(|h| {
         let mut h = h.borrow_mut();
         let Some((manager, keys)) = h.as_mut() else { return Err("hotkeys unavailable".to_string()) };
@@ -206,10 +257,9 @@ pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
 
 /// Esc stops Jarvis's answer, or sends it away when it's idle (overlay host.js decides which). Global, so it
 /// works without clicking Jarvis first; that means other apps don't get Esc meanwhile, so it's held only
-/// while some overlay has Jarvis on screen. Must run on the main thread.
+/// while some overlay has Jarvis on screen, or while the agent works (esc_guard). Must run on the main thread.
 pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
-    use global_hotkey::hotkey::{Code, HotKey};
-    let any = ESC_UP.with(|up| {
+    let up = ESC_UP.with(|up| {
         let mut up = up.borrow_mut();
         if on {
             up.insert(label.to_owned());
@@ -220,6 +270,24 @@ pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
         up.retain(|l| app.get_webview_window(l).is_some());
         !up.is_empty()
     });
+    hold_esc(up || ESC_GUARD.load(Ordering::Relaxed));
+}
+
+/// {type:'esc_guard', on}: while the agent is working or controlling the Mac, Esc stays held even with Jarvis off
+/// screen, so it can always be stopped. Off: held again only while an overlay has Jarvis on screen. Main thread.
+pub(crate) fn set_esc_guard(app: &AppHandle, on: bool) {
+    ESC_GUARD.store(on, Ordering::Relaxed);
+    let up = ESC_UP.with(|up| {
+        let mut up = up.borrow_mut();
+        up.retain(|l| app.get_webview_window(l).is_some());
+        !up.is_empty()
+    });
+    hold_esc(up || on);
+}
+
+/// Registers the global Esc (any) or lets it go.
+fn hold_esc(any: bool) {
+    use global_hotkey::hotkey::{Code, HotKey};
     HOTKEYS.with(|h| {
         let mut h = h.borrow_mut();
         let Some((manager, _)) = h.as_mut() else { return };
@@ -397,6 +465,17 @@ mod tests {
         for off in [json!({ "highlight": null }), json!({}), json!({ "highlight": ["control"] }), json!({ "highlight": "control+command" })] {
             assert!(highlight_mods(&off).is_empty(), "{off}");
         }
+    }
+
+    #[test]
+    fn a_second_esc_within_700_ms_stops_everything() {
+        let t = Instant::now();
+        assert!(double_esc(Some(t), t + Duration::from_millis(300)));
+        assert!(double_esc(Some(t), t + Duration::from_millis(700)));
+        assert!(!double_esc(Some(t), t + Duration::from_millis(701)));
+        assert!(!double_esc(Some(t), t + Duration::from_secs(2)));
+        // The first press, or one after a pair (which clears it), is a single Esc.
+        assert!(!double_esc(None, t));
     }
 
     #[test]
