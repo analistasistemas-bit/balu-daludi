@@ -13,9 +13,11 @@
 #   the hand-signed release provides. A final check fails the job if any updater file shows up anyway.
 # - Windows and Linux: unsigned, as they'd be from the Mac too.
 #
-# Artifact files (names without spaces, like the release files in the README):
+# Artifact files (names without spaces, like the release files in the README), each artifact with its SHA256SUMS.txt:
 #   Balu-Daludi-macos-arm64-adhoc.dmg  Balu-Daludi-macos-x64-adhoc.dmg  Balu-Daludi-windows-x64-setup.exe
 #   Balu-Daludi-linux-x64.AppImage  Balu-Daludi-linux-x64.deb  Balu-Daludi-linux-x64.rpm
+# The SHA256SUMS.txt that get.sh and get.ps1 check is made with the hand-signed release (README, "Release"), since this
+# workflow never publishes anything.
 name: Balu test builds
 
 on:
@@ -57,9 +59,9 @@ jobs:
         shell: bash
         working-directory: showcase/tauri
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -73,11 +75,12 @@ jobs:
         working-directory: showcase/tauri/sidecar
         run: npm test
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             showcase/tauri/src-tauri -> target
@@ -85,8 +88,10 @@ jobs:
             showcase/tauri/src-tauri/hands-win -> target
           key: ${{ matrix.target }}
 
+      # An exact version (same 2.12 line as the tauri crate in src-tauri/Cargo.toml): the CLI that builds and signs the
+      # bundles doesn't change under us. Raise it with the tauri crate.
       - name: Install the Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo install tauri-cli --version "=2.12.5" --locked
 
       # Tauri's Linux build dependencies, ALSA for the voice helper, and patchelf with the GStreamer plugins the
       # AppImage bundles (bundleMediaFramework: spoken replies play through WebKit's GStreamer).
@@ -223,11 +228,13 @@ jobs:
           stage "Balu-Daludi-$P.deb" $B/deb/*.deb
           stage "Balu-Daludi-$P.rpm" $B/rpm/*.rpm
           [ $n -gt 0 ] || { echo "::error::No installers were built"; exit 1; }
-          ls -la "$OUT"
+          # SHA256SUMS.txt beside the files, in the format get.sh and get.ps1 check ("<sha256>  <name>").
+          (cd "$OUT" && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi > SHA256SUMS.txt)
+          ls -la "$OUT"; cat "$OUT/SHA256SUMS.txt"
           echo "VER=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
           echo "PLAT=$P" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Balu-Daludi-v${{ env.VER }}-${{ env.PLAT }}
           path: showcase/tauri/ci-out

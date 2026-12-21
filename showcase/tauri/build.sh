@@ -45,12 +45,42 @@ if [ "$MODE" = "dev" ]; then cargo build; exit 0; fi
 # 'identifier "<id>" and certificate leaf = H"<SHA-1>"'. Nothing is re-signed afterwards, so the DMG, .app.tar.gz and
 # .sig all hold the final signatures.
 SIGN_CHECK=""
+SHIM=""
+LOCK_KC=""
+# However the build ends: the codesign stand-in goes, and the "Daludi Balu Local" keychain (if this build unlocked it)
+# is set back to locking after 5 minutes idle and on sleep, then locked now.
+cleanup() {
+  [ -z "$SHIM" ] || rm -rf "$SHIM"
+  if [ -n "$LOCK_KC" ]; then
+    security set-keychain-settings -l -u -t 300 "$LOCK_KC" 2>/dev/null || true
+    security lock-keychain "$LOCK_KC" 2>/dev/null || echo "Couldn't lock $LOCK_KC: lock it with scripts/mac-signing-setup.sh lock" >&2
+  fi
+}
+trap cleanup EXIT
 if [ "$(uname)" = "Darwin" ]; then
   MACSIGN="$(cd ../scripts && pwd)/macsign.sh"
+  # The "Daludi Balu Local" keychain stays locked between builds: when this build signs with that certificate, unlock
+  # it now (security asks for its password on the terminal) and lock it again on exit (cleanup above).
+  LOCAL_KC="$HOME/Library/Keychains/daludi-balu.keychain-db"
+  WANT_ID="${DALUDI_SIGN_IDENTITY:-${APPLE_SIGNING_IDENTITY:-}}"
+  USE_LOCAL=0
+  if [ -f "$LOCAL_KC" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
+    case "$WANT_ID" in
+      "Daludi Balu Local") USE_LOCAL=1 ;;
+      "") security find-identity -v -p codesigning 2>/dev/null | grep -q '"Developer ID Application: ' || USE_LOCAL=1 ;;
+      -) ;;
+      *) if printf '%s' "$WANT_ID" | grep -Eq '^[0-9A-Fa-f]{40}$' \
+           && security find-certificate -a -Z "$LOCAL_KC" 2>/dev/null | grep -qi "SHA-1 hash: $WANT_ID"; then USE_LOCAL=1; fi ;;
+    esac
+  fi
+  if [ "$USE_LOCAL" = 1 ]; then
+    LOCK_KC="$LOCAL_KC"
+    "$(cd ../scripts && pwd)/mac-signing-setup.sh" unlock-for-build
+  fi
   SIGN_ID="$("$MACSIGN" identity)"
   DALUDI_SIGN_SHA1="$("$MACSIGN" sha1 "$SIGN_ID")"
   if [ "$SIGN_ID" != "-" ] && [ -z "$DALUDI_SIGN_SHA1" ]; then
-    echo "No code-signing certificate \"$SIGN_ID\" in the keychains (over SSH: scripts/mac-signing-setup.sh unlock)." >&2; exit 1
+    echo "No code-signing certificate \"$SIGN_ID\" in the keychains (check: scripts/mac-signing-setup.sh status)." >&2; exit 1
   fi
   # By SHA-1, so a duplicate certificate isn't ambiguous; by name when Tauri imports APPLE_CERTIFICATE itself (it checks it).
   if [ -n "${APPLE_CERTIFICATE:-}" ]; then export APPLE_SIGNING_IDENTITY="$SIGN_ID"; else export APPLE_SIGNING_IDENTITY="${DALUDI_SIGN_SHA1:-$SIGN_ID}"; fi
@@ -58,7 +88,7 @@ if [ "$(uname)" = "Darwin" ]; then
   # The check after the build looks at "<productName>.app" only: bundle/macos/ can still hold apps from older builds.
   PRODUCT_NAME="$(node -p "require('./tauri.conf.json').productName")"
   export DALUDI_SIGN_SHA1 DALUDI_APP_ID DALUDI_REAL_CODESIGN="${DALUDI_REAL_CODESIGN:-/usr/bin/codesign}"
-  SHIM="$(mktemp -d)"; trap 'rm -rf "$SHIM"' EXIT
+  SHIM="$(mktemp -d)"
   printf '#!/bin/bash\nexec "%s" codesign "$@"\n' "$MACSIGN" > "$SHIM/codesign"; chmod +x "$SHIM/codesign"
   export PATH="$SHIM:$PATH"
   echo "Signing with ${SIGN_ID}${DALUDI_SIGN_SHA1:+ (SHA-1 $DALUDI_SIGN_SHA1)}"

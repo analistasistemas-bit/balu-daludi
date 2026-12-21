@@ -14,6 +14,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Secret scan of the whole git history with gitleaks, a pinned release checked against the SHA-256 written here (no
+  # third-party action). --redact keeps any match out of the log. To update: new version, new hash from the release's
+  # gitleaks_<version>_checksums.txt.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned, hash checked)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          mkdir gitleaks-bin && tar -xzf gitleaks.tar.gz -C gitleaks-bin gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+
+      # gitleaks' default rules, minus four redaction tests whose made-up keys look real on purpose. Keep this list to
+      # files with fake keys only; a real key in any other file still fails the job.
+      - name: Scan for secrets
+        run: |
+          cat > "$RUNNER_TEMP/gitleaks.toml" <<'TOML'
+          [extend]
+          useDefault = true
+
+          [allowlist]
+          description = "Made-up keys in the redaction tests"
+          paths = [
+            '''^showcase/tauri/sidecar/test/(history|claudedefault|diagnostics|errors)\.test\.mjs$''',
+          ]
+          TOML
+          gitleaks git --config "$RUNNER_TEMP/gitleaks.toml" --redact --verbose --exit-code 1 .
+
   build:
     # Linux for the shared code and the Linux beta (voice helper, overlay), macOS for the Swift helpers, Windows for
     # its Rust helpers (voice and hands).
@@ -28,9 +67,9 @@ jobs:
         shell: bash
         working-directory: showcase/tauri
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -56,9 +95,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev xvfb dbus-x11 xdotool
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             showcase/tauri/src-tauri -> target
