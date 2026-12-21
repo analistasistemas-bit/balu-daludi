@@ -692,6 +692,7 @@ pub(crate) fn hide_panel(app: &AppHandle, why: &'static str) {
     if !w.is_visible().unwrap_or(false) || PANEL_CLOSING.swap(true, Ordering::SeqCst) {
         return;
     }
+    dashboard::end_panel_grace();
     let gen = PANEL_GEN.load(Ordering::SeqCst);
     let _ = w.eval("window.__panelShut&&__panelShut()");
     let app = app.clone();
@@ -770,11 +771,23 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                     #[cfg(target_os = "windows")]
                     exclude_from_capture(&w);
                     let app2 = app.clone();
-                    w.on_window_event(move |e| {
-                        if let tauri::WindowEvent::Focused(false) = e {
+                    w.on_window_event(move |e| match e {
+                        // Just after Collapse opened it, a blur is the big window closing, not a click elsewhere:
+                        // the panel stays and takes focus back, so a later click elsewhere still hides it.
+                        tauri::WindowEvent::Focused(false) if dashboard::panel_focus(false) => {
+                            if let Some(w) = app2.get_webview_window(PANEL_LABEL) {
+                                let _ = w.set_focus();
+                            }
+                            activate_window(&app2, PANEL_LABEL);
+                        }
+                        tauri::WindowEvent::Focused(false) => {
                             *PANEL_BLURRED.lock().unwrap() = Some(Instant::now());
                             hide_panel(&app2, "blur");
                         }
+                        tauri::WindowEvent::Focused(true) => {
+                            dashboard::panel_focus(true);
+                        }
+                        _ => {}
                     });
                     w
                 }

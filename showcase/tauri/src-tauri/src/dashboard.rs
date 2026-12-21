@@ -12,6 +12,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -29,6 +30,38 @@ pub(crate) const MIN_H: f64 = 620.0;
 static DASHBOARD_OPEN: AtomicBool = AtomicBool::new(false);
 /// The sidecar's last {kind:'state'} panel message, with the latest status in it: replayed to a window that opens.
 static LAST_STATE: Mutex<Option<Value>> = Mutex::new(None);
+
+/// Collapse opened the panel: when (moved on when the big window is gone) and whether the panel has had focus since.
+/// Collapse closes the key window and (in closed) drops the Dock icon, which on macOS can briefly take focus from the
+/// panel that was just shown and focused: seen as panel_open then panel_closed why=blur 254 ms later. Such a blur
+/// isn't the user clicking elsewhere, so main.rs ignores it (see blur_in_grace) and gives the panel focus back.
+static PANEL_GRACE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+const PANEL_GRACE_MS: u64 = 600;
+
+/// A blur this long after the collapse's open (or the big window's close) and with focus had (or not) since: ignored
+/// while it's within the grace, or before the panel ever got focus (it can't be the user's click elsewhere then).
+fn blur_in_grace(since: Duration, focused: bool) -> bool {
+    since < Duration::from_millis(PANEL_GRACE_MS) || !focused
+}
+
+/// The panel's focus changed (main.rs). True for a blur to ignore (see PANEL_GRACE); false otherwise, as for any
+/// panel that wasn't opened by Collapse, so a later click elsewhere still hides it.
+pub(crate) fn panel_focus(focused: bool) -> bool {
+    let mut g = PANEL_GRACE.lock().unwrap();
+    match g.as_mut() {
+        Some(g) if focused => {
+            g.1 = true;
+            false
+        }
+        Some(&mut (at, had)) => blur_in_grace(at.elapsed(), had),
+        None => false,
+    }
+}
+
+/// The panel is going away (main.rs hide_panel): its next open starts with no grace.
+pub(crate) fn end_panel_grace() {
+    *PANEL_GRACE.lock().unwrap() = None;
+}
 
 pub(crate) fn dashboard_up() -> bool {
     DASHBOARD_OPEN.load(Ordering::SeqCst)
@@ -80,6 +113,8 @@ pub(crate) fn on_message(app: &AppHandle, msg: &Value) {
         }
         Some("collapse") => {
             // The panel first, so it's up (and the sidecar keeps sending) when this window's close is handled.
+            // Armed before it's shown, so the focus it's given is counted (see PANEL_GRACE).
+            *PANEL_GRACE.lock().unwrap() = Some((Instant::now(), false));
             show_panel(app, None, false);
             if let Some(w) = app.get_webview_window(DASHBOARD_LABEL) {
                 save_geometry(app);
@@ -142,6 +177,10 @@ pub(crate) fn show_dashboard(app: &AppHandle) {
 fn closed(app: &AppHandle) {
     DASHBOARD_OPEN.store(false, Ordering::SeqCst);
     set_dock(app, ONBOARDING.load(Ordering::Relaxed));
+    // The Dock icon going can take focus from a panel Collapse just opened: its grace runs from now.
+    if let Some(g) = PANEL_GRACE.lock().unwrap().as_mut() {
+        g.0 = Instant::now();
+    }
     if !panel_up(app) {
         to_sidecar(app, &json!({ "type": "panel_closed", "why": "dashboard" }));
     }
@@ -270,5 +309,15 @@ mod tests {
         assert_eq!(place(Some(huge), &[MAIN]), (1512.0, 920.0, Some((0.0, 25.0))), "never bigger than its screen");
         let small = Geom { x: 0.0, y: 0.0, w: 800.0, h: 600.0 };
         assert_eq!(place(None, &[small]), (800.0, 600.0, Some((0.0, 0.0))), "a screen under the minimum: the whole of it");
+    }
+
+    #[test]
+    fn after_collapse_an_early_blur_is_ignored_but_a_later_one_hides_the_panel() {
+        let ms = Duration::from_millis;
+        assert!(blur_in_grace(ms(254), true), "the blur seen on a Mac, 254 ms after the open");
+        assert!(blur_in_grace(ms(0), false));
+        assert!(blur_in_grace(ms(5000), false), "no focus yet: not the user's click elsewhere");
+        assert!(!blur_in_grace(ms(600), true), "past the grace, with focus had: a click elsewhere hides it");
+        assert!(!blur_in_grace(ms(30_000), true));
     }
 }
