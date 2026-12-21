@@ -5,6 +5,7 @@
 <title>Balu - Daludi</title>
 <link rel="stylesheet" href="../onboarding/onboarding.css">
 <link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="tour.css">
 </head>
 <body>
 <div class="frame shut" id="frame">
@@ -64,6 +65,8 @@
     <section class="pane" id="pane-general" aria-labelledby="nav-general" hidden></section>
     <section class="pane" id="pane-secondbrain" aria-labelledby="nav-secondbrain" hidden></section>
     <section class="pane" id="pane-whatsnew" aria-labelledby="nav-whatsnew" hidden></section>
+    <!-- What Balu does: no sidebar button; General > Help and the tour open it (panel/tour.js draws it). -->
+    <section class="pane" id="pane-catalog" hidden></section>
   </main>
 </div>
 <p class="note" id="note" role="status" aria-live="polite" hidden></p>
@@ -72,12 +75,14 @@
 
 </div>
 <script src="../i18n/pt-BR.js"></script>
+<script src="../i18n/tutorial.js"></script>
 <script src="../i18n/i18n.js" data-page></script>
 <script src="../jarvis/core.js"></script>
 <script src="../jarvis/jarvis.js"></script>
 <script src="../jarvis/people.js"></script>
 <script src="../jarvis/10-dither.js"></script>
 <script src="../jarvis/live-status.js"></script>
+<script src="tour.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

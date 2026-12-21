@@ -82,6 +82,7 @@ import { claudeLogin, pickClaudeKeychain } from './claudelogin.mjs';
 import { FILE_TOOLS, createFiles } from './files.mjs';
 import { z } from 'zod';
 import { $k, $n, $t, I18N, appLangOf, dateLocale } from './i18n.mjs';
+import '../../i18n/tutorial.js'; // the guided tour's words (globalThis.BALU_TUTORIAL), read below by the tour's state
 
 console.log = console.info = (...a) => console.error(...a);
 // Claude's Keychain item from before the rename (claudelogin.mjs), before any Claude Code process starts: macOS only.
@@ -190,6 +191,9 @@ const DEFAULTS = {
   greeting: true, // the wave when the app opens
   composioOff: [], // Composio apps switched off on the dashboard's Connections page: their tools are hidden and refused (composio.mjs)
   composioMore: [], // apps signed in to from "More apps" there, listed after the featured ones
+  // The guided tour: the content revision seen (i18n/tutorial.js REV), the step to go back to, how many times "See later"
+  // was picked, whether the "it's in General > Help" hint was shown, and a fresh install's welcome still unanswered.
+  tour: { seenRev: 0, step: null, later: 0, hintShown: false, welcome: false },
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -1279,17 +1283,18 @@ function enqueue(text, { interrupt = false, image = null, note = '', byVoice = f
   return running;
 }
 // The welcome tour: job tickets for what it can do and a medal for their goal, spoken when replies are.
-let tourPending = null, tours = 0;
+let tourPending = null, tours = 0, introPlaying = false;
 async function playTour() {
   const t = tourPending;
   if (!t || busy) return;
   tourPending = null;
   const voice = VOICE_ON() ? speech.start() : null;
   turnVoice = voice;
+  introPlaying = true; // the guided tour's welcome waits for it (guidedIdle)
   // Like the rest of the app's drawings it can be cleared, and it also goes by itself a while after it's done.
   try { await ink.show(tourBeats(userName, lookName(), t.goal, { mac: MAC }), `tour-${++tours}`, { fade: 45 }); }
   catch (e) { console.error('tour', e); }
-  finally { if (turnVoice === voice) turnVoice = null; voice?.end(); }
+  finally { introPlaying = false; if (turnVoice === voice) turnVoice = null; voice?.end(); }
 }
 // The setup guide's showcase: a fixed drawing of what it can do, while the guide steps aside. The guide follows
 // along (each beat as it starts, done when drawn) and comes back once every card is gone: faded 2.5 s after the end,
@@ -3008,6 +3013,7 @@ function menu() {
     { id: 'ask', label: $t`Ask ${lookName()}…`, enabled: !busy },
     ...(SNAP_OK ? [{ id: 'snap', label: $t('Ask About an Area…'), accel: keys().snap }] : []),
     { id: 'stop', label: $t('Stop'), enabled: busy },
+    { id: 'tour', label: $t('Guided tour…') },
     { id: 'diagnostics', label: $t('Save Diagnostics…'), enabled: !diagnosing },
     ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? $t`Get Balu ${update.available}…` : update.installing ? $t`Installing ${update.available}…` : $t`Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
     { sep: true },
@@ -3061,6 +3067,147 @@ function onSecondBrain(m) {
     reply({ op: 'created' });
     return panelNote(r.kept.length ? $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new, ${r.kept.length} kept as they were. I work from it from now on.` : $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new. I work from it from now on.`);
   }
+}
+// ---------- the guided tour ----------
+// The panel and the big window draw it (panel/tour.js) from the words in i18n/tutorial.js; this side keeps where it is,
+// decides when it opens by itself, and runs Try it. Nothing here calls a model or the network to show it.
+// Opens by itself: a fresh install right after the setup guide (the welcome), and after an update that brings a newer
+// content revision (REV), once, offering See everything / Only what's new / Skip / See later. Only while I'm idle.
+const TOUR = () => globalThis.BALU_TUTORIAL ?? { REV: 1, items: [], steps: [] };
+const TOUR_REV = () => (Number.isInteger(TOUR().REV) && TOUR().REV > 0 ? TOUR().REV : 1);
+const TOUR_RETRY_MS = Math.max(50, Number(process.env.JARVIS_TOUR_RETRY_MS) || 30_000);
+const TOUR_CLOSE = new Set(['done', 'skip', 'esc', 'x', 'later', 'notnow', 'collapse']);
+const TOUR_HINT = new Set(['skip', 'notnow', 'later', 'esc', 'x']); // closes that show "it's in General > Help" once
+const TOUR_LATER_MAX = 2; // "See later" brings the offer back at the next launch this many times
+// armed: an offer waiting for me to be idle; offer: the one the panel shows now. updater: set up before this launch,
+// with an older revision seen (its newer items are "new"). hint: the hint goes out in the next state.
+let tourArmed = null, tourOffer = null, tourActive = false, tourMode = 'all', tourHint = false, tourUpdater = false, tourTimer = null;
+// updater from the settings as loaded, before the first await: a panel opened while launch is still loading (auth,
+// catalogs) would otherwise get newCount 0 and no "new" banner. Set again, the same way, where the offer is armed.
+{ const t = tourCfg(); tourUpdater = !!config.onboarded && !t.welcome && t.seenRev < TOUR_REV(); }
+// config.tour, its fields made sane in place (the same object each time, so a change to it is saved).
+function tourCfg() {
+  if (!config.tour || typeof config.tour !== 'object' || Array.isArray(config.tour)) config.tour = {};
+  const t = config.tour, n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+  Object.assign(t, { seenRev: n(t.seenRev), step: Number.isInteger(t.step) && t.step > 0 && t.step < 1000 ? t.step : null, later: n(t.later), hintShown: t.hintShown === true, welcome: t.welcome === true });
+  return t;
+}
+const tourPlatform = () => (MAC ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux');
+const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oauthOn.get('anthropic') && !keyOn.get('anthropic'));
+// tutorial.js's conditions, from what the panel's state already says.
+function tourConds() {
+  return {
+    snap: SNAP_OK, circle: (MAC || process.platform === 'win32') && SNAP_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
+    notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
+    updater: UPDATES_ON && !update.result?.off, live: voiceModeOf(config) === 'live', claude: claudeOn(),
+  };
+}
+// The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
+function tourKeys() {
+  if (!HOTKEYS_OK) return {};
+  const k = keys(), w = (a) => (typeof a === 'string' && a ? keyWords(a) : null);
+  return { talk: VOICE_OK ? talkWords() : null, write: writeWords() || null, snap: SNAP_OK ? w(k.snap) : null, list: w(k.list), pause: VOICE_OK ? w(k.pause) : null, highlight: MAC ? highlightWords() || null : null, summon: w(k.summon) };
+}
+// Shown on this computer: the same rule as tour.js (conditions, platforms, and nothing of the OpenBot bridge without it).
+function tourShows(x, conds) {
+  const ok = (c) => (String(c).startsWith('!') ? !conds[String(c).slice(1)] : !!conds[c]);
+  const bridgeOnly = (x.when ?? []).includes('bridge') || /^(bridge|openbot)/i.test(String(x.theme ?? ''));
+  return (x.when ?? []).every(ok) && (!x.platforms?.length || x.platforms.includes(tourPlatform())) && (conds.bridge || !bridgeOnly);
+}
+// Items newer than the revision they saw (at least 1: rev 1 shipped before the tour), for someone set up before; a fresh
+// install has nothing "new".
+function tourNew(conds) {
+  const t = tourCfg();
+  if (t.seenRev >= TOUR_REV() || !(t.seenRev >= 1 || tourUpdater)) return [];
+  const base = Math.max(t.seenRev, 1);
+  return (TOUR().items ?? []).filter((i) => (Number(i.rev) || 1) > base && tourShows(i, conds)).map((i) => i.id);
+}
+function tourState() {
+  const t = tourCfg(), conds = tourConds(), fresh = tourNew(conds), hint = tourHint;
+  if (hint) { tourHint = false; t.hintShown = true; saveConfig(); }
+  return {
+    active: tourActive, step: tourActive ? t.step : null, resumeStep: t.step, mode: tourMode, offer: tourOffer,
+    newCount: fresh.length, newItems: fresh, seenRev: t.seenRev, lang: /^pt/i.test(I18N.lang) ? 'pt' : 'en',
+    conds, keys: tourKeys(), platform: tourPlatform(), hint,
+  };
+}
+// Nothing going on: no reply, queue, hands, mic, Live call or question waiting (as auto-pause), no card, no focus block,
+// not in (or before) the setup guide, and the intro's drawn tour done.
+const tourBusy = () => !!(busy || queued || controlling || voiceBusy || liveCall.open || pending.size || reviewQ.length);
+const guidedIdle = () => !(tourBusy() || focusBlock || onboarding || !config.onboarded || tourPending || introPlaying || intro);
+function tourSetActive(on) {
+  if (tourActive === on) return;
+  tourActive = on;
+  send({ type: 'tour_active', on }); // the shell's Esc closes the tour only, never pairs into Stop all
+}
+// The armed offer, once I'm idle: the panel opens with it (tried again every TOUR_RETRY_MS while I'm not).
+function tourPresent() {
+  clearTimeout(tourTimer); tourTimer = null;
+  if (!tourArmed || tourActive) { tourArmed = null; return; }
+  if (!guidedIdle()) { tourTimer = setTimeout(tourPresent, TOUR_RETRY_MS); tourTimer.unref?.(); return; }
+  tourOffer = tourArmed; tourArmed = null;
+  logLine('tour', { action: 'offer', offer: tourOffer });
+  openPanel(null);
+}
+function tourSoon(ms = 1500) {
+  if (!tourArmed) return;
+  clearTimeout(tourTimer); tourTimer = setTimeout(tourPresent, ms); tourTimer.unref?.();
+}
+// The icon menu's Guided tour…: the panel with the opening card (its Start offers to go on from a saved step).
+function tourFromMenu() {
+  tourArmed = null; clearTimeout(tourTimer); tourTimer = null;
+  if (!tourActive) tourOffer ??= 'welcome';
+  logLine('tour', { action: 'menu', resume: tourCfg().step != null });
+  openPanel(null);
+}
+// Try it: an item's "Say: …" sent as a real request, the way the panel's Ask sends one. Only one of the safe items
+// (tryIt), shown on this computer and switched on, with a model connected and nothing else going on.
+function tourTry(m) {
+  const id = String(m.item ?? '').slice(0, 60), item = (TOUR().items ?? []).find((i) => i.id === id);
+  const lang = /^pt/i.test(I18N.lang) ? 'pt' : 'en';
+  const flag = item?.off?.flag, v = !flag ? true : flag === 'gameMode' ? config.gameSidebar !== false : flag === 'learnSkills' ? config.learnSkills !== false : flag === 'actions' ? config.allowActions : config[flag];
+  const say = typeof item?.say === 'string' ? item.say : item?.say?.[lang] ?? item?.say?.en ?? '';
+  const text = String(say).replace(/\{key:([\w-]+)\}/g, (all, k) => tourKeys()[k] || '').trim().slice(0, 500);
+  const why = m.from != null && m.from !== 'panel' && m.from !== 'dashboard' ? 'window'
+    : !item ? 'unknown' : item.tryIt !== true ? 'not_try' : !tourShows(item, tourConds()) ? 'hidden' : v === false || v === 0 ? 'off'
+      : !getModel(config.model) ? 'no_model' : tourBusy() || onboarding ? 'busy' : !text ? 'empty' : null;
+  if (why) return logLine('tour_try_refused', { item: id, why });
+  logLine('tour_try', { item: id });
+  warmUp();
+  if (VOICE_ON()) speech.prewarm();
+  enqueue(text);
+}
+// The tour's messages, from the panel or the big window: start {mode, from}, step {step}, close {reason}, try {item}, catalog.
+function onTour(m) {
+  const action = String(m.action ?? ''), t = tourCfg();
+  if (action === 'start') {
+    tourMode = m.mode === 'new' ? 'new' : 'all';
+    const from = Number.isInteger(m.from) && m.from > 0 && m.from < 1000 ? m.from : 1;
+    tourArmed = null; tourOffer = null; clearTimeout(tourTimer); tourTimer = null;
+    t.step = from; saveConfig();
+    logLine('tour', { action, mode: tourMode, from });
+    tourSetActive(true);
+  } else if (action === 'step') {
+    if (!Number.isInteger(m.step) || m.step < 1 || m.step >= 1000) return;
+    t.step = m.step; saveConfig();
+    logLine('tour', { action, step: m.step });
+  } else if (action === 'close') {
+    const reason = TOUR_CLOSE.has(m.reason) ? m.reason : 'x';
+    if (reason === 'later') { t.later++; tourOffer = null; }
+    else if (reason !== 'collapse') {
+      // Done, skipped, not now, X or Esc: seen (no more offers or "new"); only done forgets the step to go back to.
+      t.seenRev = Math.max(t.seenRev, TOUR_REV()); t.welcome = false; tourOffer = null;
+      if (reason === 'done') t.step = null;
+    }
+    if (TOUR_HINT.has(reason) && !t.hintShown) tourHint = true;
+    if (reason !== 'collapse') tourMode = 'all';
+    saveConfig();
+    logLine('tour', { action, reason, step: t.step, later: t.later });
+    tourSetActive(false);
+  } else if (action === 'try') tourTry(m);
+  else if (action === 'catalog') { logLine('tour', { action }); openPanel('catalog'); }
+  else return;
+  panel();
 }
 function panelState() {
   const current = getModel(config.model);
@@ -3132,6 +3279,8 @@ function panelState() {
     login: login.supported ? { on: login.on } : null,
     update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
+    // The guided tour (tourState) and whether the OpenBot team bridge is on (its items show only then).
+    tour: tourState(), bridge: config.openbotBridge === true,
     // The latest error anyone saw, for Copy last error.
     problem: lastProblem ? { code: lastProblem.code, at: lastProblem.at } : null,
   };
@@ -3350,6 +3499,7 @@ async function onMenu(id, via) {
     say($t('Fresh start. What are we doing?'), 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
+  else if (id === 'tour') tourFromMenu();
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
   else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }
@@ -3782,7 +3932,8 @@ async function filesStatus(request) {
 let keysBefore = null;
 async function onGuide(m) {
   if (m.type === 'ob_hello') { onboarding = true; await refreshAuth(); await voiceKeysLoaded; obState(); }
-  else if (m.type === 'ob_closed') { onboarding = false; endIntro(); stopShowcase(); if (tourPending) setTimeout(playTour, 800); }
+  // The guide closed: the intro's drawn tour plays, then the guided tour's welcome (armed at ob_done) once I'm idle.
+  else if (m.type === 'ob_closed') { onboarding = false; endIntro(); stopShowcase(); if (tourPending) setTimeout(() => playTour().finally(() => tourSoon()), 800); else tourSoon(); }
   else if (m.type === 'ob_showcase') playShowcase();
   else if (m.type === 'ob_showcase_warm') warmShowcase();
   else if (m.type === 'ob_showcase_stop') stopShowcase();
@@ -3827,7 +3978,11 @@ async function onGuide(m) {
     ob({ kind: 'keys', keys: keys(), error: $t('Another app already uses that shortcut. Try a different one.') });
     panelNote($t('Another app already uses that shortcut. Try a different one.'), true);
   } else if (m.type === 'ob_done') {
-    config.onboarded = true; config.onboardStep = 0; config.setupVersion = SETUP_VERSION; saveConfig();
+    config.onboarded = true; config.onboardStep = 0; config.setupVersion = SETUP_VERSION;
+    // A fresh install: the guided tour's welcome, once the guide is closed (an update's own offer stays as it is).
+    const t = tourCfg();
+    if (!tourUpdater && !tourArmed && !tourOffer && !tourActive && t.seenRev < TOUR_REV()) { t.welcome = true; tourArmed = 'welcome'; logLine('tour', { action: 'arm', offer: 'welcome' }); }
+    saveConfig();
   }
 }
 
@@ -3964,6 +4119,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   // Live mode: a tap of the talk chord opens or hangs up the call, the call's mic frames, and the Mac going to sleep.
   // "Hey Jarvis" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
   // Control and safety (the shell's pause hotkey, Esc twice, the user's own input while I work the Mac).
+  else if (m.type === 'tour') onTour(m); // the guided tour (panel/tour.js)
   else if (m.type === 'mic_pause_toggle') setMicPaused(!config.micPaused, m.via === 'hotkey' ? 'hotkey' : String(m.via ?? 'hotkey').slice(0, 20));
   else if (m.type === 'stop_all') stopAll(m.via === 'esc2' ? 'esc2' : String(m.via ?? 'esc2').slice(0, 20));
   else if (m.type === 'user_took_over') { logLine('user_took_over', { input: m.input === 'keyboard' ? 'keyboard' : 'mouse' }); controlWatchOn = false; stopAll('user'); }
@@ -4177,6 +4333,7 @@ refreshCodex(); // the crew's Codex slots count only once the CLI is checked, so
 // v2 added the "Control apps" (Accessibility) permission: people who finished setup before that
 // get the guide once more, on the permissions step.
 const SETUP_VERSION = 2;
+const onboardedAtStart = !!config.onboarded; // set up before this launch (the guided tour's update offer)
 if (config.onboarded && (config.setupVersion ?? 0) < SETUP_VERSION) {
   config.onboarded = false; config.onboardStep = 1; saveConfig();
 }
@@ -4186,5 +4343,14 @@ if (!config.onboarded) send({ type: 'onboarding' });
 {
   const w = whatsNewOnStart({ seen: config.seenVersion, version: VERSION, onboarded: config.onboarded });
   if (w.seen !== config.seenVersion) { if (w.open) config.whatsNewFrom = w.from; config.seenVersion = w.seen; saveConfig(); }
-  if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
+  // The guided tour: a newer content revision than they saw opens it by itself instead (they never open together;
+  // whatsNewFrom stays, so the What's new page still marks this update's changes). A fresh install whose welcome
+  // was never answered gets it again. See later brings it back at most TOUR_LATER_MAX times. Not in a run without a
+  // version (a dev or test run).
+  const t = tourCfg();
+  tourUpdater = onboardedAtStart && !t.welcome && t.seenRev < TOUR_REV();
+  if (t.welcome && t.seenRev < TOUR_REV()) tourArmed = 'welcome';
+  else if (tourUpdater && VERSION !== '0.0.0' && t.later <= TOUR_LATER_MAX) tourArmed = 'update';
+  if (tourArmed) { logLine('tour', { action: 'arm', offer: tourArmed, seenRev: t.seenRev, later: t.later }); tourSoon(2500); }
+  else if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
 }

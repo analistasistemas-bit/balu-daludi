@@ -116,6 +116,9 @@
     c.replaceChildren(icon(ICONS.collapse), el('span', { textContent: $t('Collapse') }));
     c.setAttribute('aria-label', $t('Collapse to the compact panel'));
   }
+  // Collapse in the middle of the guided tour: the tour is closed first ('collapse', so it can be taken up again later),
+  // then the window collapses as always (the listener below, added after this one).
+  $('collapse').addEventListener('click', () => { if (tour && (tour.open || state?.tour?.active)) tour.close('collapse'); });
   $('collapse').addEventListener('click', () => send(COLLAPSE));
   // Up and Down (Home, End) move along the menu; Tab leaves it; Enter or Space opens the page.
   nav.addEventListener('keydown', (e) => {
@@ -1313,6 +1316,17 @@
   // Esc: nothing here closes, stops or collapses (Esc twice is the app-wide stop, handled by the shell).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
 
+  // ---------------------------------------------------------------- guided tour
+  // The engine and its words are the panel's (../panel/tour.js, ../i18n/tutorial.js). The panel hands the tour over at
+  // Expand (step 14 → 15) and this window picks it up from state.tour: steps 15 to 23 light this window's own places
+  // (#nav-chat, #live, #stop, #nav-history…). A step of the panel's (Back from 15) collapses back to it (tour.js).
+  // While a card is up, Esc closes only the tour: tour.js hears it first (on the window, capturing) and stops it there;
+  // with the app's global Esc held, the shell hands it to this window instead (voice.rs tour_esc).
+  const tour = window.BaluTour?.create({
+    win: 'dashboard', send, state: () => state,
+    goPage: (p) => { const id = String(p).split(':')[0]; if (Object.hasOwn(PAGES, id) && id !== page) show(id); },
+  }) ?? null;
+
   // ---------------------------------------------------------------- the mascot
   // The panel header's drawing (10-dither.js), your look, at the top of the menu. Decorative.
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1360,6 +1374,7 @@
     const focus = document.activeElement?.id;
     drawMenu(); drawPage(); drawLive();
     if (focus && $(focus)) $(focus).focus();
+    tour?.place(); // the menu was drawn again: the lit place follows it
   }
   // From the sidecar: the whole state, and the dashboard's own messages. A language change redraws every text in place
   // (no reload: nothing is lost, not even what you were typing).
@@ -1374,6 +1389,7 @@
       if (!me) me = mascot($('mascot'), 120, 88, l); else if (l !== look) me.setLook(l);
       look = l;
       if (first && Object.hasOwn(PAGES, m.state.page ?? '')) show(m.state.page);
+      tour?.update(state); // after the page is drawn, so the lit place is there
     } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); }
     else if (m?.kind === 'chat') {
       chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] };
@@ -1427,6 +1443,10 @@
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
       status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
       voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
+      // ?tour=15 (to 23): the guided tour going on here, as handed over by the panel's Expand step.
+      tour: { active: p.has('tour'), step: p.has('tour') ? Number(p.get('tour')) || 15 : null, resumeStep: null, offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
+        conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
+        keys: { talk: '⌃⌥', write: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S' }, platform: 'mac', hint: false },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
@@ -1469,6 +1489,10 @@
       const m = args.msg;
       window.__sent.push(m);
       console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' || m.type === 'bridge_save' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
+      // The tour's messages, kept as the sidecar would (step, and closed with where it was kept to take up again).
+      if (m.type === 'tour' && m.action === 'start') { Object.assign(s.tour, { active: true, step: m.from, offer: null }); push(60); }
+      else if (m.type === 'tour' && m.action === 'step') { s.tour = { ...s.tour, step: m.step }; push(60); }
+      else if (m.type === 'tour' && m.action === 'close') { s.tour = { ...s.tour, active: false, resumeStep: m.reason === 'done' ? null : s.tour.step, step: null }; push(60); }
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);

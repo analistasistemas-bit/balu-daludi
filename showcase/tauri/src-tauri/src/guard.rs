@@ -17,6 +17,7 @@ pub(crate) fn window_kind(label: &str) -> Option<&'static str> {
 // user_click, user_took_over, update_status, highlight, live_look, snap, voice_state, screenshot_done, clipboard_done,
 // diagnostics, login_item_status, keybind_error...) are in none of them. Kept on purpose, as the page sends them:
 // live_hangup (overlay, Esc during a live call), stop_all and mic_pause_toggle (the dashboard's Stop and Pause buttons).
+// tour (panel/tour.js, in the panel and the big window): the guided tour's start, step, close, try and catalog.
 
 /// desktop.html: jarvis/host.js, and through it ink.js, agent-home.js and voice-out.js (player).
 const OVERLAY: &[&str] = &[
@@ -28,7 +29,7 @@ const OVERLAY: &[&str] = &[
 /// panel/panel.js (panel_fishkey and panel_geminikey: `panel_${tts}key`).
 const PANEL: &[&str] = &[
     "copy_bind", "copy_problem", "dashboard", "menu", "open_link", "panel_fishkey", "panel_geminikey", "panel_key",
-    "panel_local_add", "panel_open", "secondbrain",
+    "panel_local_add", "panel_open", "secondbrain", "tour",
 ];
 
 /// dashboard/dashboard.js (its review cards answer through it too).
@@ -38,7 +39,7 @@ const DASHBOARD: &[&str] = &[
     "connection_refresh", "connection_toggle", "connections_get", "dashboard", "file_ask", "file_cancel", "file_chunk",
     "file_delete", "file_done", "files_get", "flow_approve", "flow_delete", "flow_edit", "flow_pause", "flow_plan",
     "flow_resume", "flow_run", "flows_get", "history_list", "history_open", "history_remove", "history_retention",
-    "home_get", "mic_pause_toggle", "stats_reset", "stop_all", "talk",
+    "home_get", "mic_pause_toggle", "stats_reset", "stop_all", "talk", "tour",
 ];
 
 /// onboarding/onboarding.js (ob_autolisten, ob_wake and ob_lite from its switches, ob_fishkey and ob_geminikey from TTS).
@@ -135,6 +136,16 @@ mod tests {
         assert!(!may_send("overlay", "ob_hello") && !may_send("dashboard", "ob_hello") && !may_send("panel", "set_actions"));
         assert!(!may_send("panel", "answer"), "the panel shows no review card");
         assert!(!may_send("nobody", "answer") && !may_send("", "menu"));
+    }
+
+    #[test]
+    fn the_guided_tour_speaks_from_the_panel_and_the_big_window_only() {
+        assert!(may_send("panel", "tour") && may_send("dashboard", "tour"));
+        assert!(!may_send("overlay", "tour") && !may_send("onboarding", "tour") && !may_send("nobody", "tour"));
+        // The sidecar's word to the shell, never a page's.
+        for kind in ["overlay", "panel", "dashboard", "onboarding"] {
+            assert!(!may_send(kind, "tour_active"), "{kind}");
+        }
     }
 
     #[test]

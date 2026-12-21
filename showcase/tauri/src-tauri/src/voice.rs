@@ -147,6 +147,45 @@ pub(crate) fn double_esc(prev: Option<Instant>, now: Instant) -> bool {
     prev.is_some_and(|p| now.checked_duration_since(p).is_some_and(|d| d <= DOUBLE_ESC))
 }
 
+/// One Esc press: whether it makes a pair (Stop everything), and the time kept for the next press. While the guided tour
+/// is open (TOUR_ACTIVE) Esc only closes the tour: it never pairs and leaves nothing for the next press to pair with.
+pub(crate) fn esc_press(tour: bool, prev: Option<Instant>, now: Instant) -> (bool, Option<Instant>) {
+    if tour {
+        return (false, None);
+    }
+    let pair = double_esc(prev, now);
+    (pair, if pair { None } else { Some(now) })
+}
+
+/// Where a single Esc goes while the global Esc is held (the key never reaches the focused window on its own).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum EscTo {
+    /// The panel has the keyboard: Esc closes it, as it would without the hotkey.
+    HidePanel,
+    /// The guided tour is open and this window (panel or big window) has the keyboard: its page closes the tour.
+    Tour(&'static str),
+    /// Jarvis's answer stops, or Jarvis goes away (overlay host.js).
+    Overlays,
+}
+
+pub(crate) fn esc_to(tour: bool, panel_focused: bool, dashboard_focused: bool) -> EscTo {
+    match (tour, panel_focused, dashboard_focused) {
+        (true, true, _) => EscTo::Tour(PANEL_LABEL),
+        (true, false, true) => EscTo::Tour(dashboard::DASHBOARD_LABEL),
+        (false, true, _) => EscTo::HidePanel,
+        _ => EscTo::Overlays,
+    }
+}
+
+/// The Esc the global hotkey took, given to the page as a keydown on its window: tour.js listens there (capturing) and
+/// closes the tour. Dispatched on the window, not the document, so the page's own Esc (the panel hides itself) never
+/// hears it.
+fn tour_esc(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))");
+    }
+}
+
 /// Show/hide shortcut (default ⌃⌥S): brings the sidekick forward, or sends it away if it's out.
 /// Must run on the main thread.
 pub(crate) fn init_hotkeys(app: &AppHandle) {
@@ -166,22 +205,22 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
         let pause = e.id() != 0 && e.id() == PAUSE_ID.load(Ordering::Relaxed);
         let esc = e.id() != 0 && e.id() == ESC_ID.load(Ordering::Relaxed);
         if esc {
-            // A second Esc soon after the first also stops everything (the agent, speech, control of the Mac).
+            // A second Esc soon after the first also stops everything (the agent, speech, control of the Mac); not while
+            // the guided tour is open, when Esc only closes the tour.
+            let tour = TOUR_ACTIVE.load(Ordering::Relaxed);
             let pair = {
                 let mut last = LAST_ESC.lock().unwrap();
-                let now = Instant::now();
-                let pair = double_esc(*last, now);
-                *last = if pair { None } else { Some(now) };
+                let (pair, next) = esc_press(tour, *last, Instant::now());
+                *last = next;
                 pair
             };
-            // The panel has the keyboard: Esc closes it, as it would without this hotkey.
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || {
-                let panel = app2.get_webview_window(PANEL_LABEL).filter(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
-                if panel.is_some() {
-                    hide_panel(&app2, "esc");
-                } else {
-                    to_overlays(&app2, &json!({ "kind": "esc" }));
+                let focused = |label: &str| app2.get_webview_window(label).is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
+                match esc_to(tour, focused(PANEL_LABEL), tour && focused(dashboard::DASHBOARD_LABEL)) {
+                    EscTo::HidePanel => hide_panel(&app2, "esc"),
+                    EscTo::Tour(label) => tour_esc(&app2, label),
+                    EscTo::Overlays => to_overlays(&app2, &json!({ "kind": "esc" })),
                 }
                 if pair {
                     to_sidecar(&app2, &json!({ "type": "stop_all", "via": "esc2" }));
@@ -484,6 +523,28 @@ mod tests {
         assert!(!double_esc(Some(t), t + Duration::from_secs(2)));
         // The first press, or one after a pair (which clears it), is a single Esc.
         assert!(!double_esc(None, t));
+    }
+
+    #[test]
+    fn during_the_tour_esc_never_pairs_and_closes_only_the_tour() {
+        let t = Instant::now();
+        let soon = t + Duration::from_millis(300);
+        // Without the tour: the usual pair.
+        assert_eq!(esc_press(false, None, t), (false, Some(t)));
+        assert_eq!(esc_press(false, Some(t), soon), (true, None));
+        // With it: no pair, even right after an Esc, and nothing kept for the next press.
+        assert_eq!(esc_press(true, Some(t), soon), (false, None));
+        assert_eq!(esc_press(true, None, t), (false, None));
+        // So the first Esc after the tour closes is a single one again.
+        let (_, kept) = esc_press(true, Some(t), soon);
+        assert!(!esc_press(false, kept, soon + Duration::from_millis(100)).0);
+        // Where it goes: the focused panel or big window closes the tour; the panel is never hidden meanwhile.
+        assert_eq!(esc_to(true, true, false), EscTo::Tour(PANEL_LABEL));
+        assert_eq!(esc_to(true, false, true), EscTo::Tour(dashboard::DASHBOARD_LABEL));
+        assert_eq!(esc_to(true, false, false), EscTo::Overlays);
+        assert_eq!(esc_to(false, true, false), EscTo::HidePanel);
+        assert_eq!(esc_to(false, false, true), EscTo::Overlays, "without the tour the big window's Esc is unchanged");
+        assert_eq!(esc_to(false, false, false), EscTo::Overlays);
     }
 
     #[test]

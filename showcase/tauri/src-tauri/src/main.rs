@@ -91,6 +91,9 @@ static INK_WAIT: AtomicBool = AtomicBool::new(false);
 static WRITE_CHORD: AtomicU8 = AtomicU8::new(0);
 /// The cursor is over something clickable in an overlay (a card, its buttons): a click there is on Jarvis, not the app below.
 pub(crate) static OVERLAY_HOT: AtomicBool = AtomicBool::new(false);
+/// The guided tour is open ({type:'tour_active', on} from the sidecar): Esc closes only the tour, in the focused panel or
+/// big window, and never counts toward Esc twice (Stop everything). voice.rs esc_press and esc_to.
+pub(crate) static TOUR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn is_overlay(label: &str) -> bool {
     label.starts_with("overlay-")
@@ -1949,6 +1952,8 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         Some("mic_pause") => voice::set_mic_pause(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
         // The agent is working or controlling the Mac: Esc stays held even with Jarvis off screen.
         Some("esc_guard") => voice::set_esc_guard(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
+        // The guided tour started or stopped: meanwhile Esc is the tour's (voice.rs).
+        Some("tour_active") => TOUR_ACTIVE.store(msg.get("on").and_then(Value::as_bool) == Some(true), Ordering::Relaxed),
         // The agent controls the Mac: real mouse or keyboard input sends user_took_over (once) and ends the watch.
         Some("control_watch") => control::set_control_watch(app, msg.get("on").and_then(Value::as_bool) == Some(true)),
         // Esc while it's listening: drop the take.

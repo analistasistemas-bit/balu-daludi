@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 const read = (p) => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const html = read('../../../panel/index.html'), js = read('../../../panel/panel.js');
 const navPages = [...html.matchAll(/data-page="([a-z]+)"/g)].map((x) => x[1]);
-const panes = [...html.matchAll(/id="pane-([a-z]+)"/g)].map((x) => x[1]);
-const PANES = js.match(/const PANES = \{([^}]+)\}/)[1].split(',').map((x) => x.trim().split(':')[0].trim()).filter(Boolean);
+// What Balu does (catalog) is a page with no sidebar button: General's Help and the tour open it.
+const panes = [...html.matchAll(/id="pane-([a-z]+)"/g)].map((x) => x[1]).filter((x) => x !== 'catalog');
+const PANES = js.match(/const PANES = \{([^}]+)\}/)[1].split(',').map((x) => x.trim().split(':')[0].trim()).filter((x) => x && x !== 'catalog');
+assert.ok(html.includes('id="pane-catalog"') && /catalog: catalogPage/.test(js), 'the What Balu does page');
 assert.deepEqual(navPages, panes, 'a pane per sidebar button, in order');
 assert.deepEqual(PANES, navPages, 'a render function per page, in order');
 assert.ok(navPages.includes('secondbrain') && /function secondBrainPage\(\)/.test(js), 'the Second brain page');

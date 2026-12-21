@@ -1,0 +1,90 @@
+/* The guided tour and the "What Balu does" catalog (tour.js), shared by the panel and the big window. It brings its own
+   look from the app's colours (with fallbacks), so it needs no other stylesheet. The rest of the window dims; the lit
+   place stays clear with a ring around it; the card sits beside it. */
+.bt-root {
+  --bt-bg: var(--panel, #11151a); --bt-ink: var(--ink, #e6f1f0); --bt-ink-2: var(--ink-2, #b9c9c7); --bt-ink-3: var(--ink-3, #8fa3a1);
+  --bt-accent: var(--accent, #00f5c4); --bt-accent-ink: var(--accent-ink, #050505); --bt-line: var(--line-hi, #2e3e4a);
+  position: fixed; inset: 0; z-index: 9000; font: 400 12px/1.45 var(--sans, system-ui, sans-serif); color: var(--bt-ink);
+}
+.bt-root[hidden], .bt-root [hidden], .bt-hint[hidden] { display: none !important; }
+/* Catches clicks on the dimmed window: nothing behind the tour is pressed while it's open. */
+.bt-veil { position: fixed; inset: 0; background: transparent; }
+.bt-veil.dim { background: rgba(0, 0, 0, 0.62); }
+.bt-hole {
+  position: fixed; pointer-events: none; border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--bt-accent), 0 0 0 200vmax rgba(0, 0, 0, 0.62);
+  transition: left 160ms, top 160ms, width 160ms, height 160ms;
+}
+.bt-card {
+  position: fixed; box-sizing: border-box; overflow: auto; padding: 12px 14px 10px;
+  background: var(--bt-bg); border: 2px solid var(--bt-accent); border-radius: 4px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  display: flex; flex-direction: column; gap: 6px; animation: bt-in 160ms ease-out both;
+}
+@keyframes bt-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.bt-card p { margin: 0; }
+.bt-count { font-size: 11px; color: var(--bt-ink-3); padding-right: 22px; }
+.bt-title { font-weight: 700; font-size: 13px; color: var(--bt-ink); padding-right: 22px; }
+.bt-text { color: var(--bt-ink-2); }
+.bt-say { color: var(--bt-accent); font-style: italic; }
+.bt-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.bt-why { font-size: 11px; color: var(--danger, #ffb4a8); }
+.bt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
+.bt-offer .bt-foot { justify-content: flex-start; }
+.bt-skips, .bt-moves { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bt-moves { margin-left: auto; }
+.bt-btn {
+  font: 600 11px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 3px; cursor: pointer;
+  background: transparent; color: var(--bt-ink, #e6f1f0); border: 1px solid var(--bt-line, #2e3e4a);
+}
+.bt-btn:hover:not(:disabled) { border-color: var(--bt-accent, #00f5c4); }
+.bt-btn.primary { background: var(--bt-accent, #00f5c4); color: var(--bt-accent-ink, #050505); border-color: var(--bt-accent, #00f5c4); }
+.bt-btn.link { border: 0; padding: 4px 2px; color: var(--bt-ink-3, #8fa3a1); text-decoration: underline; text-underline-offset: 2px; }
+.bt-btn.link:hover { color: var(--bt-ink, #e6f1f0); }
+.bt-btn:disabled { opacity: 0.5; cursor: default; }
+.bt-btn:focus-visible, .bt-x:focus-visible, .bt-find:focus-visible { outline: 2px solid var(--bt-ink, #e6f1f0); outline-offset: 2px; }
+.bt-x {
+  position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px;
+  background: transparent; color: var(--bt-ink-3, #8fa3a1); font: 400 16px/1 system-ui, sans-serif; cursor: pointer;
+}
+.bt-x:hover { color: var(--bt-ink, #e6f1f0); }
+
+/* The hint after skipping: one line at the bottom of the window, for a few seconds. */
+.bt-hint {
+  position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 9001; display: flex; align-items: center; gap: 8px;
+  padding: 8px 34px 8px 12px; background: var(--panel, #11151a); color: var(--accent, #00f5c4); border: 1px solid var(--line-hi, #2e3e4a);
+  border-radius: 4px; font: 400 12px/1.4 var(--sans, system-ui, sans-serif); animation: bt-in 160ms ease-out both;
+}
+.bt-hint .bt-x { top: 50%; transform: translateY(-50%); }
+
+/* "New in the tutorial" on Home. */
+.bt-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border: 1px dashed var(--line-hot, #00a38c); border-radius: 4px; color: var(--ink, #e6f1f0); font-size: 12px;
+}
+
+/* ---------- What Balu does ---------- */
+.bt-cat { display: flex; flex-direction: column; gap: 12px; color: var(--ink, #e6f1f0); font-size: 12px; }
+.bt-cat p { margin: 0; }
+.bt-cat-title { margin: 0; font-size: 13px; }
+.bt-lite { color: var(--ink-3, #8fa3a1); }
+.bt-find {
+  box-sizing: border-box; width: 100%; padding: 7px 9px; border-radius: 3px; font: inherit;
+  background: var(--bg, #050505); color: var(--ink, #e6f1f0); border: 1px solid var(--line-hi, #2e3e4a);
+}
+.bt-cat-list { display: flex; flex-direction: column; gap: 14px; }
+.bt-theme h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent, #00f5c4); }
+.bt-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bt-item { padding: 8px 10px; border: 1px solid var(--line, #1f2a33); border-radius: 4px; display: flex; flex-direction: column; gap: 3px; }
+.bt-item-title { font-weight: 700; }
+.bt-item-text { color: var(--ink-2, #b9c9c7); }
+.bt-item-where { color: var(--ink-3, #8fa3a1); font-size: 11px; }
+.bt-cat .bt-say { color: var(--accent, #00f5c4); font-style: italic; }
+.bt-off { color: var(--danger, #ffb4a8); font-size: 11px; }
+.bt-item-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.bt-cat .bt-why { font-size: 11px; color: var(--ink-3, #8fa3a1); }
+.bt-empty { color: var(--ink-3, #8fa3a1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-card, .bt-hint { animation: none; }
+  .bt-hole { transition: none; }
+}

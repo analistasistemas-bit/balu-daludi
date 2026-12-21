@@ -1068,6 +1068,7 @@ globalThis.JARVIS_PT_BR = {
   "Save a voice in VoiceStudio (clone or design one) to pick it here.": "Salve uma voz no VoiceStudio (clone ou crie uma) para escolher aqui.",
   "Save diagnostics": "Salvar diagnóstico",
   "Save Diagnostics…": "Salvar diagnóstico…",
+  "Guided tour…": "Tutorial guiado…",
   "Saved in {0}": "Salva {0}",
   "Saved it to {0} as “{1}”, and copied it.": "Salvei em {0} como “{1}” e copiei.",
   "Saved it to {0} as “{1}”.": "Salvei em {0} como “{1}”.",

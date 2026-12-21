@@ -377,6 +377,7 @@
     const u = state.update;
     const mac = state.os === 'mac';
     return [
+      tourBanner(),
       el('div', { className: 'group' },
         el('h2', { className: 'sr-only', textContent: $t('Actions') }),
         el('div', { className: 'actions' },
@@ -1017,6 +1018,9 @@
       group($t('Help'), null, null,
         el('div', { className: 'links' },
           link($t('Setup guide'), () => act('setup', true), { k: 'setup' }),
+          // The guided tour (it offers to go on from where they left it) and the page of everything Balu does.
+          tour ? link(tourT('tourTitle'), () => tour.begin('all'), { k: 'tour' }) : null,
+          tour ? link(tourT('catalogTitle'), () => show('catalog'), { k: 'catalog' }) : null,
           // With in-app updates on: the manual check, as the header's button goes after a check that worked.
           state.update?.on && !state.update.available ? link($t('Check for updates'), () => act('update'), { k: 'update', disabled: state.update.checking || state.update.installing }) : null,
           link($t('Show logs'), () => act('logs'), { k: 'logs' }),
@@ -1182,8 +1186,23 @@
     ];
   }
 
+  // ---------------------------------------------------------------- guided tour and What Balu does
+  // The engine and its words are shared with the big window (tour.js, ../i18n/tutorial.js); the panel gives it its
+  // pages and the Expand button's own message (at the Expand step it goes on in the big window). Without them, nothing.
+  const tour = window.BaluTour?.create({
+    win: 'panel', send, state: () => state,
+    goPage: (p) => { const [page, sub] = String(p).split(':'); if (page === 'abilities' && sub) ui.tabs.abilities = sub; show(page); },
+    openCatalog: () => show('catalog'),
+  }) ?? null;
+  const tourT = (k, ...a) => (tour ? tour.t(k, ...a) : k);
+  const tourBanner = () => tour?.banner() ?? null;
+  function catalogPage() {
+    $('pane-catalog').setAttribute('aria-label', tourT('catalogTitle'));
+    return tour ? [tour.catalog()] : [];
+  }
+
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, catalog: catalogPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1215,6 +1234,7 @@
       clearTimeout(render.t); render.t = setTimeout(() => pane.classList.remove('enter'), 600);
     }
     if (keep) (document.querySelector(`.pane [data-k="${CSS.escape(keep)}"]`) ?? document.getElementById(keep))?.focus();
+    tour?.place(); // the page was drawn again: the lit place follows it
   }
   document.addEventListener('focusout', (e) => { if (deferred && e.target.tagName === 'INPUT') setTimeout(() => deferred && render(), 0); });
   // The window changes size with the screen it opens on: as many rows as fit there.
@@ -1233,8 +1253,9 @@
   }
 
   // ---------------------------------------------------------------- sidebar and keys
-  const TABS = Object.keys(PANES);
+  // The sidebar's pages; What Balu does has no button (General's Help and the tour open it).
   const navi = (t) => $(`nav-${t}`);
+  const TABS = Object.keys(PANES).filter((t) => navi(t));
   function show(name, focus = false) {
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
     if (ABILITY_TABS.some(([id]) => id === name)) { ui.tabs.abilities = name; name = 'abilities'; }
@@ -1243,15 +1264,16 @@
     if (!changed && !focus) return;
     tab = name;
     disarm(); ui.key = null; ui.rec = null;
-    for (const t of TABS) {
-      if (t === name) navi(t).setAttribute('aria-current', 'page'); else navi(t).removeAttribute('aria-current');
+    for (const t of Object.keys(PANES)) {
+      if (t === name) navi(t)?.setAttribute('aria-current', 'page'); else navi(t)?.removeAttribute('aria-current');
       $(`pane-${t}`).hidden = t !== name;
     }
     $('pane-' + name).closest('.body').scrollTop = 0;
+    if (name === 'catalog' && changed) send({ type: 'tour', action: 'catalog' });
     render(null, changed);
     const t = navi(name);
-    if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
-    if (focus) t.focus();
+    if (changed && t) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
+    if (focus) (t ?? $('pane-' + name).querySelector('input, button'))?.focus();
   }
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
@@ -1344,6 +1366,7 @@
       render(null, first);
       if (first && !m.state.tab && KEPT_TAB) show(KEPT_TAB, true); // back where the language was changed
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
+      tour?.update(state); // after the page is drawn, so the lit place is there
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'brain') onBrain(m);
@@ -1436,6 +1459,10 @@
       // ?updates=on: the header's update button and "updates when you click" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
+      // The guided tour: ?tour=welcome or ?tour=update shows the opening card, ?resume offers step 7 again, ?tournew has 2 new items.
+      tour: { active: false, step: null, resumeStep: q.has('resume') ? 7 : null, offer: q.get('tour') || null, newCount: q.has('tournew') ? 2 : 0, lang: JARVIS_I18N.lang === 'en' ? 'en' : 'pt',
+        conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
+        keys: { talk: '⌃⌥', write: '⌥⌘', ask: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S', circle: '⌃⌘' }, platform: 'mac', hint: false },
     };
     if (q.has('busy')) Object.assign(s, { busy: true, work: { state: 'busy', text: $t('Reading notes.md') } });
     if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
@@ -1487,6 +1514,11 @@
         s.secondBrain = { saved: { ...sbm.form }, using: { ...sbm.form }, missing: false, found: ['raw', $t('context (wiki)'), 'projects', 'skills'] };
         setTimeout(() => window.__panel({ kind: 'state', state: s }), 120);
       }
+      // The tour's messages, kept as the sidecar would: where it is, and closed with the opening card gone.
+      const tm = args.msg;
+      if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, step: tm.from, offer: null });
+      if (tm?.type === 'tour' && tm.action === 'step') s.tour.step = tm.step;
+      if (tm?.type === 'tour' && tm.action === 'close') { Object.assign(s.tour, { active: false, offer: null, resumeStep: tm.reason === 'done' ? null : s.tour.step, step: null, newCount: 0 }); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'hybrid') { s.hybrid.on = !s.hybrid.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'backups') { s.fallbacks.on = !s.fallbacks.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
