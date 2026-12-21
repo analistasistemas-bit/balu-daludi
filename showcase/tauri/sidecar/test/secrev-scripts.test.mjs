@@ -186,5 +186,14 @@ check(/server: it signs it with the updater key/.test(README) && /key never leav
   'README: the server signs the update and keeps the key');
 check(!/key in the\s+`TAURI_SIGNING_PRIVATE_KEY` secret/.test(AGENTS), 'AGENTS.md: the updater key is not a build secret');
 
+// ---------- One update feed: latest.json on the newest published release, no copy on a branch ----------
+// The workflow that copied latest.json to an `updates` branch is gone (nothing read that branch), and so is every
+// mention of it. The name is built here so this file doesn't match its own search.
+const FEED_WF = ['update', 'feed'].join('-');
+check(!fs.existsSync(path.join(ROOT, `.github/workflows/${FEED_WF}.yml`)), `.github/workflows/${FEED_WF}.yml is gone`);
+const grep = spawnSync('git', ['grep', '-l', '-I', '-F', '-e', FEED_WF], { cwd: ROOT, encoding: 'utf8' });
+check(grep.status === 1, `no tracked file mentions ${FEED_WF}: ${grep.status === 0 ? grep.stdout.trim().split('\n').join(', ') : grep.stderr}`);
+check(!/`updates` branch/.test(AGENTS), 'AGENTS.md: no updater fallback to an `updates` branch');
+
 assert.equal(failures.length, 0, `\n${failures.join('\n')}`);
 console.log(`secrev scripts tests (C-3, C-4, C-5, B-F6): ${checks} checks passed`);
