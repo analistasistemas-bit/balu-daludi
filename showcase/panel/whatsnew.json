@@ -1,6 +1,18 @@
 {
   "updates": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-21",
+      "items": [
+        { "kind": "new", "title": "Big window", "text": "Home, chat, live, history and connections in one larger window." },
+        { "kind": "new", "title": "Flows", "text": "Tasks of a few steps, run now or on a schedule." },
+        { "kind": "new", "title": "Files", "text": "Keep files up to 50 MB and ask Claude about them." },
+        { "kind": "new", "title": "Teach me", "text": "I point at the next button and wait. In this mode I never act." },
+        { "kind": "new", "title": "Mascots", "text": "Eight Daludi mascots, with Balu as the default." },
+        { "kind": "improved", "title": "Safer actions", "text": "Review cards, stricter command checks, private folders and a checked installer." }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-20",
       "items": [

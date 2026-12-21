@@ -1,6 +1,18 @@
 {
   "updates": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-21",
+      "items": [
+        { "kind": "new", "title": "Janela grande", "text": "Início, conversa, ao vivo, histórico e conexões numa janela maior." },
+        { "kind": "new", "title": "Fluxos", "text": "Tarefas de alguns passos, agora ou com agenda." },
+        { "kind": "new", "title": "Arquivos", "text": "Guarde arquivos de até 50 MB e pergunte ao Claude sobre eles." },
+        { "kind": "new", "title": "Me ensina", "text": "Marco o próximo botão e espero. Nesse modo eu nunca ajo." },
+        { "kind": "new", "title": "Mascotes", "text": "Oito mascotes Daludi, com o Balu como padrão." },
+        { "kind": "improved", "title": "Mais segurança", "text": "Cartões de revisão, comandos mais vigiados, pastas privadas e instalador conferido." }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-20",
       "items": [
