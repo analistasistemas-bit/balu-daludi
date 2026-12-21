@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { $k, $t } from './i18n.mjs';
-import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpReviewKind } from './safety.mjs';
+import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpActionText, mcpReviewKind } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
 export const SECRET_MARK = '@jarvis-secret'; // an env or header value kept in the secret store
@@ -229,7 +229,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
     const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption|subject|status)$/i);
     const target = to ?? file ?? url ?? id;
     return {
-      kind: d?.kind ?? mcpReviewKind(tool), action: d?.action ?? $t`Run ${tool}`, app: d?.app ?? server,
+      kind: d?.kind ?? mcpReviewKind(tool), action: d?.action ?? mcpActionText(tool, server), app: d?.app ?? server,
       ...(target ? { target: target[1], targetKind: to ? 'recipient' : file ? 'file' : url ? 'url' : 'item' } : {}),
       ...(words ? { text: words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
     };

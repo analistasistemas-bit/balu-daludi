@@ -155,6 +155,26 @@ export function explain(area, err, ctx = {}) {
   return { code: a.code, text: fit(a.unknown, limit(a, true)), known: false, copy: true, where: null, raw };
 }
 
+// A tool step that failed (the action card's reason): the tool's own words are for the model and the log, often
+// English and technical (ENOENT, 401, JSON, a stack), so the card says one short plain line by what kind of failure it
+// was. The first match wins; anything else is just "It didn't work."
+const TOOL_SIGNED_OUT = /\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|invalid.{0,12}(?:token|credentials?|grant|api.?key)|(?:token|session|credentials?).{0,12}(?:expired|revoked)|sign in again|log ?in again|re-?auth|no (?:active )?connected account|not connected|needs-login|requires? (?:auth|login)/i;
+const TOOL_NO_ACCESS = /EACCES|EPERM|EROFS|permission denied|operation not permitted|not permitted|not allowed to|apple ?events|-1743|assistive access|accessibility|screen recording|privacy/i;
+const TOOL_NOT_FOUND = /ENOENT|ENOTDIR|\b404\b|not found|no such (?:file|directory)|does ?n[o']t exist|can(?:no|')t find|could ?n[o']t find/i;
+const TOOL_LIMIT = /\b429\b|rate.?limit|too many requests|quota|usage.?limit|RESOURCE_EXHAUSTED/i;
+/** The action card's line for a failed tool step: what kind of failure, in the app's language (never the raw text). */
+export function toolErrorText(raw, platform = process.platform) {
+  const s = typeof raw === 'string' ? raw : (() => { try { return JSON.stringify(raw ?? ''); } catch { return String(raw); } })();
+  if (/switched off in Connections/i.test(s)) return $t('That app is switched off in Connections.');
+  if (/blocked for safety/i.test(s)) return $t('I blocked that for safety.');
+  if (TOOL_SIGNED_OUT.test(s) && !/permission denied|operation not permitted|apple ?events|-1743/i.test(s)) return $t('The connection needs you to sign in again in Connections.');
+  if (TOOL_NO_ACCESS.test(s)) return platform === 'darwin' ? $t("I'm not allowed to do that. Check the permission in System Settings.") : $t("I'm not allowed to do that.");
+  if (TOOL_LIMIT.test(s)) return $t('It hit a usage limit. Try again later.');
+  if (NET.test(s) || /deadline exceeded|took too long|didn't answer in time/i.test(s)) return $t("It didn't answer in time. Try again.");
+  if (TOOL_NOT_FOUND.test(s)) return $t("I couldn't find it.");
+  return $t("It didn't work.");
+}
+
 /** Every line there is, as worded for `ctx`: [{ area, code, text, copy, max }]. For checking them all at once. */
 export function everyLine(ctx = {}) {
   const fit = fitter(ctx);

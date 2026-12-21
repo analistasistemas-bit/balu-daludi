@@ -192,7 +192,7 @@ const fake = await startFakeComposio();
   const sentBefore = fake.calls.length;
   answers.push(null);
   await assert.rejects(T.use_connection.execute({ server: COMPOSIO, tool: 'GMAIL_SEND_EMAIL', args: '{"to":"someone"}' }), /said no/);
-  assert.deepEqual([asked[0].review.kind, asked[0].review.app, asked[0].review.action], ['send', 'Gmail', 'Send email']);
+  assert.deepEqual([asked[0].review.kind, asked[0].review.app, asked[0].review.action], ['send', 'Gmail', 'Send an email in Gmail']);
   assert.equal(fake.calls.length, sentBefore, 'a no sends nothing');
 
   // Remove: one click, the key gone from the store.

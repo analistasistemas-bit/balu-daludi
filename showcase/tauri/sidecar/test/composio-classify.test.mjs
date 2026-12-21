@@ -70,12 +70,12 @@ assert.equal(mcpReviewKind('create_issue'), 'other', 'a plain create stays other
 
 {
   const d = describeCall('GMAIL_SEND_EMAIL', { recipient_email: 'someone@example.test', body: 'hi' });
-  assert.deepEqual([d.kind, d.action, d.app], ['send', 'Send email', 'Gmail']);
+  assert.deepEqual([d.kind, d.action, d.app], ['send', 'Send an email in Gmail', 'Gmail']);
   const b = describeCall(MULTI, JSON.stringify(batch('GMAIL_FETCH_EMAILS', 'GITHUB_DELETE_A_REPOSITORY')));
-  assert.deepEqual([b.kind, b.action, b.app], ['delete', '2 steps: Fetch emails; Delete a repository', 'Gmail, GitHub']);
+  assert.deepEqual([b.kind, b.action, b.app], ['delete', '2 steps in Gmail, GitHub', 'Gmail, GitHub']);
   assert.equal(describeCall('GOOGLECALENDAR_CREATE_EVENT', {}).app, 'Google Calendar');
   assert.equal(describeCall('NOTION_CREATE_A_PAGE', {}).app, 'Notion', 'an app off the list: its toolkit, in words');
-  assert.deepEqual([describeCall('COMPOSIO_REMOTE_WORKBENCH', {}).app, describeCall('COMPOSIO_REMOTE_WORKBENCH', {}).action], ['Composio', 'Run COMPOSIO_REMOTE_WORKBENCH']);
+  assert.deepEqual([describeCall('COMPOSIO_REMOTE_WORKBENCH', {}).app, describeCall('COMPOSIO_REMOTE_WORKBENCH', {}).action], ['Composio', 'Change something in Composio']);
   assert.equal(describeCall('COMPOSIO_PROXY_EXECUTE', { toolkit_slug: 'github' }).app, 'GitHub');
   // the session log's app
   assert.equal(composioApp(MULTI, JSON.stringify(batch('GMAIL_FETCH_EMAILS'))), 'Gmail');
@@ -111,14 +111,14 @@ assert.equal(mcpReviewKind('create_issue'), 'other', 'a plain create stays other
 
     // CHANGE: a card every time, prompts skipped or not; no answer or a no runs nothing
     for (const [tool, args, kind, app, action] of [
-      ['GMAIL_SEND_EMAIL', { recipient_email: 'someone@example.test', subject: 'Hi', body: 'See you at 3' }, 'send', 'Gmail', 'Send email'],
-      ['GMAIL_MOVE_TO_TRASH', { message_id: 'm1' }, 'delete', 'Gmail', 'Move to trash'],
-      ['STRIPE_CREATE_PAYMENT_INTENT', { amount: 100 }, 'pay', 'Stripe', 'Create payment intent'],
-      ['GITHUB_STAR_A_REPO', { owner: 'o', repo: 'r' }, 'other', 'GitHub', 'Star a repo'],
-      ['GMAIL_MARK_AS_READ', { message_id: 'm1' }, 'other', 'Gmail', 'Mark as read'],
-      [MULTI, batch('GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL'), 'send', 'Gmail', '2 steps: Fetch emails; Send email'],
-      [MULTI, { tools: [{ tool_slug: 'GMAIL_FETCH_EMAILS', arguments: {}, extra: 1 }] }, 'other', 'Composio', `Run ${MULTI}`],
-      ['COMPOSIO_REMOTE_WORKBENCH', { code_to_execute: 'print(1)' }, 'other', 'Composio', 'Run COMPOSIO_REMOTE_WORKBENCH'],
+      ['GMAIL_SEND_EMAIL', { recipient_email: 'someone@example.test', subject: 'Hi', body: 'See you at 3' }, 'send', 'Gmail', 'Send an email in Gmail'],
+      ['GMAIL_MOVE_TO_TRASH', { message_id: 'm1' }, 'delete', 'Gmail', 'Delete something in Gmail'],
+      ['STRIPE_CREATE_PAYMENT_INTENT', { amount: 100 }, 'pay', 'Stripe', 'Make a payment in Stripe'],
+      ['GITHUB_STAR_A_REPO', { owner: 'o', repo: 'r' }, 'other', 'GitHub', 'Update something in GitHub'],
+      ['GMAIL_MARK_AS_READ', { message_id: 'm1' }, 'other', 'Gmail', 'Update something in Gmail'],
+      [MULTI, batch('GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL'), 'send', 'Gmail', '2 steps in Gmail'],
+      [MULTI, { tools: [{ tool_slug: 'GMAIL_FETCH_EMAILS', arguments: {}, extra: 1 }] }, 'other', 'Composio', 'Change something in Composio'],
+      ['COMPOSIO_REMOTE_WORKBENCH', { code_to_execute: 'print(1)' }, 'other', 'Composio', 'Change something in Composio'],
     ]) {
       asked = []; ran.length = 0;
       answers.push(null);

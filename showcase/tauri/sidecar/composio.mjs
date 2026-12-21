@@ -6,7 +6,7 @@
 // Every call the model makes still goes through mcp.mjs use_connection and safety.mjs (a review card, only a click says yes).
 // The apps' state and sign-in links come from Composio's own MCP tool, only when the user clicks (nothing periodic).
 import { $t } from './i18n.mjs';
-import { checkMcpCall, mcpReviewKind } from './safety.mjs';
+import { checkMcpCall, mcpActionText, mcpReviewKind } from './safety.mjs';
 
 export const COMPOSIO = 'composio';
 export const COMPOSIO_URL = 'https://connect.composio.dev/mcp';
@@ -164,9 +164,9 @@ export function classifyCall(tool, args, annotations = null) {
   const steps = callSteps(tool, args);
   return steps && steps.every((s) => slugKind(s.slug) === 'read') ? 'read' : 'change';
 }
-// The app (toolkit) of a slug, and what it does in words: GOOGLECALENDAR_CREATE_EVENT → Google Calendar, "Create event".
+// The app (toolkit) of a slug: GOOGLECALENDAR_CREATE_EVENT → Google Calendar. What it does comes from safety.mjs
+// mcpActionText, in the app's language ("Create something in Google Calendar"), never the slug's own English words.
 const slugApp = (slug) => { const l = slug.toLowerCase(); const f = FEATURED.find(([id]) => l.startsWith(`${id}_`)); return f ? f[1] : appName(appId(l.split('_')[0]) ?? 'composio'); };
-const slugWords = (slug) => { const l = slug.toLowerCase(), f = FEATURED.find(([id]) => l.startsWith(`${id}_`)); const w = (f ? l.slice(f[0].length + 1) : l.split('_').slice(1).join('_')).replace(/_+/g, ' ').trim() || l; return w.charAt(0).toUpperCase() + w.slice(1); };
 const KIND_ORDER = ['delete', 'pay', 'send'];
 const CHANGE_RISK = () => $t('It can change, send or delete things.');
 const parsed = (a) => { if (typeof a !== 'string') return a; try { return JSON.parse(a); } catch { return null; } };
@@ -176,13 +176,15 @@ export function describeCall(tool, args) {
   const a = parsed(args), steps = callSteps(tool, a);
   if (!steps) {
     const kit = plainObject(a) && typeof a.toolkit_slug === 'string' ? appId(a.toolkit_slug) : null;
-    return { kind: mcpReviewKind(tool), action: $t`Run ${String(tool ?? '')}`, app: kit ? appName(kit) : 'Composio', args: plainObject(a) ? a : {}, ...(LOOKUPS.has(String(tool ?? '').trim().toUpperCase()) ? {} : { risk: CHANGE_RISK() }) };
+    const app = kit ? appName(kit) : 'Composio';
+    return { kind: mcpReviewKind(tool), action: mcpActionText(tool, app), app, args: plainObject(a) ? a : {}, ...(LOOKUPS.has(String(tool ?? '').trim().toUpperCase()) ? {} : { risk: CHANGE_RISK() }) };
   }
   const acting = steps.filter((s) => slugKind(s.slug) !== 'read'), kinds = (acting.length ? acting : steps).map((s) => mcpReviewKind(s.slug));
+  const app = [...new Set(steps.map((s) => slugApp(s.slug)))].join(', ');
   return {
     kind: KIND_ORDER.find((k) => kinds.includes(k)) ?? 'other',
-    action: steps.length === 1 ? slugWords(steps[0].slug) : $t`${steps.length} steps: ${steps.map((s) => slugWords(s.slug)).join('; ')}`,
-    app: [...new Set(steps.map((s) => slugApp(s.slug)))].join(', '),
+    action: steps.length === 1 ? mcpActionText(steps[0].slug, app) : $t`${steps.length} steps in ${app}`,
+    app,
     args: steps.length === 1 ? steps[0].args : a,
     ...(acting.length ? { risk: CHANGE_RISK() } : {}),
   };

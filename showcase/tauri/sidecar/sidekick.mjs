@@ -8,7 +8,7 @@ import { CONFIG_PATH, DATA_DIR, JARVIS_DIR, OLD_DATA_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { codexModels, probeCodex, resolveCodex } from './codex.mjs';
-import { REVIEW_TIMED_OUT, SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, toolLog } from './safety.mjs';
+import { REVIEW_TIMED_OUT, SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, mcpActionText, toolLog } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, reasonShown, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -63,12 +63,12 @@ import { canCircle, canSnap, cleanMics, highlightChord, talkChords, hasHands, ha
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
-import { detailsText, explain } from './errors.mjs';
+import { detailsText, explain, toolErrorText } from './errors.mjs';
 import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
-import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections } from './composio.mjs';
+import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections, describeCall } from './composio.mjs';
 import { APP_CONTENT_TOOLS, CONNECTION_TOOLS, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
@@ -2041,14 +2041,19 @@ function actionApp(name, args) {
   if (['web_fetch', 'see_photo', 'open'].includes(name)) { try { return new URL(String(args.url ?? args.target)).hostname.replace(/^www\./, ''); } catch {} }
   return 'Mac';
 }
-// Why an action didn't happen, in a short plain line (never the raw error's stack or a key).
-function actionReason(result, rv, stopped) {
+// What a connected app's step does, in the app's language ("Send an email in Gmail"), never its tool's English name.
+function connectionWhat(args) {
+  try { return args.server === COMPOSIO ? describeCall(args.tool, args.args).action : mcpActionText(args.tool, args.server); } catch { return null; }
+}
+// Why an action didn't happen, in a short plain line in the app's language (never the raw error, its code or a key:
+// that goes to the log only).
+function actionReason(result, rv, stopped, name) {
   if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');
   if (rv?.how === 'timeout') return $t("No answer on the review card in time, so it wasn't done.");
   if (rv && !rv.approved) return $t("You said no, so it wasn't done.");
   const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
-  const first = (/^.{8,}?[.!?](?=\s|$)/.exec(s)?.[0] ?? s).slice(0, 160);
-  return redact(first) || $t("It didn't work.");
+  logLine('action_error', { name, why: redact(s.slice(0, 300)) });
+  return toolErrorText(s);
 }
 /** A tool call ended (stopped: cut off by Stop): its card in the conversation and its line in the log. */
 function actionDone(id, isError, result, stopped = false) {
@@ -2059,11 +2064,11 @@ function actionDone(id, isError, result, stopped = false) {
   const d = describeTool(t.name, t.args);
   if (!d) return; // plan steps, a hand-off: not an action of its own
   const failed = isError || stopped;
-  const what = failed ? d[0] : d[1];
+  const what = (t.name === 'use_connection' && t.args.tool ? connectionWhat(t.args) : null) ?? (failed ? d[0] : d[1]);
   const app = actionApp(t.name, t.args);
   const approved = rv ? rv.approved : null;
   logAction({ at: Date.now(), what, app, result: stopped || rv?.approved === false ? 'cancelled' : isError ? 'error' : 'ok', approved });
-  chatAppend({ role: 'action', text: what, action: { what, app, result: failed ? 'error' : 'ok', ...(failed ? { reason: actionReason(result, rv, stopped) } : {}), ...(approved == null ? {} : { approved }) } });
+  chatAppend({ role: 'action', text: what, action: { what, app, result: failed ? 'error' : 'ok', ...(failed ? { reason: actionReason(result, rv, stopped, t.name) } : {}), ...(approved == null ? {} : { approved }) } });
 }
 
 // A conversation from the History, continued: the session it was held in when that's still on disk (the newest 60

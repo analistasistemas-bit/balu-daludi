@@ -691,6 +691,24 @@ const MCP_KIND_MORE = [
   [/(?:^|_)(sends|replies|posts?_(?:a_|an_|the_)?(?:message|messages|comment|status|tweet)|(?:create|creates|compose|new|draft)_(?:\w+_)*?(?:messages?|emails?|mails?|posts?|comments?|tweets?|replies|reply|drafts?))(?:_|$)/, 'send'],
 ];
 
+// What a connected app's tool does, for its review card and action card: the action in its name and the app, in the
+// app's language ("Send an email in Gmail"), never the tool's own English name (GMAIL_SEND_EMAIL).
+const MCP_CREATE = /(?:^|_)(create|creates|add|adds|insert|inserts|new|make|upload|uploads|compose|draft|generate|import)(?:_|$)/;
+const MCP_UPDATE = /(?:^|_)(update|updates|edit|edits|modify|patch|set|sets|rename|move|moves|replace|append|upsert|change|changes|mark|star|label)(?:_|$)/;
+const MCP_READ = /(?:^|_)(get|gets|fetch|fetches|list|lists|search|searches|find|finds|read|reads|retrieve|retrieves|query|lookup|view|show|describe|count|browse)(?:_|$)/;
+/** The card's words for a connected server's tool (name) in app. */
+export function mcpActionText(name, app) {
+  const s = snake(name), where = String(app ?? '').trim() || computerName(), kind = mcpReviewKind(name);
+  if (kind === 'send' && /(?:^|_)drafts?(?:_|$)/.test(s) && !/(?:^|_)send(?:_|$)/.test(s)) return $t`Create a draft in ${where}`;
+  if (kind === 'send') return /(?:^|_)(e?mails?)(?:_|$)/.test(s) ? $t`Send an email in ${where}` : $t`Send a message in ${where}`;
+  if (kind === 'delete') return $t`Delete something in ${where}`;
+  if (kind === 'pay') return $t`Make a payment in ${where}`;
+  if (MCP_CREATE.test(s)) return $t`Create something in ${where}`;
+  if (MCP_UPDATE.test(s)) return $t`Update something in ${where}`;
+  if (MCP_READ.test(s)) return $t`Look something up in ${where}`;
+  return $t`Change something in ${where}`;
+}
+
 /** A call to a connected server's tool: { name, annotations }. A read-only tool (readOnlyHint, not destructive, not
  *  named like an action) is SAFE. Anything else ASKs; `always` (destructive, or named send/delete/pay…) means even
  *  "Skip Allow prompts" doesn't skip it. */
