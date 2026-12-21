@@ -23,8 +23,8 @@ for (const who of NAMES) for (const store of STORES) {
 assert.deepEqual([MAX_LINE, GUIDE_LINE, GUIDE_LINKED], [60, 55, 41]);
 assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics']);
 const lines = everyLine({ who: 'ChatGPT' });
-// E24 has a second wording for Google's free tier; every other cause has its own code.
-assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 1, 'each cause has its own code');
+// E24 has a second wording for Google's free tier, E22 one for Claude Code's "Please run /login"; every other cause has its own code.
+assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 2, 'each cause has its own code');
 assert.deepEqual(lines.filter((l) => l.code === 'E24').length, 2);
 for (const l of lines) assert.match(l.code, /^E[1-7][0-9A-F]$/);
 

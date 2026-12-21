@@ -3,7 +3,9 @@
 // retention setting). Nothing here touches the network. The Home numbers and 14-day chart (stats) are computed
 // from the very same conversation files, so they always match the History list.
 // Writes are atomic (temp file, fsync, rename), files are private (0600). A conversation file that doesn't parse
-// is skipped, never fatal. Ids passed in are checked against a strict pattern, so no id can reach outside the folder.
+// is skipped, never fatal; so is an entry in it that isn't a message (old, partial or hand-edited files, e.g. copied
+// over from an older folder), and stats() never throws: at worst it's all zeros. Ids passed in are checked against a
+// strict pattern, so no id can reach outside the folder.
 // Obvious API keys and tokens are redacted from text before anything is written.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -63,6 +65,24 @@ function writeAtomic(file, data) {
 }
 
 const isConv = (c) => c && typeof c === 'object' && isHistoryId(c.id) && Array.isArray(c.messages) && Number.isFinite(c.startedAt);
+const isObj = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
+const isTime = (x) => Number.isFinite(x) && Math.abs(x) <= 8.64e15; // a time a Date can hold
+const MAX_FILE = 32 * 1024 * 1024; // bigger than any real conversation: a stray file that size isn't read
+/** A file's JSON, read only if it's a plain file of a sane size (a pipe or a socket with the name would block). */
+function readJson(file) {
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.size > MAX_FILE) throw new Error('not a history file');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+/** A conversation as read from disk, tidied in memory: only entries that are messages (an object with a known role),
+ *  a string title, an updatedAt. Nothing is written back until it changes. */
+function tidy(c) {
+  c.messages = c.messages.filter((m) => isObj(m) && ROLES.has(m.role));
+  for (const m of c.messages) if (m.action != null && !isObj(m.action)) delete m.action;
+  if (typeof c.title !== 'string') c.title = c.title == null ? '' : String(c.title);
+  if (!Number.isFinite(c.updatedAt)) c.updatedAt = c.messages.reduce((t, m) => (isTime(m.at) && m.at > t ? m.at : t), c.startedAt);
+  return c;
+}
 const countOf = (c) => c.messages.filter((m) => m.role === 'user' || m.role === 'assistant').length;
 const summary = (c) => ({ id: c.id, title: c.title, startedAt: c.startedAt, updatedAt: c.updatedAt, count: countOf(c) });
 
@@ -80,18 +100,18 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
     if (convs) return convs;
     convs = new Map();
     try {
-      const idx = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+      const idx = readJson(indexFile);
       if (RETENTION_CHOICES.includes(idx?.retentionDays)) retentionDays = idx.retentionDays;
     } catch {} // missing or corrupt index: rebuilt from the files below
     let names = [];
-    try { names = fs.readdirSync(dir); } catch {}
+    try { names = fs.readdirSync(dir); } catch {} // no folder (or not one): no conversations
     for (const n of names) {
       const m = FILE.exec(n);
       if (!m) continue;
       try {
-        const c = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
-        if (isConv(c) && c.id === m[1]) convs.set(c.id, c);
-      } catch {} // corrupt conversation: skipped
+        const c = readJson(path.join(dir, n));
+        if (isConv(c) && c.id === m[1]) convs.set(c.id, tidy(c));
+      } catch {} // unreadable or corrupt conversation: skipped
     }
     return convs;
   }
@@ -194,14 +214,17 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
    * assistant, same as the sum of list() counts) and approved actions (action cards with approved: true, i.e. approved
    * with a click on the review card, the log's "Approved" lines). since (ms, after "Reset statistics"): only entries at
    * or after it count, and a conversation counts if it has one; nothing is deleted. Without it, every kept conversation.
+   * Never throws: entries that aren't messages or have no usable time are skipped; no folder or no history = zeros.
    */
-  function stats({ days = 14, since = null } = {}) {
-    load();
-    const t = now();
+  function stats(opts) {
+    const { days = 14, since = null } = isObj(opts) ? opts : {};
+    const n = Number.isFinite(days) ? Math.min(366, Math.max(0, Math.floor(days))) : 14;
     const from = Number.isFinite(since) ? since : null;
+    let t = Date.now();
+    try { const x = now(); if (Number.isFinite(x)) t = x; } catch {}
     const perDay = [];
     const byDate = new Map();
-    for (let i = days - 1; i >= 0; i--) {
+    for (let i = n - 1; i >= 0; i--) {
       const d = new Date(t);
       d.setHours(12, 0, 0, 0);
       d.setDate(d.getDate() - i);
@@ -209,17 +232,23 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
       perDay.push(row);
       byDate.set(row.date, row);
     }
-    const totals = { conversations: from == null ? convs.size : 0, messages: 0, approvedActions: 0 };
-    for (const c of convs.values()) {
-      let seen = false;
-      for (const m of c.messages) {
-        if (from != null && !(m.at >= from)) continue;
-        seen = true;
-        if (m.role === 'user' || m.role === 'assistant') totals.messages++;
-        if (m.action?.approved === true) totals.approvedActions++;
-        if (m.role === 'user') { const row = byDate.get(dayKey(m.at)); if (row) row[m.via === 'voice' ? 'voice' : 'text']++; }
-      }
-      if (from != null && seen) totals.conversations++;
+    const totals = { conversations: 0, messages: 0, approvedActions: 0 };
+    let all;
+    try { all = [...load().values()]; } catch { all = []; }
+    for (const c of all) {
+      try {
+        const msgs = Array.isArray(c?.messages) ? c.messages : [];
+        let seen = false;
+        for (const m of msgs) {
+          if (!isObj(m)) continue;
+          if (from != null && !(isTime(m.at) && m.at >= from)) continue;
+          seen = true;
+          if (m.role === 'user' || m.role === 'assistant') totals.messages++;
+          if (isObj(m.action) && m.action.approved === true) totals.approvedActions++;
+          if (m.role === 'user' && isTime(m.at)) { const row = byDate.get(dayKey(m.at)); if (row) row[m.via === 'voice' ? 'voice' : 'text']++; }
+        }
+        if (from == null || seen) totals.conversations++;
+      } catch {} // an odd conversation counts for nothing, never stops the rest
     }
     return { days: perDay, totals };
   }

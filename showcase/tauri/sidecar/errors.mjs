@@ -1,6 +1,7 @@
 // One place that words every error a person sees. explain() turns whatever went wrong into one short line that says
 // what happened and what to do. The raw error never reaches the screen: it goes to the activity log and to Copy
 // details. Causes Jarvis doesn't recognise keep their area's code in the line, so a report can be traced.
+import { CLAUDE_LOGIN_HINT } from './claudelogin.mjs';
 import { redact } from './diagnostics.mjs';
 import { $k, $t } from './i18n.mjs';
 
@@ -44,6 +45,8 @@ const AREAS = {
     unknown: () => $t('Something went wrong (E20). Ask me again.'),
     known: [
       ['E21', /Claude Code is updating/i, () => $t('Claude Code is updating. Ask me again in a minute.')],
+      // Claude Code with no usable sign-in ("Not logged in · Please run /login"): only Claude says "/login".
+      ['E22', CLAUDE_LOGIN_HINT, () => $t('Sign in to your Claude account.'), false, 'model'],
       ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => $t`My ${c.who} login stopped working. Sign in again.`, false, 'model'],
       // Google's free tier says "check your plan and billing details" on a 429: a limit for now, not an empty account.
       ['E24', (e, s) => FREE_TIER.test(s) && !NO_CREDIT.test(s), () => $t("Google's free limit ran out. Use Claude or try again later."), false, 'model'],

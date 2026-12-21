@@ -7,6 +7,7 @@ import { getModel } from '@kenkaiiii/gg-core';
 import { z } from 'zod';
 import { agentEvents } from './agentstream.mjs';
 import { ClaudeCodeAgent } from './claudecode.mjs';
+import { claudeLogin } from './claudelogin.mjs';
 import { APPS_TOOL } from './livebrain.mjs';
 
 // The quickest Claude: in a call the wait is what's felt. settings.json's liveClaudeModel picks another (claude-sonnet-5-5).
@@ -89,6 +90,8 @@ export function claudeTalk({ route, model, cwd, system, tools = () => [], maxTur
       return answer;
     } catch (err) {
       const why = err?.message || String(err);
+      // Claude Code itself says it isn't signed in ("Not logged in · Please run /login"): the same as no sign-in.
+      if (!/^Claude (isn't|didn't)/.test(why) && claudeLogin.check(why)) { if (!told) { told = true; onSignedOut(); } throw new Error(NOT_SIGNED_IN); }
       throw new Error(/^Claude (isn't|didn't)/.test(why) ? why : failed(why));
     } finally {
       if (!ok && agent === a) agent = null;
