@@ -643,6 +643,7 @@ globalThis.JARVIS_PT_BR = {
   "I've hit this model's usage limit. Pick another model.": "Cheguei ao limite de uso deste modelo. Escolha outro.",
   "Improved": "Melhorado",
   "Improved: {0}": "Melhorei: {0}",
+  "In Live calls, when I look at your screen, screenshots and window text go to Google Gemini. On Gemini's free plan, Google may use this data.": "Nas chamadas Live, quando eu olho a sua tela, as capturas e os textos das janelas vão para o Google Gemini. No plano grátis do Gemini, o Google pode usar esses dados.",
   "In a fullscreen game, I move to a panel at the edge of the screen.": "Em um jogo em tela cheia, vou para um painel na borda da tela.",
   "In Live I talk back in real time with Gemini's voice. Pick the one you like.": "No modo Ao vivo eu respondo em tempo real com a voz do Gemini. Escolha a que você gostar.",
   "In this update.": "Nesta atualização.",

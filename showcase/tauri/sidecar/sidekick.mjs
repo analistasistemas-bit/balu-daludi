@@ -35,7 +35,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions,
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
-import { cancelHighlightOpen, createLiveCall, keepLiveVoice, lookAtArea, openForHighlight } from './livecall.mjs';
+import { cancelHighlightOpen, createLiveCall, keepLiveVoice, liveScreenNotice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
@@ -1651,6 +1651,8 @@ const liveCall = createLiveCall({
   onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
   // Each finished turn of the call in the big window's conversation and the History, as Classic's are (local only).
   onSaid: (who, text) => liveSaid(who, text),
+  // Before the first call, once: screenshots and window text go to Google Gemini, and its free plan may use them.
+  notice: liveScreenNotice({ ask, seen: () => !!config.liveScreenNoticed, markSeen: () => { config.liveScreenNoticed = true; saveConfig(); } }),
 });
 function liveSaid(who, text) {
   if (who === 'user') teach.release(); // a new request of theirs: teach_done's hold ends (teach.mjs)

@@ -21,6 +21,19 @@ const ERRORS = {
 };
 export const liveErrorText = (reason) => $t(ERRORS[reason] ?? ERRORS.dropped, APP_NAME);
 export const SWITCH_TO_CLASSIC = $k('Switch to Classic'); // shown with $t; the answer comes back as 'yes' or null, not as a label
+// Before the first Live call, once: what of the screen goes to Google in a call (Me ensina sends no screen).
+export const LIVE_SCREEN_NOTICE = $k("In Live calls, when I look at your screen, screenshots and window text go to Google Gemini. On Gemini's free plan, Google may use this data.");
+/**
+ * The one-time card before the first Live call (createLiveCall's notice): true once seen() or after Continue, which
+ * markSeen() keeps; Not now (or no answer) is false and the call doesn't open, so it shows again next time.
+ */
+export const liveScreenNotice = ({ ask, seen, markSeen }) => async () => {
+  if (seen()) return true;
+  const yes = await ask({ placeholder: $t(LIVE_SCREEN_NOTICE), choices: [$t('Continue'), $t('Not now')] });
+  if (yes !== 'yes') return false; // only Continue: Not now, no answer or a card that can't be seen is a no
+  markSeen();
+  return true;
+};
 // ponytail: how long held draw marks wait for her voice before drawing anyway (a walkthrough step waiting for a click
 // gets no voice until after it). A guess: needs a calibration pass on a real call, with a real mic and speakers.
 export const DRAW_HOLD_MS = 5000;
@@ -64,9 +77,10 @@ const frameLevel = (data) => {
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
  * enough (MIN_LEARN_CHARS), and never when the app quits. onSaid(who, text): each finished turn of the call as it's
  * kept ('user': his words, 'jarvis': hers), once, for the dashboard's conversation and the History (local only).
+ * notice: awaited before a call opens (liveScreenNotice); false: the call doesn't open.
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
-  let brain = null, call = 0, capturing = false, opening = false;
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+  let brain = null, call = 0, capturing = false, opening = false, noticing = false;
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
   let active = 0, idleTimer = null;
   const stirred = () => { active = now(); };
@@ -263,6 +277,13 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     async toggle() {
       if (brain) return hangUp('tap');
       if (opening) return hangUp('tap');
+      if (noticing) return; // the first call's card is up: its answer opens the call or not
+      if (notice) {
+        noticing = true;
+        let go = false;
+        try { go = await notice(); } finally { noticing = false; }
+        if (!go) { pending = []; return; } // Not now: no call, and a crop waiting for it is dropped
+      }
       const me = ++call;
       opening = true;
       ui({ kind: 'live', state: 'connecting', hint: $t('Live · Connecting…') });
