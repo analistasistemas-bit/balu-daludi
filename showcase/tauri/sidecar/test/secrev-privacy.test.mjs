@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { APP_FOLDER } from '../identity.mjs';
 import { KEPT_OFF } from '../livebrain.mjs';
@@ -213,7 +214,7 @@ async function sidecarIn(home) {
   const { spawn } = await import('node:child_process');
   const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), JARVIS_LANG: 'en' };
   for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$|^JARVIS_UPDATES$|^JARVIS_REVIEW_MS$|^LOCALAPPDATA$/.test(k)) delete env[k];
-  const child = spawn(process.execPath, [new URL('../sidekick.mjs', import.meta.url).pathname], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../sidekick.mjs', import.meta.url))], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const out = [], waiters = [];
   let buf = '', err = '';
   child.stderr.on('data', (d) => { err += d; });

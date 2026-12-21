@@ -53,7 +53,9 @@ for (const skip of [false, true]) {
   await assert.rejects(t.write('~/Desktop/keep.txt', 'new'), /said no/, `overwrite asks (skipAllow ${skip})`);
   assert.equal(t.asked.length, 1);
   assert.ok(t.asked[0].review, 'on a review card');
-  assert.equal(t.asked[0].review.target, H('Desktop/keep.txt'), 'the card shows the path');
+  // Where it really writes, as the system names it: on Windows a temp folder can have a short name (RUNNER~1), and the
+  // card shows the real folder's name with \ (realpathSync.native); elsewhere that's the same path.
+  assert.equal(t.asked[0].review.target, fs.realpathSync.native(H('Desktop/keep.txt')), 'the card shows the path');
   assert.equal(fs.readFileSync(H('Desktop/keep.txt'), 'utf8'), 'original', 'nothing written after a no');
   const ok = make({ skip });
   await ok.write('~/Desktop/keep.txt', 'new');
@@ -120,7 +122,7 @@ assert.ok(!fs.existsSync(H('.ssh/authorized_keys')) && !fs.existsSync(H('.zshrc'
   const t = make({ skip: true, answers: [null] });
   await assert.rejects(t.write('~/Desktop/support/App/x.json', 'x'), /said no/);
   assert.equal(t.asked.length, 1);
-  assert.match(t.asked[0].review.target, /Library\/Application Support\/App\/x\.json$/, 'the card shows the real place');
+  assert.match(t.asked[0].review.target, /Library[\\/]Application Support[\\/]App[\\/]x\.json$/, 'the card shows the real place');
 }
 
 // ---------- commands that write files ----------

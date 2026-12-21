@@ -68,12 +68,14 @@ case "$cmd" in
   find-certificate) echo cert ;;
   *) exit 1 ;;
 esac`);
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, STUB_STATE: state, OPENSSL: 'openssl' };
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: home, STUB_STATE: state, OPENSSL: 'openssl' };
   const run = (...args) => spawnSync('bash', [SETUP_PATH, ...args], { encoding: 'utf8', env });
   const calls = () => fs.existsSync(path.join(state, 'calls')) ? fs.readFileSync(path.join(state, 'calls'), 'utf8') : '';
   let r = run('setup');
   check(r.status === 0, `setup runs: ${r.stderr}`);
-  const KC = `${home}/Library/Keychains/daludi-balu.keychain-db`;
+  // $HOME as the script sees it: Git Bash on Windows turns C:\Users\… into /c/Users/…; elsewhere it's `home`.
+  const bashHome = spawnSync('bash', ['-c', 'printf %s "$HOME"'], { encoding: 'utf8', env }).stdout || home;
+  const KC = `${bashHome}/Library/Keychains/daludi-balu.keychain-db`;
   let c = calls();
   check(c.includes(`create-keychain ${KC} \n`), 'create-keychain asks for the password (no -p)');
   check(c.includes(`unlock-keychain ${KC} \n`), 'unlock-keychain asks for the password (no -p)');

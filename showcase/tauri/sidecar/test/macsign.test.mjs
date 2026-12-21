@@ -1,4 +1,4 @@
-// macOS signing, tested on any OS with stand-ins for codesign, security and uname on PATH: scripts/macsign.sh (which
+// macOS signing, tested on macOS and Linux with stand-ins for codesign, security and uname on PATH: scripts/macsign.sh (which
 // identity build.sh signs with, the codesign stand-in that adds each identifier and the fixed designated requirement,
 // and the check that warns about any requirement without "certificate leaf"), build.sh's use of it and its build
 // without updater files when there's no TAURI_SIGNING_PRIVATE_KEY, and scripts/mac-signing-setup.sh (made once,
@@ -10,6 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// macOS-only scripts: they run here on macOS and Linux (CI runs both). Not on Windows, where Git Bash rewrites HOME
+// and every path it passes on (C:\… becomes /c/…) and Node can't start a #!/bin/bash stand-in such as the codesign shim.
+if (process.platform === 'win32') {
+  console.log('macsign: skipped on Windows (macOS signing scripts; tested on macOS and Linux)');
+  process.exit(0);
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TAURI = path.resolve(here, '../..');

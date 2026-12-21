@@ -1058,8 +1058,8 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const v = checkWrite(p, HOME, { exists, own, readOnly: readOnly() });
         const f = allowed(v);
         // A card even with Skip Allow on: an overwrite, or a place with other apps' settings (v.sensitive), shown where
-        // it really writes when a link leads elsewhere (v.real).
-        const review = { kind: 'other', action: exists ? $t('Overwrite a file') : $t('Create a file'), target: v.real ?? f, targetKind: 'file', text: content, textKind: 'content', risk: v.sensitive ? $t('This folder holds settings or data of apps, so a file here can change how they work.') : $t('What the file has now is replaced.') };
+        // it really writes when a link leads elsewhere (v.real), in the system's own form (C:\Users\… on Windows).
+        const review = { kind: 'other', action: exists ? $t('Overwrite a file') : $t('Create a file'), target: path.normalize(v.real ?? f), targetKind: 'file', text: content, textKind: 'content', risk: v.sensitive ? $t('This folder holds settings or data of apps, so a file here can change how they work.') : $t('What the file has now is replaced.') };
         if (v.level === ASK && !(await confirm(v.reason, ctx, review, true))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
         await fs.mkdir(path.dirname(f), { recursive: true });
         await fs.writeFile(f, content);

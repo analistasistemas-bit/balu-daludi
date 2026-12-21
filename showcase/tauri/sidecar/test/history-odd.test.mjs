@@ -63,7 +63,9 @@ put('notes.json', { id: 'x', messages: [] }); // not a conversation's name
 fs.mkdirSync(path.join(dir, `${ID(9)}.json`)); // a folder with a conversation's name
 const pipe = `20261101-100010-pipe00.json`;
 let piped = false;
-try { execFileSync('mkfifo', [path.join(dir, pipe)]); piped = true; } catch {} // a pipe would block a read forever
+// A pipe would block a read forever. Only where one really was made: on Windows, Git Bash's mkfifo succeeds but
+// makes a pipe only its own programs see (nothing on disk for Node), so the case is skipped there.
+try { execFileSync('mkfifo', [path.join(dir, pipe)]); piped = fs.lstatSync(path.join(dir, pipe)).isFIFO(); } catch {}
 const big = '20261101-100011-big000.json';
 fs.writeFileSync(path.join(dir, big), ''); fs.truncateSync(path.join(dir, big), 33 * 1024 * 1024); // too big to be one
 

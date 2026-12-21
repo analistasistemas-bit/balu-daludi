@@ -40,7 +40,8 @@ assert.notEqual(OLD.folder, APP_FOLDER); assert.notEqual(OLD.login, LOGIN_FOLDER
   assert.deepEqual(done, { 'data folder': 'copied', 'sign-in folder': 'copied' });
   assert.deepEqual(snap(path.join(home, APP_FOLDER)), before.data, 'the copy is the same, modes, times and links included');
   assert.deepEqual(snap(path.join(home, LOGIN_FOLDER)), before.login);
-  assert.equal(fs.readlinkSync(path.join(home, APP_FOLDER, 'settings-link')), 'Data/settings.json', 'a link stays a link, as it was written');
+  // As it was written: on Windows Node turns a link target's / into \ (Data\settings.json), and the copy keeps that.
+  assert.equal(fs.readlinkSync(path.join(home, APP_FOLDER, 'settings-link')), path.join('Data', 'settings.json'), 'a link stays a link, as it was written');
   assert.deepEqual({ data: snap(old), login: snap(oldLogin) }, before, 'the old ones keep every file, byte and time');
   assert.deepEqual(logged, ['migrate: copied data folder', 'migrate: copied sign-in folder']);
   assert.ok(logged.every((l) => !l.includes(home) && !l.includes(os.homedir())), 'no paths in the log');
