@@ -6,6 +6,7 @@ import nodePath from 'node:path';
 import { slugKind } from './composio.mjs';
 import { $t } from './i18n.mjs';
 import { APP_FOLDER, LOGIN_FOLDER } from './identity.mjs';
+import { OLD } from './migrate.mjs';
 // Rules work on forward-slash paths everywhere, so a Windows path (C:\Users\ken\.ssh) meets the same checks.
 const path = nodePath.posix;
 const slash = (p) => String(p ?? '').replace(/\\/g, '/');
@@ -36,7 +37,7 @@ const PRIVATE = [
 ];
 // Writing here could let something run on its own later, or break the Mac.
 const NO_WRITE = [
-  new RegExp(`(^|/)${APP_FOLDER}/(Skills|Data)(/|$)`, 'i'),
+  new RegExp(`(^|/)${APP_FOLDER}/(Skills|Data)(/|$)`, 'i'), new RegExp(`(^|/)${OLD.folder}/(Skills|Data)(/|$)`, 'i'), /(^|\/)\.jarvis[^/]*(\/|$)/i,
   /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|profile|login|inputrc)$/, /(^|\/)\.config\/fish(\/|$)/,
   /(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems|Preferences|Keychains|Application Support\/com\.apple)(\/|$)/,
   /(^|\/)\.gitconfig$/, /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gg(\/|$)/, /(^|\/)Jarvis\/(Skills|Data)(\/|$)/i, /(^|\/)\.tauri(\/|$)/, /\.app(\/|$)/, /(^|\/)crontab$/,
@@ -47,6 +48,13 @@ const NO_WRITE = [
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.desktop$/i,
   /(^|\/)\.(xprofile|xinitrc|xsession|xsessionrc|pam_environment|bash_login|bash_logout)$/,
 ];
+// Writing checks these in any letter case: macOS and Windows ignore it (~/.SSH is ~/.ssh there).
+const anyCase = (re) => (re.flags.includes('i') ? re : new RegExp(re.source, `${re.flags}i`));
+const GUARDED = [...SECRET, ...NO_WRITE].map(anyCase);
+// Asked about on a card even for a new file (Skip Allow never skips it): other apps' data and settings in ~/Library
+// (iCloud Drive and the cloud folders kept there are the user's own files), and the home folder's own dotfiles and dot
+// folders (~/.config, ~/.local/bin, ~/.vimrc). Paths relative to the home folder.
+const ASK_WRITE = [/^Library(\/(?!(Mobile Documents|CloudStorage)(\/|$))|$)/i, /^\.[^/]/];
 const SYSTEM_ROOTS = ['/System', '/usr', '/bin', '/sbin', '/etc', '/private', '/Library', '/Applications', '/var', '/opt', '/cores'];
 
 const norm = (p, home) => {
@@ -172,11 +180,14 @@ export function inReadOnly(p, home, readOnly = []) {
 /** write_file. Existing files need a yes; secrets, startup files and system folders never. `own`: a folder that is
  *  the writer's own (an agent's folder), where overwriting needs no yes; only where the path really leads counts.
  *  `readOnly`: folders nothing may be written in (see inReadOnly). */
+const SKILLS_DIR = new RegExp(`(^|/)(${APP_FOLDER}|${OLD.folder}|Jarvis)/Skills(/|$)`, 'i');
+// Keys, startup scripts, the app's own settings: never written, wherever the path (or a link in it) leads.
+const guarded = (all, home) => all.some((a) => GUARDED.some((re) => re.test(rel(a, home)) || re.test(a)));
 export function checkWrite(p, home, { exists = false, own = null, readOnly = [] } = {}) {
   home = slash(home);
   const abs = norm(p, home), r = rel(abs, home), all = bothOf(abs);
   if (inReadOnly(abs, home, readOnly)) return { ...verdict(BLOCK, READ_ONLY_REASON), path: abs };
-  if (all.some((a) => [...SECRET, ...NO_WRITE].some((re) => re.test(rel(a, home)) || re.test(a)))) {
+  if (guarded(all, home)) {
     return { ...verdict(BLOCK, `${p} is a protected file (keys, settings, startup scripts or an app), so I won't write to it.`), path: abs };
   }
   const realHome = realOf(home), inside = (a) => [home, realHome].some((h) => a.startsWith(h + '/')) || /^\/(private\/)?tmp\//.test(a);
@@ -187,7 +198,13 @@ export function checkWrite(p, home, { exists = false, own = null, readOnly = [] 
     const o = norm(own, home), ro = realOf(o), within = (a) => [o, ro].some((d) => a === d || a.startsWith(d + '/'));
     if (all.every(within)) return { ...verdict(SAFE), path: abs };
   }
-  if (exists) return { ...verdict(ASK, $t`Overwrite ${r || abs}?`), path: abs };
+  // sensitive: the card says the place holds app settings; real: where it really writes, when a link leads elsewhere.
+  const real = all[all.length - 1], under = (a) => [home, realHome].map((h) => (a.startsWith(h + '/') ? a.slice(h.length + 1) : null)).find((x) => x != null);
+  const more = real === abs ? {} : { real };
+  if (all.some((a) => { const x = under(a); return x != null && ASK_WRITE.some((re) => re.test(x)); })) {
+    return { ...verdict(ASK, $t`Write ${r || abs}? It is in a folder with settings or data of apps.`), path: abs, sensitive: true, ...more };
+  }
+  if (exists) return { ...verdict(ASK, $t`Overwrite ${r || abs}?`), path: abs, ...more };
   return { ...verdict(SAFE), path: abs };
 }
 
@@ -427,11 +444,30 @@ function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
   }
   // Making folders is like write_file making a new file: fine where writing is, a yes elsewhere, never where it's blocked.
   if (name === 'mkdir') {
+    let v = verdict(SAFE);
     for (const a of pathArgs.filter((x) => !x.startsWith('-'))) {
       const w = checkWrite(a, home, { own: opts.own, readOnly: opts.readOnly });
       if (w.level === BLOCK) return w.path.startsWith(slash(home) + '/') || /^\/(private\/)?tmp\//.test(w.path) ? verdict(BLOCK, w.reason) : verdict(ASK, shownWhy(w));
+      if (w.level === ASK) v = verdict(ASK, w.reason);
     }
-    return verdict(SAFE);
+    return v;
+  }
+  // Copying, moving, linking or writing into what write_file never writes (keys, startup files, LaunchAgents, the app's
+  // own settings): refused, not just asked. cp, mv, ln, install, rsync and ditto write their last path (or -t's), and
+  // into a folder under each source's own name; tee, touch and truncate write every path they're given. A skills
+  // folder still only asks (a copy there is shown on the card, as before).
+  const EACH = ['tee', 'touch', 'truncate'];
+  if (EACH.includes(name) || ['cp', 'mv', 'ln', 'install', 'rsync', 'ditto'].includes(name)) {
+    const plain = pathArgs.filter((a, i) => !a.startsWith('-') && !/^(-t|--target-directory)$/.test(args[i - 1] ?? ''));
+    const ti = args.findIndex((a) => /^(-t|--target-directory)(=|$)/.test(a)), tdir = ti < 0 ? null : args[ti].includes('=') ? args[ti].split('=').slice(1).join('=') : pathArgs[ti + 1];
+    const dests = EACH.includes(name) ? plain : tdir ? [tdir] : plain.slice(-1), srcs = EACH.includes(name) ? [] : tdir ? plain : plain.slice(0, -1);
+    const isDir = (d) => /\/$/.test(d) || d === '~' || (() => { try { return fs.statSync(norm(d, home)).isDirectory(); } catch { return false; } })();
+    for (const d of dests) {
+      for (const t of [d, ...(isDir(d) ? srcs.map((x) => path.join(norm(d, home), path.basename(slash(x)))) : [])]) {
+        const all = bothOf(norm(t, home));
+        if (guarded(all, home) && !all.every((a) => SKILLS_DIR.test(a))) return verdict(BLOCK, `${t} is a protected file (keys, settings, startup scripts or an app), so I won't write to it.`);
+      }
+    }
   }
   // sed -n '120,140p' file (or /word/p) only prints lines: read-only. Any other sed script (s///, w, e, -i) still asks.
   if (name === 'sed') {
