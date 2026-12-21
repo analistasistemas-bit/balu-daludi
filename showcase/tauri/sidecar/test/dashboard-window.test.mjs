@@ -90,6 +90,12 @@ assert.match(css, /#head-expand \{ flex: none; margin-inline-start: auto;[^}]*\}
 assert.match(css, /#head-expand \+ \.brand \{ margin-inline-start: 0; \}/);
 assert.match(css, /#head-update:not\(\[hidden\]\) ~ #head-expand span \{ display: none; \}/, 'beside the update button, the icon alone, so the row fits at 560 px');
 
+// ---------- Pause / Resume listening ----------
+// The big window's button sends the same toggle as the pause shortcut (voice.rs), and the shell passes every message
+// that isn't its own {type:'dashboard'} on to the sidecar: no list of allowed types to keep in step.
+assert.match(dash, /const MIC_PAUSE = \{ type: 'mic_pause_toggle', via: 'dashboard' \};/);
+assert.match(body(main, 'fn sidecar_send('), /== Some\("dashboard"\) \{\s*return dashboard::on_message\(&app, &msg\);\s*\}\s*to_sidecar\(&app, &msg\);/, 'everything else goes to the sidecar');
+
 // ---------- packaging ----------
 assert.match(build, /^cp -R \.\.\/jarvis \.\.\/i18n \.\.\/onboarding \.\.\/panel \.\.\/brand \.\.\/dashboard dist\/$/m, 'the build copies the dashboard');
 for (const f of ['index.html', 'dashboard.js', 'dashboard.css']) assert.ok(exists(`../../../dashboard/${f}`), `dashboard/${f}`);

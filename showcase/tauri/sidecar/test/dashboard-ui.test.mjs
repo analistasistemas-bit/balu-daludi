@@ -152,6 +152,50 @@ function open(search) {
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Conversation page');
 }
 
+// Pause / Resume listening beside the status chip: a real button that sends the panel's toggle and says what the
+// status says (no state of its own), hidden with voice off.
+{
+  assert.equal([...js.matchAll(/type: 'mic_pause_toggle'/g)].length, 1, 'the toggle is sent from one place');
+  assert.match(html, /<header class="live-head">[\s\S]*id="live-status"[\s\S]*<button class="mic-pause" type="button" id="mic-pause" aria-pressed="false" hidden><\/button>[\s\S]*<\/header>/, 'a real button, in the Live header, after the chip');
+  const { page, $, ev, sent } = open('?page=chat&reviews=0');
+  await tick(40);
+  const b = () => $('#mic-pause'), label = () => b().textContent.trim();
+  assert.ok(!b().hidden && !b().disabled, 'listening: shown and enabled');
+  assert.equal(label(), 'Pause listening');
+  assert.equal(b().getAttribute('aria-pressed'), 'false');
+  b().dispatchEvent(ev('click'));
+  assert.deepEqual(sent('mic_pause_toggle'), [{ type: 'mic_pause_toggle', via: 'dashboard' }], 'sends the toggle, via the dashboard');
+  assert.equal(label(), 'Pause listening', 'no local flip: it waits for the status');
+  await tick(150);
+  assert.equal(label(), 'Resume listening', 'the status came back paused');
+  assert.equal(b().getAttribute('aria-pressed'), 'true');
+  assert.equal($('#live-status').dataset.state, 'paused', 'and the chip agrees');
+  // Whatever paused or resumed it (the panel, the shortcut, a quiet while): the button follows the status.
+  page.__dashboard({ kind: 'status', status: { state: 'listening', since: Date.now() } });
+  assert.equal(label(), 'Pause listening'); assert.equal(b().getAttribute('aria-pressed'), 'false');
+  page.__dashboard({ kind: 'status', status: { state: 'paused', reason: 'panel', since: Date.now() } });
+  assert.equal(label(), 'Resume listening'); assert.equal(b().getAttribute('aria-pressed'), 'true');
+  // Working the Mac: still there and enabled (pausing is always safe).
+  page.__dashboard({ kind: 'status', status: { state: 'controlling', since: Date.now() } });
+  assert.ok(!b().hidden && !b().disabled, 'controlling: enabled');
+  // Voice off: hidden and disabled, and a click sends nothing.
+  page.__dashboard({ kind: 'status', status: { state: 'off', since: Date.now() } });
+  assert.ok(b().hidden && b().disabled, 'voice off: hidden and disabled');
+  b().dispatchEvent(ev('click'));
+  assert.equal(sent('mic_pause_toggle').length, 1, 'nothing sent with voice off');
+  page.__dashboard({ kind: 'status', status: { state: 'listening', since: Date.now() } });
+  assert.ok(!b().hidden && !b().disabled, 'back on');
+}
+for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?controlling', 'Pause listening', 'false'], ['?voiceoff', null, null]]) {
+  const { $ } = open(`?page=chat&reviews=0&${q.slice(1)}`);
+  await tick(20);
+  const b = $('#mic-pause');
+  if (want == null) { assert.ok(b.hidden && b.disabled, `${q}: hidden`); continue; }
+  assert.ok(!b.hidden && !b.disabled, `${q}: shown`);
+  assert.equal(b.textContent.trim(), want, `${q}: says ${want}`);
+  assert.equal(b.getAttribute('aria-pressed'), pressed);
+}
+
 // History: asked on open, searched as you type (once, after a pause), opened into Conversation, deleted only after the
 // confirm step (Esc steps back), and how long to keep them.
 {

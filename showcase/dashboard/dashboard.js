@@ -15,6 +15,8 @@
   const COLLAPSE = { type: 'dashboard', action: 'collapse' };
   // Stop everything: the same as Esc twice (sidekick.mjs stopAll): the action now ends, the queue empties, listening pauses.
   const STOP_ALL = { type: 'stop_all', via: 'dashboard' };
+  // Pause or resume listening: the panel's switch and the pause shortcut (sidekick.mjs setMicPaused, saved and broadcast).
+  const MIC_PAUSE = { type: 'mic_pause_toggle', via: 'dashboard' };
 
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
@@ -57,6 +59,8 @@
     speaker: '<path d="M5 10v4h3l4 3.5v-11L8 10z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>',
     chart: '<path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-7"/>',
     reset: '<path d="M5 12a7 7 0 1 0 2.05-4.95"/><path d="M5 4.5V9h4.5"/>',
+    pause: '<path d="M9 6v12M15 6v12"/>',
+    resume: '<path d="M8 5.5v13l10.5-6.5z"/>',
   };
 
   // The menu's pages, in order: its label and the one line under the title.
@@ -612,8 +616,20 @@
     $('stop-why').textContent = $t('Cancels the current action, empties the queue and pauses listening.');
     drawStatus();
   }
-  const drawStatus = () => window.BaluLive?.renderStatus($('live-status'), state?.status, $t);
+  const drawStatus = () => { window.BaluLive?.renderStatus($('live-status'), state?.status, $t); drawMic(); };
   $('stop').addEventListener('click', () => send(STOP_ALL));
+  // Pause / Resume listening, beside the chip. It keeps no state of its own: what it says comes from the status the
+  // sidecar sends to the panel and here, so both always match. Voice off (or no status yet): hidden. While I'm working
+  // the Mac the status doesn't say, so the panel's own state does (voice.paused); pausing is always safe, so it stays on.
+  function drawMic() {
+    const b = $('mic-pause'), st = state?.status?.state;
+    const on = st === 'listening' || st === 'paused' || st === 'controlling';
+    const paused = st === 'paused' || (st === 'controlling' && state?.voice?.paused === true);
+    b.hidden = !on; b.disabled = !on;
+    b.setAttribute('aria-pressed', String(paused));
+    b.replaceChildren(icon(paused ? ICONS.resume : ICONS.pause), el('span', { textContent: paused ? $t('Resume listening') : $t('Pause listening') }));
+  }
+  $('mic-pause').addEventListener('click', () => { if (!$('mic-pause').disabled) send(MIC_PAUSE); });
 
   function drawNow() {
     if (!now) { box('box-now', $k('Now§live'), $k('Nothing going on right now.')); return; }
@@ -779,6 +795,7 @@
     const s = {
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
       status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
+      voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
@@ -822,7 +839,12 @@
       else if (m.type === 'assistant_get') asst(80);
       else if (m.type === 'assistant_save') { Object.assign(A, { voice: m.voice, lang: m.lang, personality: String(m.personality).slice(0, 2000), greeting: m.greeting }); asst(300); }
       else if (m.type === 'assistant_preview') { asst(0, { previewing: true }); asst(1800); }
-      else if (m.type === 'stop_all') {
+      else if (m.type === 'mic_pause_toggle' && s.voice.on) {
+        s.voice = { ...s.voice, paused: !s.voice.paused };
+        if (s.status.state !== 'controlling') s.status = s.voice.paused ? { state: 'paused', reason: m.via, since: Date.now() } : { state: 'listening', since: Date.now() };
+        push(80);
+      } else if (m.type === 'stop_all') {
+        s.voice = { ...s.voice, paused: true };
         s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120);
         queue = []; say({ kind: 'reviews', items: [] }, 120); say({ kind: 'now', text: null }, 120);
       } else if (m.type === 'answer') {

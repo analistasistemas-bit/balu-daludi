@@ -29,8 +29,12 @@
   <aside class="live" id="live" aria-labelledby="live-title">
     <header class="live-head">
       <h2 class="live-title" id="live-title"></h2>
-      <!-- The status chip (../jarvis/live-status.js): listening, paused, controlling the Mac or voice off. -->
-      <div class="live-status" id="live-status" role="status" aria-live="polite"></div>
+      <div class="live-ctl">
+        <!-- The status chip (../jarvis/live-status.js): listening, paused, controlling the Mac or voice off. -->
+        <div class="live-status" id="live-status" role="status" aria-live="polite"></div>
+        <!-- Pause or resume listening, the same switch as the panel's (hidden with voice off). -->
+        <button class="mic-pause" type="button" id="mic-pause" aria-pressed="false" hidden></button>
+      </div>
     </header>
     <section class="live-box" id="box-now" aria-labelledby="h-now"></section>
     <section class="live-box grow wait" id="box-wait" aria-labelledby="h-wait"></section>
