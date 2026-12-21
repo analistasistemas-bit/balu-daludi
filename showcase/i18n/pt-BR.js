@@ -1982,5 +1982,5 @@ globalThis.JARVIS_PT_BR = {
   "Install {0} skills": "Instalar {0} habilidades",
   "Save a skill": "Salvar uma habilidade",
   "Save the skill \"{0}\"?": "Salvar a habilidade “{0}”?",
-  "I'll skip routine Allow prompts. Sending, paying, deleting and other risky steps still ask. Turn it off any time on the General page.": "Vou pular os pedidos de Permitir de rotina. Enviar, pagar, apagar e outros passos arriscados ainda pedem. Desligue quando quiser na página Geral.",
+  "I'll skip routine Allow prompts. Sending, paying, deleting and other risky steps still ask. Turn it off any time on the General page.": "Vou pular os pedidos de Permitir de rotina. Enviar, pagar, apagar e outros passos arriscados ainda pedem. Desligue quando quiser na página Geral."
 };

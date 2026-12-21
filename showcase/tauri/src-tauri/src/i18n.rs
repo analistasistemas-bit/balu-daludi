@@ -54,11 +54,18 @@ pub(crate) fn lang_js() -> String {
     format!("window.JARVIS_LANG={};", json!(lang()))
 }
 
+/// The object between the first `{` and the last `}` of pt-BR.js, as JSON. A comma after the last entry is fine in
+/// JavaScript, so it's dropped here (only that one); anything else JSON doesn't allow still fails.
+fn object_json(src: &str) -> String {
+    let inner = src.find('{').zip(src.rfind('}')).and_then(|(a, b)| src.get(a + 1..b)).unwrap_or("");
+    let inner = inner.trim_end();
+    format!("{{{}}}", inner.strip_suffix(',').unwrap_or(inner))
+}
+
 fn dictionary() -> &'static HashMap<String, String> {
     static D: OnceLock<HashMap<String, String>> = OnceLock::new();
     D.get_or_init(|| {
-        let json = PT_BR.find('{').zip(PT_BR.rfind('}')).and_then(|(a, b)| PT_BR.get(a..=b)).unwrap_or("{}");
-        serde_json::from_str(json).unwrap_or_else(|e| {
+        serde_json::from_str(&object_json(PT_BR)).unwrap_or_else(|e| {
             eprintln!("pt-BR.js can't be read: {e}");
             HashMap::new()
         })
@@ -114,6 +121,19 @@ mod tests {
         assert_eq!(lang(), "pt-BR", "an unknown language is the default");
         set_lang(None);
         assert_eq!(lang(), "pt-BR");
+    }
+
+    #[test]
+    fn the_dictionary_reads_with_or_without_a_last_comma() {
+        let read = |s: &str| serde_json::from_str::<HashMap<String, String>>(&object_json(s)).ok();
+        let one = Some(HashMap::from([("a".to_string(), "b".to_string())]));
+        assert_eq!(read("x = {\n  \"a\": \"b\"\n};"), one);
+        assert_eq!(read("x = {\n  \"a\": \"b\",\n};"), one);
+        assert_eq!(read("x = {};"), Some(HashMap::new()));
+        assert_eq!(read("nothing"), Some(HashMap::new()));
+        assert_eq!(read("x = {\n  \"a\": \"b\",,\n};"), None, "only one last comma is dropped");
+        assert_eq!(read("x = {\n  \"a\": \"b\", // note\n};"), None, "still JSON, no comments");
+        assert!(dictionary().len() > 1000, "all of pt-BR.js is read");
     }
 
     #[test]
