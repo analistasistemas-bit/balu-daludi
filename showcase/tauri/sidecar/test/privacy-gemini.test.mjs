@@ -247,7 +247,7 @@ const appsFor = (claude, more = {}) => {
 
 { // The app wires it that way: Live and the Gemini chat model hand apps to Claude; history, memory, summaries and
   // skills are scrubbed; a Gemini voice says only the neutral line after app content; the answer goes in the chat.
-  const side = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  const side = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(side, /createLiveClaude\(\{[^\n]*apps: appsViaClaude\(\) \}\)/);
   assert.match(side, /createLiveBrain\(\{[^\n]*tools: \(\) => \[\.\.\.tools, \.\.\.claude\.tools\]/, 'the call gets every tool, and livebrain keeps the connection ones from Gemini');
   assert.match(side, /google \? \[\.\.\.geminiTools\(tools\), \(classicApps \?\?= appsViaClaude\(\)\)\.tool\] : tools/);

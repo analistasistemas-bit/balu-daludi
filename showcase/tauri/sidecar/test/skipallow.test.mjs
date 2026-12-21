@@ -4,14 +4,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTools } from '../tools.mjs';
+
+// A temp home folder, with the working folders inside it: write_file only writes inside the home folder (and /tmp),
+// and the system temp folder isn't /tmp on macOS (/var/folders/...) or Windows (AppData\Local\Temp).
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'skipallow-home-'));
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
+process.on('exit', () => fs.rmSync(HOME, { recursive: true, force: true }));
+const { createTools } = await import('../tools.mjs');
 
 const noop = async () => {};
 const base = { allowActions: () => true, ui: () => {}, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' };
 
 // run_command with `rm -f` is ASK (it deletes), so it goes through confirm.
 function runCommandWith({ skipAllow, answer }) {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'skipallow-'));
+  const workdir = fs.mkdtempSync(path.join(HOME, 'skipallow-'));
   const file = path.join(workdir, 'x.txt');
   fs.writeFileSync(file, 'hi');
   const asked = [];
@@ -56,7 +62,7 @@ console.log('skipallow: ok');
 
 // The working folder (~/Jarvis for the chat): commands run there, and the tool says so instead of "home folder".
 {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdir-'));
+  const workdir = fs.mkdtempSync(path.join(HOME, 'workdir-'));
   const { tools } = createTools({ ...base, ask: async () => null, workdir });
   const run = tools.find((t) => t.name === 'run_command');
   assert.ok(run.description.includes(`its working folder (${workdir})`), 'run_command names its folder');

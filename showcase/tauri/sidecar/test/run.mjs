@@ -1,5 +1,6 @@
 // Runs the sidecar's tests (npm test): every test/*.test.mjs, each in its own process, the original ones first in
-// their old order and any newer file after them by name, stopping at the first failure. A new test file is picked up
+// their old order and any newer file after them by name. Every file runs even after one fails; the failing ones are
+// listed at the end and the run exits 1. A new test file is picked up
 // without touching package.json (they run in English; i18n.test.mjs covers Portuguese), so changes that each add one don't collide there.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -52,10 +53,16 @@ const FIRST = [
 ];
 const all = readdirSync(dir).filter((f) => f.endsWith('.test.mjs'));
 const order = [...FIRST.filter((f) => all.includes(f)), ...all.filter((f) => !FIRST.includes(f)).sort()];
+const failed = [];
 for (const f of order) {
   // Each file gets its own home folder, so no test ever reads or migrates the real ~/.gg or ~/Jarvis.
   const data = mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
   const r = spawnSync(process.execPath, [path.join(dir, f)], { stdio: 'inherit', env: { ...process.env, HOME: data, USERPROFILE: data, JARVIS_LANG: 'en' } });
   rmSync(data, { recursive: true, force: true });
-  if (r.status !== 0) { console.error(`\n${f} failed`); process.exit(r.status ?? 1); }
+  if (r.status !== 0) { console.error(`\n${f} failed`); failed.push(f); }
 }
+if (failed.length) {
+  console.error(`\n${failed.length} of ${order.length} test files failed:\n${failed.map((f) => `  ${f}`).join('\n')}`);
+  process.exit(1);
+}
+console.log(`\nAll ${order.length} test files passed.`);

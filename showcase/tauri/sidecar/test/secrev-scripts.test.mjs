@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TAURI = path.resolve(here, '../..'), ROOT = path.resolve(TAURI, '../..');
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const SETUP_PATH = path.join(TAURI, 'scripts/mac-signing-setup.sh');
 const SETUP = fs.readFileSync(SETUP_PATH, 'utf8'), BUILD = fs.readFileSync(path.join(TAURI, 'build.sh'), 'utf8');
 const GET_SH = read('get.sh'), GET_PS1 = read('get.ps1'), SECURITY = read('SECURITY.md');

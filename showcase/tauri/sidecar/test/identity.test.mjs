@@ -26,7 +26,7 @@ assert.equal(LOGIN_FOLDER, `.${APP_FOLDER.toLowerCase()}`);
   const v = conf.version;
   assert.match(v, /^\d+\.\d+\.\d+$/); assert.ok(Number(v.split('.')[0]) >= 1, `our own version line: ${v}`);
   assert.equal(fs.readFileSync(path.join(shell, 'Cargo.toml'), 'utf8').match(/^\[package\][^[]*?^version = "([^"]+)"/m)?.[1], v, 'Cargo.toml');
-  assert.equal(fs.readFileSync(path.join(shell, 'Cargo.lock'), 'utf8').match(/^name = "jarvis"\nversion = "([^"]+)"/m)?.[1], v, 'Cargo.lock');
+  assert.equal(fs.readFileSync(path.join(shell, 'Cargo.lock'), 'utf8').replace(/\r\n/g, '\n').match(/^name = "jarvis"\nversion = "([^"]+)"/m)?.[1], v, 'Cargo.lock');
   const news = JSON.parse(fs.readFileSync(path.join(side, '..', '..', 'panel', 'whatsnew.json'), 'utf8'));
   assert.equal(news.updates[0].version, v, "What's new starts at this version");
 }

@@ -102,7 +102,7 @@ assert.ok(B.secondBrainBlock(brain, { max: 100 }).length < 1500, 'a small cap ho
 assert.ok(B.secondBrainBlock(brain, { max: 400 }).includes('_raw/: raw evidence'), 'its first lines when they fit');
 
 // The chat's system prompt takes it last, from the folder that's set, and the file tools start there.
-const side = fs.readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8');
+const side = fs.readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(side, /const system = \(\) => \(config\.lite \? litePrompt\(\) : stablePrompt\(\)\) \+ replyLine\(\) \+ [^\n]*?secondBrainBlock\(brain\(\)\);\n/, 'the second brain comes last');
 assert.match(side, /workdir: WORKDIR, fileDir: brainDir,/, 'the chat passes the folder to its file tools');
 assert.match(side, /secondBrain: null,/, 'off by default');

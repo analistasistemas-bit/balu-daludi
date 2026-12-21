@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const main = src('../../src-tauri/src/main.rs');
 const voice = src('../../src-tauri/src/voice.rs');
 const control = src('../../src-tauri/src/control.rs');

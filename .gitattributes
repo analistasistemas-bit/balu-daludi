@@ -1,0 +1,4 @@
+# Shell scripts keep LF line endings in every checkout, also on Windows with core.autocrlf=true (the CI's Windows
+# runner): bash stops at a CR ($'\r': command not found), and CI runs them there (build.sh, the sidecar tests).
+*.sh text eol=lf
+.githooks/* text eol=lf

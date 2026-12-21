@@ -19,7 +19,7 @@ const { toolErrorText } = await import('../errors.mjs');
 
 const MULTI = 'COMPOSIO_MULTI_EXECUTE_TOOL';
 const SLUG = /[A-Z]{3,}_[A-Z]|[a-z]+_[a-z]+/; // a tool's own name, GMAIL_SEND_EMAIL or send_message
-const SRC = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+const SRC = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 // ---------- 1. the card's words: from the kind and the app, in the app's language ----------
 const CALLS = [

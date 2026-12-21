@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const src = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/hands/main.swift', import.meta.url)), 'utf8');
+// LF lines even from a Windows checkout (CRLF), so a slice ends where its function does.
+const src = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/hands/main.swift', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const body = (start, end) => {
   const i = src.indexOf(start);
   assert.ok(i >= 0, `found ${start}`);

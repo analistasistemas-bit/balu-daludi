@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ---- main.rs: ReleaseNotFound goes the Ok(None) way
-const rs = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/main.rs', import.meta.url)), 'utf8');
+const rs = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/main.rs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const start = rs.indexOf('fn update(app: &AppHandle, install: bool)');
 assert.ok(start >= 0, 'main.rs has update()');
 const body = rs.slice(start, rs.indexOf('\nfn ', start + 1));
@@ -23,7 +23,7 @@ assert.ok(body.indexOf('ReleaseNotFound') < body.lastIndexOf('Err(e) => status("
 assert.match(body, /Ok\(None\) => status\("none", json!\(\{\}\)\)/, 'Ok(None) is still "none"');
 assert.match(body, /Err\(e\) => status\("error", json!\(\{ "error": e\.to_string\(\) \}\)\)/, 'other errors still send "error"');
 // The variant name is the one in the locked plugin version (src/error.rs of tauri-plugin-updater 2.14.1).
-const lock = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/Cargo.lock', import.meta.url)), 'utf8');
+const lock = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/Cargo.lock', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(lock, /name = "tauri-plugin-updater"\nversion = "2\.14\.1"/, 'tauri-plugin-updater 2.14.1 is the one locked');
 
 // ---- sidekick.mjs: what "none" and "error" look like

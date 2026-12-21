@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_FOLDER, LOGIN_FOLDER } from '../identity.mjs';
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
-const side = fs.readFileSync(SIDEKICK, 'utf8');
+const side = fs.readFileSync(SIDEKICK, 'utf8').replace(/\r\n/g, '\n');
 const { getModel, getModelsForProvider } = await import('@kenkaiiii/gg-core');
 const fn = (name) => side.match(new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`))?.[0] ?? assert.fail(`${name} not in sidekick.mjs`);
 const between = (a, b) => side.slice(side.indexOf(a), side.indexOf(b, side.indexOf(a)));
