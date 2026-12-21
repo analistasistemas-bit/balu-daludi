@@ -14,7 +14,7 @@ import { createLiveBrain } from '../livebrain.mjs';
 import { createLiveCall } from '../livecall.mjs';
 import { SLOW_TOOLS } from '../tools.mjs';
 import { fakeHands, isDone, killAll, ready, scriptedModel, sidecar } from './scriptedmodel.mjs';
-import { TEACH_IDLE_MS, TEACH_REFUSED, TEACH_SYSTEM, createTeach, isTeachNext, isTeachStart, isTeachStop, teachNote } from '../teach.mjs';
+import { TEACH_ASK_MS, TEACH_IDLE_MS, TEACH_REFUSED, TEACH_SYSTEM, createTeach, isTeachNext, isTeachStart, isTeachStop, mentionsScreen, teachNote } from '../teach.mjs';
 
 const until = async (fn, ms = 4000) => {
   const t0 = Date.now();
@@ -34,6 +34,10 @@ for (const t of ['para onde eu clico agora?', 'pronto', 'como eu paro a música 
 for (const t of ['pronto', 'Pronto!', 'feito', 'próximo', 'proximo', 'cliquei', 'e agora?', 'done', 'next', 'ok', 'I clicked it']) assert.ok(isTeachNext(t), t);
 for (const t of ['parar', 'onde fica o menu de exportar que você falou antes mesmo?']) assert.ok(!isTeachNext(t), t);
 ok('stop and next words');
+for (const t of ['me ensina a mudar o papel de parede no Mac', 'teach me how to add a filter in Excel', 'me mostra como achar esse botão', 'me ensina a salvar no Drive', 'Me ensina a criar uma PASTA',
+  'teach me how to change the settings', 'me ensina a abrir uma nova aba', 'me ensina a usar o Word', 'me ensina a mudar os Ajustes do Sistema', '[seg 21 dez 10:00] me mostra como clicar ali']) assert.ok(mentionsScreen(t), t);
+for (const t of ['me ensina a tabuada', 'teach me how to cook rice', 'teach me how to drive', 'me ensina a fazer bolo de cenoura', 'teach me to cook mac and cheese', 'teach me a word in French']) assert.ok(!mentionsScreen(t), t);
+ok('screen words: UI words and app names, accents and case; plain words that are app names only capitalised');
 
 // ---------- fake screens and tools ----------
 // Three screens of an app, one per look; each picture carries a marker, so it can be traced wherever it goes.
@@ -153,6 +157,78 @@ const ring = (say, text) => ({ beats: [{ say, marks: [{ kind: 'ring', at: { text
   teach.start(); teach.end('esc');
   assert.equal(timers.size, 0, 'ending clears its timer');
   ok('the 10-minute timeout (fake clock)');
+}
+
+{ // ---------- no screen words: ask first; a yes starts it with the original request, a no answers it normally ----------
+  let now = 0;
+  const timers = new Map();
+  let seq = 0;
+  const setTimer = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + ms, fn }); return id; };
+  const clearTimer = (id) => timers.delete(id);
+  const tick = (ms) => { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); } };
+  const changes = [];
+  const teach = createTeach({ setTimer, clearTimer, onChange: (on, why) => changes.push([on, why]) });
+  assert.equal(TEACH_ASK_MS, 2 * 60_000);
+  // "me ensina a tabuada": asks, the mode stays off.
+  assert.equal(teach.heard('me ensina a tabuada'), null, 'asks first');
+  assert.equal(teach.on, false);
+  assert.equal(teach.pending, 'me ensina a tabuada');
+  // "sim": on, with the original request.
+  assert.equal(teach.heard('sim'), 'me ensina a tabuada', 'the original request comes back');
+  assert.equal(teach.on, true);
+  assert.equal(teach.pending, null);
+  teach.end('stop');
+  for (const yes of ['Sim!', 'pode', 'quero', 'Claro', 'ok', 'yes', 'yes please']) {
+    assert.equal(teach.heard('teach me how to cook rice'), null);
+    assert.equal(teach.heard(yes), 'teach me how to cook rice', yes);
+    assert.equal(teach.on, true, yes);
+    teach.end('stop');
+  }
+  // "não": off, and the original request goes to the normal path.
+  assert.equal(teach.heard('me ensina a tabuada'), null);
+  assert.equal(teach.heard('não'), 'me ensina a tabuada', 'a no answers the original request');
+  assert.equal(teach.on, false);
+  assert.equal(teach.pending, null);
+  for (const no of ['no', 'Não, só me explica', 'sim, mas depois', 'quero não', 'agora não']) {
+    teach.heard('me ensina a tabuada');
+    assert.notEqual(teach.heard(no), null, no);
+    assert.equal(teach.on, false, no);
+  }
+  // Something else: the question is dropped and the new message is handled as it is.
+  assert.equal(teach.heard('me ensina a tabuada'), null);
+  assert.equal(teach.heard('qual a previsão do tempo?'), 'qual a previsão do tempo?');
+  assert.equal(teach.pending, null);
+  assert.equal(teach.heard('sim'), 'sim', 'a later yes is just a message');
+  assert.equal(teach.on, false);
+  // Two minutes without an answer: dropped.
+  assert.equal(teach.heard('me ensina a tabuada'), null);
+  tick(TEACH_ASK_MS - 1);
+  assert.equal(teach.pending, 'me ensina a tabuada', 'still waiting just before 2 minutes');
+  tick(1);
+  assert.equal(teach.pending, null, '2 minutes: dropped');
+  assert.equal(teach.heard('sim'), 'sim');
+  assert.equal(teach.on, false);
+  // Esc (or stop, pause) drops it too.
+  teach.heard('me ensina a tabuada');
+  teach.end('esc');
+  assert.equal(teach.pending, null);
+  assert.equal(teach.heard('sim'), 'sim');
+  assert.equal(teach.on, false);
+  // With screen words it starts straight away.
+  for (const t of ['me ensina a mudar o papel de parede no Mac', 'teach me how to add a filter in Excel', 'me mostra como achar esse botão']) {
+    assert.equal(teach.heard(t), t, t);
+    assert.equal(teach.on, true, t);
+    assert.equal(teach.pending, null);
+    teach.end('stop');
+  }
+  // While it's on, another "me ensina…" keeps the lesson going.
+  teach.heard('me ensina a criar uma pasta');
+  assert.equal(teach.heard('me ensina a tabuada'), 'me ensina a tabuada');
+  assert.equal(teach.on, true);
+  teach.end('stop');
+  assert.equal(timers.size, 0, 'no timer left behind');
+  assert.ok(changes.every(([, why]) => ['start', 'stop', 'esc'].includes(why)));
+  ok('no screen words: asks; yes starts with the original request, no answers it normally, else/2 min/Esc drop it');
 }
 
 // ---------- Claude Code, stubbed: a scripted query that calls tools through the app's MCP bridge ----------
@@ -290,7 +366,13 @@ const lesson = (asked, n) => {
   assert.ok(SLOW_TOOLS.has('teach_me'));
   assert.equal(decls.teach_me, 'NON_BLOCKING', "teach_me doesn't block the call");
 
-  s().server({ toolCall: { functionCalls: [{ id: 'g1', name: 'teach_me', args: { request: 'me ensina a exportar em PDF' } }] } });
+  // No screen words: Gemini is told to ask first, and nothing starts or looks.
+  s().server({ toolCall: { functionCalls: [{ id: 'g0', name: 'teach_me', args: { request: 'me ensina a exportar em PDF' } }] } });
+  assert.match((await reply('g0')).response.output, /Quer que eu te mostre na tela\?[\s\S]*confirmed: true/);
+  assert.equal(teach.on, false, 'not without their yes');
+  assert.equal(claude.runs.length, 0, 'Claude was not asked');
+  assert.equal(log.shots, 0);
+  s().server({ toolCall: { functionCalls: [{ id: 'g1', name: 'teach_me', args: { request: 'me ensina a exportar em PDF', confirmed: true } }] } });
   const r1 = await reply('g1');
   assert.equal(teach.on, true);
   assert.match(r1.response.output, /marked on their screen[\s\S]*don't guess it/, 'Gemini hears only that it is on the screen');
@@ -309,7 +391,7 @@ const lesson = (asked, n) => {
   assert.equal(teach.on, false);
   // Claude signed out: a plain line for Gemini to say, the mode ends, Gemini still gets no screen.
   signedIn = false;
-  s().server({ toolCall: { functionCalls: [{ id: 'g6', name: 'teach_me', args: { request: 'teach me how to export a PDF' } }] } });
+  s().server({ toolCall: { functionCalls: [{ id: 'g6', name: 'teach_me', args: { request: 'teach me how to export a PDF in Word' } }] } });
   assert.match((await reply('g6')).response.output, /needs Claude[\s\S]*isn't signed in[\s\S]*Don't look at their screen yourself/);
   assert.equal(teach.on, false);
   assert.equal(log.shots, 2);
@@ -351,7 +433,7 @@ const lesson = (asked, n) => {
     // "Me ensina…": the mode starts (the chip says Teaching) and the model's click is refused, in code.
     model.queue('t1', 'act_in_app', { target: 'WhatsApp', steps: [{ do: 'click', text: 'Ana' }] });
     let from = s.out.length;
-    s.send({ type: 'voice', text: 'me ensina a mandar mensagem pra Ana [[t1]]' });
+    s.send({ type: 'voice', text: 'me ensina a mandar mensagem pra Ana no WhatsApp [[t1]]' });
     await s.next(isTeachStatus(true), 'the status says teaching', from);
     await s.next(isDone, 'the reply', from, 30000);
     assert.equal(model.resultFor('t1'), TEACH_REFUSED, 'act_in_app refused while teaching');
@@ -367,6 +449,30 @@ const lesson = (asked, n) => {
     await s.next(isDone, 'the reply', from, 30000);
     assert.notEqual(model.resultFor('t2'), TEACH_REFUSED, 'after the lesson it acts again');
     assert.ok(hands.calls().some((c) => c[0] === 'act'), 'the click reached the helper');
+    // No screen words: it asks first; "sim" starts it with the original request, "não" answers that normally.
+    model.queue('t3', 'act_in_app', { target: 'WhatsApp', steps: [{ do: 'click', text: 'Ana' }] });
+    from = s.out.length;
+    s.send({ type: 'voice', text: 'me ensina a tabuada [[t3]]' });
+    await s.next(said(/^Want me to show you on the screen\?$/), 'it asks first', from);
+    assert.ok(!s.out.slice(from).some(isTeachStatus(true)), 'the mode is not on yet');
+    assert.equal(model.resultFor('t3'), undefined, 'the model was not asked yet');
+    from = s.out.length;
+    s.send({ type: 'voice', text: 'sim' });
+    await s.next(isTeachStatus(true), 'the yes starts it', from);
+    await s.next(isDone, 'the reply', from, 30000);
+    assert.equal(model.resultFor('t3'), TEACH_REFUSED, 'the original request, in the mode');
+    from = s.out.length;
+    s.send({ type: 'voice', text: 'parar' });
+    await s.next(isTeachStatus(false), 'stopped', from);
+    model.queue('t4', 'act_in_app', { target: 'WhatsApp', steps: [{ do: 'click', text: 'Ana' }] });
+    from = s.out.length;
+    s.send({ type: 'voice', text: 'me ensina a tabuada [[t4]]' });
+    await s.next(said(/^Want me to show you on the screen\?$/), 'it asks again', from);
+    from = s.out.length;
+    s.send({ type: 'voice', text: 'não' });
+    await s.next(isDone, 'the reply', from, 30000);
+    assert.ok(!s.out.slice(from).some(isTeachStatus(true)), 'the mode stayed off');
+    assert.ok(model.resultFor('t4') && model.resultFor('t4') !== TEACH_REFUSED, 'the original request went the normal way');
     s.child.kill();
 
     // Gemini answering and Claude not signed in: a plain line, and the mode ends (nothing else teaches).
@@ -374,7 +480,7 @@ const lesson = (asked, n) => {
     g.send({ type: 'ui_ready' });
     await g.next((m) => m.type === 'mic_pause' && m.on === false, 'started');
     from = g.out.length;
-    g.send({ type: 'voice', text: 'me ensina a exportar em PDF' });
+    g.send({ type: 'voice', text: 'me ensina a exportar em PDF no Word' });
     const e = await g.next((m) => m.type === 'ui' && m.msg?.kind === 'agent' && m.msg.e?.type === 'error', 'the error', from, 30000);
     assert.equal(e.msg.e.message, 'Teach me needs Claude connected.');
     await g.next(isTeachStatus(false), 'the mode ended', from);

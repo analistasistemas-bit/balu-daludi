@@ -1812,4 +1812,5 @@ globalThis.JARVIS_PT_BR = {
   "It hit a usage limit. Try again later.": "Bateu no limite de uso. Tente mais tarde.",
   "It didn't answer in time. Try again.": "Não respondeu a tempo. Tente de novo.",
   "I couldn't find it.": "Não encontrei.",
+  "Want me to show you on the screen?": "Quer que eu te mostre na tela?",
 };

@@ -72,7 +72,7 @@ import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections, describeCall } 
 import { APP_CONTENT_TOOLS, CONNECTION_TOOLS, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
-import { createTeach, isTeachStart, isTeachStop, teachNote } from './teach.mjs';
+import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } from './teach.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
@@ -1587,7 +1587,7 @@ const liveCall = createLiveCall({
   onSaid: (who, text) => liveSaid(who, text),
 });
 function liveSaid(who, text) {
-  if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text)) teach.start(); else teach.touch(); }
+  if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text) && mentionsScreen(text)) teach.start(); else teach.touch(); } // no screen words: teach_me asks first
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   chatAppend(who === 'user' ? { role: 'user', via: 'voice', text } : { role: 'assistant', text: plain(text) || text });
 }
@@ -1598,8 +1598,14 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Me ensina (teach.mjs): stop words end it; with a Gemini brain each step comes from Claude instead.
   const theirs = !news && !intro && !String(text).startsWith('(');
   if (theirs && teach.on && isTeachStop(text)) { teach.end('stop'); return say($t('Okay, I stopped teaching.')); }
-  if (theirs) { if (isTeachStart(text)) teach.start(); else teach.touch(); }
-  if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice);
+  // A "me ensina…" that doesn't mention the screen or an app asks first; their yes or no brings the request back.
+  let answered = false;
+  if (theirs) {
+    const asked = teach.heard(text);
+    if (asked === null) return teachOffer(text, byVoice);
+    if (asked !== text) { chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text }); answered = true; text = asked; }
+  }
+  if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice, answered);
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
@@ -1615,7 +1621,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   if (notReady) return say(notReady, 'concerned');
   // The big window's conversation and History: what they said (a retry after a usage limit isn't said again).
   chatReview = null;
-  if (turnWords && !retrying) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
+  if (turnWords && !retrying && !answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
   saidPending = true; clearTimeout(saidCap); stir(); heard();
   holdWake(true);
@@ -1841,12 +1847,23 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news });
   }
 }
+// "Me ensina a tabuada": nothing on the screen in it, so Balu asks before showing (teach.heard keeps it 2 minutes).
+function teachOffer(text, byVoice) {
+  const line = $t('Want me to show you on the screen?');
+  if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: String(text) });
+  chatAppend({ role: 'assistant', text: line });
+  logLine('teach', { ask: true });
+  say(line, 'happy');
+  const v = VOICE_ON() && !liveCall.open ? speech.start() : null; // spoken like a reply (a call has the voice to itself)
+  if (v) { v.say(line); v.end(); }
+}
 // Me ensina with Gemini answering (teach.mjs): Claude looks at the screen and marks the step; Gemini gets nothing of it.
 // Gemini's voice says only that it's on the screen, as with connected apps; another voice says the step as it's drawn.
-async function teachClassic(text, byVoice) {
+async function teachClassic(text, byVoice, answered = false) {
   turnWords = String(text);
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
-  chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
+  if (!answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; stoppedTurn = false; stir(); heard(); menu(); sendNow();
   const ctl = controller = new AbortController();
   const hush = VOICE_ON() && tts().id === 'gemini';

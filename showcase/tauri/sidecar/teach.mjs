@@ -6,9 +6,12 @@
 // on an API key, and when Claude isn't signed in nothing else steps in.
 import { z } from 'zod';
 import { claudeTalk } from './liveclaude.mjs';
+import { isYes } from './safety.mjs';
 
 /** Ten minutes without a "pronto" (or anything else from them) ends the mode. */
 export const TEACH_IDLE_MS = 10 * 60_000;
+/** A "me ensina…" without a word about the screen waits this long for their yes to "Want me to show you on the screen?". */
+export const TEACH_ASK_MS = 2 * 60_000;
 /** What a refused tool answers while the mode is on. */
 export const TEACH_REFUSED = 'In Teach me mode I only show; you click.';
 /** The tools that only look or mark: everything else is refused while the mode is on. */
@@ -33,6 +36,17 @@ const START = [
   /\bteach\s+me\s+to\b/,
 ];
 export const isTeachStart = (text) => { const t = fold(text); return START.some((r) => r.test(t)); };
+
+// The request is about their screen: a word for it ("tela", "botão", "menu", "settings", "no Mac") or an app's name.
+// Without one ("me ensina a tabuada", "teach me how to cook rice") Balu asks first. Names that are also plain words
+// (Word, Drive, Pages, Notes, Mail, Teams, Zoom…) count only capitalised, as written or transcribed.
+const UI_WORDS = /\b(telas?|screens?|apps?|aplicativos?|programas?|botao|botoes|buttons?|menus?|janelas?|windows?|abas?|tabs?|cli(c|qu)\w*|icones?|icons?|configurac(ao|oes)|ajustes|settings|preferencias|preferences|barras?|campos?|fields?|sites?|websites?|paginas?|web ?pages?|navegador(es)?|browsers?|mac(?!\s+(and|n|&)\s+cheese)|macbook|imac|computador(es)?|computers?|pc|desktop|area de trabalho|pastas?|folders?|arquivos?|files?|mouse|cursor|atalhos?|shortcuts?|finder|safari|chrome|firefox|gmail|excel|powerpoint|keynote|whatsapp|slack|photoshop|canva|outlook|notion|figma|spotify|youtube|instagram|google (drive|docs|sheets|planilhas)|system settings|ajustes do sistema)\b/;
+const UI_NAMES = /\b(Word|Pages|Numbers|Notes|Notas|Mail|Teams|Zoom|Drive|Docs|Sheets|Planilhas|Calendar|Calendario|Photos|Fotos|Maps|Mapas)\b/;
+export const mentionsScreen = (text) => UI_WORDS.test(fold(text)) || UI_NAMES.test(String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+// Their answer to that question: a yes ("sim", "pode", "quero", "claro", "ok"; not "sim, mas depois"), or a no.
+const isYesShow = (text) => isYes(text) || isYes(String(text ?? '').replace(/^\s*(quero|claro|bora|pode mostrar|mostra|show me|please)(?![\p{L}\p{N}])/iu, 'sim'));
+const isNoShow = (text) => !isYesShow(text) && /^(n|nao|no|nope|nah|negativo|dispenso|not now|agora nao|so (fala|explica|me (fala|explica))|just (tell|explain))\b/.test(fold(text));
 
 // Short messages only ("pode parar", "chega", "stop", "never mind"): a long one is a request that happens to hold the word.
 const STOP = new Set(['parar', 'pare', 'chega', 'sair', 'sai', 'cancela', 'cancelar', 'encerra', 'encerrar', 'stop', 'quit', 'exit', 'enough', 'cancel']);
@@ -70,6 +84,7 @@ const LIVE_FINISHED = 'Teach me is finished and the marks are cleared. Say one s
 const LIVE_STOPPED = 'Teach me mode ended and the marks are cleared. Say one short line in their language that you stopped.';
 const LIVE_SIGNED_OUT = "Teach me needs Claude, and Claude isn't signed in on this app, so nothing was shown and the mode ended. Tell them now, in their language: Teach me needs Claude connected (Sign in with Claude on the Model page in Settings). Don't look at their screen yourself.";
 const LIVE_FAILED = "Claude didn't answer, so Teach me ended. Tell them so, in their language. Don't look at their screen yourself.";
+const LIVE_ASK = `They didn't say it's about their screen, so Teach me didn't start and nothing was shown. Ask them now, exactly this, in their language: "Quer que eu te mostre na tela?" (in English: "Want me to show you on the screen?"). Only if they say yes, call ${TEACH_LIVE_TOOL} again with the same request and confirmed: true. If they say no, just answer their request yourself, without the screen.`;
 const CANCELLED = { content: 'Cancelled: no step is coming for this. Nothing to say about it.', scheduling: 'SILENT' };
 
 /**
@@ -80,8 +95,9 @@ const CANCELLED = { content: 'Cancelled: no step is coming for this. Nothing to 
  * onChange(on, why): the mode started or ended (why: start, done, stop, esc, pause, timeout, error).
  * show(text): Claude's step in the conversation (a Live call). setTimer/clearTimer: test seams for the 10 minutes.
  */
-export function createTeach({ geminiNow = () => false, claude = null, onChange = () => {}, show = () => {}, idleMs = TEACH_IDLE_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createTeach({ geminiNow = () => false, claude = null, onChange = () => {}, show = () => {}, idleMs = TEACH_IDLE_MS, askMs = TEACH_ASK_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let on = false, timer = null, talk = null, asking = 0, drew = false, said = '', finished = false;
+  let pending = null, pendingTimer = null; // a "me ensina…" without screen words, waiting for their yes
   const inner = new Map(), defs = new Map(); // a looking tool's own execute (under the gate) and its definition, for Claude's copies
 
   const arm = () => { clearTimer(timer); timer = setTimer(() => end('timeout'), idleMs); timer?.unref?.(); };
@@ -92,7 +108,21 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
     return true;
   }
   const touch = () => { if (on) arm(); };
+  const unask = () => { clearTimer(pendingTimer); pendingTimer = null; pending = null; };
+  /** One message of theirs (not a stop word while on): the text to answer now (their original request after a yes or
+   *  a no to the question), or null when Balu should ask "Want me to show you on the screen?" first. */
+  function heard(text) {
+    const asked = pending;
+    unask();
+    if (asked !== null && isYesShow(text)) { start(); return asked; }
+    if (asked !== null && isNoShow(text)) return asked;
+    if (!isTeachStart(text)) { touch(); return text; }
+    if (on || mentionsScreen(text)) { start(); return text; }
+    pending = text; pendingTimer = setTimer(unask, askMs); pendingTimer?.unref?.();
+    return null;
+  }
   function end(why = 'stop') {
+    unask(); // Esc, stop, pause, a hang-up: the question is dropped too
     if (!on) return false;
     on = false; clearTimer(timer); timer = null;
     if (why !== 'done') talk?.stop(); // teach_done runs inside Claude's own turn: that turn finishes
@@ -188,10 +218,14 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
   // and the conversation); Gemini hears only that it's there.
   const liveTool = {
     name: TEACH_LIVE_TOOL,
-    description: `Teach me mode: when they ask you to teach or show them how to do something on their computer ("me ensina a…", "me mostra como…", "teach me how to…", "show me how to…"), and then each time they say done, next, pronto or ask about the step, call this with their words. Claude looks at their screen and marks the next step there; you never look at it yourself. If they say stop, call it with their words too. Takes a few seconds and doesn't block the call.`,
-    parameters: z.object({ request: z.string().min(1).describe('What they said, word for word, in their language.') }),
-    execute: async ({ request }, { signal } = {}) => {
+    description: `Teach me mode: when they ask you to teach or show them how to do something on their computer ("me ensina a…", "me mostra como…", "teach me how to…", "show me how to…"), and then each time they say done, next, pronto or ask about the step, call this with their words. Claude looks at their screen and marks the next step there; you never look at it yourself. If they say stop, call it with their words too. Takes a few seconds and doesn't block the call. When their request doesn't mention the screen or an app, it asks you to check with them first; then call it again with confirmed: true only after they say yes.`,
+    parameters: z.object({
+      request: z.string().min(1).describe('What they said, word for word, in their language.'),
+      confirmed: z.boolean().optional().describe('They said yes to being shown it on the screen.'),
+    }),
+    execute: async ({ request, confirmed }, { signal } = {}) => {
       if (on && isTeachStop(request)) { end('stop'); return LIVE_STOPPED; }
+      if (!on && !confirmed && !mentionsScreen(request)) return LIVE_ASK;
       start();
       let answer;
       try { answer = await ask(request, signal); } catch (err) {
@@ -210,6 +244,8 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
     get asking() { return asking > 0; },
     /** The last step drew its mark (its sentence was already said as it drew). */
     get drew() { return drew; },
-    start, touch, end, refusal, tidy, gate, look, ask, signedOut, doneTool, liveTool,
+    /** Their "me ensina…" waiting for a yes to "Want me to show you on the screen?" (2 minutes), or null. */
+    get pending() { return pending; },
+    start, touch, heard, end, refusal, tidy, gate, look, ask, signedOut, doneTool, liveTool,
   };
 }
