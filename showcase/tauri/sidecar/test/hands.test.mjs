@@ -350,10 +350,10 @@ assert.match(opened, /no app called "NoSuchAppJarvisTest"/, 'treated as a link o
     assert.equal(lastPlan().window, undefined, 'after an open: no pin to the window read before it');
   }
 }
-// One Allow covers that kind of risky click in that app for the rest of the request; rememberAllow: false (the
-// operator agent, whose whole job is one request) asks every time.
+// Every risky click gets its own card (F9): no Allow is remembered for the rest of the request, so two sends in one
+// request ask twice, by default and with rememberAllow: false (the operator agent) alike.
 {
-  for (const [opts, want] of [[{}, 1], [{ rememberAllow: false }, 2]]) {
+  for (const [opts, want] of [[{}, 2], [{ rememberAllow: false }, 2]]) {
     let asks = 0;
     const made = createTools({ allowActions: () => true, ui: () => {}, ask: async () => { asks++; return 'Allow'; }, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test', ...opts });
     made.nextTurn();

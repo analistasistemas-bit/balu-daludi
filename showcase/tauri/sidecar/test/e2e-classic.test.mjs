@@ -202,9 +202,9 @@ const QUESTIONS = ['1. What is my name?', '2. What is my YouTube Channel Name?',
 const DOC = QUESTIONS.flatMap((q) => [q, '-']);
 const TODAY = new Date().toLocaleDateString('en-CA'); // the date line sidekick.mjs puts in the prompt
 // A separate tool set, wired like sidekick.mjs (the loop guard with goals on, one request), for the permission and
-// v0.2.8 replays: its own Allow switch, screenshot and loop-guard state.
+// v0.2.8 replays: its own Allow switch, screenshot and loop-guard state. Its click_at cards (F4) are approved too.
 const freshTools = ({ actions = true, goals = false } = {}) => {
-  const t = createTools({ allowActions: () => actions, ask: async () => true, ui: () => {}, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Eric', workdir: tmp, fileDir: () => brain, readOnly: () => [path.join(brain, '_raw')] });
+  const t = createTools({ allowActions: () => actions, ask: async (o) => (/^Click a spot/.test(o?.placeholder ?? '') ? 'Allow' : true), ui: () => {}, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Eric', workdir: tmp, fileDir: () => brain, readOnly: () => [path.join(brain, '_raw')] });
   const g = guardTools(t.tools, { goals, request: () => 1 });
   return async (calls) => {
     const out = [];

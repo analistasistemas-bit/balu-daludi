@@ -90,12 +90,14 @@ const made = createTools({
 let onEnd = null;
 const mgr = createAgents({
   fork, root: agentsRoot(), userName: 'Eric', home: tmp, runner: fileURLToPath(new URL('../agentrun.mjs', import.meta.url)), safety: { checkRead, checkWrite, checkOpen },
-  config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {} },
+  config: { model: async () => ({ provider: 'anthropic', model: 'fake', route: 'api' }), creds: async () => ({}), allowActions: () => true, image: () => null, open: async () => {}, reveal: async () => {},
+    // A stand-in review card: the click on its Approve, the only yes to an agent's risky step.
+    review: async () => { await new Promise((r) => setTimeout(r, 20)); return true; } },
   ui: (m) => {
     if (m.kind === 'hands') return;
     const { e } = m;
     events.push(e);
-    if (e.type === 'ask') setTimeout(() => mgr.answer(e.agent.id, true), 20);
+    if (e.type === 'ask' && !e.agent.ask?.review) setTimeout(() => mgr.answer(e.agent.id, true), 20);
     if (e.type === 'done' || e.type === 'fail' || e.type === 'gone') onEnd?.(e);
   },
 });
