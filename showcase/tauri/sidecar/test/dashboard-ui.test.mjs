@@ -5,7 +5,8 @@
 // deletes only after the confirm step; and that no "Jarvis" shows on screen. Wave 4: Connections (the Composio key is sent
 // once and never stays on the page, only its mask shows; apps featured first, Connect, on/off, Refresh only on a click;
 // "Ask before changing" on and locked) and Assistant (voices from the sidecar, Listen, the 2,000-character cap, Save and
-// Discard). No browser, no app. Run: npm test
+// Discard). v2.1: Flows (plan, approve only by a real click, run after the estimate, edit, delete after a confirm). No
+// browser, no app. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -461,6 +462,171 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   page.__dashboard({ kind: 'assistant', voices: [{ id: 'Kore', label: 'Kore' }], voice: 'Kore', lang: 'en', personality: 'b'.repeat(2500), greeting: true, maxPersonality: 5000 });
   assert.equal($('#as-personality').value.length, 2000, 'never more than 2,000');
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Assistant page');
+}
+
+// Flows: in the menu after History; a plan asked for in your words (flow_plan); a draft with its numbered steps (the
+// ones that change something say they ask for approval) and the estimate; "Approve and turn on" only from a real mouse
+// click (as a review card's Approve: never the keyboard, a script or a click right as it shows), with via 'click';
+// Run now shows the estimate before a click sends flow_run; Pause, and Resume by a click; Edit sends only what changed;
+// Delete asks first; the error and empty states.
+{
+  assert.match(js, /const realClick = \(e\) => e\.isTrusted === true && e\.detail > 0;/, "the review card's guard");
+  assert.equal([...js.matchAll(/type: 'flow_approve'/g)].length - [...js.slice(js.indexOf('  function preview(')).matchAll(/type: 'flow_approve'/g)].length, 1, 'approve is sent in one place');
+  assert.match(js, /send\(\{ type: 'flow_approve', id: f\.id, via: 'click' \}\);/);
+  assert.match(js, /clickOnly\(key, \(\) => approveFlow\(f\)\)/, 'and only through the click guard');
+  for (const t of ['flows_get', 'flow_plan', 'flow_approve', 'flow_pause', 'flow_resume', 'flow_run', 'flow_edit', 'flow_delete']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
+  const { page, $, $$, ev, sent } = open('?page=flows&reviews=0');
+  await tick(200);
+  assert.deepEqual($$('.navi').map((b) => b.dataset.page), ['home', 'chat', 'history', 'flows', 'connections', 'assistant'], 'Flows right after History');
+  assert.equal($('#nav-flows').getAttribute('aria-current'), 'page');
+  assert.equal($('#nav-flows').textContent, 'Flows');
+  assert.ok($('#nav-flows svg'), 'with its icon');
+  assert.deepEqual(sent('flows_get'), [{ type: 'flows_get' }], 'the flows are asked for');
+  const card = (id) => $(`.flow[data-id="${id}"]`);
+  assert.equal($$('#flow-list > .flow').length, 2, 'two flows');
+  assert.equal(card('f1').querySelector('.chip').textContent, 'Draft');
+  assert.equal(card('f1').querySelectorAll('.flow-steps > li').length, 4, 'the draft: 4 numbered steps');
+  assert.equal(card('f1').querySelectorAll('.flow-steps > li.is-change .badge.is-asks').length, 2, '2 ask for approval');
+  assert.equal(card('f1').querySelector('.badge.is-asks').textContent, 'asks for approval');
+  const est = card('f1').querySelector('.flow-est').textContent;
+  for (const x of ['4 steps', '2 ask for approval', 'About 5 Claude requests', 'About 3 minutes', 'Apps: Gmail, Google Docs']) assert.ok(est.includes(x), `the estimate says ${x}`);
+  assert.match(est, /No extra charge: it uses your Claude subscription's limit\. Connected apps follow your Composio plan\./, 'the honest cost line');
+  assert.ok(!/[$€£]|R\$|\d+[.,]\d{2}\b/.test(est), 'no money made up');
+  assert.match(card('f1').querySelector('.flow-sub').textContent, /Every Monday/);
+  assert.equal(card('f2').querySelector('.chip').textContent, 'Active');
+  assert.match(card('f2').querySelector('.flow-sub').textContent, /Every Friday/, 'its schedule');
+  assert.match(card('f2').querySelector('.flow-last').textContent, /^Last run: .*Waiting for your approval/, 'its last run and how it went');
+  assert.ok(card('f2').querySelector('.badge.is-waiting'));
+  assert.ok(!card('f2').querySelector('.flow-approve') && card('f1').querySelector('.flow-approve') && !card('f1').querySelector('.flow-run'), 'drafts approve, active ones run');
+
+  // Build the plan: nothing without words; then flow_plan with the schedule, busy while Claude plans.
+  $('#flow-form').dispatchEvent(ev('submit'));
+  assert.equal(sent('flow_plan').length, 0, 'nothing to plan');
+  $('#flow-text').value = '  Every day, tidy my inbox '; $('#flow-text').dispatchEvent(ev('input'));
+  $('#flow-when').value = 'every day at 9'; $('#flow-when').dispatchEvent(ev('input'));
+  $('#flow-form').dispatchEvent(ev('submit'));
+  assert.deepEqual(sent('flow_plan'), [{ type: 'flow_plan', text: 'Every day, tidy my inbox', schedule: 'every day at 9' }], 'flow_plan, with the schedule');
+  assert.ok($('#flow-plan').disabled && $('#flow-plan').getAttribute('aria-busy') === 'true' && $('#flow-planning'), 'busy while it plans');
+  $('#flow-form').dispatchEvent(ev('submit'));
+  assert.equal(sent('flow_plan').length, 1, 'once');
+  await tick(1600);
+  assert.equal($$('#flow-list > .flow').length, 3, 'the new draft');
+  assert.ok(!$('#flow-planning') && !$('#flow-plan').disabled, 'not busy any more');
+  assert.equal($('#flow-text').value, '', 'the field is emptied');
+  assert.match($('#flow-note').textContent, /plan is ready/);
+
+  // Approve: the keyboard, a script, or a click as it shows never; a real click does, with via 'click'.
+  const approve = () => card('f1').querySelector('.flow-approve');
+  assert.equal(approve().tabIndex, -1, 'never reached with Tab');
+  approve().dispatchEvent(ev('keydown', { key: 'Enter' }));
+  approve().dispatchEvent(ev('keydown', { key: ' ' }));
+  approve().dispatchEvent(ev('click', { isTrusted: true, detail: 0 }));
+  approve().dispatchEvent(ev('click', { isTrusted: false, detail: 1 }));
+  approve().dispatchEvent(ev('click'));
+  assert.equal(sent('flow_approve').length, 0, 'Enter, Space, a keyboard click or a script: no');
+  approve().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.deepEqual(sent('flow_approve'), [{ type: 'flow_approve', id: 'f1', via: 'click' }], 'a real mouse click');
+  await tick(200);
+  assert.equal(card('f1').querySelector('.chip').textContent, 'Active', 'on');
+  assert.match($('#flow-note').textContent, /Flow on/);
+
+  // Run now: the estimate first, then a real click.
+  card('f2').querySelector('.flow-run').dispatchEvent(ev('click'));
+  assert.equal(sent('flow_run').length, 0, 'not yet');
+  const ask = () => card('f2').querySelector('.flow-ask.is-run');
+  assert.ok(ask() && ask().querySelector('.flow-est'), 'the estimate shows before it runs');
+  assert.match(ask().querySelector('.flow-est').textContent, /About 4 Claude requests.*Apps: Google Sheets, Slack/);
+  assert.match(ask().textContent, /Run "Check the expenses sheet" now\?/);
+  assert.ok(page.document.activeElement?.classList.contains('flow-cancel'), 'Cancel has the focus');
+  ask().dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!ask() && card('f2').querySelector('.flow-run'), 'Esc steps back');
+  card('f2').querySelector('.flow-run').dispatchEvent(ev('click'));
+  const yes = () => card('f2').querySelector('.flow-run-yes');
+  yes().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.equal(sent('flow_run').length, 0, 'not in the first moment');
+  await tick(500);
+  yes().dispatchEvent(ev('keydown', { key: 'Enter' }));
+  yes().dispatchEvent(ev('click', { isTrusted: true, detail: 0 }));
+  assert.equal(sent('flow_run').length, 0, 'not from the keyboard');
+  yes().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.deepEqual(sent('flow_run'), [{ type: 'flow_run', id: 'f2', via: 'click' }], 'runs after the click');
+  await tick(150);
+  assert.ok(card('f2').querySelector('.badge.is-running') && card('f2').querySelector('.flow-run').disabled, 'running');
+  await tick(2100);
+
+  // Pause, then Resume by a click only.
+  card('f2').querySelector('.flow-pause').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('flow_pause'), [{ type: 'flow_pause', id: 'f2' }]);
+  await tick(200);
+  assert.equal(card('f2').querySelector('.chip').textContent, 'Paused');
+  const resume = () => card('f2').querySelector('.flow-resume');
+  await tick(500);
+  resume().dispatchEvent(ev('keydown', { key: 'Enter' }));
+  resume().dispatchEvent(ev('click', { isTrusted: true, detail: 0 }));
+  assert.equal(sent('flow_resume').length, 0, 'not from the keyboard');
+  resume().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));
+  assert.deepEqual(sent('flow_resume'), [{ type: 'flow_resume', id: 'f2', via: 'click' }]);
+  await tick(200);
+  assert.equal(card('f2').querySelector('.chip').textContent, 'Active');
+
+  // Edit: in place; Esc steps back; Save sends only what changed, and an active flow goes back to draft.
+  card('f2').querySelector('.flow-edit').dispatchEvent(ev('click'));
+  assert.ok($('#flow-edit') && $('#fe-back'), 'the form, and it says it goes back to draft');
+  assert.equal($('#fe-title').value, 'Check the expenses sheet');
+  assert.equal($$('.fe-step').length, 3);
+  $('#flow-edit').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!$('#flow-edit'), 'Esc steps back');
+  assert.equal(sent('flow_edit').length, 0);
+  card('f2').querySelector('.flow-edit').dispatchEvent(ev('click'));
+  $('#flow-edit').dispatchEvent(ev('submit'));
+  assert.equal(sent('flow_edit').length, 0, 'nothing changed, nothing sent');
+  card('f2').querySelector('.flow-edit').dispatchEvent(ev('click'));
+  $('#fe-title').value = 'Expenses check'; $('#fe-title').dispatchEvent(ev('input'));
+  $$('.fe-remove')[1].dispatchEvent(ev('click'));
+  $('#fe-add').dispatchEvent(ev('click'));
+  $('#fe-step-2').value = 'Email me the result'; $('#fe-step-2').dispatchEvent(ev('input'));
+  $('#flow-edit').dispatchEvent(ev('submit'));
+  assert.deepEqual(sent('flow_edit'), [{ type: 'flow_edit', id: 'f2', title: 'Expenses check', steps: [{ id: 'f2s1', text: "Read December's expenses sheet" }, { id: 'f2s3', text: "Post a note in the team's Slack channel" }, { text: 'Email me the result' }] }], 'flow_edit with what changed');
+  await tick(200);
+  assert.equal(card('f2').querySelector('.chip').textContent, 'Draft', 'back to draft');
+  assert.ok(card('f2').querySelector('.flow-approve'), 'it needs your click again');
+
+  // Delete: asks first; Cancel and Esc step back.
+  card('f1').querySelector('.flow-del').dispatchEvent(ev('click'));
+  assert.ok(card('f1').querySelector('.flow-ask.is-delete'), 'asks first');
+  assert.match(card('f1').querySelector('.flow-ask').textContent, /Delete "Weekly email summary"\?/);
+  assert.equal(sent('flow_delete').length, 0, 'nothing deleted yet');
+  card('f1').querySelector('.flow-cancel').dispatchEvent(ev('click'));
+  assert.ok(!card('f1').querySelector('.flow-ask'));
+  card('f1').querySelector('.flow-del').dispatchEvent(ev('click'));
+  card('f1').querySelector('.flow-ask').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!card('f1').querySelector('.flow-ask'), 'Esc steps back');
+  card('f1').querySelector('.flow-del').dispatchEvent(ev('click'));
+  card('f1').querySelector('.flow-del-yes').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('flow_delete'), [{ type: 'flow_delete', id: 'f1' }], 'deleted after the confirm');
+  assert.ok(!card('f1'));
+  assert.equal($('#flow-note').textContent, 'Flow deleted.');
+
+  // An error from the sidecar shows (and keeps what you wrote); then no flows at all.
+  $('#flow-text').value = 'Something'; $('#flow-text').dispatchEvent(ev('input'));
+  page.__dashboard({ type: 'flows', flows: [], max: 20, maxSteps: 10, error: 'Sign in to Claude to plan flows.' });
+  assert.equal($('#flow-error').textContent, 'Sign in to Claude to plan flows.');
+  assert.ok(!$('#flow-error').hidden);
+  assert.equal($('#flow-text').value, 'Something');
+  assert.ok($('#flow-empty') && !$('#flow-list'), 'the empty state');
+  // A full list can't plan another.
+  page.__dashboard({ type: 'flows', flows: Array.from({ length: 2 }, (_, i) => ({ id: `x${i}`, title: `T${i}`, steps: [], state: 'draft' })), max: 2 });
+  assert.ok($('#flow-plan').disabled && /the most there can be/.test($('#flow-new-hint').textContent), 'at the limit');
+  assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Flows page');
+}
+// Flows on a fresh start: the empty state, and the field to make the first one.
+{
+  const { $, $$, sent } = open('?page=flows&empty&reviews=0');
+  await tick(200);
+  assert.deepEqual(sent('flows_get'), [{ type: 'flows_get' }]);
+  assert.equal($$('.flow').length, 0);
+  assert.match($('#flow-empty').textContent, /No flows yet/);
+  assert.ok($('#flow-text') && !$('#flow-plan').disabled && $('#flow-error').hidden);
 }
 
 console.log('dashboard ui tests: passed');

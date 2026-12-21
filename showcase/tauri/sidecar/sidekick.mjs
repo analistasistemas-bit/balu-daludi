@@ -76,6 +76,7 @@ import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } fro
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
+import { createFlows } from './flows.mjs';
 import { z } from 'zod';
 import { $k, $n, $t, I18N, appLangOf, dateLocale } from './i18n.mjs';
 
@@ -845,6 +846,14 @@ const appsViaClaude = () => createAppsClaude({
   tools: () => tools.filter((t) => CONNECTION_TOOLS.has(t.name)), show: showAnswer,
   onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r),
 });
+// Flows (flows.mjs, the dashboard's Flows page): Claude plans and runs them on the subscription only; a click turns
+// one on; each step that changes something asks on the review card, and a connected app's exact call asks too.
+const flows = createFlows({
+  claude: { route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, log: (r) => logLine('live_claude', r) },
+  review: (o, signal) => agentReview(o, signal), about: linkedText, emit: (msg) => feed(msg), progress: (item) => logAction(item), show: (t) => showAnswer(t), log: (kind, data) => logLine(kind, data), userName,
+  connectionTools: (ask) => createMcpTools({ mcp, ask, isYes, userName, checkCall: checkMcpCall, openUrl: (u) => openUrl(u), gate: connections.gate, allowActions: () => !!config.allowActions, skipAllow: () => false }).filter((t) => CONNECTION_TOOLS.has(t.name)),
+});
+tools.push(...flows.tools);
 let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
@@ -2242,6 +2251,7 @@ function stopAll(via) {
   speech.stop();
   handsStop.abort(); handsStop = new AbortController();
   agents.stopActing();
+  flows.stopAll(); // before the review queue empties: a flow stopped here ends 'stopped', not 'waiting'
   liveCall.hangUp('stop');
   autoTurn = null; send({ type: 'listen_cancel' });
   // The review queue empties too: the card up now and every one still waiting its turn (a background agent's) are no.
@@ -3666,9 +3676,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     else { const q = reviewQ.find((x) => x.id === m.id); if (q) q.early ??= { text: m.text ?? null, via }; }
   }
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.
-  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); sendHome(); } }
+  else if (m.type === 'dashboard') { if (m.action === 'open') { logLine('dashboard_open', {}); chatAll(); sendNow(true); sendReviews(); feed({ kind: 'log', items: actionLog }); connections.send().catch((e) => console.error('connections', e?.message)); sendAssistant(); sendHome(); flows.send(); } }
   // Its Connections page (composio.mjs) and Assistant page.
   else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
+  else if (flows.handles(m.type)) flows.handle(m).catch((e) => console.error('flows', e?.message)); // its Flows page (flows.mjs)
   else if (m.type === 'assistant_get') sendAssistant();
   else if (m.type === 'assistant_save') saveAssistant(m);
   else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));
@@ -3770,6 +3781,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (busy) syncSession();
   liveCall.hangUp('quit');
   agents.stopAll();
+  flows.stopAll();
   mcp.dispose();
   closeSpare();
   Promise.race([flushWrites(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0));
@@ -3871,6 +3883,7 @@ function scheduleJobs() {
   }, wait);
 }
 scheduleJobs();
+flows.schedule();
 // Saved connections come up a moment after launch, so their tools are ready when first asked for.
 if (mcp.status().some((s) => s.enabled)) setTimeout(() => mcp.ready().then(() => panel(), (e) => console.error('mcp', e)), 5000).unref?.();
 

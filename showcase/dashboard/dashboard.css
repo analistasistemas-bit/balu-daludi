@@ -383,6 +383,72 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .form-actions .conn-note { flex: 1; }
 .form-actions .btn { padding: 9px 18px; }
 
+/* ---------- Flows ---------- */
+.page-flows { max-width: 760px; }
+.flow-form { display: flex; flex-direction: column; gap: 12px; }
+.flow-text { min-height: 76px; }
+.flow-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.flow-form-foot .card-hint { flex: 1 1 280px; }
+.flow-planning { margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1px dashed rgba(0, 194, 168, 0.45); background: rgba(0, 245, 196, 0.05); font-size: 14px; }
+.flow-planning .pulse { margin-top: 0; }
+.page-flows > .conn-note:empty { min-height: 0; margin-top: -18px; }
+.flow-list-title { font: 600 13px/1.2 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.flow-empty { margin: -8px 0 0; padding: 18px; border-radius: 14px; border: 1px dashed var(--line-hi); color: var(--ink-3); font-size: 14px; text-align: center; }
+.flow-list { list-style: none; margin: -8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.card.flow { gap: 12px; border-inline-start: 3px solid var(--line-hi); }
+.card.flow.is-active { border-inline-start-color: var(--accent-mid); }
+.card.flow.is-draft { border-inline-start-color: var(--warn); }
+.flow-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.flow-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 260px; }
+.flow-title { font: 600 16px/1.35 var(--display); color: var(--ink); overflow-wrap: anywhere; }
+.flow-sub { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); }
+.flow-sub svg { width: 14px; height: 14px; flex: none; color: var(--accent-mid); }
+.flow-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip.is-active { color: var(--accent); border-color: rgba(0, 194, 168, 0.45); background: rgba(0, 245, 196, 0.07); }
+.chip.is-draft { color: var(--warn); border-color: rgba(255, 181, 71, 0.5); background: rgba(255, 181, 71, 0.08); }
+.chip.is-paused { border-style: dashed; }
+.flow-last { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; color: var(--ink-3); }
+.flow-last-note { flex-basis: 100%; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+.badge.is-waiting { color: var(--warn); border-color: rgba(255, 181, 71, 0.5); }
+.badge.is-stopped { border-style: dashed; }
+.badge.is-asks { color: var(--warn); border-color: rgba(255, 181, 71, 0.45); padding: 1px 8px 1px 6px; font-size: 11.5px; }
+.flow-steps { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.flow-steps li { padding-inline-start: 2px; overflow-wrap: anywhere; }
+.flow-steps li::marker { color: var(--accent-mid); font-weight: 700; }
+.flow-steps .step-text { margin-inline-end: 8px; }
+.flow-steps .step-app { margin-inline-end: 8px; font-size: 12px; color: var(--ink-3); }
+.flow-steps .badge { vertical-align: 1px; }
+.flow-more summary { display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent-mid); list-style: none; border-radius: 6px; }
+.flow-more summary::-webkit-details-marker { display: none; }
+.flow-more summary::before { content: ""; width: 6px; height: 6px; border-inline-end: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 120ms var(--ease); }
+.flow-more[open] summary::before { transform: rotate(45deg); }
+.flow-more .flow-steps { margin-top: 8px; }
+.flow-est { padding: 10px 14px 11px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.est-title { margin: 0; font: 600 12px/1.2 var(--display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.est-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--ink); }
+.est-list li.is-asks { color: var(--warn); }
+.est-cost { margin: 0; display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; color: var(--ink-3); }
+.est-cost svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--accent-mid); }
+.flow-actions { display: flex; flex-direction: column; gap: 6px; }
+.flow-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.flow-hint { font-size: 12px; }
+.flow-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(0, 194, 168, 0.45); background: #0c1a19; }
+.flow-ask.is-delete { flex-direction: row; flex-wrap: wrap; align-items: center; border-color: rgba(255, 181, 71, 0.55); background: #17140e; }
+.flow-ask.is-run .hist-ask { flex: none; }
+.flow-ask.is-run .hist-ask-buttons { margin-inline-start: 0; justify-content: flex-end; }
+.flow-editor { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fe-steps { border: 0; margin: 0; padding: 0; }
+.fe-list { margin: 0 0 8px; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 6px; }
+.fe-list li::marker { color: var(--accent-mid); font-weight: 700; }
+.fe-step > * { vertical-align: middle; }
+.fe-step { display: list-item; }
+.fe-step .key-input { width: calc(100% - 46px); letter-spacing: 0; }
+.fe-step .fe-remove { display: inline-grid; width: 38px; height: 38px; margin-inline-start: 6px; border-radius: 9px; }
+.fe-remove:disabled { opacity: 0.35; cursor: default; }
+.fe-add { align-self: flex-start; }
+.flow-editor .key-input { letter-spacing: 0; }
+.flow-editor .hist-ask-buttons { justify-content: flex-end; }
+
 /* ---------- Live: now, waiting for you, the log ---------- */
 .now { margin: 0; display: flex; align-items: flex-start; gap: 9px; font-size: 14px; overflow-wrap: anywhere; }
 .pulse { flex: none; margin-top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 rgba(0, 245, 196, 0.5); animation: pulse 1.6s ease-out infinite; }

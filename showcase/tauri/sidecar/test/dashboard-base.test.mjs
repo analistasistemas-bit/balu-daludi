@@ -1,4 +1,4 @@
-// The big window's base (showcase/dashboard, v2.0 part 3): the menu (Home, Conversation, History, Connections, Assistant,
+// The big window's base (showcase/dashboard, v2.0 part 3): the menu (Home, Conversation, History, Flows, Connections, Assistant,
 // Collapse), the "Live" column (status chip, Now, Waiting for you, Session log, Stop everything), Daludi's dark theme
 // with no pink, Sora and Inter bundled with the app, no "Jarvis" on screen, and every text in the dictionary.
 // Run: npm test
@@ -25,7 +25,7 @@ assert.ok(fs.existsSync(at('brand/daludi-logo-horizontal.png')));
 
 // ---------- the menu: its pages in order, then Collapse ----------
 const PAGES = [...js.matchAll(/^ {4}(\w+): \{ label: \$k\('([^']+)'\)/gm)].map((m) => [m[1], m[2]]);
-assert.deepEqual(PAGES, [['home', 'Home'], ['chat', 'Conversation'], ['history', 'History'], ['connections', 'Connections'], ['assistant', 'Assistant']], 'the menu items');
+assert.deepEqual(PAGES, [['home', 'Home'], ['chat', 'Conversation'], ['history', 'History'], ['flows', 'Flows'], ['connections', 'Connections'], ['assistant', 'Assistant']], 'the menu items');
 assert.match(html, /<nav class="menu" id="menu">[\s\S]*<ul class="nav" id="nav"><\/ul>[\s\S]*<button class="collapse" type="button" id="collapse"><\/button>[\s\S]*<\/nav>/, 'Collapse at the bottom of the menu');
 assert.match(js, /const COLLAPSE = \{ type: 'dashboard', action: 'collapse' \};/);
 assert.match(js, /\$\('collapse'\)\.addEventListener\('click', \(\) => send\(COLLAPSE\)\);/, 'Collapse sends its message');
@@ -112,7 +112,7 @@ for (const k of keys) {
   assert.ok(!/jarvis/i.test(k) && !/jarvis/i.test(DICT[k]), `"${k}" says no Jarvis`);
 }
 const pt = (k) => DICT[k];
-assert.deepEqual(PAGES.map(([, l]) => pt(l)), ['Início', 'Conversa', 'Histórico', 'Conexões', 'Assistente'], 'the menu in Portuguese');
+assert.deepEqual(PAGES.map(([, l]) => pt(l)), ['Início', 'Conversa', 'Histórico', 'Fluxos', 'Conexões', 'Assistente'], 'the menu in Portuguese');
 assert.equal(pt('Collapse'), 'Recolher'); assert.equal(pt('Stop everything'), 'Parar tudo'); assert.equal(pt('Live§dashboard'), 'Ao vivo');
 assert.equal(pt('Now§live'), 'Agora'); assert.equal(pt('Waiting for you'), 'Aguardando você'); assert.equal(pt('Session log'), 'Log da sessão');
 // The status chip's own texts.

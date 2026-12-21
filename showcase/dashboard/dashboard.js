@@ -1,10 +1,11 @@
-// The big window (v2.0 dashboard): the menu (Home, Conversation, History, Connections, Assistant and Collapse), the
+// The big window (v2.0 dashboard): the menu (Home, Conversation, History, Flows, Connections, Assistant and Collapse), the
 // page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
 // The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
-// assistant, home) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
+// assistant, home, flows) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
-// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty; ?page=connections&nokey; ?page=assistant).
+// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty; ?page=flows&empty; ?page=connections&nokey;
+// ?page=assistant).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -61,6 +62,9 @@
     reset: '<path d="M5 12a7 7 0 1 0 2.05-4.95"/><path d="M5 4.5V9h4.5"/>',
     pause: '<path d="M9 6v12M15 6v12"/>',
     resume: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    flows: '<rect x="3.5" y="4" width="7" height="5" rx="1.5"/><rect x="13.5" y="15" width="7" height="5" rx="1.5"/><path d="M7 9v4a2.5 2.5 0 0 0 2.5 2.5h4"/>',
+    edit: '<path d="M5 19h4L19.5 8.5l-4-4L5 15z"/><path d="m13.5 6.5 4 4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
   };
 
   // The menu's pages, in order: its label and the one line under the title.
@@ -68,6 +72,7 @@
     home: { label: $k('Home'), lead: null },
     chat: { label: $k('Conversation'), lead: null },
     history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
+    flows: { label: $k('Flows'), lead: $k('Tasks of a few steps that Balu does for you, now or on a schedule. Each one waits for your click before it turns on.') },
     connections: { label: $k('Connections'), lead: $k('Connect your apps with your own Composio key. You sign in on each service\'s own page; Balu never sees your passwords.') },
     assistant: { label: $k('Assistant'), lead: $k('How Balu sounds and talks to you. Changes apply from the next reply, no restart.') },
   };
@@ -128,6 +133,7 @@
     else if (id === 'home') send({ type: 'home_get' });
     else if (id === 'connections') send({ type: 'connections_get' });
     else if (id === 'assistant') send({ type: 'assistant_get' });
+    else if (id === 'flows') send({ type: 'flows_get' });
   }
   function drawPage() {
     const p = PAGES[page], center = $('center');
@@ -138,6 +144,7 @@
     else if (page === 'history') historyPage(sec);
     else if (page === 'connections') connectionsPage(sec);
     else if (page === 'assistant') assistantPage(sec);
+    else if (page === 'flows') flowsPage(sec);
     else homePage(sec);
     center.replaceChildren(sec);
     if (page === 'chat') toBottom(true);
@@ -607,6 +614,225 @@
     redraw('assistant');
   }
 
+  // ---------------------------------------------------------------- Flows
+  // A task of a few steps, said in your own words ("every Monday at 8, read my unread emails and send me a summary"):
+  // the sidecar asks Claude for the plan and it comes back as a draft, with its steps (the ones that change something
+  // say so) and what it will take. It turns on only with a real mouse click on "Approve and turn on", as a review card's
+  // Approve: the keyboard, a script, voice or typed text never do (the sidecar ignores it without via 'click' too). "Run
+  // now" shows the estimate first and runs after another click; Resume is a click too. Editing an approved flow sends
+  // it back to draft. Delete asks first, here on the page. Steps that change something still ask on a review card.
+  const FLOW_STATES = { draft: $k('Draft§flow'), active: $k('Active§flow'), paused: $k('Paused§status') };
+  const RUN_RESULTS = { ok: $k('Done§action'), stopped: $k('Stopped'), waiting: $k('Waiting for your approval'), error: $k("Didn't work") };
+  const RUN_ICONS = { ok: ICONS.check, stopped: ICONS.cross, waiting: ICONS.shield, error: ICONS.alert };
+  let flows = null, flowsMax = 20, flowsMaxSteps = 10, flowsBusy = null, flowsError = null;
+  let flowText = '', flowWhen = '', planning = false, flowNote = '', flowEdit = null, flowAsk = null;
+  // The review card's own guard (review-card.js): only a real click (mouse, touchpad, pen). One made by the keyboard
+  // (Enter, Space) has detail 0 and one made by a script isn't trusted; and none in the first moment after it shows.
+  const ARM_MS = 450;
+  const realClick = (e) => e.isTrusted === true && e.detail > 0;
+  const shownAt = new Map();
+  const arm = (key) => { if (!shownAt.has(key)) shownAt.set(key, performance.now()); return key; };
+  const clickOnly = (key, go) => ({
+    click: (e) => { e.preventDefault(); if (!realClick(e) || performance.now() - (shownAt.get(key) ?? Infinity) < ARM_MS) return; go(); },
+    keydown: (e) => { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); },
+  });
+  const flowById = (id) => (flows ?? []).find((f) => f.id === id) ?? null;
+  const stepsOf = (f) => (Array.isArray(f?.steps) ? f.steps : []).filter((s) => s && typeof s.text === 'string');
+  const whenOf = (f) => (f?.schedule && typeof f.schedule === 'object' ? String(f.schedule.label ?? '') : '');
+  function flowsPage(sec) {
+    const full = !!flows && flows.length >= flowsMax, busy = planning || flowsBusy === 'plan';
+    sec.append(el('p', { className: 'form-error', id: 'flow-error', role: 'alert', hidden: !flowsError, textContent: flowsError ? String(flowsError) : '' }), newFlowCard(full, busy));
+    if (busy) sec.append(el('p', { className: 'flow-planning', id: 'flow-planning', role: 'status' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: $t('Balu is building the plan with Claude…') })));
+    sec.append(el('p', { className: 'conn-note', id: 'flow-note', role: 'status', textContent: flowNote ? $t(flowNote) : '' }));
+    if (!flows) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
+    sec.append(el('h2', { className: 'flow-list-title', id: 'flow-list-title', textContent: $t('Your flows') }));
+    if (!flows.length) { sec.append(el('p', { className: 'flow-empty', id: 'flow-empty', textContent: $t('No flows yet. Describe one above: Balu builds the plan and you turn it on with a click.') })); return; }
+    sec.append(el('ul', { className: 'flow-list', id: 'flow-list', 'aria-labelledby': 'flow-list-title' }, flows.map(flowCard)));
+  }
+  function newFlowCard(full, busy) {
+    const text = el('textarea', { className: 'as-text flow-text', id: 'flow-text', rows: 3, value: flowText, disabled: full, placeholder: $t('For example: read my unread emails and send me a summary.'), 'aria-describedby': 'flow-new-hint',
+      on: { input: () => { flowText = text.value; }, keydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); planFlow(); } } } });
+    const when = el('input', { className: 'key-input flow-when', id: 'flow-when', type: 'text', value: flowWhen, disabled: full, autocomplete: 'off', placeholder: $t('For example: every Monday at 8'),
+      on: { input: () => { flowWhen = when.value; } } });
+    return el('section', { className: 'card flow-new', id: 'flow-new', 'aria-labelledby': 'flow-new-title' },
+      el('h2', { className: 'card-title', id: 'flow-new-title' }, icon(ICONS.flows), el('span', { textContent: $t('New flow') })),
+      el('form', { className: 'flow-form', id: 'flow-form', autocomplete: 'off', on: { submit: (e) => { e.preventDefault(); planFlow(); } } },
+        el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'flow-text', textContent: $t('Describe the flow') }), text),
+        el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'flow-when', textContent: $t('When (optional)') }), when),
+        el('div', { className: 'flow-form-foot' },
+          el('p', { className: 'card-hint', id: 'flow-new-hint', textContent: full ? $t('You have {0} flows, the most there can be. Delete one to make another.', flowsMax) : $t('Balu plans the steps with Claude. Nothing runs until you approve it with a click.') }),
+          el('button', { className: 'btn primary', id: 'flow-plan', type: 'submit', disabled: full || busy, 'aria-busy': busy ? 'true' : null },
+            icon(ICONS.flows), el('span', { textContent: busy ? $t('Building the plan…') : $t('Build the plan') })))));
+  }
+  function planFlow() {
+    const text = flowText.trim(), when = flowWhen.trim();
+    if (planning || flowsBusy === 'plan' || (flows && flows.length >= flowsMax)) return;
+    if (!text) { $('flow-text')?.focus(); return; }
+    send({ type: 'flow_plan', text, ...(when ? { schedule: when } : {}) });
+    planning = true; flowNote = ''; flowsError = null;
+    redraw('flows');
+  }
+  function flowCard(f) {
+    const st = Object.hasOwn(FLOW_STATES, f.state) ? f.state : 'draft', title = String(f.title || f.text || $t('Untitled flow'));
+    const sched = whenOf(f), running = flowsBusy != null && flowsBusy === f.id, steps = stepsOf(f), editing = flowEdit?.id === f.id;
+    const last = f.lastRun && typeof f.lastRun === 'object' ? f.lastRun : null, res = last && Object.hasOwn(RUN_RESULTS, last.result) ? last.result : 'ok';
+    const tid = `ft-${f.id}`;
+    const card = el('li', { className: `card flow is-${st}${running ? ' is-running' : ''}`, 'data-id': f.id, 'aria-labelledby': tid },
+      el('div', { className: 'flow-head' },
+        el('div', { className: 'flow-name' },
+          el('h3', { className: 'flow-title', id: tid, textContent: title }),
+          el('p', { className: 'flow-sub' }, icon(ICONS.history), el('span', { textContent: sched || $t('Only when you run it') }))),
+        el('div', { className: 'flow-chips' },
+          running ? el('span', { className: 'badge is-running' }, icon(ICONS.run), el('span', { textContent: $t('Running…') })) : null,
+          el('span', { className: `chip is-${st}`, textContent: $t(FLOW_STATES[st]) }))),
+      last ? el('p', { className: 'flow-last' },
+        el('span', { textContent: $t('Last run: {0}', when(last.at)) }),
+        el('span', { className: `badge is-${res}` }, icon(RUN_ICONS[res]), el('span', { textContent: $t(RUN_RESULTS[res]) })),
+        last.note ? el('span', { className: 'flow-last-note', textContent: String(last.note) }) : null) : null);
+    if (editing) { card.append(editForm(f)); return card; }
+    const list = el('ol', { className: 'flow-steps', 'aria-label': $t('Steps') }, steps.map((s) => el('li', { className: s.change ? 'is-change' : null },
+      el('span', { className: 'step-text', textContent: s.text }),
+      s.app ? el('span', { className: 'step-app', textContent: String(s.app) }) : null,
+      s.change ? el('span', { className: 'badge is-asks' }, icon(ICONS.shield), el('span', { textContent: $t('asks for approval') })) : null)));
+    if (st === 'draft') card.append(list, estimateNode(f, `fe-est-${f.id}`));
+    else card.append(el('details', { className: 'flow-more' }, el('summary', { textContent: $n(steps.length, '{0} step', '{0} steps') }), list));
+    card.append(flowAsk?.id === f.id ? askNode(f, title) : actionsNode(f, st, running));
+    return card;
+  }
+  // What it will take: the steps, how many ask for your click, about how many requests to Claude and minutes, the apps.
+  // No money is ever shown: it runs on your Claude subscription (no paid API), and Composio bills by your own plan.
+  function estimateNode(f, id) {
+    const e = f.estimate && typeof f.estimate === 'object' ? f.estimate : {}, steps = stepsOf(f);
+    const num = (v, d) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : d);
+    const n = num(e.steps, steps.length), changes = num(e.changes, steps.filter((s) => s.change).length), asks = num(e.claudeRequests, n + 1), mins = Math.max(1, Math.ceil(Number.isFinite(e.minutes) ? e.minutes : 1));
+    const apps = (Array.isArray(e.apps) ? e.apps : []).filter(Boolean).map(String);
+    return el('div', { className: 'flow-est', id, role: 'group', 'aria-labelledby': `${id}-t` },
+      el('h4', { className: 'est-title', id: `${id}-t`, textContent: $t('Estimated cost') }),
+      el('ul', { className: 'est-list' },
+        el('li', { textContent: $n(n, '{0} step', '{0} steps') }),
+        el('li', { className: changes ? 'is-asks' : null, textContent: $n(changes, '{0} asks for approval', '{0} ask for approval') }),
+        el('li', { textContent: $n(asks, 'About {0} Claude request', 'About {0} Claude requests') }),
+        el('li', { textContent: $n(mins, 'About {0} minute', 'About {0} minutes') }),
+        el('li', { textContent: apps.length ? $t('Apps: {0}', apps.join(', ')) : $t('No connected apps') })),
+      el('p', { className: 'est-cost' }, icon(ICONS.info),
+        el('span', { textContent: [$t("No extra charge: it uses your Claude subscription's limit."), apps.length ? $t('Connected apps follow your Composio plan.') : ''].filter(Boolean).join(' ') })));
+  }
+  function actionsNode(f, st, running) {
+    const sig = JSON.stringify([f.title, f.steps, f.schedule, f.approvedAt]), b = [];
+    if (st === 'draft') {
+      const key = arm(`approve:${f.id}:${sig}`);
+      // Never reached with Tab (as the review card's Approve), so Enter or Space can't press it.
+      b.push(el('button', { className: 'btn primary flow-approve', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(key, () => approveFlow(f)) }, icon(ICONS.check), el('span', { textContent: $t('Approve and turn on') })));
+    } else {
+      b.push(el('button', { className: 'btn primary flow-run', id: `fb-run-${f.id}`, type: 'button', disabled: running, on: { click: () => { flowAsk = { id: f.id, kind: 'run' }; flowNote = ''; redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') })));
+      if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => { send({ type: 'flow_pause', id: f.id }); flowNote = $k('Flow paused. It runs again only after you resume it.'); redraw('flows'); focusIn(f.id, '.flow-run'); } } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
+      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => { send({ type: 'flow_resume', id: f.id, via: 'click' }); flowNote = $k('Flow resumed.'); redraw('flows'); }) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
+    }
+    b.push(el('button', { className: 'btn ghost flow-edit', id: `fb-edit-${f.id}`, type: 'button', on: { click: () => startEdit(f) } }, icon(ICONS.edit), el('span', { textContent: $t('Edit') })),
+      el('button', { className: 'btn ghost flow-del', id: `fb-del-${f.id}`, type: 'button', on: { click: () => { flowAsk = { id: f.id, kind: 'delete' }; flowNote = ''; redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') })));
+    const click = st === 'draft' || st === 'paused';
+    return el('div', { className: 'flow-actions' }, el('div', { className: 'flow-buttons' }, b),
+      click ? el('p', { className: 'card-hint flow-hint', id: `fh-${f.id}`, textContent: st === 'draft' ? $t('Only a mouse click turns it on. Voice, typing and keys never do.') : $t('Only a mouse click resumes it.') }) : null);
+  }
+  // The step before Run now (the estimate, then a click) and before Delete. Esc and Cancel step back.
+  function askNode(f, title) {
+    const cancel = () => { const kind = flowAsk?.kind; flowAsk = null; redraw('flows'); focusIn(f.id, kind === 'run' ? '.flow-run' : '.flow-del'); };
+    const keys = { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } };
+    const cancelB = el('button', { className: 'btn ghost flow-cancel', id: `fb-cancel-${f.id}`, type: 'button', textContent: $t('Cancel'), on: { click: cancel } });
+    if (flowAsk.kind === 'run') {
+      const key = arm(`run:${f.id}:${flowAsk.at ??= performance.now()}`);
+      return el('div', { className: 'flow-ask is-run', role: 'group', 'aria-labelledby': `fa-${f.id}`, on: keys },
+        el('p', { className: 'hist-ask', id: `fa-${f.id}` }, el('strong', { textContent: $t('Run "{0}" now?', title) }), ' ', el('span', { textContent: $t('Steps that change something still ask for your approval.') })),
+        estimateNode(f, `fr-est-${f.id}`),
+        el('div', { className: 'hist-ask-buttons' }, cancelB,
+          el('button', { className: 'btn primary flow-run-yes', type: 'button', tabIndex: -1, on: clickOnly(key, () => runFlow(f)) }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') }))),
+        el('p', { className: 'card-hint', textContent: $t('Click Run now with the mouse to start it.') }));
+    }
+    return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `fa-${f.id}`, on: keys },
+      el('p', { className: 'hist-ask', id: `fa-${f.id}` }, el('strong', { textContent: $t('Delete "{0}"?', title) }), ' ', el('span', { textContent: $t('The flow is removed from this computer and cannot be undone.') })),
+      el('div', { className: 'hist-ask-buttons' }, cancelB,
+        el('button', { className: 'btn danger flow-del-yes', type: 'button', on: { click: () => deleteFlow(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+  }
+  const focusIn = (id, sel) => $('flow-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
+  function approveFlow(f) {
+    send({ type: 'flow_approve', id: f.id, via: 'click' });
+    flowNote = whenOf(f) ? $k('Flow on. It runs on its schedule.') : $k('Flow on. Run it whenever you like.');
+    redraw('flows');
+  }
+  function runFlow(f) {
+    send({ type: 'flow_run', id: f.id, via: 'click' });
+    flowAsk = null; flowNote = $k('Running. Follow it in Live, on the right.');
+    redraw('flows');
+    focusIn(f.id, '.flow-run');
+  }
+  function deleteFlow(f) {
+    send({ type: 'flow_delete', id: f.id });
+    const i = flows.findIndex((x) => x.id === f.id);
+    flows = flows.filter((x) => x.id !== f.id);
+    flowAsk = null; flowNote = $k('Flow deleted.');
+    redraw('flows');
+    const next = flows[Math.min(i, flows.length - 1)];
+    if (next) focusIn(next.id, 'button:not([tabindex="-1"])'); else $('flow-text')?.focus();
+  }
+  // Edit: title, steps (add, remove, reword) and the schedule, in place. Saving sends only what changed; an approved
+  // flow goes back to draft and needs your click again.
+  function startEdit(f) {
+    flowEdit = { id: f.id, title: String(f.title ?? ''), steps: stepsOf(f).map((s) => ({ id: s.id ?? null, text: s.text })), when: whenOf(f) };
+    flowAsk = null; flowNote = '';
+    redraw('flows');
+    $('fe-title')?.focus();
+  }
+  function editForm(f) {
+    const E = flowEdit, max = flowsMaxSteps;
+    const title = el('input', { className: 'key-input', id: 'fe-title', type: 'text', value: E.title, autocomplete: 'off', on: { input: () => { E.title = title.value; } } });
+    const when = el('input', { className: 'key-input', id: 'fe-when', type: 'text', value: E.when, autocomplete: 'off', placeholder: $t('For example: every Monday at 8'), on: { input: () => { E.when = when.value; } } });
+    const steps = E.steps.map((s, i) => {
+      const t = el('input', { className: 'key-input', id: `fe-step-${i}`, type: 'text', value: s.text, autocomplete: 'off', 'aria-label': $t('Step {0}', i + 1), on: { input: () => { s.text = t.value; } } });
+      return el('li', { className: 'fe-step' }, t,
+        el('button', { className: 'hist-del fe-remove', type: 'button', disabled: E.steps.length <= 1, title: $t('Remove step {0}', i + 1), 'aria-label': $t('Remove step {0}', i + 1),
+          on: { click: () => { E.steps.splice(i, 1); redraw('flows'); $(`fe-step-${Math.min(i, E.steps.length - 1)}`)?.focus(); } } }, icon(ICONS.trash)));
+    });
+    return el('form', { className: 'flow-editor', id: 'flow-edit', autocomplete: 'off', 'aria-label': $t('Edit "{0}"', String(f.title ?? '')),
+      on: { submit: (e) => { e.preventDefault(); saveEdit(f); }, keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancelEdit(f); } } } },
+      el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'fe-title', textContent: $t('Title') }), title),
+      el('fieldset', { className: 'field fe-steps' }, el('legend', { className: 'field-label', textContent: $t('Steps') }),
+        el('ol', { className: 'fe-list' }, steps),
+        el('button', { className: 'btn ghost fe-add', id: 'fe-add', type: 'button', disabled: E.steps.length >= max, on: { click: () => { E.steps.push({ id: null, text: '' }); redraw('flows'); $(`fe-step-${E.steps.length - 1}`)?.focus(); } } },
+          icon(ICONS.plus), el('span', { textContent: $t('Add a step') }))),
+      el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'fe-when', textContent: $t('When (optional)') }), when),
+      f.state === 'draft' ? null : el('p', { className: 'card-hint', id: 'fe-back', textContent: $t('Saving turns it back into a draft. It needs your click again.') }),
+      el('div', { className: 'hist-ask-buttons' },
+        el('button', { className: 'btn ghost', id: 'fe-cancel', type: 'button', textContent: $t('Cancel'), on: { click: () => cancelEdit(f) } }),
+        el('button', { className: 'btn primary', id: 'fe-save', type: 'submit' }, el('span', { textContent: $t('Save changes') }))));
+  }
+  function cancelEdit(f) { flowEdit = null; redraw('flows'); focusIn(f.id, '.flow-edit'); }
+  function saveEdit(f) {
+    const E = flowEdit, steps = E.steps.map((s) => ({ ...(s.id != null ? { id: s.id } : {}), text: s.text.trim() })).filter((s) => s.text);
+    if (!steps.length) { $('fe-step-0')?.focus(); return; }
+    const before = stepsOf(f).map((s) => ({ ...(s.id != null ? { id: s.id } : {}), text: s.text })), title = E.title.trim(), when = E.when.trim();
+    const msg = { type: 'flow_edit', id: f.id };
+    if (title && title !== String(f.title ?? '')) msg.title = title;
+    if (JSON.stringify(steps) !== JSON.stringify(before)) msg.steps = steps.slice(0, flowsMaxSteps);
+    if (when !== whenOf(f)) msg.schedule = when || null;
+    flowEdit = null;
+    if (Object.keys(msg).length > 2) { send(msg); flowNote = f.state === 'draft' ? $k('Changes saved.') : $k('Changes saved. The flow is a draft again: approve it with a click.'); }
+    redraw('flows');
+    focusIn(f.id, '.flow-edit');
+  }
+  function gotFlows(m) {
+    flows = (Array.isArray(m.flows) ? m.flows : []).filter((f) => f && f.id != null);
+    if (Number.isFinite(m.max) && m.max > 0) flowsMax = m.max;
+    if (Number.isFinite(m.maxSteps) && m.maxSteps > 0) flowsMaxSteps = m.maxSteps;
+    flowsBusy = m.busy ?? null; flowsError = m.error ? String(m.error) : null;
+    if (planning && flowsBusy !== 'plan') {
+      planning = false;
+      if (!flowsError) { flowText = ''; flowWhen = ''; flowNote = $k('The plan is ready below. Check it and turn it on with a click.'); }
+    }
+    if (flowEdit && !flowById(flowEdit.id)) flowEdit = null;
+    if (flowAsk) { const f = flowById(flowAsk.id); if (!f || (flowAsk.kind === 'run' && f.state === 'draft')) flowAsk = null; }
+    redraw('flows');
+  }
+
   // ---------------------------------------------------------------- the "Live" column
   const box = (id, title, empty) => $(id).replaceChildren(el('h3', { id: `h-${id.slice(4)}`, textContent: $t(title) }), el('p', { className: 'empty', textContent: $t(empty) }));
   function drawLive() {
@@ -771,6 +997,7 @@
     else if (m?.kind === 'connections' || m?.type === 'connections') gotConnections(m);
     else if (m?.kind === 'assistant' || m?.type === 'assistant') gotAssistant(m);
     else if (m?.kind === 'home' || m?.type === 'home') gotHome(m);
+    else if (m?.kind === 'flows' || m?.type === 'flows') gotFlows(m);
     else if (m?.kind === 'history') {
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
@@ -785,6 +1012,7 @@
   if (page === 'history') askHistory();
   else if (page === 'connections') send({ type: 'connections_get' });
   else if (page === 'assistant') send({ type: 'assistant_get' });
+  else if (page === 'flows') send({ type: 'flows_get' });
 
   // ---------------------------------------------------------------- browser preview
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
@@ -804,6 +1032,9 @@
     let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, n = 0;
     const C = { key: p.has('nokey') ? { set: false, masked: null } : { set: true, masked: '••••••••k3Q9' }, apps: p.has('nokey') ? S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected' })) : S.apps, askBeforeChange: true };
     const A = { ...S.assistant }, H = { ...S.home };
+    let F = S.flows.map((f) => JSON.parse(JSON.stringify(f))), fn = 0;
+    const flowsOut = (ms, more = {}) => say({ type: 'flows', flows: JSON.parse(JSON.stringify(F)), max: 20, maxSteps: 10, ...more }, ms);
+    const flow = (id) => F.find((f) => f.id === id);
     const conn = (ms, more = {}) => say({ kind: 'connections', ...JSON.parse(JSON.stringify(C)), ...more }, ms);
     const asst = (ms, more = {}) => say({ kind: 'assistant', ...JSON.parse(JSON.stringify(A)), ...more }, ms);
     const app = (id) => C.apps.find((a) => a.id === id);
@@ -817,7 +1048,7 @@
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
-        conn(10); asst(10); say({ ...H }, 10);
+        conn(10); asst(10); say({ ...H }, 10); flowsOut(10);
       } else if (m.type === 'home_get') say({ ...H }, 60);
       else if (m.type === 'stats_reset') {
         Object.assign(H, { totals: { conversations: 0, messages: 0, approved: 0 }, days: H.days.map((d) => ({ ...d, voice: 0, text: 0 })), since: Date.now() });
@@ -870,6 +1101,31 @@
           { id: `${m.id}-2`, role: 'assistant', via: null, text: S.reopened, at: (h?.startedAt ?? 0) + 4000 }] }, 120);
       } else if (m.type === 'history_remove') S.history = S.history.filter((h) => h.id !== m.id);
       else if (m.type === 'history_retention') keep = m.days;
+      else if (m.type === 'flows_get') flowsOut(60);
+      else if (m.type === 'flow_plan') {
+        // A made-up plan: the sidecar asks Claude for the real one.
+        flowsOut(0, { busy: 'plan' });
+        const id = `f${++fn + 10}`, steps = S.planSteps.map((x, i) => ({ id: `${id}s${i + 1}`, ...x }));
+        F.unshift({ id, title: String(m.text).slice(0, 60), text: m.text, steps, schedule: m.schedule ? { repeat: null, due: null, label: m.schedule } : null, state: 'draft', approvedAt: null,
+          estimate: { steps: steps.length, changes: steps.filter((x) => x.change).length, claudeRequests: steps.length + 1, minutes: 2, apps: ['Gmail'] }, lastRun: null, runs: [] });
+        flowsOut(1400);
+      } else if (m.type === 'flow_approve' && m.via === 'click') { const f = flow(m.id); if (f?.state === 'draft') Object.assign(f, { state: 'active', approvedAt: Date.now() }); flowsOut(100); }
+      else if (m.type === 'flow_pause') { const f = flow(m.id); if (f && f.state === 'active') f.state = 'paused'; flowsOut(100); }
+      else if (m.type === 'flow_resume' && m.via === 'click') { const f = flow(m.id); if (f && f.state === 'paused') f.state = 'active'; flowsOut(100); }
+      else if (m.type === 'flow_run' && m.via === 'click') {
+        const f = flow(m.id);
+        if (f && f.state !== 'draft') { flowsOut(60, { busy: f.id }); f.lastRun = { at: Date.now(), result: 'ok', note: '' }; flowsOut(2000); }
+      } else if (m.type === 'flow_edit') {
+        const f = flow(m.id);
+        if (f) {
+          if (m.title) f.title = m.title;
+          if (m.steps) f.steps = m.steps.map((x, i) => ({ id: x.id ?? `${f.id}e${i}`, ...x, change: f.steps.find((y) => y.id === x.id)?.change ?? true, app: f.steps.find((y) => y.id === x.id)?.app ?? null }));
+          if ('schedule' in m) f.schedule = m.schedule ? { repeat: null, due: null, label: m.schedule } : null;
+          Object.assign(f, { state: 'draft', approvedAt: null });
+          f.estimate = { ...f.estimate, steps: f.steps.length, changes: f.steps.filter((x) => x.change).length, claudeRequests: f.steps.length + 1 };
+        }
+        flowsOut(100);
+      } else if (m.type === 'flow_delete') { F = F.filter((f) => f.id !== m.id); flowsOut(100); }
       return null;
     };
   }
@@ -890,6 +1146,12 @@
       rv1: { id: 'r1', kind: 'other', agent: 'Organizar downloads', action: 'Rodar um comando no Terminal', app: 'Terminal', body: 'find ~/Downloads -maxdepth 1 -name "*.pdf" -newermt 2026-12-01 -exec mv -n {} ~/Desktop/Relatorios/ \\; && ls -la ~/Desktop/Relatorios/', textKind: 'command' },
       rv2: { id: 'r2', kind: 'send', action: 'Enviar mensagem no canal da equipe', app: 'Slack', target: '#geral', targetKind: 'recipient', body: 'Bom dia, pessoal! A revisão do projeto foi para 16h15.', textKind: 'message' },
       l5: 'Apagar 3 rascunhos antigos', l6: 'Abrir o Finder',
+      fl: [['Resumo semanal dos e-mails', 'Toda segunda às 8, lê meus e-mails não lidos e me manda um resumo', 'Toda segunda às 08:00'],
+        ['Conferir a planilha de gastos', 'Toda sexta às 17h, confere a planilha de gastos e avisa a equipe no Slack', 'Toda sexta às 17:00']],
+      fs: ['Buscar os e-mails não lidos da última semana', 'Escrever um resumo curto, uma linha por e-mail', 'Salvar o resumo como documento no Google Docs', 'Enviar o resumo para você por e-mail'],
+      fs2: ['Ler a planilha de gastos de dezembro', 'Comparar com o mês passado e achar o que mudou', 'Postar um aviso no canal da equipe no Slack'],
+      fnote: 'O passo 3 pede sua aprovação em Aguardando você.',
+      fplan: ['Ler o que você pediu e juntar o que precisa', 'Fazer a tarefa', 'Mandar o resultado por e-mail'],
       h: ['Agenda de amanhã e e-mail para a equipe', 'Resumo das notas da reunião', 'Planilha de gastos de novembro', 'Ideias para o fim de semana', 'Rascunho de post sobre produtividade', 'Lembretes da semana', 'Organizar a pasta Downloads'],
     } : {
       u1: "Balu, what's on my calendar tomorrow?", a1: "Read tomorrow's calendar", b1: 'Tomorrow you have three events: team meeting at 9 am, lunch at 12:30 pm and the project review at 4 pm.',
@@ -902,6 +1164,12 @@
       rv1: { id: 'r1', kind: 'other', agent: 'Tidy up downloads', action: 'Run a command in Terminal', app: 'Terminal', body: 'find ~/Downloads -maxdepth 1 -name "*.pdf" -newermt 2026-12-01 -exec mv -n {} ~/Desktop/Reports/ \\; && ls -la ~/Desktop/Reports/', textKind: 'command' },
       rv2: { id: 'r2', kind: 'send', action: "Send a message to the team's channel", app: 'Slack', target: '#general', targetKind: 'recipient', body: 'Morning, everyone! The project review moved to 4:15 pm.', textKind: 'message' },
       l5: 'Delete 3 old drafts', l6: 'Open Finder',
+      fl: [['Weekly email summary', 'Every Monday at 8, read my unread emails and send me a summary', 'Every Monday at 8:00 am'],
+        ['Check the expenses sheet', "Every Friday at 5 pm, check the expenses sheet and tell the team on Slack", 'Every Friday at 5:00 pm']],
+      fs: ["Find last week's unread emails", 'Write a short summary, one line per email', 'Save the summary as a Google Docs document', 'Send the summary to you by email'],
+      fs2: ["Read December's expenses sheet", 'Compare it with last month and find what changed', "Post a note in the team's Slack channel"],
+      fnote: 'Step 3 asks for your approval in Waiting for you.',
+      fplan: ['Read what you asked for and gather what it needs', 'Do the task', 'Send you the result by email'],
       h: ["Tomorrow's calendar and an email to the team", 'Summary of the meeting notes', "November's expenses sheet", 'Ideas for the weekend', 'Draft post about productivity', "This week's reminders", 'Tidy up the Downloads folder'],
     };
     const act = (id, min, what, app, result, approved, reason) => ({ id, role: 'action', via: null, text: what, at: at(min), action: { what, app, result, approved, ...(reason ? { reason } : {}) } });
@@ -945,6 +1213,16 @@
     const personality = pt ? 'Fale comigo de um jeito leve e direto, com respostas curtas. Quando eu pedir algo do trabalho, confirme o que entendeu antes de agir. Pode me chamar pelo primeiro nome.'
       : "Talk to me in a light, direct way, with short answers. When I ask for something work-related, confirm what you understood before acting. Call me by my first name.";
     const assistant = { voices, voice: 'Aoede', lang: 'pt-BR', personality, greeting: true, maxPersonality: 2000 };
-    return { apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
+    // Flows: a draft of 4 steps (2 change something) and an active one on a schedule whose last run waits for a click.
+    // Built from T, as the review cards' text: no sample sentence is written straight into a property shown on screen.
+    const stepsOf = (id, list, change, apps) => list.map((x, i) => ({ id: `${id}s${i + 1}`, text: x, change: change[i], app: apps[i] }));
+    const f1 = stepsOf('f1', T.fs, [false, false, true, true], ['Gmail', null, 'Google Docs', 'Gmail']);
+    const f2 = stepsOf('f2', T.fs2, [false, false, true], ['Google Sheets', null, 'Slack']);
+    const flow = (id, [name, ask, when], steps, state, more) => ({ id, title: name, text: ask, steps, schedule: { repeat: 'weekly', due: null, label: when }, state, approvedAt: null,
+      estimate: { steps: steps.length, changes: steps.filter((x) => x.change).length, claudeRequests: steps.length + 1, minutes: steps.length - 1, apps: [...new Set(steps.map((x) => x.app).filter(Boolean))] }, lastRun: null, runs: [], ...more });
+    const ran = { at: ago(3, 17, 0), result: 'waiting', note: T.fnote };
+    const flows = empty ? [] : [flow('f1', T.fl[0], f1, 'draft'), flow('f2', T.fl[1], f2, 'active', { approvedAt: ago(10), lastRun: ran, runs: [ran] })];
+    const planSteps = T.fplan.map((x, i) => ({ text: x, change: i === 2, app: i === 2 ? 'Gmail' : null }));
+    return { flows, planSteps, apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();
