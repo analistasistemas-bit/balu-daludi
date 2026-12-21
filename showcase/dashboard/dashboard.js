@@ -2,10 +2,10 @@
 // page in the middle and the "Live" column on every page (status, now, waiting for you, session log, Stop everything).
 // The sidecar owns every value, as for the panel: it sends the whole state ({ kind: 'state', state }) and the
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
-// assistant, home, flows, files) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
+// assistant, home, flows, files, bridge) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
 // (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty|nohome; ?page=flows&empty; ?page=files&empty;
-// ?page=connections&nokey; ?page=assistant).
+// ?page=connections&nokey, &bridge for the hidden OpenBot team section; ?page=assistant).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -136,7 +136,7 @@
     drawPage();
     if (id === 'history') askHistory();
     else if (id === 'home') { send({ type: 'home_get' }); waitHome(); }
-    else if (id === 'connections') send({ type: 'connections_get' });
+    else if (id === 'connections') { send({ type: 'connections_get' }); send({ type: 'bridge_get' }); }
     else if (id === 'assistant') send({ type: 'assistant_get' });
     else if (id === 'flows') send({ type: 'flows_get' });
     else if (id === 'files') send({ type: 'files_get' });
@@ -457,6 +457,7 @@
       conns ? keyCard(hasKey) : el('p', { className: 'hist-note', textContent: $t('Loading…') }),
       askCard(),
       conns ? appsCard(hasKey) : null,
+      bridge ? bridgeCard() : null,
       el('p', { className: 'conn-note', id: 'conn-note', role: 'status', textContent: connNote ? $t(connNote) : '' }));
   }
   function keyCard(hasKey) {
@@ -555,6 +556,122 @@
     conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
     if (keySaving) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
     if (!m.busy) refreshing = false;
+    redraw('connections');
+  }
+
+  // ---------------------------------------------------------------- OpenBot team (hidden)
+  // Only with "openbotBridge": true in settings.json (set by hand). Until the sidecar sends a 'bridge' message nothing of
+  // it exists here; bridge_get on opening Connections is ignored by a sidecar without the flag. Two places a request can
+  // go: an https address and a key that only goes out (never filled in or shown, just "Key saved"), and an on/off switch
+  // that only a real click flips. Below, the last requests; the answer comes in OpenBot, not here.
+  const BRIDGE_TO = { maestro: 'Maestro', hermes: 'Hermes' };
+  const BRIDGE_RESULTS = { sent: $k('Sent§bridge'), failed: $k('Failed§bridge'), refused: $k('Refused§bridge') };
+  const BRIDGE_CHIPS = { sent: 'is-connected', failed: 'is-error', refused: 'is-off' };
+  let bridge = null, bridgeUrl = {}, bridgeBad = {}, bridgeSaving = null, bridgeDel = null, bridgeClear = false;
+  // https only, nothing after "?" (a key could hide there), no user or password, not the key itself. The sidecar checks again.
+  function bridgeUrlOk(u, key) {
+    if (/[?\s]/.test(u) || (key && u.includes(key))) return false;
+    try { const x = new URL(u); return x.protocol === 'https:' && !!x.hostname && !x.username && !x.password; } catch { return false; }
+  }
+  const bridgeAt = (h) => (typeof h.at === 'string' ? Date.parse(h.at) : Number(h.at));
+  const bridgeTarget = (to) => bridge?.targets.find((t) => t.to === to) ?? { to, url: '', hasKey: false, on: false };
+  function bridgeCard() {
+    return el('section', { className: 'card conn-bridge', id: 'conn-bridge', 'aria-labelledby': 'bridge-title' },
+      el('h2', { className: 'card-title', id: 'bridge-title' }, icon(ICONS.send), el('span', { textContent: $t('OpenBot team') })),
+      el('p', { className: 'card-hint', id: 'bridge-where', textContent: $t('The answer arrives in OpenBot, not here.') }),
+      el('p', { className: 'card-hint', id: 'bridge-how', textContent: $t('Off when saved. Turning on takes a mouse click.') }),
+      bridge.error ? el('p', { className: 'form-error', id: 'bridge-error', role: 'alert', textContent: bridge.error }) : null,
+      Object.keys(BRIDGE_TO).map((to) => bridgeRow(bridgeTarget(to))),
+      bridgeHistory());
+  }
+  function bridgeRow(t) {
+    const to = t.to, name = BRIDGE_TO[to], id = `bridge-${to}`;
+    const url = el('input', { className: 'key-input bridge-url', id: `${id}-url`, type: 'url', value: bridgeUrl[to] ?? t.url, autocomplete: 'off', spellcheck: false, placeholder: $t('Address (https)'), 'aria-label': $t('Address for {0}', name), on: { input: () => { bridgeUrl[to] = url.value; } } });
+    const key = el('input', { className: 'key-input bridge-key', id: `${id}-key`, type: 'password', autocomplete: 'off', spellcheck: false, placeholder: $t('Paste your key here'), 'aria-label': $t('Key for {0}', name) });
+    const saving = bridgeSaving === to;
+    return el('div', { className: 'bridge-target', id, role: 'group', 'aria-labelledby': `${id}-name`, 'data-to': to },
+      el('div', { className: 'bridge-head' },
+        el('h3', { className: 'app-name', id: `${id}-name`, textContent: name }),
+        // Only a real mouse click (as Approve in Flows): not reached with Tab, Enter and Space do nothing.
+        toggle({ className: 'bridge-switch', id: `${id}-on`, tabIndex: -1, disabled: !t.on && (!t.hasKey || !t.url), 'aria-label': $t('Use {0}', name), 'aria-describedby': 'bridge-how',
+          on: clickOnly(arm(`bridge:${to}:${t.on}`), () => toggleBridge(t)) }, t.on)),
+      to === 'hermes' ? el('p', { className: 'card-hint', textContent: $t('Only when you ask for Hermes.') }) : null,
+      el('form', { className: 'key-form bridge-form', autocomplete: 'off', on: { submit: (e) => { e.preventDefault(); saveBridge(to); } } },
+        url, key,
+        el('button', { className: 'btn primary bridge-save', id: `${id}-save`, type: 'submit', disabled: saving }, el('span', { textContent: saving ? $t('Saving…') : $t('Save') }))),
+      bridgeBad[to] ? el('p', { className: 'form-error', id: `${id}-bad`, role: 'alert', textContent: $t('Use an https address, with no "?".') }) : null,
+      !t.hasKey ? null
+        : bridgeDel === to ? bridgeAsk(`${id}-del`, $t('Delete the key for {0}?', name), $t('Delete§history'), () => { bridgeDel = null; redraw('connections'); $(`${id}-forget`)?.focus(); }, () => forgetBridge(to))
+          : el('div', { className: 'key-row' },
+            el('span', { className: 'key-where', id: `${id}-has` }, icon(ICONS.lock), el('span', { textContent: $t('Key saved') })),
+            el('button', { className: 'btn ghost key-remove bridge-forget', id: `${id}-forget`, type: 'button', on: { click: () => { bridgeDel = to; redraw('connections'); $(`${id}-del-no`)?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete key') }))));
+  }
+  // Asks first, on the row (as Delete in Files); Esc is Cancel.
+  function bridgeAsk(id, question, yes, cancel, go) {
+    return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `${id}-q`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+      el('p', { className: 'hist-ask', id: `${id}-q` }, el('strong', { textContent: question })),
+      el('div', { className: 'hist-ask-buttons' },
+        el('button', { className: 'btn ghost', id: `${id}-no`, type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+        el('button', { className: 'btn danger', id: `${id}-yes`, type: 'button', on: { click: go } }, icon(ICONS.trash), el('span', { textContent: yes }))));
+  }
+  function bridgeHistory() {
+    const items = bridge.history.slice().sort((a, b) => (bridgeAt(b) || 0) - (bridgeAt(a) || 0)); // newest first
+    return el('div', { className: 'bridge-hist' },
+      el('h3', { className: 'flow-list-title', id: 'bridge-hist-title', textContent: $t('Requests sent') }),
+      items.length ? el('ul', { className: 'app-list bridge-list', id: 'bridge-list', 'aria-labelledby': 'bridge-hist-title' }, items.map((h) => {
+        const st = Object.hasOwn(BRIDGE_RESULTS, h.status) ? h.status : 'failed';
+        const at = bridgeAt(h);
+        return el('li', { className: `bridge-item is-${st}`, 'data-id': h.id },
+          el('div', { className: 'app-main' },
+            el('span', { className: 'bridge-text', textContent: String(h.text ?? '') }),
+            el('span', { className: 'card-hint' }, el('time', { textContent: when(at), dateTime: iso(at) }), ' · ', BRIDGE_TO[h.to] ?? String(h.to ?? ''))),
+          el('span', { className: `chip ${BRIDGE_CHIPS[st]}`, textContent: $t(BRIDGE_RESULTS[st]) + (st === 'failed' && Number.isFinite(h.code) ? ` (${h.code})` : '') }));
+      })) : el('p', { className: 'card-hint', id: 'bridge-none', textContent: $t('No requests yet.') }),
+      !items.length ? null
+        : bridgeClear ? bridgeAsk('bridge-clear', $t('Clear the request history?'), $t('Clear'), () => { bridgeClear = false; redraw('connections'); $('bridge-clear-btn')?.focus(); }, clearBridge)
+          : el('div', { className: 'flow-buttons' }, el('button', { className: 'btn ghost', id: 'bridge-clear-btn', type: 'button', on: { click: () => { bridgeClear = true; redraw('connections'); $('bridge-clear-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Clear history') }))));
+  }
+  // The key goes once and the field is emptied at once, whatever happens next.
+  function saveBridge(to) {
+    const u = $(`bridge-${to}-url`), k = $(`bridge-${to}-key`);
+    const url = (u?.value ?? '').trim(), key = (k?.value ?? '').trim();
+    if (k) k.value = '';
+    if (url && !bridgeUrlOk(url, key)) { bridgeBad[to] = true; redraw('connections'); $(`bridge-${to}-url`)?.focus(); return; }
+    bridgeBad[to] = false;
+    if (!url && !key) { redraw('connections'); u?.focus(); return; }
+    send({ type: 'bridge_save', to, ...(url ? { url } : {}), ...(key ? { key } : {}) });
+    bridgeSaving = to;
+    redraw('connections');
+  }
+  function forgetBridge(to) {
+    send({ type: 'bridge_forget', to });
+    const t = bridgeTarget(to);
+    t.hasKey = false; t.on = false; bridgeDel = null;
+    redraw('connections');
+    $(`bridge-${to}-key`)?.focus();
+  }
+  function toggleBridge(t) {
+    send({ type: 'bridge_toggle', to: t.to, on: !t.on, via: 'click' });
+    t.on = !t.on;
+    redraw('connections');
+  }
+  function clearBridge() {
+    send({ type: 'bridge_clear' });
+    bridge.history = []; bridgeClear = false;
+    redraw('connections');
+    $('bridge-where')?.focus();
+  }
+  // Only these fields are kept (a key never comes, and none would be kept if it did).
+  function gotBridge(m) {
+    bridge = {
+      targets: (Array.isArray(m.targets) ? m.targets : []).filter((t) => t && Object.hasOwn(BRIDGE_TO, t.to))
+        .map((t) => ({ to: t.to, url: typeof t.url === 'string' ? t.url : '', hasKey: t.hasKey === true, on: t.on === true })),
+      history: (Array.isArray(m.history) ? m.history : []).filter((h) => h && typeof h === 'object'),
+      limits: m.limits ?? null, error: m.error ? String(m.error) : null,
+    };
+    if (bridgeSaving) { delete bridgeUrl[bridgeSaving]; bridgeSaving = null; }
+    if (!bridge.history.length) bridgeClear = false;
+    if (bridgeDel && !bridgeTarget(bridgeDel).hasKey) bridgeDel = null;
     redraw('connections');
   }
 
@@ -865,9 +982,9 @@
   // ---------------------------------------------------------------- Files
   // Files you ask Balu about. They stay only on this computer (the app's data folder, files/); questions about them go
   // to Claude through your subscription, never to Gemini (the note at the top says so, always). Adding one: the button
-  // opens the system's picker, or drop it on the box. The shell's own drop handler is on in this window (Tauri's
-  // default: dashboard.rs doesn't turn it off), so in the app a dropped file never reaches the page and the box says
-  // only "Choose a file"; in a browser (the preview) dropping works. The page reads the file and sends it in pieces
+  // opens the system's picker. The shell's own drop handler is on in this window (Tauri's default: dashboard.rs doesn't
+  // turn it off), so in the app a dropped file never reaches the page and the box says only "Choose a file"; in a
+  // browser (the preview) dropping on the box still works, unannounced. The page reads the file and sends it in pieces
   // (file_chunk, up to 256 KB each, base64; the file's own type goes as `mime`, `type` being the message's) through
   // sidecar_send, one after another, then file_done; Cancel sends file_cancel. Over 50 MB (or the count or space left)
   // is refused here before anything is sent, and the sidecar checks again. Ask opens a field: Enter sends file_ask and you go to Conversation, where the answer comes. Delete asks first,
@@ -914,8 +1031,7 @@
       el('p', { className: 'card-hint file-limit', id: 'file-limit', textContent: $t('Up to {0} per file. It stays only on this computer.', sizeOf(filesMax.size)) }),
       upload ? upNode() : el('div', { className: 'file-pick-row' },
         el('button', { className: 'btn primary', id: 'file-choose', type: 'button', disabled: full, 'aria-describedby': 'file-limit file-use', on: { click: () => { $('file-pick').value = ''; $('file-pick').click(); } } },
-          icon(ICONS.plus), el('span', { textContent: $t('Choose a file') })),
-        DROP && !full ? el('span', { className: 'file-drop', textContent: $t('Or drop it here.') }) : null),
+          icon(ICONS.plus), el('span', { textContent: $t('Choose a file') }))),
       el('p', { className: 'card-hint file-use', id: 'file-use', textContent: full ? $t('You have {0} files, the most there can be. Delete one to add another.', filesMax.count)
         : $t('Files: {0} of {1}. Space: {2} of {3}.', files ? files.length : 0, filesMax.count, sizeOf(filesUsed), sizeOf(filesMax.total)) }));
   }
@@ -1282,6 +1398,7 @@
     else if (m?.kind === 'home' || m?.type === 'home') gotHome(m);
     else if (m?.kind === 'flows' || m?.type === 'flows') gotFlows(m);
     else if (m?.kind === 'files' || m?.type === 'files') gotFiles(m);
+    else if (m?.kind === 'bridge' || m?.type === 'bridge') gotBridge(m);
     else if (m?.kind === 'history') {
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
@@ -1294,7 +1411,7 @@
   drawAll();
   send({ type: 'dashboard', action: 'open' });
   if (page === 'history') askHistory();
-  else if (page === 'connections') send({ type: 'connections_get' });
+  else if (page === 'connections') { send({ type: 'connections_get' }); send({ type: 'bridge_get' }); }
   else if (page === 'assistant') send({ type: 'assistant_get' });
   else if (page === 'flows') send({ type: 'flows_get' });
   else if (page === 'files') send({ type: 'files_get' });
@@ -1303,7 +1420,7 @@
   // ---------------------------------------------------------------- browser preview
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
   // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start, ?nokey for Connections before a Composio
-  // key is saved, ?nohome for a sidecar that never sends the Home numbers. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
+  // key is saved, ?bridge for the hidden OpenBot team section on Connections, ?nohome for a sidecar that never sends the Home numbers. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
@@ -1329,13 +1446,29 @@
     const conn = (ms, more = {}) => say({ kind: 'connections', ...JSON.parse(JSON.stringify(C)), ...more }, ms);
     const asst = (ms, more = {}) => say({ kind: 'assistant', ...JSON.parse(JSON.stringify(A)), ...more }, ms);
     const app = (id) => C.apps.find((a) => a.id === id);
+    // The hidden OpenBot team section: only with ?bridge (without it, as a sidecar without the flag, bridge_get gets nothing).
+    // No address in the sample (this file holds none): type one to try Save and the switch.
+    const ago = (min) => Date.now() - min * 60e3;
+    const BT = (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? ["Prepare the week's summary for Monday.", 'Open the budget spreadsheet on the Mac.', 'Check that the site is up.']
+      : ['Preparar o resumo da semana para segunda.', 'Abrir a planilha de orçamento no Mac.', 'Ver se o site está no ar.'];
+    const B = {
+      targets: [{ to: 'maestro', url: '', hasKey: true, on: false }, { to: 'hermes', url: '', hasKey: false, on: false }],
+      history: [
+        { id: 'b1', to: 'maestro', text: BT[0], at: ago(60 * 26), status: 'sent', code: 200 },
+        { id: 'b2', to: 'hermes', text: BT[1], at: ago(90), status: 'failed', code: 502 },
+        { id: 'b3', to: 'maestro', text: BT[2], at: ago(12), status: 'refused', code: null },
+      ],
+      limits: { perHour: 10, maxText: 2000 },
+    };
+    const bridgeOut = (ms) => { if (p.has('bridge')) say({ type: 'bridge', ...JSON.parse(JSON.stringify(B)) }, ms); };
+    const target = (to) => B.targets.find((t) => t.to === to);
     window.__sent = [];
     push();
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
       const m = args.msg;
       window.__sent.push(m);
-      console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
+      console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' || m.type === 'bridge_save' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
@@ -1358,6 +1491,11 @@
         if (a && !m.on) { a.on = false; if (a.state !== 'off') a.was = a.state; a.state = 'off'; } else if (a) { a.on = true; a.state = a.was ?? 'connected'; }
         conn(120);
       } else if (m.type === 'connection_refresh') { conn(0, { busy: true }); conn(900); }
+      else if (m.type === 'bridge_get') bridgeOut(80);
+      else if (m.type === 'bridge_save' && target(m.to)) { const t = target(m.to); if (m.url) t.url = m.url; if (m.key) t.hasKey = true; t.on = false; bridgeOut(300); }
+      else if (m.type === 'bridge_forget' && target(m.to)) { Object.assign(target(m.to), { hasKey: false, on: false }); bridgeOut(100); }
+      else if (m.type === 'bridge_toggle' && m.via === 'click' && target(m.to)) { const t = target(m.to); t.on = !!m.on && t.hasKey && !!t.url; bridgeOut(100); }
+      else if (m.type === 'bridge_clear') { B.history = []; bridgeOut(100); }
       else if (m.type === 'assistant_get') asst(80);
       else if (m.type === 'assistant_save') { Object.assign(A, { voice: m.voice, lang: m.lang, personality: String(m.personality).slice(0, 2000), greeting: m.greeting }); asst(300); }
       else if (m.type === 'assistant_preview') { asst(0, { previewing: true }); asst(1800); }

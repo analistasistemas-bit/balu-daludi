@@ -77,6 +77,7 @@ import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skill
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { createFlows } from './flows.mjs';
+import { createBridge } from './bridge.mjs';
 import { claudeLogin, pickClaudeKeychain } from './claudelogin.mjs';
 import { FILE_TOOLS, createFiles } from './files.mjs';
 import { z } from 'zod';
@@ -869,6 +870,18 @@ const files = createFiles({
   isPrivate: () => liveCall.open || !!config.lite || agentRoute !== 'claude-code',
 });
 tools.push(...files.tools);
+// The OpenBot bridge (bridge.mjs): only with "openbotBridge": true in settings.json (put there by hand). Its tool,
+// send_to_team, is never in `tools` (Live, flows, agents, files and Me ensina never see it): only the chat's own agent
+// gets it (makeAgent), and only in the person's own request with nothing from outside read in it.
+const bridge = createBridge({
+  dataDir: DATA_DIR, secrets, log: (kind, data) => logLine(kind, data), emit: (msg) => feed(msg), userName,
+  enabled: () => config.openbotBridge === true, turn: () => requestNo, blocked: () => teach.on || liveCall.open,
+  changed: () => { agentStale = true; },
+  review: async (card, signal) => {
+    if (!uiUp || onboarding) { logLine('review', { kind: card.kind, via: 'no_card', approved: false }); return false; }
+    return (await ask({ placeholder: card.action, choices: [$t('Allow'), $t("Don't allow")], cardOnly: true, review: card }, signal)) === 'yes';
+  },
+});
 // What a file or a connected app said: kept off Gemini, out of memory and out of the voice when Gemini speaks.
 const PRIVATE_TOOLS = new Set([...APP_CONTENT_TOOLS, ...FILE_TOOLS]);
 // A conversation held with Claude on the subscription and then sent to another model: what earlier requests got from
@@ -1178,6 +1191,8 @@ function thinkingFor(slot, provider, model) {
   if (!supported.length) return setting === 'off' ? undefined : (setting || CHAT_THINKING) ?? undefined;
   return resolveEffort(setting, supported, CHAT_THINKING) ?? undefined;
 }
+// The chat's own agent only: send_to_team (bridge.mjs) added to its list, never to the shared tools; not in Lite.
+const withBridge = (list) => { const b = config.lite ? [] : bridge.tools(); return b.length ? [...list, ...b] : list; };
 function makeAgent(cc) {
   const m = getModel(config.model);
   controller = new AbortController();
@@ -1189,7 +1204,7 @@ function makeAgent(cc) {
     model: config.model,
     system: system(),
     priorMessages: prior,
-    tools: config.lite ? tools.filter((t) => LITE_TOOLS.has(t.name)) : google ? [...geminiTools(tools), (classicApps ??= appsViaClaude()).tool] : tools,
+    tools: withBridge(config.lite ? tools.filter((t) => LITE_TOOLS.has(t.name)) : google ? [...geminiTools(tools), (classicApps ??= appsViaClaude()).tool] : tools),
     maxTurns: config.lite ? LITE_TURNS : 24,
     transformContext: (msgs, o) => {
       const fit = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
@@ -1718,6 +1733,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
+    bridge.begin(turn, { theirs: !!turnWords && !news && !intro, outside: !!image || !!along, words: turnWords });
     const stamped = `[${stampNow()}] ${text}${onScreen ? `\n(${onScreen})` : ''}${along}`;
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
@@ -1796,6 +1812,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (spoken && FILE_TOOLS.has(e.name) && tts().id === 'gemini') hush = true; // a file's answer: on the screen, not in Gemini's voice
         use.tools++;
         noteTool(e.name);
+        bridge.saw(e.name);
         logLine('tool', toolLog({ turn, id: e.toolCallId, name: e.name, args: e.args }));
         toolNames.set(e.toolCallId, e.name);
         toolInfo.set(e.toolCallId, { name: e.name, args: e.args ?? {} });
@@ -1813,7 +1830,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolCallId, isError: e.isError } });
         actionDone(e.toolCallId, e.isError, e.result); sendNow();
       }
-      else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
+      else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { bridge.saw('web_search'); ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
       else if (e.type === 'server_tool_result') { ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolUseId ?? e.id, isError: false } }); activity.end(e.toolUseId ?? e.id, false); panel(); }
       else if (e.type === 'error') throw e.error;
     }
@@ -3737,13 +3754,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       each('chat', () => chatAll()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
       each('log', () => feed({ kind: 'log', items: actionLog }));
       each('connections', () => connections.send().catch((e) => console.error('connections', e?.message)));
-      each('assistant', () => sendAssistant()); each('home', () => sendHome()); each('flows', () => flows.send()); each('files', () => files.send());
+      each('assistant', () => sendAssistant()); each('home', () => sendHome()); each('flows', () => flows.send()); each('files', () => files.send()); each('bridge', () => bridge.send());
     }
   }
   // Its Connections page (composio.mjs) and Assistant page.
   else if (connections.handles(m.type)) connections.handle(m).catch((e) => console.error('connections', e?.message));
   else if (flows.handles(m.type)) flows.handle(m).catch((e) => console.error('flows', e?.message)); // its Flows page (flows.mjs)
   else if (files.handles(m.type, m)) files.handle(m).catch((e) => console.error('files', e?.message)); // its Files page (files.mjs)
+  else if (bridge.handles(m.type)) bridge.handle(m).catch((e) => console.error('bridge', e?.name)); // Equipe OpenBot (bridge.mjs), with the flag only
   else if (m.type === 'assistant_get') sendAssistant();
   else if (m.type === 'assistant_save') saveAssistant(m);
   else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));

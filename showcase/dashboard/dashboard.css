@@ -356,6 +356,15 @@ button { font: inherit; color: inherit; }
 .chip.is-error { color: var(--warn); border-color: rgba(255, 181, 71, 0.5); background: rgba(255, 181, 71, 0.08); }
 .chip.is-off { border-style: dashed; }
 .app-row.is-off .app-name { color: var(--ink-3); }
+/* OpenBot team (hidden unless the sidecar sends it): each place a request goes, then the last requests. */
+.bridge-target { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bridge-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bridge-head .app-name { margin: 0; }
+.bridge-hist { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bridge-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 2px; border-top: 1px solid var(--line); }
+.bridge-list > .bridge-item:first-child { border-top: 0; }
+.bridge-text { font-size: 14px; overflow-wrap: anywhere; }
+.bridge-hist .flow-buttons { justify-content: flex-end; }
 .more-apps { border-top: 1px solid var(--line); padding-top: 4px; }
 .more-apps summary { display: flex; align-items: center; gap: 8px; padding: 8px 2px; cursor: pointer; font-weight: 600; color: var(--accent-mid); list-style: none; }
 .more-apps summary::-webkit-details-marker { display: none; }
@@ -457,7 +466,6 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .card.file-add.is-over { border-color: var(--accent); background: rgba(0, 245, 196, 0.06); }
 .file-pick-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .file-pick-row .btn { padding: 9px 16px; }
-.file-drop { font-size: 13px; color: var(--ink-3); }
 .file-use { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .file-up { display: flex; flex-direction: column; gap: 8px; }
 .file-up-line { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }

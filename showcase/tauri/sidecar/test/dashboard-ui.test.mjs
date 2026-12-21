@@ -682,7 +682,7 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   assert.equal($('#file-limit').textContent, 'Up to 50 MB per file. It stays only on this computer.', 'the limit, in sight');
   assert.match($('#file-use').textContent, /^Files: 4 of 50\. Space: 6[.,]1 MB of 500 MB\.$/); // the number as the system writes it
   assert.ok($('#file-choose') && !$('#file-choose').disabled && $('#file-choose').type === 'button');
-  assert.equal($('.file-drop')?.textContent, 'Or drop it here.', 'in a browser a file can be dropped too');
+  assert.equal($('.file-drop'), null, 'no "drop it here" text: dropping does not work in the app');
   const row = (id) => $(`.file[data-id="${id}"]`);
   assert.deepEqual($$('#file-list > .file').map((r) => r.dataset.id), ['fl_s1', 'fl_s2', 'fl_s3', 'fl_s4'], 'four files');
   assert.equal(row('fl_s1').querySelector('.file-title').textContent, 'Lease agreement 2026.pdf');
