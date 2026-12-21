@@ -1,5 +1,5 @@
-// Security reviews B (F6) and C (3, 4, 5): the signing keychain locks itself and never gets its password on a command
-// line, the installers fetch this app's releases and check a SHA-256 before installing (without touching Gatekeeper's
+// Security reviews B (F6) and C (3, 4, 5): the signing keychain locks itself and its password is never in a file, a
+// command line or a log (saved only in the login keychain, through security -i's stdin, for /usr/bin/security alone), the installers fetch this app's releases and check a SHA-256 before installing (without touching Gatekeeper's
 // quarantine), the workflows pin every action to a commit and the Tauri CLI to a version, CI scans for secrets, and
 // SECURITY.md points to this repo's private reporting. Static checks, plus the scripts run against stand-ins (a pretend
 // `security`/`uname` for the keychain script, file:// URLs for get.sh). Run: node test/secrev-scripts.test.mjs
@@ -35,8 +35,26 @@ for (const l of code(SETUP).concat(code(BUILD))) {
     check(!/\s-p\s/.test(l), `keychain password on the command line: ${l.trim()}`);
   }
   if (/security\s+set-key-partition-list\b/.test(l)) check(!/\s-k\s/.test(l), `partition-list password on the command line: ${l.trim()}`);
-  check(!/-T\s+\/usr\/bin\/security\b/.test(l), `/usr/bin/security may use the key: ${l.trim()}`);
+  if (/security\s+import\b/.test(l)) check(!/-T\s+\/usr\/bin\/security\b/.test(l), `/usr/bin/security may use the key: ${l.trim()}`);
+  // Only the saved password item trusts /usr/bin/security, and it's added through security -i (stdin), not argv.
+  if (/-T\s+\/usr\/bin\/security\b/.test(l)) check(/^\s*printf 'add-generic-password -U -a %s -s %s -T \/usr\/bin\/security -w %s %s\\n' \\$/.test(l), `/usr/bin/security trusted outside the saved password: ${l.trim()}`);
+  check(!/security\s+add-generic-password/.test(l), `a password item added with the password on the command line: ${l.trim()}`);
+  check(!/security\s+unlock-keychain\s[^\n]*-p\b/.test(l), `unlock-keychain with a password argument: ${l.trim()}`);
+  // SIGPIPE: security piped into a reader that stops early (grep -q, head) fails under pipefail although it matched.
+  check(!/security\s[^|]*\|\s*(grep\s+-\w*q\w*|head)\b/.test(l), `security piped into grep -q or head: ${l.trim()}`);
 }
+check(/\| security -i >\/dev\/null 2>&1/.test(SETUP), 'the saved password goes to security -i on stdin');
+check(/find-generic-password -a "\$SAVED_ACCOUNT" -s "\$SAVED_SERVICE" -w "\$LOGIN_KC" 2>\/dev\/null \| "\$KCUNLOCK" "\$KC"/.test(SETUP), 'the saved password goes straight into the helper');
+check(code(SETUP).filter((l) => /find-generic-password[^\n]* -w /.test(l)).length === 1, 'the saved password is read in one place only');
+check(/printf '%s' "\$PW_HEX" \| "\$KCUNLOCK" "\$KC"/.test(SETUP), 'the typed password goes to the helper on stdin');
+check(/with hidden answer/.test(SETUP) && /on error number -128/.test(SETUP), 'the dialog hides the answer and handles Cancel');
+check(!/(echo|printf)[^\n]*\$\{?(PW_HEX|out)\b[^\n]*>\s*["$\w/]/.test(SETUP), 'the password is never written to a file');
+check(/xcrun swiftc/.test(SETUP) && /chmod 700 "\$KCUNLOCK\.tmp"/.test(SETUP) && /chmod 700 "\$CONF_DIR"/.test(SETUP), 'the helper is built on demand, private');
+check(/any program running as this Mac user can also read it through \/usr\/bin\/security\s*\n#\s*without a dialog/.test(SETUP), 'the header says what a saved password allows');
+check(/usage: \$0 \[setup\|unlock\|lock\|forget\|status\|trust\|rekey\]/.test(SETUP), 'usage lists forget');
+const KCUNLOCK = fs.readFileSync(path.join(TAURI, 'scripts/kcunlock.swift'), 'utf8');
+check(/readDataToEndOfFile\(\)/.test(KCUNLOCK) && /SecKeychainUnlock\(keychain, UInt32\(buf\.count\), buf\.baseAddress, true\)/.test(KCUNLOCK), 'the helper reads the password from stdin');
+check(!/print\(/.test(KCUNLOCK) && !/password\)/.test(KCUNLOCK.split('\n').filter((l) => /write\(/.test(l)).join('\n')), 'the helper never prints the password');
 check(/security set-keychain-settings -l -u -t 300 "\$KC"/.test(SETUP), 'the keychain locks itself (-l -u -t 300)');
 check(!/security set-keychain-settings "\$KC"/.test(SETUP), 'no keychain settings without auto-lock');
 check(/security import [^\n]*-T \/usr\/bin\/codesign >/.test(SETUP), 'codesign (only) may use the key');
@@ -84,6 +102,11 @@ esac`);
   check(c.includes(`set-key-partition-list -S apple-tool:,apple:,codesign: -s ${KC} \n`), 'partition list asks for the password (no -k)');
   check(c.trimEnd().endsWith(`lock-keychain ${KC}`), 'setup leaves the keychain locked');
   check(!fs.existsSync(path.join(home, '.config/daludi-balu/keychain-password')), 'no password file is made');
+  r = run('status');
+  check(r.status === 0 && /^Password saved in the login keychain: no$/m.test(r.stdout), 'status says whether the password is saved');
+  check(/^find-generic-password -a \S+ -s daludi-balu-signing-keychain login\.keychain $/m.test(calls()), 'status looks the saved password up without reading it (no -w)');
+  r = run('forget');
+  check(r.status === 0 && /nothing to forget/.test(r.stdout), 'forget with nothing saved');
   fs.writeFileSync(path.join(state, 'calls'), '');
   r = run('unlock-for-build');
   check(r.status === 0 && calls().includes(`set-keychain-settings -l -u -t 3600 ${KC} \n`), 'unlock-for-build: auto-lock after an hour idle');

@@ -2,8 +2,9 @@
 // identity build.sh signs with, the codesign stand-in that adds each identifier and the fixed designated requirement,
 // and the check that warns about any requirement without "certificate leaf"), build.sh's use of it and its build
 // without updater files when there's no TAURI_SIGNING_PRIVATE_KEY, and scripts/mac-signing-setup.sh (made once,
-// idempotent, the keychain password typed at security's prompt, never stored or passed as an argument, auto-lock,
-// rekey off an older stored password) and build.sh's unlock and lock around the build. Run: npm test
+// idempotent, the keychain password typed at security's prompt, never in a file, an argument or a log, auto-lock,
+// rekey off an older stored password) and build.sh's unlock and lock around the build, including its reading of
+// security's whole output (no SIGPIPE). The saved password (dialog, login keychain) is in macsign-saved.test.mjs. Run: npm test
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -192,8 +193,11 @@ echo "designated => identifier \\"br.daludi.balu.$b\\" and certificate leaf = H\
   const home = path.join(tmp, 'home'), state = path.join(tmp, 'state');
   fs.mkdirSync(home); fs.mkdirSync(state);
   stub('uname', 'echo Darwin');
+  // STUB_NOISE: find-identity -v and find-certificate -Z print many other lines around the match (as a keychain full of
+  // certificates does): a reader that stops at the match (grep -q) makes the rest of the writes die of SIGPIPE.
   stub('security', `
 S="$STUB_STATE"; printf '%s ' "$@" | tee -a "$S/allcalls" >> "$S/calls"; echo | tee -a "$S/allcalls" >> "$S/calls"
+noise() { [ -n "$STUB_NOISE" ] || return 0; for ((i = 0; i < $1; i++)); do echo "  0) 0000000000000000000000000000000000000000 \\"Other $i\\""; done; }
 cmd="$1"; shift
 case "$cmd" in
   create-keychain) kc="\${@: -1}"; mkdir -p "$(dirname "$kc")"; : > "$kc" ;;
@@ -205,16 +209,16 @@ case "$cmd" in
   list-keychains)
     if [ "$3" = -s ]; then shift 3; printf '%s\\n' "$@" > "$S/list"; else while IFS= read -r k; do echo "    \\"$k\\""; done < "$S/list"; fi ;;
   find-identity)
-    if [ "$1" = -v ] && [ -n "$STUB_DEVID" ]; then printf '  1) ${DEVID} "Developer ID Application: Daludi (TEAM1)"\\n     1 valid identities found\\n'; exit 0; fi
+    if [ "$1" = -v ] && [ -n "$STUB_DEVID" ]; then noise 2000; printf '  1) ${DEVID} "Developer ID Application: Daludi (TEAM1)"\\n'; noise 30000; echo "     1 valid identities found"; exit 0; fi
     [ -f "$S/sha" ] || { echo "     0 identities found"; exit 0; }
     if [ "$1" = -v ] && [ ! -f "$S/trusted" ]; then echo "     0 valid identities found"; exit 0; fi
-    echo "  1) $(cat "$S/sha") \\"Daludi Balu Local\\""; echo "     1 identities found" ;;
+    noise 2000; echo "  1) $(cat "$S/sha") \\"Daludi Balu Local\\""; noise 30000; echo "     1 identities found" ;;
   import)
     p12="$1"; pw="$(sed -n 's/.*-P \\([^ ]*\\) .*/\\1/p' <<< "$*")"
     openssl pkcs12 -legacy -in "$p12" -passin "pass:$pw" -nokeys 2>/dev/null | openssl x509 > "$S/cert.pem"
     openssl pkcs12 -legacy -in "$p12" -passin "pass:$pw" -nocerts -nodes 2>/dev/null | grep -q 'PRIVATE KEY' && : > "$S/haskey"
     openssl x509 -in "$S/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' > "$S/sha" ;;
-  find-certificate) case " $* " in *" -Z "*) printf 'SHA-1 hash: %s\\n%s\\n' "$(cat "$S/sha")" "$(cat "$S/cert.pem")" ;; *) cat "$S/cert.pem" ;; esac ;;
+  find-certificate) case " $* " in *" -Z "*) noise 2000; printf 'SHA-1 hash: %s\\n%s\\n' "$(cat "$S/sha")" "$(cat "$S/cert.pem")"; noise 30000 ;; *) cat "$S/cert.pem" ;; esac ;;
   add-trusted-cert) : > "$S/trusted" ;;
   *) exit 1 ;;
 esac`);
@@ -223,7 +227,7 @@ esac`);
   fs.writeFileSync(path.join(state, 'list'), `${home}/Library/Keychains/login.keychain-db\n/Library/Keychains/System.keychain\n`);
   const runEnv = (extra = {}) => {
     const e = { ...env({ STUB_STATE: state, ...extra }), HOME: home, OPENSSL: 'openssl' };
-    for (const k of ['APPLE_CERTIFICATE', 'STUB_DEVID', 'STUB_REKEY_FAIL', 'STUB_UNLOCK_FAIL', 'STUB_LOCK_FAIL']) if (!(k in extra)) delete e[k];
+    for (const k of ['APPLE_CERTIFICATE', 'STUB_DEVID', 'STUB_REKEY_FAIL', 'STUB_UNLOCK_FAIL', 'STUB_LOCK_FAIL', 'STUB_NOISE']) if (!(k in extra)) delete e[k];
     return e;
   };
   // stdin closed: nothing may wait for a password.
@@ -242,7 +246,7 @@ esac`);
   assert.match(sha, /^[0-9A-F]{40}$/);
   assert.match(r.stdout, new RegExp(`Identity: "Daludi Balu Local" \\(SHA-1 ${sha}\\)`));
   assert.match(r.stdout, /export DALUDI_SIGN_IDENTITY="Daludi Balu Local"/);
-  assert.match(r.stdout, /build\.sh asks for the keychain's password when it signs, and locks the keychain again/);
+  assert.match(r.stdout, /build\.sh asks for the keychain's password \(a macOS dialog\) the first time it signs and saves it in your login\nkeychain, so later builds don't ask \(undo: .* forget\); it locks the keychain again when it ends/);
   assert.ok(fs.existsSync(path.join(state, 'haskey')), 'the key went into the keychain');
   // The certificate: self-signed, code signing only, ~10 years.
   const cert = spawnSync('openssl', ['x509', '-in', path.join(state, 'cert.pem'), '-noout', '-text'], { encoding: 'utf8' }).stdout;
@@ -412,6 +416,24 @@ esac`);
       assert.ok(!/^(unlock-keychain|lock-keychain|set-keychain-settings) /m.test(calls), `${what}: the local keychain is left alone`);
     }
   }
+  // SIGPIPE: with many lines after the match, `security … | grep -q` under pipefail fails although grep matched (the
+  // stand-in shows it); build.sh reads security's whole output first, so the match still counts.
+  const piped = spawnSync('bash', ['-c', 'set -o pipefail; security find-identity -v -p codesigning 2>/dev/null | grep -q \'"Developer ID Application: \''],
+    { encoding: 'utf8', env: runEnv({ STUB_DEVID: '1', STUB_NOISE: '1' }), timeout: 60e3 });
+  assert.notEqual(piped.status, 0, 'the stand-in makes a piped grep -q fail (SIGPIPE)');
+  for (const [what, extra, use] of [
+    ['a Developer ID among many identities', { STUB_DEVID: '1', STUB_NOISE: '1' }, 0],
+    ['its SHA-1 among many certificates', { DALUDI_SIGN_IDENTITY: sha.toLowerCase(), STUB_NOISE: '1' }, 1],
+  ]) {
+    resetCalls();
+    r = buildPart(extra);
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+    assert.match(r.stdout, new RegExp(`^USE_LOCAL=${use}$`, 'm'), `${what}: still a match`);
+    if (!use) assert.ok(!/^unlock-keychain /m.test(readCalls()), `${what}: the local keychain is left alone`);
+  }
+  assert.ok(locked());
+  // identity_sha1 in mac-signing-setup.sh: the same with many identities.
+  assert.match(setup(['status'], { STUB_NOISE: '1' }).stdout, new RegExp(`Identity: "Daludi Balu Local" \\(SHA-1 ${sha}\\)`));
   // However the build ends (a failed step, here exit 7): the shim goes, the keychain is locked, the status is kept.
   const shimGone = path.join(tmp, 'shim-gone');
   fs.mkdirSync(shimGone);
@@ -445,7 +467,7 @@ esac`);
   assert.equal(settings(), `-l -u -t 300 ${KC}`, 'the 5-minute auto-lock is back even so');
   setup(['lock']);
 
-  // ---------- no keychain password anywhere ----------
+  // ---------- no keychain password in an argument ----------
   // Across every security call above: no -p but codesigning's policy, codeSign's trust and find-certificate's PEM flag, -k only names the keychain,
   // -P only on import (the throwaway .p12's password), and the old stored password never on a command line.
   const all = fs.readFileSync(path.join(state, 'allcalls'), 'utf8').trim().split('\n');

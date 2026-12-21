@@ -60,17 +60,24 @@ trap cleanup EXIT
 if [ "$(uname)" = "Darwin" ]; then
   MACSIGN="$(cd ../scripts && pwd)/macsign.sh"
   # The "Daludi Balu Local" keychain stays locked between builds: when this build signs with that certificate, unlock
-  # it now (security asks for its password on the terminal) and lock it again on exit (cleanup above).
+  # it now (with the password saved in the login keychain, else a macOS dialog asks for it once and saves it; see
+  # scripts/mac-signing-setup.sh) and lock it again on exit (cleanup above).
   LOCAL_KC="$HOME/Library/Keychains/daludi-balu.keychain-db"
   WANT_ID="${DALUDI_SIGN_IDENTITY:-${APPLE_SIGNING_IDENTITY:-}}"
   USE_LOCAL=0
+  # security's output is read whole before matching: piped into grep -q, which stops at the first match, security can
+  # die of SIGPIPE and, under pipefail, the pipeline fails although it matched.
+  SHA1_RE='^[0-9A-Fa-f]{40}$'
   if [ -f "$LOCAL_KC" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
     case "$WANT_ID" in
       "Daludi Balu Local") USE_LOCAL=1 ;;
-      "") security find-identity -v -p codesigning 2>/dev/null | grep -q '"Developer ID Application: ' || USE_LOCAL=1 ;;
+      "") IDS="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+          case "$IDS" in *'"Developer ID Application: '*) ;; *) USE_LOCAL=1 ;; esac ;;
       -) ;;
-      *) if printf '%s' "$WANT_ID" | grep -Eq '^[0-9A-Fa-f]{40}$' \
-           && security find-certificate -a -Z "$LOCAL_KC" 2>/dev/null | grep -qi "SHA-1 hash: $WANT_ID"; then USE_LOCAL=1; fi ;;
+      *) if [[ $WANT_ID =~ $SHA1_RE ]]; then
+           CERTS="$(security find-certificate -a -Z "$LOCAL_KC" 2>/dev/null || true)"
+           if grep -qi "SHA-1 hash: $WANT_ID" <<< "$CERTS"; then USE_LOCAL=1; fi
+         fi ;;
     esac
   fi
   if [ "$USE_LOCAL" = 1 ]; then
