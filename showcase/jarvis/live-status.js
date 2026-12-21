@@ -1,11 +1,13 @@
 // The live status chip: whether I'm listening, paused, working the Mac or have voice off. A plain script (no build
 // step) shared by the overlay (host.js), the panel's header and, later, the dashboard. The sidecar sends the status
-// ({ state: 'listening' | 'paused' | 'controlling' | 'off', reason?, since }, sidekick.mjs controlSync).
+// ({ state: 'listening' | 'paused' | 'controlling' | 'off', reason?, teaching?, since }, sidekick.mjs controlSync).
+// teaching: Me ensina is on (teach.mjs); the chip says Teaching, unless it's working the Mac.
 //   window.BaluLive.renderStatus(el, status, t): fills el with the chip (t translates, i18n.js $t); a status that
 //   isn't one of these hides it.
 (function () {
   const $k = (s) => s; // marks the texts for the dictionary (i18n.test.mjs); t says them
   const LABELS = { listening: $k('Listening§status'), paused: $k('Paused§status'), controlling: $k('Controlling the Mac'), off: $k('Voice off') };
+  const TEACHING = $k('Teaching§status');
   // Why it's paused, as the chip's tooltip.
   const WHY = { silence: $k('Paused after a quiet while'), hotkey: $k('Paused with your shortcut'), panel: $k('Paused from the panel') };
   // Daludi's palette: near-black glass, the green accents, muted grey when paused; controlling is the loud one.
@@ -21,6 +23,7 @@
 .balu-live.is-paused .balu-live-dot { width: 7px; height: 8px; border-radius: 0; background: none; border-inline: 2px solid currentColor; box-sizing: border-box; }
 .balu-live.is-controlling { color: #050505; background: #00F5C4; border-color: #00F5C4; box-shadow: 0 0 0 2px rgba(0, 163, 140, 0.45), 0 0 14px rgba(0, 245, 196, 0.45); }
 .balu-live.is-controlling .balu-live-dot { animation: balu-live-pulse 0.9s ease-in-out infinite; }
+.balu-live.is-teaching { color: #00F5C4; border-color: #00F5C4; background: rgba(0, 61, 52, 0.92); }
 .balu-live.is-off { color: #6B7775; border-style: dashed; background: rgba(5, 5, 5, 0.88); }
 .balu-live.is-off .balu-live-dot { background: none; border: 1.5px solid currentColor; box-sizing: border-box; }
 @keyframes balu-live-pulse { 50% { opacity: 0.35; } }
@@ -39,16 +42,18 @@
     styled(doc);
     const state = status && Object.hasOwn(LABELS, status.state) ? status.state : null;
     el.classList.add('balu-live');
-    for (const k of Object.keys(LABELS)) el.classList.toggle(`is-${k}`, k === state);
+    const teaching = !!state && !!status.teaching && state !== 'controlling';
+    for (const k of Object.keys(LABELS)) el.classList.toggle(`is-${k}`, k === state && !teaching);
+    el.classList.toggle('is-teaching', teaching);
     el.hidden = !state;
     if (!state) { el.replaceChildren(); el.removeAttribute('title'); return; }
     const dot = doc.createElement('span');
     dot.className = 'balu-live-dot'; dot.setAttribute('aria-hidden', 'true');
     const label = doc.createElement('span');
-    label.className = 'balu-live-label'; label.textContent = say(LABELS[state]);
+    label.className = 'balu-live-label'; label.textContent = say(teaching ? TEACHING : LABELS[state]);
     el.replaceChildren(dot, label);
     el.dataset.state = state;
-    const why = state === 'paused' && WHY[status.reason];
+    const why = state === 'paused' && !teaching && WHY[status.reason];
     if (why) el.title = say(why); else el.removeAttribute('title');
   }
   window.BaluLive = Object.assign(window.BaluLive || {}, { renderStatus, STATUS_LABELS: LABELS });

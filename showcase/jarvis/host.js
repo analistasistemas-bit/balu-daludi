@@ -585,7 +585,7 @@
   // ---------- live status (live-status.js) ----------
   // A small chip under me (or under the capsule): Listening, Paused, Controlling the Mac or Voice off. It shows for a
   // few seconds when the status changes, stays while I'm on screen and paused or off, and stays the whole time I'm
-  // working the Mac (top of the screen when I'm not showing), so that's never a surprise. Clicks go through it.
+  // working the Mac or teaching (Me ensina; top of the screen when I'm not showing), so that's never a surprise. Clicks go through it.
   let liveStatus = null, liveFlashUntil = 0, liveRaf = 0;
   const liveChip = document.createElement('div');
   liveChip.id = 'balu-live-chip';
@@ -596,7 +596,7 @@
   function placeLive() {
     liveRaf = 0;
     const s = liveStatus, a = getAgent();
-    const want = !!s && (s.state === 'controlling' || performance.now() < liveFlashUntil || (!!a?.visible && s.state !== 'listening'));
+    const want = !!s && (s.state === 'controlling' || s.teaching || performance.now() < liveFlashUntil || (!!a?.visible && s.state !== 'listening'));
     if (!want) { liveChip.hidden = true; return; }
     window.BaluLive?.renderStatus(liveChip, s, $t);
     const r = Jarvis.notch?.active ? Jarvis.notch.rect?.() : null;

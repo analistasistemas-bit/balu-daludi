@@ -1788,5 +1788,11 @@ globalThis.JARVIS_PT_BR = {
   "Reset§stats": "Zerar",
   "Counting since {0}.": "Contando desde {0}.",
   "Reset statistics": "Zerar estatísticas",
-  "Statistics reset.": "Estatísticas zeradas."
+  "Statistics reset.": "Estatísticas zeradas.",
+  "Teaching§status": "Ensinando",
+  "Okay, I stopped teaching.": "Ok, parei de ensinar.",
+  "Teach me needs Claude connected.": "Me ensina precisa do Claude conectado.",
+  "Claude didn't answer, so I stopped teaching.": "O Claude não respondeu, então parei de ensinar.",
+  "Teach me ended after 10 quiet minutes.": "Me ensina terminou: 10 minutos sem resposta.",
+  "Resume listening": "Retomar a escuta",
 };

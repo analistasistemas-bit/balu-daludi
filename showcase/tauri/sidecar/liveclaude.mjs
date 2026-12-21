@@ -31,7 +31,7 @@ const APPS_TIMEOUT_MS = 10 * 60_000; // a step may wait for their click on a rev
 
 // One conversation with Claude, a question at a time (a new one stops the one running). Its answer's text, or an
 // error that says what went wrong; no other model ever answers in its place.
-function claudeTalk({ route, model, cwd, system, tools = () => [], maxTurns = 1, onSignedOut, log, timeoutMs, query, startup, kind }) {
+export function claudeTalk({ route, model, cwd, system, tools = () => [], maxTurns = 1, onSignedOut, log, timeoutMs, query, startup, kind }) {
   let agent = null; // one conversation per call, so a follow-up needs no repeating
   let history = []; // its finished questions and answers
   let current = null; // the question running: its AbortController

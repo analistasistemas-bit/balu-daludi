@@ -72,6 +72,7 @@ import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections } from './compos
 import { APP_CONTENT_TOOLS, CONNECTION_TOOLS, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
+import { createTeach, isTeachStart, isTeachStop, teachNote } from './teach.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
@@ -775,9 +776,9 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
-  ui: (m) => { if (!liveCall.holdDraw(m)) ui(m); },
+  ui: (m) => { if (teach.asking || !liveCall.holdDraw(m)) ui(m); },
   handsSignal: () => handsStop.signal,
-  speak: (line) => { if (liveCall.open) return liveCall.say(); if (!turnVoice) return false; turnVoice.say(line); return true; },
+  speak: (line) => { if (liveCall.open && !teach.asking) return liveCall.say(); if (!turnVoice) return false; turnVoice.say(line); return true; },
   onHandoff: (task) => { activity.handoff(task); panel(); },
   commitmentsText: () => [commitmentsText(), doneTodayText() && `Done today:\n${doneTodayText()}`].filter(Boolean).join('\n'),
   onCommitments: (c) => { menu(); scheduleReminders(); showList({ flash: c?.id, seconds: 6 }); syncSoon(); },
@@ -847,6 +848,21 @@ const appsViaClaude = () => createAppsClaude({
 let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
+// Me ensina (teach.mjs): while it's on, what acts is refused here, whatever the model wants. With a Gemini brain (a
+// call, or Gemini answering) Claude looks and marks the steps, so the screen never goes to Gemini.
+const teach = createTeach({
+  geminiNow: () => liveCall.open || isGoogleModel(config.provider, config.model),
+  claude: { route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r) },
+  show: showAnswer,
+  onChange: (on, why) => {
+    logLine('teach', { on, why });
+    if (!on) ink.clear();
+    controlSync();
+    if (why === 'timeout') say($t('Teach me ended after 10 quiet minutes.'));
+  },
+});
+tools.push(teach.doneTool);
+teach.gate(tools);
 // Every call's outcome in the log and a stop for loops (loopguard.mjs), for Classic and Live alike.
 guardTools(tools, { log: (kind, data) => logLine(kind, data), request: () => requestNo, goals: true });
 // A new request: Classic starts one per message, a Live call one per turn of theirs. Per-turn Allows, screenshot and
@@ -1556,13 +1572,14 @@ const liveCall = createLiveCall({
     // Claude thinks in the call whatever the Model page's chat runs on; not signed in: she says so and that page opens.
     const claude = createLiveClaude({ route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r), apps: appsViaClaude() });
     void claude.warm();
+    claude.tools.push(teach.liveTool); teach.gate(claude.tools);
     return createLiveBrain({ emit, key, model: config.liveModel || DEFAULT_LIVE_MODEL, voice: liveVoiceOf(config, geminiVoice()), tools: () => [...tools, ...claude.tools], system: liveSystem, speechLang: speechLangId });
   },
   ui, send, ask, anim: (name) => anim(name),
   toClassic: () => switchVoiceMode('classic'),
   hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
-  log: logLine,
+  log: (kind, data) => { if (kind === 'live_end') teach.end('hangup'); logLine(kind, data); }, // Me ensina ends with the call
   inkStarted: (id, seg) => ink.started(id, seg),
   // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
   onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
@@ -1570,6 +1587,7 @@ const liveCall = createLiveCall({
   onSaid: (who, text) => liveSaid(who, text),
 });
 function liveSaid(who, text) {
+  if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text)) teach.start(); else teach.touch(); }
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   chatAppend(who === 'user' ? { role: 'user', via: 'voice', text } : { role: 'assistant', text: plain(text) || text });
 }
@@ -1577,6 +1595,11 @@ function liveSaid(who, text) {
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
 async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen) {
   if (gen !== stopGen) return; // queued before Stop everything: dropped
+  // Me ensina (teach.mjs): stop words end it; with a Gemini brain each step comes from Claude instead.
+  const theirs = !news && !intro && !String(text).startsWith('(');
+  if (theirs && teach.on && isTeachStop(text)) { teach.end('stop'); return say($t('Okay, I stopped teaching.')); }
+  if (theirs) { if (isTeachStart(text)) teach.start(); else teach.touch(); }
+  if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice);
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
@@ -1661,7 +1684,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // A conversation reopened from the History whose model session is gone: its earlier messages go along once.
     const carry = !intro && session?.carry ? session.carry : '';
     if (carry) delete session.carry;
-    const sent = carry ? `(Earlier in this conversation, reopened from the History: for context only, already answered.\n${carry})\n\n${briefed}` : briefed;
+    const taught = teach.on && theirs ? `${briefed}\n${teachNote(text)}` : briefed; // Me ensina: only show
+    const sent = carry ? `(Earlier in this conversation, reopened from the History: for context only, already answered.\n${carry})\n\n${taught}` : taught;
     // An area snap rides along as an image in the same message.
     const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
@@ -1815,6 +1839,38 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   if (retryNext) {
     const r = retryNext; retryNext = null; retryInfo = r.info;
     enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news });
+  }
+}
+// Me ensina with Gemini answering (teach.mjs): Claude looks at the screen and marks the step; Gemini gets nothing of it.
+// Gemini's voice says only that it's on the screen, as with connected apps; another voice says the step as it's drawn.
+async function teachClassic(text, byVoice) {
+  turnWords = String(text);
+  if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
+  busy = true; quiet = false; stoppedTurn = false; stir(); heard(); menu(); sendNow();
+  const ctl = controller = new AbortController();
+  const hush = VOICE_ON() && tts().id === 'gemini';
+  const voice = VOICE_ON() && !liveCall.open ? speech.start() : (speech.stop(), null);
+  turnVoice = hush ? null : voice;
+  ui({ kind: 'agent', e: { type: 'start' } });
+  const turn = startRequest();
+  logLine('request', { turn, teach: true, chars: turnWords.length });
+  try {
+    const answer = await teach.ask(turnWords, ctl.signal);
+    if (answer === null) { voice?.abort(); ui({ kind: 'agent', e: { type: 'done' } }); return; }
+    ui({ kind: 'agent', e: { type: 'text', text: answer } });
+    showAnswer(plain(answer) || answer);
+    if (hush) voice?.say($t("Done, it's on the screen.")); else if (!teach.drew) voice?.say(answer);
+    voice?.end();
+    ui({ kind: 'agent', e: { type: 'done', speech: voice?.id ?? null } });
+  } catch (err) {
+    voice?.abort();
+    if (!ctl.signal.aborted) teach.end('error');
+    const message = ctl.signal.aborted ? $t('Okay, stopping.') : teach.signedOut(err) ? $t('Teach me needs Claude connected.') : $t("Claude didn't answer, so I stopped teaching.");
+    ui({ kind: 'agent', e: { type: 'error', message, speech: null } });
+  } finally {
+    busy = false; turnVoice = null;
+    stir(); menu(); sendNow();
   }
 }
 const STALL_MS = 120_000;
@@ -2103,7 +2159,8 @@ const autoPauseMs = () => (autoPauseMins() ? Number(process.env.JARVIS_AUTOPAUSE
 let stoppedTurn = false; // Stop everything ended the run still unwinding: Esc stays let go while it does
 function controlSync() {
   const s = controlling > 0 ? { state: 'controlling' } : !voiceOn() ? { state: 'off' } : config.micPaused ? { state: 'paused', ...(pausedWhy ? { reason: pausedWhy } : {}) } : { state: 'listening' };
-  if (!liveNow || liveNow.state !== s.state || liveNow.reason !== s.reason) { liveNow = { ...s, since: Date.now() }; ui({ kind: 'status', status: liveNow }); }
+  if (teach.on && s.state !== 'controlling') s.teaching = true; // Me ensina: the chip says Teaching
+  if (!liveNow || liveNow.state !== s.state || liveNow.reason !== s.reason || !liveNow.teaching !== !s.teaching) { liveNow = { ...s, since: Date.now() }; ui({ kind: 'status', status: liveNow }); }
   // Esc works from anywhere while I'm working or working the Mac; watching for the user's own input only while an act
   // run works it, and not once a step moves the real cursor (borrow, until that run ends): those events are ours.
   setEscGuard((busy && !stoppedTurn) || controlling > 0);
@@ -2128,6 +2185,7 @@ function setMicPaused(on, why) {
   send({ type: 'mic_pause', on });
   logLine('mic_pause', { on, why });
   if (on) {
+    teach.end('pause');
     // Whatever was listening stops: the hands-free mic, a Live call.
     if (autoTurn || voiceBusy) { autoTurn = null; send({ type: 'listen_cancel' }); }
     liveCall.hangUp('pause');
@@ -2168,6 +2226,7 @@ function stopAll(via) {
   for (const r of reviewQ) r.early ??= { text: null, via: 'stop' };
   for (const [id, resolve] of [...pending]) { pending.delete(id); (onboarding ? ob : ui)({ kind: 'cancel_ask', id }); resolve(null, 'stop'); }
   ink.stop(true);
+  teach.end('esc');
   controlling = 0; borrowed = false;
   setControlWatch(false, true); setEscGuard(false, true);
   // Esc twice also pauses listening, like the pause shortcut (Control+Option+M or the panel resume it). Not when they
@@ -3089,7 +3148,7 @@ function switchVoiceMode(mode) {
 async function onMenu(id, via) {
   if (id === 'show') ui({ kind: 'summon', show: true });
   else if (id === 'ask') await typeToAsk();
-  else if (id === 'stop') { const cancelled = busy; if (busy) logLine('stopped', { by: via === 'esc' ? 'esc' : 'stop' }); endIntro(); controller?.abort(); speech.stop(); ink.stop(cancelled); }
+  else if (id === 'stop') { const cancelled = busy; if (busy) logLine('stopped', { by: via === 'esc' ? 'esc' : 'stop' }); endIntro(); controller?.abort(); speech.stop(); ink.stop(cancelled); teach.end('esc'); }
   else if (id === 'new') {
     endIntro();
     freshSession('new'); menu();
@@ -3664,7 +3723,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'ink_action') onInkButton(String(m.part));
   else if (m.type === 'list_card') onListCard(String(m.part), m);
   else if (m.type === 'quiz_done') onQuizDone(String(m.part), Array.isArray(m.picks) ? m.picks.slice(0, 12).map((v) => (Number.isInteger(v) ? v : -1)) : []);
-  else if (m.type === 'ink_cleared') { ink.cleared(); endShowcase('gone'); }
+  else if (m.type === 'ink_cleared') { ink.cleared(); endShowcase('gone'); teach.end('esc'); }
   else if (m.type === 'user_click' && Number.isFinite(m.x) && Number.isFinite(m.y)) ink.userClick({ x: m.x, y: m.y, role: String(m.role ?? ''), app: String(m.app ?? ''), acts: m.acts === true });
   else if (m.type === 'update_status') onUpdateStatus(m);
   // Wayland: the guide or panel copies one of the commands to bind (only those, never other text).
