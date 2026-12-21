@@ -54,14 +54,14 @@ assert.match(side, /const UPDATES_ON = process\.env\.JARVIS_UPDATES === '1';/);
 assert.match(side, /const UPDATE_REPO = 'analistasistemas-bit\/balu-daludi';/);
 assert.match(read('../../src-tauri/src/linux.rs'), /github\.com\/analistasistemas-bit\/balu-daludi\/releases\/latest/);
 
-// The panel: "Update to x" when a newer one is out, "automatic updates" at the sidebar's foot, in English and Portuguese,
+// The panel: "Update to x" when a newer one is out, "updates when you click" at the sidebar's foot, in English and Portuguese,
 // and the header button's label is never cut short with an ellipsis.
 const panel = read('../../../panel/panel.js');
 assert.match(panel, /\$t`Update to \$\{v\}`/);
-assert.match(panel, /\$\('side-foot'\)\.replaceChildren\(`v\$\{state\.version\} · `, el\('span', \{ textContent: state\.update\?\.on \? \$t\('automatic updates'\)/);
+assert.match(panel, /\$\('side-foot'\)\.replaceChildren\(`v\$\{state\.version\} · `, el\('span', \{ textContent: state\.update\?\.on \? \$t\('updates when you click'\)/);
 const pt = read('../../../i18n/pt-BR.js');
 assert.match(pt, /^\s*"Update to \{0\}": "Atualizar para \{0\}",$/m);
-assert.match(pt, /^\s*"automatic updates": "atualização automática",$/m);
+assert.match(pt, /^\s*"updates when you click": "atualização com seu clique",$/m);
 const css = read('../../../panel/panel.css');
 const rule = css.match(/#head-update \{([^}]*)\}/)[1];
 assert.ok(!/ellipsis|overflow:\s*hidden|nowrap/.test(rule), 'the update button shows its whole label');

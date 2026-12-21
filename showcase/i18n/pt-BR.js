@@ -159,7 +159,7 @@ globalThis.JARVIS_PT_BR = {
   "Auto": "Automático",
   "Auto-listen": "Escutar sozinho",
   "Automatic": "Automático",
-  "automatic updates": "atualização automática",
+  "updates when you click": "atualização com seu clique",
   "Automatic (my Mac's languages)": "Automático (idiomas do meu Mac)",
   "Automatic ({0})": "Automático ({0})",
   "Back": "Voltar",

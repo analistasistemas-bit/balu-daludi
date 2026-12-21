@@ -227,9 +227,9 @@
     mark('model', s.state === 'off' ? $t('not signed in') : null);
   }
   // The version and how updates come, at the foot of the sidebar: manual while in-app updates are off (main.rs
-  // UPDATES_ENABLED), automatic when they're on.
+  // UPDATES_ENABLED), with your click when they're on.
   function sideFoot() {
-    $('side-foot').replaceChildren(`v${state.version} · `, el('span', { textContent: state.update?.on ? $t('automatic updates') : $t('manual updates') }));
+    $('side-foot').replaceChildren(`v${state.version} · `, el('span', { textContent: state.update?.on ? $t('updates when you click') : $t('manual updates') }));
   }
   // With updates on, one button for them beside the name, updated in place (not rebuilt) so it keeps focus: Check for
   // updates, then Update to x (it downloads, installs and restarts), then Done. "Up to date" shows for a few seconds
@@ -1433,7 +1433,7 @@
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control+Option+M', keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
-      // ?updates=on: the header's update button and "automatic updates" (off in this build: manual updates).
+      // ?updates=on: the header's update button and "updates when you click" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };

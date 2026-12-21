@@ -66,7 +66,7 @@ source cards. **Websites** you or the agent open or fetch receive the usual requ
 search** runs through Claude on Anthropic's side, or, on other models, the search words go to DuckDuckGo and, if it
 doesn't answer, to Brave, Bing or Google.
 
-**Updates:** about 20 seconds after it starts, and then every 6 hours (or when you ask), Balu downloads `latest.json`
+**Updates:** about 20 seconds after it starts, and when you click Check for updates, Balu downloads `latest.json`
 from this repository's [GitHub releases](https://github.com/analistasistemas-bit/balu-daludi/releases). GitHub sees the
 usual request (such as your IP address). An update is installed only when you click to install it, and only if its
 signature matches the key built into the app.
