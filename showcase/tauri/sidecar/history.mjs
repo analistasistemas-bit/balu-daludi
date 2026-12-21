@@ -42,6 +42,36 @@ export function redact(text) {
   return s.replace(LABELLED, (_, label, sep, q) => `${label}${sep}${q}${REDACTED}${q}`);
 }
 
+// ---------- a conversation carried into a new model session ----------
+// Reopened after its model session is gone (sidekick.mjs openConversation): its last entries go along with the next
+// request, once, between these markers. What a file or a connected app said (private: true) goes only to Claude on the
+// subscription. Entries from before the tag: every reply counts as private (the History can't tell which ones used a
+// file or an app), and so does a Files-page question.
+export const CARRY_OPEN = '(Earlier in this conversation, reopened from the History: for context only, already answered.\n';
+export const CARRY_CLOSE = '\n(End of the earlier messages.))\n\n';
+const FILES_ASKED = /^About [^\n]*?: /;
+export const isPrivateEntry = (m) => m.private === true
+  || (m.private === undefined && (m.role === 'assistant' || (m.role === 'user' && FILES_ASKED.test(String(m.text ?? '')))));
+/** The last 40 entries (up to 8,000 characters) as lines; keepPrivate false: private ones say `keptOff` instead. */
+export function carryText(c, { user = 'User', assistant = 'Assistant', keepPrivate = false, keptOff = '[kept off this model]' } = {}) {
+  const lines = c.messages.filter((m) => String(m.text ?? '').trim()).slice(-40).map((m) => (m.role === 'action'
+    ? `(action: ${m.action?.what ?? m.text} in ${m.action?.app ?? 'Mac'}, ${m.action?.result ?? 'ok'}${m.action?.reason ? `: ${m.action.reason}` : ''})`
+    : `${m.role === 'user' ? user : assistant}: ${!keepPrivate && isPrivateEntry(m) ? keptOff : m.text}`));
+  const s = lines.join('\n');
+  return s.length > 8000 ? `…${s.slice(-8000)}` : s;
+}
+/** Text with its carried block replaced by `by` ('' takes it out). One sent before CARRY_CLOSE existed ends at the
+ *  last ")\n\n" (none: everything after it goes). */
+export function swapCarry(text, by = '') {
+  if (typeof text !== 'string') return text;
+  const i = text.indexOf(CARRY_OPEN);
+  if (i < 0) return text;
+  const j = text.indexOf(CARRY_CLOSE, i + CARRY_OPEN.length);
+  if (j >= 0) return text.slice(0, i) + by + text.slice(j + CARRY_CLOSE.length);
+  const k = text.lastIndexOf(')\n\n');
+  return text.slice(0, i) + by + (k > i ? text.slice(k + 3) : '');
+}
+
 // ---------- helpers ----------
 /** Lowercase, accents removed (pt-BR: "Ação" → "acao"), for search. */
 export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -155,7 +185,7 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
       e.action = { what: redact(a.what), app: redact(a.app || 'Mac'), result: a.result === 'error' ? 'error' : 'ok' };
       if (a.reason != null) e.action.reason = redact(a.reason);
       if (typeof a.approved === 'boolean') e.action.approved = a.approved;
-    }
+    } else if (typeof entry.private === 'boolean') e.private = entry.private; // what a file or a connected app said (carryText)
     c.messages.push(e);
     if (!c.title && role === 'user' && e.text.trim()) c.title = titleOf(e.text);
     c.updatedAt = Math.max(c.updatedAt, at);

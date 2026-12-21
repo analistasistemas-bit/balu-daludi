@@ -636,7 +636,6 @@ globalThis.JARVIS_PT_BR = {
   "I work in your apps": "Eu trabalho nos seus apps",
   "I'll ask before risky steps again.": "Vou voltar a perguntar antes de passos arriscados.",
   "I'll be careful!": "Vou com cuidado!",
-  "I'll go ahead without asking Allow first. Turn it off any time on the General page.": "Vou seguir sem pedir Permitir antes. Desligue quando quiser na página Geral.",
   "I'll listen right after.": "Escuto logo em seguida.",
   "I'll plan things with you and keep you on track.": "Planejo as coisas com você e ajudo a manter o rumo.",
   "I'm not a chatbot": "Eu não sou um chatbot",
@@ -1979,4 +1978,5 @@ globalThis.JARVIS_PT_BR = {
   "Install {0} skills": "Instalar {0} habilidades",
   "Save a skill": "Salvar uma habilidade",
   "Save the skill \"{0}\"?": "Salvar a habilidade “{0}”?",
+  "I'll skip routine Allow prompts. Sending, paying, deleting and other risky steps still ask. Turn it off any time on the General page.": "Vou pular os pedidos de Permitir de rotina. Enviar, pagar, apagar e outros passos arriscados ainda pedem. Desligue quando quiser na página Geral.",
 };

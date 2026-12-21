@@ -260,7 +260,7 @@ const appsFor = (claude, more = {}) => {
   assert.match(side, /spoken\.push\(ev\.text\)/);
   assert.match(side, /if \(hush && !controller\.signal\.aborted\) spoken\.push\(\$t\("Done, it's on the screen\."\)\)/);
   assert.match(side, /show: showAnswer/);
-  assert.match(side, /function showAnswer\(text\) \{[^}]*\}\n  chatAppend\(\{ role: 'assistant', text: String\(text\) \}\);/);
+  assert.match(side, /function showAnswer\(text\) \{[^}]*\}\n  chatAppend\(\{ role: 'assistant', text: String\(text\), private: true \}\);/); // private: reopening it carries it to Claude only (secrev-privacy)
   assert.match(side, /route: \(\) => claudeCodeRoute\('anthropic'\)/, 'Claude only through the sign-in');
   assert.doesNotMatch(readFileSync(new URL('../liveclaude.mjs', import.meta.url), 'utf8'), /ANTHROPIC_API_KEY|apiKey/);
 }

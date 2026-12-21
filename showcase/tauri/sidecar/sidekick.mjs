@@ -21,7 +21,7 @@ import { execFile, execFileSync, fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -58,7 +58,7 @@ import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL,
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity, describe as describeTool } from './activity.mjs';
-import { DEFAULT_RETENTION, RETENTION_CHOICES, createHistory, dayKey, isHistoryId } from './history.mjs';
+import { CARRY_CLOSE, CARRY_OPEN, DEFAULT_RETENTION, RETENTION_CHOICES, carryText as historyCarry, createHistory, dayKey, isHistoryId, swapCarry } from './history.mjs';
 import { canCircle, canSnap, cleanMics, highlightChord, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
@@ -68,8 +68,8 @@ import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
-import { COMPOSIO, COMPOSIO_URL, composioApp, createConnections, describeCall } from './composio.mjs';
-import { APP_CONTENT_TOOLS, CONNECTION_TOOLS, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
+import { COMPOSIO, COMPOSIO_URL, KEY_HEADER, composioApp, createConnections, describeCall } from './composio.mjs';
+import { APPS_TOOL, APP_CONTENT_TOOLS, CONNECTION_TOOLS, KEPT_OFF, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
 import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } from './teach.mjs';
@@ -123,7 +123,10 @@ const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userI
 // The chat works from ~/Jarvis: commands run there and files given without a full path land there (Data/ and
 // Skills/ inside it stay write-protected by safety.mjs). Made up front so Claude Code always has a folder to start in.
 const WORKDIR = JARVIS_DIR;
-try { mkdirSync(WORKDIR, { recursive: true }); } catch (e) { console.error(`[workdir] couldn't make ${WORKDIR}: ${e.message}`); }
+try { mkdirSync(WORKDIR, { recursive: true, mode: 0o700 }); } catch (e) { console.error(`[workdir] couldn't make ${WORKDIR}: ${e.message}`); }
+// Only this account can look inside (the shell may have made them first, readable by all). The folders from before the
+// rename (~/Jarvis-Daludi, ~/.jarvis-daludi) are left as they are.
+if (process.platform !== 'win32') for (const d of [JARVIS_DIR, DATA_DIR, path.join(JARVIS_DIR, 'Agents')]) { try { chmodSync(d, 0o700); } catch {} }
 // Settings, sessions, memory and logs are in ~/Jarvis/Data (datadir.mjs; JARVIS_DATA_DIR moves it for tests and
 // benchmarks); sign-in is in its own folder (logindir.mjs).
 // The only sign-ins: Claude runs through Claude Code (downloaded once, about 140 MB; it keeps the token, auth.json
@@ -888,6 +891,18 @@ const PRIVATE_TOOLS = new Set([...APP_CONTENT_TOOLS, ...FILE_TOOLS]);
 // files (and what was said after it) is taken out. The request running now keeps its own results: its model is the
 // one that called the tools, and a model that isn't Claude on the subscription got nothing of a file there.
 const offFiles = (msgs) => { const i = msgs.findLastIndex((m) => m.role === 'user'); return i <= 0 ? msgs : [...scrubPrivate(msgs.slice(0, i), FILE_TOOLS), ...msgs.slice(i)]; };
+// A conversation reopened from the History (carryText): its carried block, sent in full to Claude on the subscription,
+// goes to any other model as its safe copy (by), and to the memory, skill and summary passes not at all (learnText).
+const swapIn = (m, by) => {
+  if (m.role !== 'user') return m;
+  if (typeof m.content === 'string') { const c = swapCarry(m.content, by); return c === m.content ? m : { ...m, content: c }; }
+  if (!Array.isArray(m.content)) return m;
+  let changed = false;
+  const content = m.content.map((p) => { if (p?.type !== 'text') return p; const t = swapCarry(p.text, by); if (t === p.text) return p; changed = true; return { ...p, text: t }; });
+  return changed ? { ...m, content } : m;
+};
+const offCarry = (msgs, by) => msgs.map((m) => swapIn(m, by));
+const learnText = (t) => stripNote(swapCarry(t));
 let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
@@ -1046,7 +1061,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = linkedText();
   const viaClaude = live || geminiBrain(); // Gemini: the apps are Claude's (ask_claude_apps)
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Routine Allow prompts are skipped, but risky steps (sending, paying, deleting, submit keys, click_at, commands that ask, overwrites, skills, agent reviews) still show a card, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" ("Ei ${wakeName(config)}" in Portuguese) to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" or "Ei ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Balu app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -1209,7 +1224,7 @@ function makeAgent(cc) {
     transformContext: (msgs, o) => {
       const fit = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
       // Any model but Claude on the subscription: nothing an earlier request got from files.
-      const fitted = cc ? fit : offFiles(fit);
+      const fitted = cc ? fit : offFiles(offCarry(fit, session?.carrySafe ?? ''));
       // Fresh live block every call, on the newest user message; older copies are dropped. Gemini: nothing from connected apps.
       const out = google ? scrubPrivate(withLive(fitted)) : withLive(fitted);
       touchFacts(lastFactIds);
@@ -1374,7 +1389,7 @@ function maybeCompact() {
   compacting = (async () => {
     try {
       const facts = listFacts();
-      const { text, model } = await oneShot({ ...(await sideRoute()), system: foldPrompt(userName), text: foldInput({ facts, summary: plan.summary, turns: transcript(scrubPrivate(plan.folded), userName, stripNote), name: userName }) });
+      const { text, model } = await oneShot({ ...(await sideRoute()), system: foldPrompt(userName), text: foldInput({ facts, summary: plan.summary, turns: transcript(scrubPrivate(plan.folded), userName, learnText), name: userName }) });
       const out = parseBrain(text, { knownIds: facts.map((f) => f.id), wantSummary: true });
       const learned = await learnFacts(out.facts);
       if (s !== session) { logLine('compact_dropped', { session: s.id, why: 'new conversation' }); return; }
@@ -1417,11 +1432,11 @@ const memoryQueue = oneAtATime();
 const memoryPass = (s, why) => memoryQueue(() => memoryPassNow(s, why));
 async function memoryPassNow(s, why) {
   const messages = scrubPrivate(s.messages.filter((m) => !isSummary(m)), PRIVATE_TOOLS); // never learned from connected apps' content or files
-  if (!config.model || !transcript(messages, userName, stripNote).trim()) return [];
+  if (!config.model || !transcript(messages, userName, learnText).trim()) return [];
   const t0 = Date.now();
   try {
     const sideRouted = await sideRoute();
-    const out = await memoryFacts({ messages, name: userName, facts: listFacts(), clean: stripNote, ask: (o) => oneShot({ ...sideRouted, ...o }) });
+    const out = await memoryFacts({ messages, name: userName, facts: listFacts(), clean: learnText, ask: (o) => oneShot({ ...sideRouted, ...o }) });
     const model = out.model;
     const learned = await learnFacts(out.facts);
     logLine('memory', { why, session: s.id, model, ms: Date.now() - t0, facts: learned.length, replaced: out.facts.filter((f) => f.replaces).length });
@@ -1453,7 +1468,7 @@ async function runLearn(why) {
   const t0 = Date.now();
   try {
     const used = p.used.map((n) => readSkill(n)).filter(Boolean);
-    const { text, model } = await oneShot({ ...(await sideRoute()), system: skillPrompt(userName), text: skillInput({ index: skillIndex(), used, turns: transcript(scrubPrivate(p.messages), userName, stripNote).slice(-12_000) }) });
+    const { text, model } = await oneShot({ ...(await sideRoute()), system: skillPrompt(userName), text: skillInput({ index: skillIndex(), used, turns: transcript(scrubPrivate(p.messages), userName, learnText).slice(-12_000) }) });
     const k = parseSkill(text);
     if (!k) { logLine('skill_learn', { why, model, ms: Date.now() - t0, saved: false }); return; }
     const s = await saveSkill(k); // checkSkill and key scrubbing happen here; an unsafe one throws
@@ -1709,6 +1724,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     };
     // A connected app's content came in this turn and the voice is Gemini's: from then on it says only a neutral line.
     let hush = false;
+    let priv = false; // a file's or a connected app's content came in this turn: the reply is private in the History
     const cues = voice ? new CueFilter() : null; // voice cues are for the voice only, never shown
     const echo = new EchoFilter(); // tool calls written out as text never reach the screen or the voice
     const thoughts = new ThoughtFilter(); // Gemini's reasoning summary sent as reply text, dropped (reply.mjs)
@@ -1740,10 +1756,12 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because })}` : toAgent;
     const briefed = brief ? `${asked}\n(${brief.note})` : asked;
     // A conversation reopened from the History whose model session is gone: its earlier messages go along once.
-    const carry = !intro && session?.carry ? session.carry : '';
-    if (carry) delete session.carry;
+    // What a file or a connected app said goes along only to Claude on the subscription; any other model gets the safe copy.
+    const carried = !intro && session?.carry ? session.carry : null;
+    if (carried) { delete session.carry; session.carrySafe = `${CARRY_OPEN}${carried.safe}${CARRY_CLOSE}`; }
+    const carry = !carried ? '' : agentRoute === 'claude-code' && !config.lite && !geminiBrain() ? carried.all : carried.safe;
     const taught = teach.on && theirs ? `${briefed}\n${teachNote(text)}` : briefed; // Me ensina: only show
-    const sent = carry ? `(Earlier in this conversation, reopened from the History: for context only, already answered.\n${carry})\n\n${taught}` : taught;
+    const sent = carry ? `${CARRY_OPEN}${carry}${CARRY_CLOSE}${taught}` : taught;
     // An area snap rides along as an image in the same message.
     const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
@@ -1810,6 +1828,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (SLOW_TOOLS.has(e.name)) voice?.beat(); // nothing said yet: "One sec." so it's never silent
         if (spoken && APP_CONTENT_TOOLS.has(e.name) && tts().id === 'gemini') hush = true;
         if (spoken && FILE_TOOLS.has(e.name) && tts().id === 'gemini') hush = true; // a file's answer: on the screen, not in Gemini's voice
+        if (PRIVATE_TOOLS.has(e.name) || e.name === APPS_TOOL) priv = true;
         use.tools++;
         noteTool(e.name);
         bridge.saw(e.name);
@@ -1845,7 +1864,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     if (controller.signal.aborted && !quiet) lastFailed = true;
     // Balu's reply in the big window and History, once it's finished: a stopped or empty one isn't kept.
     chatPartial.cancel();
-    { const said = plain(lastReply); if (said && !controller.signal.aborted && !intro) chatAppend({ role: 'assistant', text: said }); }
+    { const said = plain(lastReply); if (said && !controller.signal.aborted && !intro) chatAppend({ role: 'assistant', text: said, private: priv }); }
     if (hush && !controller.signal.aborted) spoken.push($t("Done, it's on the screen."));
     if (controller.signal.aborted) voice?.abort(); else { spoken?.flush(); voice?.end(); }
     trail.end();
@@ -2060,16 +2079,17 @@ function chatAll() {
 /** Claude's answer from a connected app (ask_claude_apps), on screen in the conversation; a call may come before any. */
 function showAnswer(text) {
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
-  chatAppend({ role: 'assistant', text: String(text) });
+  chatAppend({ role: 'assistant', text: String(text), private: true });
 }
 /** A question asked from the Files page, in the conversation as theirs (on screen only: no model gets it). */
 function chatUser(text) {
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
-  chatAppend({ role: 'user', via: 'text', text: String(text) });
+  chatAppend({ role: 'user', via: 'text', text: String(text), private: true });
 }
 /** One more entry in this session's conversation (started in the History with its first one; never the intro chat). */
 function chatAppend(entry) {
   if (intro || !session || session.kind === 'intro') return null;
+  if (entry.role !== 'action') entry = { ...entry, private: !!entry.private }; // tagged: what reopening may carry (carryText)
   try {
     if (!session.historyId || (session.historyId !== chatConv.id && !chatHistory.get(session.historyId))) session.historyId = chatHistory.start({ sessionId: session.id });
     if (chatConv.id !== session.historyId) chatAll();
@@ -2154,12 +2174,8 @@ function actionDone(id, isError, result, stopped = false) {
 // A conversation from the History, continued: the session it was held in when that's still on disk (the newest 60
 // are kept), so the model picks up where it left off. Older than that, the model's own session is gone and can't be
 // resumed: a new session starts, and the earlier messages go along with the next one as context (session.carry).
-function carryText(c) {
-  const lines = c.messages.filter((m) => String(m.text ?? '').trim()).slice(-40).map((m) => (m.role === 'user' ? `${userName}: ${m.text}`
-    : m.role === 'assistant' ? `${lookName()}: ${m.text}` : `(action: ${m.action?.what ?? m.text} in ${m.action?.app ?? 'Mac'}, ${m.action?.result ?? 'ok'}${m.action?.reason ? `: ${m.action.reason}` : ''})`));
-  const s = lines.join('\n');
-  return s.length > 8000 ? `…${s.slice(-8000)}` : s;
-}
+// Private entries (a file's or an app's content, a Files question) go only to Claude on the subscription (history.mjs).
+const carryText = (c, keepPrivate) => historyCarry(c, { user: userName, assistant: lookName(), keepPrivate, keptOff: KEPT_OFF });
 const SESSION_ID = /^\d{8}-\d{6}-[a-z0-9]{6}$/;
 const sessionFile = (sid) => (typeof sid === 'string' && SESSION_ID.test(sid) ? path.join(STORE_DIR, 'sessions', `${sid}.json`) : null);
 function openConversation(id) {
@@ -2175,7 +2191,7 @@ function openConversation(id) {
     const file = sessionFile(c.meta?.sessionId);
     const kept = file ? readJson(file) : null;
     if (kept?.version === 1 && Array.isArray(kept.messages) && kept.messages.length && kept.kind !== 'intro') session = kept;
-    else session.carry = carryText(c);
+    else session.carry = { all: carryText(c, true), safe: carryText(c, false) };
     session.historyId = c.id;
     logLine('history_open', { resumed: session === kept, entries: c.messages.length });
     chatAll(); menu();
@@ -2906,7 +2922,10 @@ async function saveDiagnostics() {
       ...(await activityLogs(LOG_DIR, 800_000)),
     ];
     const file = path.join(await reportDir(HOME), reportName());
-    await fs.writeFile(file, buildReport({ version: VERSION, sections }), { mode: 0o600 });
+    // Saved keys with no fixed shape (Fish Audio's; Composio's too, whatever its shape): masked by their value.
+    const quiet = async (f) => { try { return await f(); } catch { return null; } };
+    const known = await Promise.all([quiet(() => (config.fishKeySaved ? secrets.get(TTS.fish.secret) : null)), quiet(() => mcp.secret(COMPOSIO, 'headers', KEY_HEADER))]);
+    await fs.writeFile(file, buildReport({ version: VERSION, sections }, { known }), { mode: 0o600 });
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
     const where = path.basename(path.dirname(file)) || $t('your home folder');
@@ -3431,7 +3450,7 @@ async function onMenu(id, via) {
     say(config.allowActions ? $t('File edits and commands are on. I promise to be careful.') : $t('File edits and commands are off. Hands to myself!'), config.allowActions ? 'determined' : 'happy');
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
-    say(config.skipAllow ? $t("I'll go ahead without asking Allow first. Turn it off any time on the General page.") : $t("I'll ask before risky steps again."), config.skipAllow ? 'determined' : 'happy');
+    say(config.skipAllow ? $t("I'll skip routine Allow prompts. Sending, paying, deleting and other risky steps still ask. Turn it off any time on the General page.") : $t("I'll ask before risky steps again."), config.skipAllow ? 'determined' : 'happy');
   } else if (id === 'update') checkUpdates(true);
   else if (id === 'install_update') installUpdate();
   else if (id === 'login') setLogin(!login.on);

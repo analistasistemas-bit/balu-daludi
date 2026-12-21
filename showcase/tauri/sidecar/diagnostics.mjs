@@ -12,6 +12,7 @@ const KEYS = [
   [/\bAIza[0-9A-Za-z_-]{30,}/g, '<key>'],
   [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, '<key>'],
   [/\bwhsec_[A-Za-z0-9+/=_-]{8,}/g, '<key>'], // a webhook signing secret (Standard Webhooks; the OpenBot bridge)
+  [/\bak_[A-Za-z0-9_-]{12,}/g, '<key>'], // Composio
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '<token>'],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, '$1 <token>'],
   [/([?&](?:key|token|access_token|refresh_token|api_key|apikey|code|sig|signature)=)[^&\s"']+/gi, '$1<redacted>'],
@@ -20,9 +21,11 @@ const KEYS = [
 ];
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Scrubs secrets and personal details from text: keys and tokens, emails, the home folder (as ~) and the user name. */
-export function redact(text, { home = os.homedir(), user = safeUser() } = {}) {
+/** Scrubs secrets and personal details from text: keys and tokens, emails, the home folder (as ~) and the user name.
+ *  known: saved keys with no fixed shape (Fish Audio's), masked wherever they appear. */
+export function redact(text, { home = os.homedir(), user = safeUser(), known = [] } = {}) {
   let s = String(text);
+  for (const k of known) if (typeof k === 'string' && k.length >= 8) s = s.split(k).join('<key>');
   if (home && home.length > 3) {
     // As written, with forward slashes, and JSON-escaped (Windows paths in logged JSON).
     for (const h of new Set([home, home.replace(/\\/g, '/'), home.replace(/\\/g, '\\\\')])) s = s.replace(new RegExp(escapeRe(h), 'gi'), '~');

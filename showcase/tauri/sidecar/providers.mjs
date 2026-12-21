@@ -3,14 +3,16 @@
 // stored apart, and each works only on its own endpoint.
 
 import { AuthStorage, apiKeyStorageKeys, getModelsForProvider, providerStorageKeys } from '@kenkaiiii/gg-core';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 // Its folder (~/.gg) is made first: since data moved to ~/Jarvis nothing else makes it, and saving a key on a fresh
-// install failed on the lock file beside auth.json (E30, #121, #123).
+// install failed on the lock file beside auth.json (E30, #121, #123). Only this account can look inside (an older one
+// made it readable by all): auth.json holds sign-ins and API keys.
 export function openAuth(file) {
   const auth = new AuthStorage(file);
-  mkdirSync(path.dirname(auth.path), { recursive: true });
+  mkdirSync(path.dirname(auth.path), { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') { try { chmodSync(path.dirname(auth.path), 0o700); } catch {} }
   return auth;
 }
 

@@ -41,7 +41,8 @@ assert.match(main, /generate_handler!\[[^\]]*\bsidecar_send\b/);
 
 // ---------- open, collapse, close ----------
 const send = body(main, 'fn sidecar_send(');
-assert.match(send, /== Some\("dashboard"\)[\s\S]*dashboard::on_message\(&app, &msg\)/, "the 'dashboard' messages stay in the shell");
+assert.match(send, /ty == "dashboard"[\s\S]*guard::dashboard_action_ok\([\s\S]*dashboard::on_message\(&app, &msg\)[\s\S]*return;/, "the 'dashboard' messages stay in the shell, only the actions that window may ask for");
+assert.match(send, /guard::may_send\(kind, ty\)/, 'each window sends only its own message types');
 const onMsg = body(rs, 'pub(crate) fn on_message(');
 assert.match(onMsg, /Some\("expand"\) => \{\s*show_dashboard\(app\);\s*hide_panel\(app, "expand"\);/, 'Expand opens it and the panel steps aside');
 assert.match(onMsg, /Some\("collapse"\) => \{[\s\S]*show_panel\(app, None, false\);[\s\S]*save_geometry\(app\);[\s\S]*w\.close\(\)/, 'Collapse: the panel, then the window closes');
@@ -91,10 +92,11 @@ assert.match(css, /#head-expand \+ \.brand \{ margin-inline-start: 0; \}/);
 assert.match(css, /#head-update:not\(\[hidden\]\) ~ #head-expand span \{ display: none; \}/, 'beside the update button, the icon alone, so the row fits at 560 px');
 
 // ---------- Pause / Resume listening ----------
-// The big window's button sends the same toggle as the pause shortcut (voice.rs), and the shell passes every message
-// that isn't its own {type:'dashboard'} on to the sidecar: no list of allowed types to keep in step.
+// The big window's button sends the same toggle as the pause shortcut (voice.rs). The shell passes the types each
+// window may send (guard.rs) on to the sidecar, tagged with the window they came from.
 assert.match(dash, /const MIC_PAUSE = \{ type: 'mic_pause_toggle', via: 'dashboard' \};/);
-assert.match(body(main, 'fn sidecar_send('), /== Some\("dashboard"\) \{\s*return dashboard::on_message\(&app, &msg\);\s*\}\s*to_sidecar\(&app, &msg\);/, 'everything else goes to the sidecar');
+assert.match(read('../../src-tauri/src/guard.rs'), /"mic_pause_toggle"/, 'the dashboard may send the pause toggle');
+assert.match(body(main, 'fn sidecar_send('), /m\.insert\("from"\.into\(\), json!\(kind\)\);\s*to_sidecar\(&app, &msg\);/, 'the allowed rest goes to the sidecar, tagged with its window');
 
 // ---------- packaging ----------
 assert.match(build, /^cp -R \.\.\/jarvis \.\.\/i18n \.\.\/onboarding \.\.\/panel \.\.\/brand \.\.\/dashboard dist\/$/m, 'the build copies the dashboard');

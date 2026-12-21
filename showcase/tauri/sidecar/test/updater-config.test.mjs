@@ -45,7 +45,7 @@ const main = read('../../src-tauri/src/main.rs');
 assert.match(main, /^const UPDATES_ENABLED: bool = true;$/m);
 assert.ok(!/^const UPDATES_ENABLED: bool = false;$/m.test(main));
 const mainFn = main.slice(main.indexOf('\nfn main()'));
-assert.match(mainFn, /^\s*\.plugin\(tauri_plugin_updater::Builder::new\(\)\.build\(\)\)$/m, 'the updater plugin is registered in main()');
+assert.match(mainFn, /^\s*\.plugin\(tauri_plugin_updater::Builder::new\(\)\.default_version_comparator\(\|current, release\| guard::is_newer\(&current\.to_string\(\), &release\.version\.to_string\(\)\)\)\.build\(\)\)$/m, 'the updater plugin is registered in main(), only ever to a newer version');
 assert.match(read('../../src-tauri/Cargo.toml'), /^tauri-plugin-updater = "=2\.14\.1"$/m);
 // The sidecar hears it (JARVIS_UPDATES=1) and points people at our releases, not upstream's.
 assert.match(read('../../src-tauri/src/sidecar.rs'), /\.env\("JARVIS_UPDATES", if crate::UPDATES_ENABLED \{ "1" \} else \{ "0" \}\)/);

@@ -159,7 +159,7 @@ function intoFiles(real, home) {
   if (path.dirname(real) !== home || OWN.has(path.basename(real))) return real;
   const dest = path.join(home, 'files', path.basename(real));
   if (fs.existsSync(dest)) return sameFile(real, dest) ? dest : real;
-  try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.renameSync(real, dest); return dest; } catch { return real; }
+  try { fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 }); fs.renameSync(real, dest); return dest; } catch { return real; }
 }
 // Where it worked: a web address, or a folder or file that exists. → { place } or { error }
 function checkPlace(raw, dir) {
@@ -297,16 +297,16 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const update = (a) => { if (pending.has(a.id)) return; pending.set(a.id, setTimeout(() => { pending.delete(a.id); if (agents.get(a.id) === a) tell('update', a); }, 300)); };
   const saveState = (a) => {
     const { workFrom, ...keep } = a;
-    return fs.promises.writeFile(path.join(a.dir, '.agent.json'), JSON.stringify({ ...keep, workMs: pub(a).workMs }, null, 2)).catch((e) => log('agent_save', { id: a.id, error: String(e.message) }));
+    return fs.promises.writeFile(path.join(a.dir, '.agent.json'), JSON.stringify({ ...keep, workMs: pub(a).workMs }, null, 2), { mode: 0o600 }).catch((e) => log('agent_save', { id: a.id, error: String(e.message) }));
   };
   const stamp = (t) => `${dayOf(new Date(t))} ${clockOf(new Date(t))}`;
   async function record(a) {
     const files = (a.result?.files ?? []).map((f) => `${f.rel}${f.what ? ` (${f.what})` : ''}`).join(', ');
     const entry = `## Run ${a.runs} · ${stamp(a.started)} · ${a.state}\nAsked: ${one(a.brief, 600)}\n${a.result ? `Outcome: ${a.result.outcome}\n` : `Outcome: ${a.reason ?? a.state}\n`}${files ? `Files: ${files}\n` : ''}${a.result?.report ? `Report: ${a.result.report}\n` : ''}${a.result?.place ? `Place: ${a.result.place.url ?? a.result.place.path}\n` : ''}${a.result?.needs_you ? `Needs you: ${a.result.needs_you}\n` : ''}${a.delivered?.length ? `Copied to: ${a.delivered.join(', ')}\n` : ''}\n`;
-    await fs.promises.appendFile(path.join(a.dir, 'history.md'), entry).catch(() => {});
+    await fs.promises.appendFile(path.join(a.dir, 'history.md'), entry, { mode: 0o600 }).catch(() => {});
     const index = path.join(dirOf, 'index.md');
-    if (!(await exists(index))) await fs.promises.writeFile(index, '# Balu agents\n\nOne line per run: date · title · folder · asked · outcome.\n\n').catch(() => {});
-    await fs.promises.appendFile(index, `- ${stamp(a.started)} · ${one(a.title, 60)} · ${a.folder}/ · asked: ${one(a.brief, 120)} · ${a.state}: ${one(a.result?.outcome ?? a.reason ?? '', 120)}\n`).catch(() => {});
+    if (!(await exists(index))) await fs.promises.writeFile(index, '# Balu agents\n\nOne line per run: date · title · folder · asked · outcome.\n\n', { mode: 0o600 }).catch(() => {});
+    await fs.promises.appendFile(index, `- ${stamp(a.started)} · ${one(a.title, 60)} · ${a.folder}/ · asked: ${one(a.brief, 120)} · ${a.state}: ${one(a.result?.outcome ?? a.reason ?? '', 120)}\n`, { mode: 0o600 }).catch(() => {});
     await saveState(a);
   }
 
@@ -363,10 +363,10 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (returns) a.returns = returns;
       if (words) a.request = words;
     } else {
-      await fs.promises.mkdir(dirOf, { recursive: true });
+      await fs.promises.mkdir(dirOf, { recursive: true, mode: 0o700 });
       const folder = folderName(title, new Date(now()), await fs.promises.readdir(dirOf).catch(() => []));
       a = { id: newId(), type, title: one(title, 60) || 'Agent', brief: String(brief), folder, dir: path.join(dirOf, folder), runs: 1, deliverTo: to, delivered: [], returns: returns ?? DEFAULT_RETURNS[type], ...(sub ? { sub: sub.id, subLabel: sub.label } : {}), ...(words ? { request: words } : {}) };
-      for (const sub of ['files', 'work', 'inputs']) await fs.promises.mkdir(path.join(a.dir, sub), { recursive: true });
+      for (const sub of ['files', 'work', 'inputs']) await fs.promises.mkdir(path.join(a.dir, sub), { recursive: true, mode: 0o700 });
     }
     a.returns = returnsOf(a);
     Object.assign(a, { state: 'working', told: true, started: now(), workMs: 0, workFrom: now(), turns: 0, tokens: { in: 0, out: 0 }, ask: null, model: { provider: md.provider, model: md.model, route: md.route } });
@@ -376,7 +376,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
         const img = config.image?.();
         if (!img) continue;
         const name = `snap-${Date.now()}.png`;
-        await fs.promises.writeFile(path.join(a.dir, 'inputs', name), Buffer.from(img.data, 'base64'));
+        await fs.promises.writeFile(path.join(a.dir, 'inputs', name), Buffer.from(img.data, 'base64'), { mode: 0o600 });
         images.push(img); given.push(`inputs/${name} (the picture ${userName} sent; you can see it above)`);
         continue;
       }
@@ -387,6 +387,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (st.size > 50 << 20) throw new Error(`${item} is over 50 MB.`);
       const dest = path.join(a.dir, 'inputs', path.basename(v.path));
       await fs.promises.copyFile(v.path, dest);
+      await fs.promises.chmod(dest, 0o600).catch(() => {}); // only this account (copyFile keeps the source's mode)
       const mt = IMAGE[path.extname(dest).toLowerCase()];
       if (mt && st.size <= 4 << 20 && images.length < 3) images.push({ type: 'image', mediaType: mt, data: (await fs.promises.readFile(dest)).toString('base64') });
       given.push(`inputs/${path.basename(dest)}`);
