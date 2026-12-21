@@ -110,7 +110,8 @@ assert.notEqual(OLD.folder, APP_FOLDER); assert.notEqual(OLD.login, LOGIN_FOLDER
 }
 
 // A copy that fails (a file it can't read): logged without paths, nothing half made, the old one kept, and no crash.
-if (process.getuid?.() !== 0) {
+// Not on Windows: it has no POSIX read bit (chmod only toggles read-only), so the file stays readable. Nor as root.
+if (process.platform !== 'win32' && process.getuid?.() !== 0) {
   const home = newHome(), old = path.join(home, OLD.folder);
   put(path.join(old, 'Data', 'settings.json'), '{}');
   put(path.join(old, 'Data', 'locked.json'), '{}', 0o000);
