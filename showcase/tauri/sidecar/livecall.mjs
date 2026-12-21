@@ -35,6 +35,8 @@ export const CUT_IN = { rms: 0.04, holdMs: 150, confirmMs: 1500 };
 export const WAKE_SETTLE_MS = 1000;
 // A hung-up call gets a memory pass only when he said at least this many characters in it.
 export const MIN_LEARN_CHARS = 20;
+// A call nobody has spoken in for this long (neither of them, and nothing running in it) hangs up by itself (why 'idle').
+export const LIVE_IDLE_MS = 2 * 60_000;
 
 /**
  * The other voice (Classic's speaker) sends its messages through this: while a call is open its "stop" is dropped, since
@@ -62,8 +64,20 @@ const frameLevel = (data) => {
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
  * enough (MIN_LEARN_CHARS), and never when the app quits.
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false;
+  // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
+  let active = 0, idleTimer = null;
+  const stirred = () => { active = now(); };
+  const idleCheck = () => {
+    clearTimeout(idleTimer); idleTimer = null;
+    if (!brain || !(idleMs > 0)) return;
+    const left = active + idleMs - now();
+    // Still talking or thinking (or her voice still playing): look again later.
+    if (left <= 0 && brain.quiet?.() !== false && now() >= playEnd) { hangUp('idle'); return; }
+    idleTimer = setTimeout(idleCheck, Math.max(left, 1000));
+    idleTimer.unref?.();
+  };
   let ready = false, pending = []; // ready: the call is up; pending: crops waiting for it
   let turn = null; // her reply on screen: { shown, speech }
   let request; // the request their turn started (newTurn's), for the log
@@ -130,6 +144,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   function onEvent(me, e) {
     if (me !== call) return; // a call already hung up
+    if (e.type !== 'state' && e.type !== 'audioEnd') stirred();
     switch (e.type) {
       case 'turn':
         stats.turns++;
@@ -215,6 +230,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     if (!brain) return false;
     const b = brain;
     brain = null; call++;
+    clearTimeout(idleTimer); idleTimer = null;
     b.stop();
     wakeAfter = Math.max(now(), playEnd) + WAKE_SETTLE_MS;
     closed();
@@ -259,6 +275,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       stats = newStats();
       messages = []; words = { user: { text: '', kept: 0 }, jarvis: { text: '', kept: 0 } };
       log('live_start', {});
+      stirred(); idleCheck();
       await b.start();
     },
     hangUp,

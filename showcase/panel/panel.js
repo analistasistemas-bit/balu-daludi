@@ -212,7 +212,9 @@
 
   // ---------------------------------------------------------------- header
   function head() {
-    const s = state.status;
+    const s = state.work;
+    // The live status beside the name: listening, paused, controlling the Mac or voice off.
+    window.BaluLive?.renderStatus($('head-live'), state.status, $t);
     $('led').className = `led${s.state === 'ready' ? ' on' : s.state === 'busy' ? ' busy' : ''}`;
     const now = $('now');
     now.replaceChildren(el('b', { textContent: s.text }), state.model ? ` · ${state.model.name}` : s.state === 'off' ? $t(' · Sign in on the Model page') : '');
@@ -355,7 +357,7 @@
   }
   function react() {
     if (!avatar) return;
-    avatar.pose = state.busy ? 'think' : state.status.state === 'off' ? 'concerned' : null;
+    avatar.pose = state.busy ? 'think' : state.work.state === 'off' ? 'concerned' : null;
     if (seen.look && state.look !== seen.look) { avatar.setLook(state.look); avatar.act('wave'); quip(QUIPS[state.look] ?? $t('Hi!')); }
     else avatar.setLook(state.look);
     avatar.setForm(state.size);
@@ -886,6 +888,10 @@
           ? (v.download.status === 'downloading' ? $t`Downloading the voice model… ${v.download.pct}%` : v.download.status === 'error' ? $t('The download failed') : $t`Needs a ${v.download.size} download`)
           : v.keys ? $t`Hold ${v.keys} to talk` : $t('Press your talk shortcut to talk'), v.on, () => act('voice'), 'voice'),
         v.download && v.download.status !== 'downloading' ? el('div', { className: 'links' }, link(v.download.status === 'error' ? $t('Retry the download') : $t`Download (${v.download.size})`, () => act('voicedl'), { k: 'voicedl' })) : null,
+        toggle($t('Pause listening'), v.paused ? $t('Not listening: no wake word, talk keys or auto-listen.') : v.pauseKeys ? $t`Press ${v.pauseKeys} to pause or resume` : $t('Stops the wake word, talk keys and auto-listen'), v.paused, () => act('micpause'), 'micpause'),
+        v.autoPauseChoices ? el('p', { className: 'sub', textContent: $t('Pause by itself after a quiet while') }) : null,
+        v.autoPauseChoices ? picks($t('Pause by itself after a quiet while'), v.autoPauseChoices.map((m) => [String(m), m ? $t`${m} min` : $t('Never§pause')]), String(v.autoPause), (x) => act(`autopause:${x}`), 'autopause',
+          Object.fromEntries(v.autoPauseChoices.map((m) => [String(m), m ? $t`With voice on and nothing heard for ${m} minutes, I pause listening.` : $t('I keep listening until you pause it.')]))) : null,
         micPicker(v),
         v.mac ? toggle($t('Mute Mac while talking'), $t('Other sounds go quiet while you talk'), v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
@@ -901,7 +907,7 @@
           link($t('Change'), () => act('wakename'), { k: 'wakename', aria: $t('Change the wake word name') })) : null))];
   }
   // The keys that work from anywhere. On Wayland no app may hold its own, so it lists the commands to bind instead.
-  const SHORTCUT_LABELS = { summon: $t('Show or hide me'), snap: $t('Ask about an area'), list: $t('Your list') };
+  const SHORTCUT_LABELS = { summon: $t('Show or hide me'), snap: $t('Ask about an area'), list: $t('Your list'), pause: $t('Pause listening') };
   function shortcutsPage() {
     const b = state.bind, sc = state.shortcuts, w = state.writeKeys;
     if (b) {
@@ -1350,7 +1356,9 @@
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
       version: '1.0.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
-      status: { state: 'ready', text: $t('Ready') }, busy: false, canNew: true,
+      work: { state: 'ready', text: $t('Ready') }, busy: false, canNew: true,
+      // The live status chip: ?paused, ?controlling or ?voiceoff to see the others.
+      status: { state: q.has('controlling') ? 'controlling' : q.has('paused') ? 'paused' : q.has('voiceoff') ? 'off' : 'listening', ...(q.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
       model: { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [
         { id: 'anthropic', label: 'Anthropic', on: true, method: 'oauth', key: true, signedIn: true, models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', levels: CLAUDE_LEVELS }, { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', levels: CLAUDE_LEVELS }] },
@@ -1414,13 +1422,13 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control+Option+M', keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
       // ?updates=on: the header's update button and "automatic updates" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };
-    if (q.has('busy')) Object.assign(s, { busy: true, status: { state: 'busy', text: $t('Reading notes.md') } });
+    if (q.has('busy')) Object.assign(s, { busy: true, work: { state: 'busy', text: $t('Reading notes.md') } });
     if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
     if (q.has('many')) {
       const things = [$t('Prefers short answers'), $t('Drinks oat flat whites'), $t('Works late on Thursdays'), $t('Has a cat called Miso'), $t('Training for a 10k in March'), $t('Learning Japanese'), $t('Uses Figma for design'), $t('Ships on Fridays'), $t('Allergic to peanuts'), $t('Sister is called Ana')];

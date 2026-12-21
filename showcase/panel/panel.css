@@ -94,6 +94,9 @@ html, body { height: 100%; background: transparent; }
   font-size: 11px; letter-spacing: 0.03em; line-height: 1.2; white-space: normal; text-wrap: balance;
 }
 #head-update[hidden] { display: none; }
+/* The live status chip beside the name (../jarvis/live-status.js draws it): listening, paused, controlling, voice off. */
+.head-live { flex: none; }
+.head-live[hidden] { display: none; }
 .by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
 /* Quit, top right after the Daludi logo (.brand pushes both to the end): asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: 2px; font-size: var(--t-small); }

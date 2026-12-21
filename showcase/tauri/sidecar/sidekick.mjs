@@ -84,10 +84,15 @@ let focusBlock = null, focusTimer = null; // focus mode (below)
 let firedReminders = []; // [{ id, at }]: what went off lately, so "snooze" alone knows which (snooze.mjs)
 let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, syncKey = null, syncAllowOnce = false; // memory sync (below)
 let intro = null; // the get-to-know-you chat, while it's on
+// Control and safety (below): the live status shown on the overlay and the panel, how many acting runs are working
+// the Mac now, what the shell was last told about Esc and watching for the user's own input, and stopping everything.
+let liveNow = null, pausedWhy = null, controlling = 0, borrowed = false, escGuardOn = false, controlWatchOn = false;
+let handsStop = new AbortController(), stopGen = 0, autoPauseTimer = null;
 // The get-to-know-you chat runs in the guide window: its replies and voice go there, not to the desktop.
 // A reply's voice keeps going where it started, even after the chat ends mid-sentence; "stop" goes to both.
 const guideVoices = new Set();
 const ui = (msg) => {
+  if (msg.kind === 'hands') onHands(msg); // the chat's act_in_app and an operator agent's both come through here
   if (msg.kind === 'speech') {
     if (msg.stop) { send({ type: 'onboard', msg }); return send({ type: 'ui', msg }); }
     if (guideVoices.has(msg.id)) { if (msg.end) guideVoices.delete(msg.id); return send({ type: 'onboard', msg }); }
@@ -128,8 +133,8 @@ const FAST = { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', gemini: 'gem
 // ---------- config ----------
 // On Windows, Ctrl+Alt is AltGr on many keyboards (Ctrl+Alt+S types "ś" in Polish), so it uses Ctrl+Shift.
 const DEFAULT_KEYS = process.platform === 'win32'
-  ? { talk: ['control', 'option'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA', list: 'Control+Shift+KeyL' }
-  : { talk: ['control', 'option'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA', list: 'Control+Alt+KeyL', ...(process.platform === 'darwin' ? { highlight: ['control', 'command'] } : {}) };
+  ? { talk: ['control', 'option'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA', list: 'Control+Shift+KeyL', pause: 'Control+Shift+KeyM' }
+  : { talk: ['control', 'option'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA', list: 'Control+Alt+KeyL', pause: 'Control+Option+M', ...(process.platform === 'darwin' ? { highlight: ['control', 'command'] } : {}) };
 // The look a fresh install starts with (sidekick LOOKS below).
 const DEFAULT_LOOK = 'jarvis';
 const DEFAULTS = {
@@ -158,6 +163,8 @@ const DEFAULTS = {
   fishModel: FISH_CHOICES[0].id, // Drama 3 (most expressive) or S2.1 Pro (natural pace, cheaper)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
+  micPaused: false, // listening paused (the pause shortcut, the panel, or by itself after a quiet while): no wake word, talk keys or auto-listen
+  autoPauseMins: 10, // with voice on and nothing heard for this long, listening pauses by itself; 0 = never
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -362,6 +369,8 @@ const MOD_WORD = process.platform === 'darwin'
 // highlight: the pair held to circle part of the screen (macOS), never talk or write; null when off (platform.mjs).
 const keys = () => {
   const k = { ...DEFAULT_KEYS, ...(config.keys ?? {}) }, write = writeChord(process.platform, k.talk, k.write);
+  // Pause listening came later: one whose default someone already uses for another shortcut starts with none.
+  if (typeof k.pause !== 'string' || ['summon', 'snap', 'list'].some((o) => sameAccel(k.pause, k[o]))) k.pause = '';
   return { ...k, write, highlight: highlightChord(process.platform, k.talk, write, k.highlight) };
 };
 const sortMods = (m) => [...m].sort((a, b) => MOD_ORDER.indexOf(a) - MOD_ORDER.indexOf(b));
@@ -384,7 +393,14 @@ const writeWords = () => (keys().write ? pairWords(keys().write) : '');
 const writeSymbols = () => (keys().write ? pairSymbols(keys().write) : '');
 const validTalk = (t) => Array.isArray(t) && t.length === 2 && new Set(t).size === 2 && t.every((m) => MOD_ORDER.includes(m));
 // Accelerators look like "Control+Alt+KeyS": at least one of Control/Alt/Command, then one key code.
-const validSummon = (a) => typeof a === 'string' && /^((Control|Alt|Shift|Command)\+)+[A-Za-z0-9]+$/.test(a) && /(Control|Alt|Command)\+/.test(a);
+const validSummon = (a) => typeof a === 'string' && /^((Control|Alt|Option|Shift|Command)\+)+[A-Za-z0-9]+$/.test(a) && /(Control|Alt|Option|Command)\+/.test(a);
+// The same shortcut however it's written ("Control+Option+M" and "Control+Alt+KeyM"), to spot one used twice.
+const sameAccel = (a, b) => {
+  const norm = (x) => String(x ?? '').split('+').map((p) => ({ Option: 'Alt' }[p] ?? p).replace(/^(Key|Digit)(?=.)/, '')).sort().join('+');
+  return !!a && !!b && norm(a) === norm(b);
+};
+// The shortcuts the shell registers with the OS (talk, type-to-ask and highlight are modifier taps it watches itself).
+const ACCEL_KEYS = ['summon', 'snap', 'list', 'pause'];
 // The shell watches for the type-to-ask tap itself; on Wayland it can't see the keys, so it gets no pair.
 // Talk, type-to-ask and the other shortcuts, from the setup guide or the panel's Shortcuts page. → an error to show, else ''.
 function applyKeys(m) {
@@ -404,10 +420,11 @@ function applyKeys(m) {
     }
     next.write = m.write === 'off' ? null : m.write;
   }
-  for (const which of ['summon', 'snap', 'list']) {
+  for (const which of ACCEL_KEYS) {
     if (m[which] === undefined) continue;
-    if (!validSummon(m[which])) return $t('Use at least one of Control, Option or Command, plus a key.');
-    if (['summon', 'snap', 'list'].some((o) => o !== which && m[which] === next[o])) return $t('That shortcut is already used for something else here.');
+    // Pausing listening can have no shortcut ('' = none).
+    if (!(which === 'pause' && m[which] === '') && !validSummon(m[which])) return $t('Use at least one of Control, Option or Command, plus a key.');
+    if (ACCEL_KEYS.some((o) => o !== which && sameAccel(m[which], next[o]))) return $t('That shortcut is already used for something else here.');
     next[which] = m[which];
   }
   keysBefore = now;
@@ -447,7 +464,7 @@ const CIRCLE_SNAP = "(no clicking; it snaps shut with a click when the circle cl
 const circleHow = () => (MAC ? (keys().highlight ? `while holding ${highlightWords()}, moving the cursor round something circles it ${CIRCLE_SNAP}; whatever they say while holding goes with it` : 'circling part of the screen is off (its keys are taken by their other shortcuts)') : `while holding the talk keys, moving the cursor round something circles it ${CIRCLE_SNAP}`);
 // A shortcut as people on this computer say it: "Control+Option+S" on a Mac, "Ctrl+Alt+S" on Windows.
 const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
-  .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
+  .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Option: 'Alt', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
 const TRAY = MAC ? $k('menu bar') : $k('system tray');
 const trayShown = () => $t(TRAY); // TRAY and PANEL go in the prompts; these are what a person reads
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
@@ -753,6 +770,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
   ui: (m) => { if (!liveCall.holdDraw(m)) ui(m); },
+  handsSignal: () => handsStop.signal,
   speak: (line) => { if (liveCall.open) return liveCall.say(); if (!turnVoice) return false; turnVoice.say(line); return true; },
   onHandoff: (task) => { activity.handoff(task); panel(); },
   commitmentsText: () => [commitmentsText(), doneTodayText() && `Done today:\n${doneTodayText()}`].filter(Boolean).join('\n'),
@@ -1143,7 +1161,8 @@ let queued = 0;
 function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
+  const gen = stopGen; // Stop everything drops what was waiting too
+  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, gen)).catch((e) => console.error('prompt', e))
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1490,7 +1509,7 @@ function holdWake(on) {
   if (WAKE_OK) send({ type: 'wake_hold', on });
 }
 const listenSecs = () => listenWait(config.listenSecs);
-const autoListenOn = () => VOICE_OK && !!config.voice && !!config.autoListen && voiceReady() && !intro;
+const autoListenOn = () => VOICE_OK && !!config.voice && !!config.autoListen && voiceReady() && !intro && !config.micPaused;
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
 // typed out and said (reply_said, or 90 s), no field open, and none of that changing for 1.5 s.
 let voiceBusy = false, saidPending = false, saidCap = null;
@@ -1523,8 +1542,9 @@ const liveCall = createLiveCall({
   onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
 });
 // news: the agent ids this system turn passes on.
-const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false) {
+const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen) {
+  if (gen !== stopGen) return; // queued before Stop everything: dropped
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
@@ -1538,8 +1558,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
   if (notReady) return say(notReady, 'concerned');
-  busy = true; quiet = false; autoTurn = null;
-  saidPending = true; clearTimeout(saidCap); stir();
+  busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
+  saidPending = true; clearTimeout(saidCap); stir(); heard();
   holdWake(true);
   if (!intro && !text.startsWith('(')) activity.asked(text);
   menu();
@@ -1769,6 +1789,87 @@ function showAsk(opts, signal) {
     // Another route finished first (e.g. the OAuth callback server): close the input bubble.
     signal?.addEventListener('abort', () => { pending.delete(id); to({ kind: 'cancel_ask', id }); resolve(null); }, { once: true });
   });
+}
+
+// ---------- control and safety ----------
+// The live status, one source of truth for the overlay's chip and the panel's (and later the dashboard): 'controlling'
+// while an act run works the Mac, 'off' with voice switched off, 'paused' while listening is paused, else 'listening'.
+// since: when it began. Worked out again on every panel() (everything that changes it calls panel or menu).
+// Voice on: what voice_config enables (a PC still downloading its speech model isn't listening yet).
+const voiceOn = () => VOICE_OK && (liveTalk() || (!!config.voice && voiceReady()));
+const AUTO_PAUSE_MINS = [0, 5, 10, 30];
+const autoPauseMins = () => (AUTO_PAUSE_MINS.includes(config.autoPauseMins) ? config.autoPauseMins : 10);
+// JARVIS_AUTOPAUSE_MS: tests only, a tiny wait instead of minutes (still off when the setting is Never).
+const autoPauseMs = () => (autoPauseMins() ? Number(process.env.JARVIS_AUTOPAUSE_MS) || autoPauseMins() * 60_000 : 0);
+let stoppedTurn = false; // Stop everything ended the run still unwinding: Esc stays let go while it does
+function controlSync() {
+  const s = controlling > 0 ? { state: 'controlling' } : !voiceOn() ? { state: 'off' } : config.micPaused ? { state: 'paused', ...(pausedWhy ? { reason: pausedWhy } : {}) } : { state: 'listening' };
+  if (!liveNow || liveNow.state !== s.state || liveNow.reason !== s.reason) { liveNow = { ...s, since: Date.now() }; ui({ kind: 'status', status: liveNow }); }
+  // Esc works from anywhere while I'm working or working the Mac; watching for the user's own input only while an act
+  // run works it, and not once a step moves the real cursor (borrow, until that run ends): those events are ours.
+  setEscGuard((busy && !stoppedTurn) || controlling > 0);
+  setControlWatch(controlling > 0 && !borrowed);
+}
+function setEscGuard(on, force = false) { if (on !== escGuardOn || force) { escGuardOn = on; send({ type: 'esc_guard', on }); } }
+function setControlWatch(on, force = false) { if (on !== controlWatchOn || force) { controlWatchOn = on; send({ type: 'control_watch', on }); } }
+// hands on/off/borrow (tools.mjs, or an operator agent through agents.mjs), on their way to the overlay.
+function onHands(m) {
+  if (m.on === true) controlling++;
+  else if (m.on === false) { controlling = Math.max(0, controlling - 1); if (!controlling) borrowed = false; }
+  else if (m.borrow) borrowed = true;
+  else return;
+  panel();
+}
+/** Pause or resume listening (the pause shortcut, the panel, or quiet for a while: why). Saved, and told to the shell. */
+function setMicPaused(on, why) {
+  on = !!on;
+  if (on === !!config.micPaused) return;
+  config.micPaused = on; pausedWhy = on ? why : null;
+  saveConfig();
+  send({ type: 'mic_pause', on });
+  logLine('mic_pause', { on, why });
+  if (on) {
+    // Whatever was listening stops: the hands-free mic, a Live call.
+    if (autoTurn || voiceBusy) { autoTurn = null; send({ type: 'listen_cancel' }); }
+    liveCall.hangUp('pause');
+  }
+  heard();
+  menu();
+}
+// Pausing by itself: with voice on and nothing heard for autoPauseMins. Anything heard (or asked) starts the wait again.
+function heard() {
+  clearTimeout(autoPauseTimer); autoPauseTimer = null;
+  const ms = autoPauseMs();
+  if (!ms || config.micPaused || !voiceOn()) return;
+  autoPauseTimer = setTimeout(() => {
+    autoPauseTimer = null;
+    // Something going on (a reply, a call, the mic open, the Mac being worked, a question waiting): wait again.
+    if (busy || queued || controlling || voiceBusy || liveCall.open || pending.size) return heard();
+    setMicPaused(true, 'silence');
+  }, ms);
+  autoPauseTimer.unref?.();
+}
+/**
+ * Stop everything: Esc twice (via 'esc2'), or the user took the mouse or keyboard back while I worked the Mac (via
+ * 'user'). The reply and what was queued, speech, the hands helper mid-step, operators working the Mac, a Live call,
+ * the mic, every question waiting (answered no) and drawings; then the shell lets go of Esc and of watching input.
+ */
+function stopAll(via) {
+  logLine('stop_all', { via, busy, controlling });
+  stopGen++;
+  endIntro();
+  if (busy) { quiet = true; stoppedTurn = true; controller?.abort(); }
+  speech.stop();
+  handsStop.abort(); handsStop = new AbortController();
+  agents.stopActing();
+  liveCall.hangUp('stop');
+  autoTurn = null; send({ type: 'listen_cancel' });
+  for (const [id, resolve] of [...pending]) { pending.delete(id); (onboarding ? ob : ui)({ kind: 'cancel_ask', id }); resolve(null); }
+  ink.stop(true);
+  controlling = 0; borrowed = false;
+  setControlWatch(false, true); setEscGuard(false, true);
+  ui({ kind: 'stopped', via });
+  menu();
 }
 
 // ---------- logins ----------
@@ -2332,6 +2433,7 @@ function menu() {
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
 let panelOpen = false, panelQueued = false, panelAt = 0;
 function panel() {
+  controlSync();
   if (!panelOpen || panelQueued) return;
   panelQueued = true;
   setImmediate(() => { panelQueued = false; if (panelOpen) { send({ type: 'panel', msg: { kind: 'state', state: { ...panelState(), tab: panelTab } } }); panelTab = null; } });
@@ -2378,14 +2480,16 @@ function panelState() {
     appLang: I18N.lang, version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
-    status: busy ? { state: 'busy', text: doing ?? $t('Thinking') } : loggingIn ? { state: 'busy', text: loginShown() || $t`Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: $t('Ready') } : { state: 'off', text: $t('Not signed in') },
+    // status: the live status (listening, paused, controlling the Mac, voice off); work: what I'm doing (the header's line).
+    status: liveNow,
+    work: busy ? { state: 'busy', text: doing ?? $t('Thinking') } : loggingIn ? { state: 'busy', text: loginShown() || $t`Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: $t('Ready') } : { state: 'off', text: $t('Not signed in') },
     busy, canNew: !busy && !!session?.messages.length,
     // The type-to-ask shortcut, for the Ask button's tooltip (none on Wayland).
     askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
     // The Shortcuts page: the talk pairs, and the other shortcuts as people on this computer say them.
     shortcuts: HOTKEYS_OK ? {
       talk: VOICE_OK ? { value: sortMods(keys().talk).join('+'), pairs: talkChords(process.platform).map((c) => [sortMods(c).join('+'), pairWords(c)]) } : null,
-      keys: ['summon', ...(SNAP_OK ? ['snap'] : []), 'list'].map((w) => ({ id: w, words: keyWords(keys()[w]) })),
+      keys: ['summon', ...(SNAP_OK ? ['snap'] : []), 'list', ...(VOICE_OK ? ['pause'] : [])].map((w) => ({ id: w, words: keys()[w] ? keyWords(keys()[w]) : $t('None') })),
       highlight: MAC ? highlightKeys() : null,
     } : null,
     // The Shortcuts page's type-to-ask pick: the pairs talk isn't using, or off.
@@ -2428,7 +2532,7 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2476,6 +2580,9 @@ const voiceConfig = () => {
   send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
+  // Paused listening outlives a restart (of the app or the voice helper): the shell is told each time.
+  if (VOICE_OK) send({ type: 'mic_pause', on: !!config.micPaused });
+  heard(); panel();
 };
 
 // Progress goes to the setup guide often and to the tray menu now and then.
@@ -2518,12 +2625,15 @@ const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecog
 let mics = { list: [], auto: '' };
 const micPick = () => send({ type: 'voice_mic', id: config.mic ?? '' });
 function onVoice(m) {
-  if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); }
+  if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); if (voiceBusy) heard(); }
+  // Paused: whatever still comes in from the mic is dropped (the helper is told to stop listening too).
+  if (m.type === 'voice' && config.micPaused) { logLine('voice_paused', { chars: String(m.text ?? '').trim().length }); return; }
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
   else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
   else if (m.type === 'voice' && m.text?.trim()) {
     // Key release to the words arriving (mic tail and the recogniser finishing), to see what that step costs.
     if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
+    heard();
     onSpoken(m.text.trim(), m.area);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
@@ -2697,7 +2807,7 @@ async function onMenu(id, via) {
   else if (id.startsWith('talk:') && HOTKEYS_OK) keysFromPanel({ talk: id.slice(5).split('+') });
   else if (id.startsWith('shortcut:') && HOTKEYS_OK) {
     const [, which, accel] = id.split(':');
-    if (['summon', 'snap', 'list'].includes(which)) keysFromPanel({ [which]: accel });
+    if (ACCEL_KEYS.includes(which)) keysFromPanel({ [which]: accel ?? '' });
   } else if (id.startsWith('login:')) oauthLogin(id.slice(6));
   else if (id.startsWith('key:')) apiKeyLogin(id.slice(4));
   else if (id.startsWith('signout:')) signOut(id.slice(8));
@@ -2813,6 +2923,8 @@ async function onMenu(id, via) {
   else if (id.startsWith('mic:') && VOICE_OK) { config.mic = id.slice(4, 304); saveConfig(); micPick(); menu(); }
   else if (id === 'mutetalk') { config.muteWhileTalking = config.muteWhileTalking === false; saveConfig(); voiceConfig(); menu(); }
   else if (id === 'autolisten') { config.autoListen = !config.autoListen; saveConfig(); menu(); }
+  else if (id === 'micpause') setMicPaused(!config.micPaused, 'panel');
+  else if (id.startsWith('autopause:') && AUTO_PAUSE_MINS.includes(Number(id.slice(10)))) { config.autoPauseMins = Number(id.slice(10)); saveConfig(); heard(); menu(); }
   else if (id === 'listenevery') { config.listenEvery = !config.listenEvery; saveConfig(); agentStale = true; menu(); }
   else if (id.startsWith('listensecs:') && LISTEN_SECS.includes(Number(id.slice(11)))) { config.listenSecs = Number(id.slice(11)); saveConfig(); menu(); }
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
@@ -3074,7 +3186,7 @@ async function onGuide(m) {
     ob({ kind: 'keys', keys: keys(), ...(error ? { error } : {}) });
   } else if (m.type === 'keybind_error') {
     // The OS refused the new show/hide shortcut (another app owns it): put the old one back.
-    if (keysBefore && ['summon', 'snap', 'list'].includes(m.which)) saveKeys({ ...keys(), [m.which]: keysBefore[m.which] });
+    if (keysBefore && ACCEL_KEYS.includes(m.which)) saveKeys({ ...keys(), [m.which]: keysBefore[m.which] });
     ob({ kind: 'keys', keys: keys(), error: $t('Another app already uses that shortcut. Try a different one.') });
     panelNote($t('Another app already uses that shortcut. Try a different one.'), true);
   } else if (m.type === 'ob_done') {
@@ -3112,6 +3224,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'lang', lang: I18N.lang });
     ui({ kind: 'size', size: sizeNow() });
     ui({ kind: 'look', look: config.look ?? DEFAULT_LOOK });
+    { const was = liveNow; controlSync(); if (liveNow === was) ui({ kind: 'status', status: liveNow }); }
     if (config.onboarded) ui({ kind: 'greet' });
     agents.sync();
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
@@ -3120,6 +3233,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'highlight') { if (voiceModeOf(config) !== 'live') onHighlight(m.area); else if (typeof m.area?.file === 'string') fs.unlink(m.area.file).catch(() => {}); }
   // Live mode: a tap of the talk chord opens or hangs up the call, the call's mic frames, and the Mac going to sleep.
   // "Hey Jarvis" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
+  // Control and safety (the shell's pause hotkey, Esc twice, the user's own input while I work the Mac).
+  else if (m.type === 'mic_pause_toggle') setMicPaused(!config.micPaused, m.via === 'hotkey' ? 'hotkey' : String(m.via ?? 'hotkey').slice(0, 20));
+  else if (m.type === 'stop_all') stopAll(m.via === 'esc2' ? 'esc2' : String(m.via ?? 'esc2').slice(0, 20));
+  else if (m.type === 'user_took_over') { logLine('user_took_over', { input: m.input === 'keyboard' ? 'keyboard' : 'mouse' }); controlWatchOn = false; stopAll('user'); }
+  // Paused: no wake word, and no tap opens a call (one already open can still be hung up).
+  else if (config.micPaused && (m.type === 'live_wake' || m.type === 'live_open' || (m.type === 'live_toggle' && !liveCall.open))) logLine('live_paused', { type: m.type });
   else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } }
   else if (m.type === 'live_toggle') { if (voiceModeOf(config) === 'live') { if (!liveCall.open) { interruptQuietly('live'); speech.stop(); } liveCall.toggle().catch((e) => console.error('live', e)); } }
   // The overlay's Esc in a call. No call to hang up (the sidecar respawned mid-call): still say closed, so Esc is let go.
@@ -3135,7 +3254,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'write_tap') onWriteTap();
   else if (m.type === 'auto_listen') {
     // Still the latest reply, nothing running since, and still switched on: listen once, hands-free.
-    if (m.turn !== autoTurn || busy || !(autoListenOn() || snoozeListenOn())) return;
+    if (m.turn !== autoTurn || busy || config.micPaused || !(autoListenOn() || snoozeListenOn())) return;
     autoTurn = null;
     logLine('auto_listen', { turn: m.turn });
     send({ type: 'listen', wait: autoListenOn() ? listenSecs() : 8 });

@@ -530,8 +530,56 @@
     addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(flush)), { once: true });
   };
 
+  // ---------- live status (live-status.js) ----------
+  // A small chip under me (or under the capsule): Listening, Paused, Controlling the Mac or Voice off. It shows for a
+  // few seconds when the status changes, stays while I'm on screen and paused or off, and stays the whole time I'm
+  // working the Mac (top of the screen when I'm not showing), so that's never a surprise. Clicks go through it.
+  let liveStatus = null, liveFlashUntil = 0, liveRaf = 0;
+  const liveChip = document.createElement('div');
+  liveChip.id = 'balu-live-chip';
+  liveChip.hidden = true;
+  liveChip.setAttribute('aria-live', 'polite');
+  liveChip.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483000;pointer-events:none;transform:translate(-50%,0);font-family:"Martian Mono",ui-monospace,monospace;';
+  document.body.appendChild(liveChip);
+  function placeLive() {
+    liveRaf = 0;
+    const s = liveStatus, a = getAgent();
+    const want = !!s && (s.state === 'controlling' || performance.now() < liveFlashUntil || (!!a?.visible && s.state !== 'listening'));
+    if (!want) { liveChip.hidden = true; return; }
+    window.BaluLive?.renderStatus(liveChip, s, $t);
+    const r = Jarvis.notch?.active ? Jarvis.notch.rect?.() : null;
+    let x = innerWidth / 2, y = 14;
+    if (a?.visible && !r) { const p = a.pos; x = p.x; y = p.y + (p.r || 24) + 10; }
+    else if (r) { x = r[0] + r[2] / 2; y = r[1] + r[3] + 8; }
+    liveChip.style.left = `${Math.round(Math.max(80, Math.min(innerWidth - 80, x)))}px`;
+    liveChip.style.top = `${Math.round(Math.max(6, Math.min(innerHeight - 30, y)))}px`;
+    liveRaf = requestAnimationFrame(placeLive); // it follows me while it shows
+  }
+  const showLive = () => { if (!liveRaf) liveRaf = requestAnimationFrame(placeLive); };
+  // Stop everything (Esc twice, or they took the mouse back while I worked the Mac): what I was doing ends, and I say so.
+  function onStopped(via) {
+    const a = getAgent();
+    dropAutoListen();
+    if (ask) finishAsk(null);
+    responding = false; research = waveTurn = hearing = false;
+    a.working?.(false);
+    endTalk(); listen?.close(); listen = null;
+    if (handsBusy) { handsBusy = false; a.hand?.end(); }
+    Jarvis.voiceOut?.stop();
+    const text = via === 'user' ? $t("You moved the mouse, so I stopped. You're in control.") : $t('Stopped everything.');
+    if (capR()) N().say(text); else a.say(text, { mood: 'happy' });
+  }
+
   window.__jarvisHost = (m) => {
     Jarvis.wake?.(); // the frame loop naps while the sidekick is hidden
+    if (m.kind === 'status') {
+      // The first one (the overlay just started) only shows when it's news: paused, or working the Mac.
+      const first = !liveStatus;
+      liveStatus = m.status ?? null;
+      liveFlashUntil = first && liveStatus?.state !== 'paused' ? 0 : performance.now() + 3500;
+      showLive(); setTimeout(showLive, 3600);
+      return;
+    }
     if (m.kind === 'speech') { Jarvis.voiceOut?.handle(m); return; } // plays on, even while it changes screens
     if (held) { held.q.push(m); return; }
     if (m.kind === 'notch') { if (Jarvis.notch) { Jarvis.notch.enabled = !!m.on; if (m.style) Jarvis.notch.style = m.style; if (!m.on) Jarvis.notch.close(); } return; }
@@ -562,9 +610,11 @@
         if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) { hand?.begin(); hand?.at(px, py); }
       } else if (m.borrow) hand?.begin();
       else { handsBusy = !!m.on; if (handsBusy) setHot(false); else hand?.end(); }
+      showLive();
       return;
     }
     if (m.kind === 'greet') { getAgent().act('wave'); return; }
+    if (m.kind === 'stopped') { onStopped(m.via); showLive(); return; }
     if (m.kind === 'intro') { if (capR()) N().say(m.text); else getAgent().intro(m.x, m.text); return; }
     if (m.kind === 'esc') { onEsc(); return; }
     if (m.kind === 'summon') {
@@ -600,11 +650,12 @@
   function onEsc() {
     dropAutoListen();
     const a = getAgent();
-    if (!a || !up()) return;
+    // Hidden but still answering or working the Mac: the shell holds Esc then too (esc_guard), and Esc stops it.
+    if (!a || !(up() || responding || handsBusy)) return;
     if (ask) { finishAsk(null); return; }
     if (liveOn) { send({ type: 'live_hangup', via: 'esc' }); return; }
     if (hearing) { hearing = false; send({ type: 'listen_cancel' }); return; }
-    if (responding || Jarvis.voiceOut?.playing()) { send({ type: 'menu', id: 'stop', via: 'esc' }); Jarvis.voiceOut?.stop(); return; }
+    if (responding || handsBusy || Jarvis.voiceOut?.playing()) { send({ type: 'menu', id: 'stop', via: 'esc' }); Jarvis.voiceOut?.stop(); return; }
     // A drawing on screen: Esc takes it all away (and the sidecar forgets its parts).
     if (Jarvis.ink?.busy) { Jarvis.ink.clear({ all: true }); send({ type: 'ink_cleared' }); return; }
     if (Jarvis.panel?.isOpen) Jarvis.panel.close();

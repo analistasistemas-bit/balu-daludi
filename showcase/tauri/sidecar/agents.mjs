@@ -413,7 +413,12 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     p.beat = now();
     if (m.t === 'tick') p.event = now();
     else if (m.t === 'tool') { p.event = now(); a.tool = GLYPH[m.name] ?? null; update(a); }
-    else if (m.t === 'ui' && m.m?.kind === 'hands') ui(m.m); // an operator acting: clicks go through the overlay
+    else if (m.t === 'ui' && m.m?.kind === 'hands') {
+      // An operator acting: clicks go through the overlay. Counted, so one stopped mid-act still lets go (finish).
+      if (m.m.on === true) p.acting = (p.acting ?? 0) + 1;
+      else if (m.m.on === false) p.acting = Math.max(0, (p.acting ?? 0) - 1);
+      ui(m.m);
+    }
     else if (m.t === 'turn') {
       p.event = now(); a.turns++; a.tokens.in += m.usage?.in ?? 0; a.tokens.out += m.usage?.out ?? 0;
       if (a.turns > LIMITS.turns) stop(a.id, { state: 'failed', reason: `Used all its ${LIMITS.turns} turns` });
@@ -442,6 +447,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (procs.get(a.id) !== p) return;
     procs.delete(a.id);
     clearTimeout(p.kill);
+    for (; p.acting > 0; p.acting--) ui({ kind: 'hands', on: false });
     if (a.state === 'working' && a.workFrom) a.workMs += now() - a.workFrom;
     a.workFrom = null; a.ask = null; a.ended = now(); a.tool = null;
     if (p.stopping) { a.state = p.stopping.state; a.reason = p.stopping.reason; if (a.state !== 'done') a.result = null; }
@@ -602,6 +608,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed.
     sync: () => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); },
     setAllow: (on) => { for (const p of procs.values()) if (p.child.connected) p.child.send({ t: 'allow', on: !!on }); },
+    // Stop everything (Esc twice, or the user took the mouse back): the operators working the Mac right now. → how many.
+    stopActing: () => [...procs].filter(([, p]) => p.acting > 0).map(([id]) => stop(id)).length,
     stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: $k('Balu closed') }); },
   };
 }
