@@ -181,13 +181,19 @@ await scenario('Approve in the big window with a question of Live\'s up: it runs
   q = await a.next(isClassic, 'the failure', from); await approve(q, isClassic);
   assert.equal((await a.saved()).voiceMode, 'live');
 });
-await scenario('the setup guide: words typed there answer neither, and closing it leaves nothing stuck', async (a) => {
+await scenario('the setup guide: nothing typed there says yes to either, nor is it offered; closing it leaves nothing stuck', async (a) => {
   a.s.send({ type: 'ob_hello', from: 'onboarding' }); await settle(300);
   let from = a.mark(); a.s.send({ type: 'voice_error', code: 'live_mic', reason: 'x' });
   const q = await a.next((m) => m.type === 'onboard' && m.msg?.kind === 'ask', 'the failure, in the guide', from);
-  a.answer(q, 'n'); await settle(300);
-  assert.equal((await a.saved()).voiceMode, 'live', 'a typed n is a no');
-  a.tap(); const g = await a.next(isScreen, 'the question, in the guide', from); assert.equal(g.type, 'onboard');
+  assert.equal(q.msg.placeholder, liveErrorText('mic'), 'the question alone: no letter offered for yes');
+  for (const [i, words] of ['yes', 'y', 's', 'n'].entries()) { // "yes" is what a click sends
+    const p = i ? await (from = a.mark(), a.s.send({ type: 'voice_error', code: 'live_mic', reason: 'x' }), a.next((m) => m.type === 'onboard' && m.msg?.kind === 'ask', 'the failure again', from)) : q;
+    a.answer(p, words); await settle(300);
+    assert.equal((await a.saved()).voiceMode, 'live', `a typed "${words}" is a no`);
+  }
+  from = a.mark(); a.tap(); let g = await a.next(isScreen, 'the question, in the guide', from); assert.equal(g.type, 'onboard'); assert.equal(g.msg.placeholder, LIVE_SCREEN_NOTICE);
+  a.answer(g, 'yes'); await settle(300); a.none(isLive, 'no call from typed words', 0); assert.ok(!(await a.saved()).liveScreenNoticed);
+  from = a.mark(); a.tap(); g = await a.next(isScreen, 'and again', from);
   from = a.mark(); a.s.send({ type: 'ob_closed' }); await a.next(closes(g.msg.id), 'closed with the guide', from);
   a.tap(); assert.equal((await a.next(isScreen, 'asked again', from)).type, 'ui');
   a.none(isLive, 'no call', 0);
@@ -211,17 +217,19 @@ if (browser) {
     const pump = setInterval(() => { for (; at < s.out.length; at++) { const m = s.out[at]; if (m.type === 'ui' && m.msg.kind !== 'notch') line = line.then(() => host(m.msg)).catch(() => {}); } }, 10);
     return { page, host, answered: (q) => sent.filter((m) => m.type === 'answer' && m.id === q.msg.id).map((m) => m.text), close: async () => { clearInterval(pump); await page.close(); } };
   }
-  const SEEN = 2500, QUIET = 1100; // Y says yes once a question has been up for a while, with no key around it (host.js yesSoon)
+  const SEEN = 2500, QUIET = 1100; // Tab and Enter say yes once a question has been up for a while, with no typing around them (host.js yesSoon)
+  const tabEnter = async (o) => { await o.page.keyboard.press('Tab'); await o.page.keyboard.press('Enter'); };
   for (const capsule of [false, true]) {
     const where = capsule ? 'capsule' : 'bubble';
-    await scenario(`overlay (${where}): both questions stay up until answered, and Y answers them`, async (a) => {
+    await scenario(`overlay (${where}): both questions stay up until answered; Y and S do nothing, Tab and Enter answer them`, async (a) => {
       const o = await overlay(a.s, capsule);
       a.tap(); let q = await a.next(isScreen, 'the question', 0); await settle(SEEN);
       assert.deepEqual(o.answered(q), [], 'still up');
-      await o.page.keyboard.press('y'); await a.next(isLive, 'the call', 0);
+      const letters = async () => { for (const k of ['y', 's']) { await o.page.keyboard.press(k); await settle(QUIET); } assert.deepEqual(o.answered(q), [], 'Y and S'); };
+      await letters(); await tabEnter(o); await a.next(isLive, 'the call', 0);
       q = await a.next(isClassic, 'the failure', 0); await settle(SEEN);
       assert.deepEqual(o.answered(q), [], 'still up, after the call closed');
-      await o.page.keyboard.press('y'); await settle(QUIET);
+      await letters(); await tabEnter(o); await settle(QUIET);
       assert.equal((await a.saved()).voiceMode, 'classic');
       await o.close();
     });
@@ -242,6 +250,7 @@ if (browser) {
         const from = a.mark(); a.tap(); const q = await a.next(isScreen, 'the question', from); await settle(SEEN);
         await o.host({ kind: 'agent', e: over }); await settle(QUIET);
         for (const k of ['s', 'y']) { await o.page.keyboard.press(k); await settle(QUIET); }
+        await tabEnter(o); await settle(QUIET);
         a.answer(q, 'yes'); await settle(300);
         assert.deepEqual(o.answered(q), [null], over.type);
         await o.host({ kind: 'agent', e: { type: 'done' } }); await settle(300);
@@ -260,14 +269,14 @@ if (browser) {
       const o = await overlay(a.s, capsule);
       for (const go of [() => o.page.keyboard.press('Escape'), () => o.page.evaluate((c) => (c ? Jarvis.notch.close() : window.__jarvisHost({ kind: 'summon' })), capsule)]) {
         const from = a.mark(); a.tap(); const q = await a.next(isScreen, 'the question', from); await settle(SEEN);
-        await go(); await settle(600); await o.page.keyboard.press('y'); await settle(QUIET);
+        await go(); await settle(600); await tabEnter(o); await settle(QUIET);
         assert.deepEqual(o.answered(q), [null]);
       }
       a.none(isLive, 'no call', 0);
       const from = a.mark(); a.s.send({ type: 'voice_error', code: 'live_mic', reason: 'x' });
       const q = await a.next(isAsk, 'the failure', from); await settle(SEEN);
       await o.page.evaluate((c) => (c ? Jarvis.notch.close() : window.__jarvisHost({ kind: 'summon' })), capsule); await settle(600);
-      await o.page.keyboard.press('y'); await settle(QUIET);
+      await tabEnter(o); await settle(QUIET);
       assert.deepEqual(o.answered(q), [null]); assert.equal((await a.saved()).voiceMode, 'live');
       await o.close();
     });

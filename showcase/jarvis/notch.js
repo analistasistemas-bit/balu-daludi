@@ -188,13 +188,13 @@
 .nc-heard { color: var(--ink-3); }
 /* Each line is its own paragraph with its own direction (Arabic and Hebrew run right to left, in the Arabic font). */
 .nc-line:dir(rtl) { font-family: "Jarvis Arabic RTL", "Martian Mono", "Jarvis Arabic", ui-monospace, Menlo, monospace; }
-.nc-choices { display: flex; gap: 8px; margin-top: 12px; }
+.nc-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .nc-choices button { font: inherit; letter-spacing: inherit; border-radius: 999px; padding: 4px 14px; cursor: pointer;
   border: 1px solid rgba(0,245,196,.45); background: transparent; color: var(--ink); }
 .nc-choices button:first-child { background: var(--accent); border-color: var(--accent); color: #000; }
 .nc-choices button.sel { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nc-choices button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.nc-keys { align-self: center; margin-left: auto; color: var(--ink-3); }
+.nc-keys { align-self: center; margin-left: auto; white-space: nowrap; color: var(--ink-3); }
 @media (prefers-reduced-motion: reduce) {
   .nc, .nc.closing { transition: opacity .18s ease; }
   .nc-goo { display: none !important; }
@@ -853,7 +853,7 @@
     say(text) { if (R.notch._busy?.() && st.text) return; cover(); st.text = ''; this.text(text); this.done(); },
     // The reply moved to the research card: the capsule stops showing it.
     reset() { cover(); st.text = ''; st.heard = ''; render(); },
-    // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Y, N, Tab, Enter.
+    // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Tab, Enter, N, Esc.
     // clickOnly: the first button takes only a real click (one made by the keyboard has detail 0), and no key is offered.
     prompt(question, choices, onChoose, onGone, clickOnly = false) {
       if (closing()) fresh();
@@ -873,7 +873,7 @@
         choicesEl.appendChild(b);
       });
       const keys = document.createElement('span');
-      keys.className = 'nc-keys'; keys.textContent = $t('Y or N');
+      keys.className = 'nc-keys'; keys.textContent = $t('Tab, Enter or N');
       if (!clickOnly) choicesEl.appendChild(keys);
       choicesEl.hidden = false;
       render(); show();
