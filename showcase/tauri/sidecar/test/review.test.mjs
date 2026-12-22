@@ -111,20 +111,20 @@ try {
     const message = 'See you at 7pm at the usual place';
     for (const [marker, answer, sent] of [['wa1', { text: 'sim', via: 'voice' }, false], ['wa2', { text: 'yes', via: 'click' }, true]]) {
       model.queue(marker, 'act_in_app', { target: 'WhatsApp', steps: [{ do: 'fill', field: 'Message', text: message }, { do: 'click_text', text: 'Send' }] });
-      const acts = hands.calls().filter((c) => c[0] === 'act').length;
+      const steps = () => hands.calls().filter((c) => c[0] === 'act').flatMap((c) => JSON.parse(c[1]).steps.map((x) => x.do)), before = steps().length;
       const from = s.out.length;
       s.send({ type: 'voice', text: `tell Ana I'll see her at 7 [[${marker}]]` });
       const ask = (await s.next(isAsk, 'the ask before Send', from, 30000)).msg;
       const r = ask.review;
       assert.equal(r.kind, 'send', 'a Send click is a send');
-      assert.equal(r.app, 'WhatsApp');
+      assert.equal(r.app, 'WhatsApp — Ana', 'and whose chat it goes to');
       assert.equal(r.target, 'Send');
       assert.equal(r.targetKind, 'button');
       assert.equal(r.text, message, 'the exact message about to be sent');
       assert.equal(r.textKind, 'message');
       s.send({ type: 'answer', id: ask.id, ...answer, from: 'overlay', nonce: r.nonce });
       await s.next(isDone, 'the reply after Send', from, 30000);
-      assert.equal(hands.calls().filter((c) => c[0] === 'act').length - acts, sent ? 1 : 0, sent ? 'clicked: the steps ran' : 'not approved: nothing ran');
+      assert.deepEqual(steps().slice(before), sent ? ['fill', 'click_text'] : [], sent ? 'clicked: the steps ran' : 'not approved: nothing ran');
       if (!sent) assert.match(model.resultFor(marker) ?? '', /said no/);
     }
     s.child.kill();

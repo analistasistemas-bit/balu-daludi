@@ -2235,11 +2235,17 @@ function connectionWhat(args) {
 // Why an action didn't happen, in a short plain line in the app's language (never the raw error, its code or a key:
 // that goes to the log only).
 function actionReason(result, rv, stopped, name) {
+  const why = whyNot(result, rv, stopped, name);
+  // A Send they said no to after the text was typed (tools.mjs LEFT_AS_DRAFT).
+  return !stopped && /What was typed stays in the window as a draft/.test(String(result)) ? `${why} ${$t('The text stayed there as a draft, not sent.')}` : why;
+}
+function whyNot(result, rv, stopped, name) {
   if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');
   if (rv?.how === 'timeout') return $t("No answer on the review card in time, so it wasn't done.");
   if (rv?.how === 'esc') return $t('Declined with Esc.');
   if (rv && !rv.approved) return $t("You said no, so it wasn't done.");
   const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
+  if (/couldn't be confirmed \(they changed/.test(s)) return $t("I asked 3 times and couldn't confirm the chat and the text, so I didn't send it.");
   logLine('action_error', { name, why: redact(s.slice(0, 300)) });
   return toolErrorText(s);
 }

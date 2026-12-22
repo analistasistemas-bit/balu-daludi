@@ -68,6 +68,14 @@ for (const [lang, text] of Object.entries(MIC)) for (const capsule of [false, tr
   // The model's reply: today's time, unchanged.
   await host({ kind: 'agent', e: { type: 'start' } }, { kind: 'agent', e: { type: 'text', text } }, { kind: 'agent', e: { type: 'done' } });
   check('a reply', await stays(text), ...usual(text));
+  // A line of the app's in the middle of a turn (a Send they said no to left its text there): it holds while the model
+  // thinks, and opens its reply.
+  const left = lang === 'en' ? 'The text stayed there as a draft, not sent.' : 'O texto ficou lá como rascunho, sem enviar.', then = (t) => ({ kind: 'agent', e: { type: 'text', text: t } });
+  await host({ kind: 'agent', e: { type: 'start' } }, { kind: 'say', first: true, text: left }, { kind: 'agent', e: { type: 'thinking', text: 'Hm.' } });
+  await page.clock.runFor(9000);
+  if (!(await up(left))) wrong.push(`${where}: the line in the middle of a turn was gone before the reply`);
+  await host(then('Ok.'), { kind: 'agent', e: { type: 'done' } });
+  check('that line and the reply', await stays(`${left} Ok.`), ...usual(`${left} Ok.`));
   // A take called off with nothing said still folds the capsule at once.
   if (capsule) {
     await host({ kind: 'voice', type: 'state', state: 'listening' });

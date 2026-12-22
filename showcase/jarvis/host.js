@@ -769,6 +769,8 @@
       }
       return;
     }
+    // Said in the middle of a turn, with its reply still to come: the first words of that reply, or it would go in a blink.
+    if (m.kind === 'say' && m.first && responding && !ask && !listen?.open) { onAgent({ type: 'text', text: `${m.text} ` }); return; }
     if (m.kind === 'say') { if (!ask || ask.bar) { if (capR()) N().say(m.text); else getAgent().say(m.text, { mood: m.mood ?? null, notice: true }); } } // the field leaves the bubble free
     else if (m.kind === 'ask') openAsk(m);
     else if (m.kind === 'cancel_ask') { if (ask?.id === m.id) { ask.id = null; finishAsk(null); } }

@@ -22,8 +22,10 @@ fs.writeFileSync(fake, `import fs from 'node:fs'; const a = process.argv.slice(2
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = fs.existsSync(${JSON.stringify(front)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(front)}, 'utf8')) : { id: 7, app: 'TextEdit', title: 'notes.txt', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
+let box = ''; // what the chat's box has, after the acts so far
+for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) box = s.do === 'fill' ? s.text : s.do === 'type' ? box + s.text : ['click_text', 'key'].includes(s.do) ? '' : box;
 if (a[0] === 'act') { const p = JSON.parse(a[1]); o = { ok: true, done: p.steps.map((s) => s.do), window: win }; }
-if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp/.test(a[1]) ? [{ id: 1, role: 'text area', label: 'Message', bounds: [10, 10, 300, 24], focused: true }] : [], texts: [], note: '' };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp/.test(a[1] + win.app) ? [{ id: 1, role: 'text area', label: 'Message', value: box, bounds: [10, 10, 300, 24], focused: true }] : [], texts: [], note: '' };
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: win.id, app: win.app, title: win.title }] };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 console.log(JSON.stringify(o));
@@ -37,6 +39,7 @@ const { readSkill } = await import('../skills.mjs');
 const noop = async () => {};
 const ctx = { toolCallId: 't1' };
 const acts = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]));
+const ran = () => acts().flatMap((a) => a.steps);
 const setWin = (w) => fs.writeFileSync(front, JSON.stringify({ id: 7, bounds: [0, 0, 800, 600], ...w }));
 // Tools with a recording ask: answers are taken in order ('yes' when the list runs out).
 function make({ skip = false, answers = [], allow = true, skills = null } = {}) {
@@ -63,7 +66,7 @@ setWin({ app: 'TextEdit', title: 'notes.txt' });
   const t = make();
   await t.act({ target: 'Safari', steps: [{ do: 'type', text: 'hello' }, { do: 'key', key: 'Cmd + Return' }] });
   assert.equal(t.asked.length, 1);
-  assert.equal(acts()[0].steps[1].confirmed, true, 'approved key is marked confirmed');
+  assert.equal(ran()[1].confirmed, true, 'approved key is marked confirmed');
 }
 for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d', 'Command+Shift+D', 'alt+s']) {
   const t = make({ answers: [null] });
@@ -96,17 +99,18 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
   await t.act({ target: 'front', steps: [{ do: 'fill', field: 'Message', text: 'pay 500' }, { do: 'click_at', x: 100, y: 100 }] });
   assert.equal(t.asked.length, 2);
   assert.equal(t.asked[1].review.text, 'pay 500', 'the click_at card shows the typed text');
-  assert.equal(acts()[0].steps[1].confirmed, true);
+  assert.equal(ran()[1].confirmed, true);
 }
 
 // ---------- F9: one card per risky click, each with its own text ----------
+setWin({ app: 'WhatsApp', title: 'Ana' });
 {
   const t = make();
   await t.act({ target: 'WhatsApp', steps: [{ do: 'fill', field: 'Message', text: 'see you tomorrow' }, { do: 'click_text', text: 'Send' }, { do: 'fill', field: 'Message', text: 'injected' }, { do: 'click_text', text: 'Send' }] });
   assert.equal(t.asked.length, 2, 'two sends in one plan: two cards');
   assert.equal(t.asked[0].review.text, 'see you tomorrow');
   assert.equal(t.asked[1].review.text, 'injected', 'the second card shows only its own text');
-  assert.ok(acts()[0].steps.filter((s) => s.do === 'click_text').every((s) => s.confirmed));
+  assert.deepEqual(ran().filter((s) => s.do === 'click_text').map((s) => s.confirmed), [true, true]);
   // A later plan in the same request: its own card again, and no card claims to cover later clicks.
   await t.act({ target: 'WhatsApp', steps: [{ do: 'click_text', text: 'Send' }] });
   assert.equal(t.asked.length, 3, 'a later send asks again');
@@ -119,6 +123,7 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
 }
 
 // ---------- F7: Skip Allow prompts keeps the risky cards ----------
+setWin({ app: 'TextEdit', title: 'notes.txt' });
 {
   const t = make({ skip: true, answers: [null, null, null, null, null] });
   await assert.rejects(t.act({ target: 'WhatsApp', steps: [{ do: 'click_text', text: 'Send' }] }), /said no/, 'risky click still asks');

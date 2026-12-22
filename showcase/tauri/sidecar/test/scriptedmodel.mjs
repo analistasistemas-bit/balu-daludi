@@ -17,7 +17,8 @@ export const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join('') : '');
 
 /** The scripted model. calls: marker → {name, args, words?} (one tool call answers that marker, or a message with those
- *  words, once); results: tool results seen. */
+ *  words, once; args can be a list: several calls in one answer, the second one's id ends in ".2"); results: tool
+ *  results seen. */
 export async function scriptedModel() {
   const calls = new Map(), results = [], used = new Set();
   let n = 0;
@@ -51,9 +52,9 @@ export async function scriptedModel() {
         let body = {};
         try { body = JSON.parse(raw); } catch {}
         const msgs = body.messages ?? [], last = msgs[msgs.length - 1] ?? {};
-        const call = (marker) => { const c = calls.get(marker); used.add(marker); return reply(res, body, { tool_calls: [{ id: `call_${marker}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] }); };
+        const call = (marker) => { const c = calls.get(marker); used.add(marker); return reply(res, body, { tool_calls: [c.args].flat().map((args, i) => ({ id: `call_${marker}${i ? `.${i + 1}` : ''}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(args) } })) }); };
         if (last.role === 'tool') {
-          results.push({ id: last.tool_call_id, content: text(last.content) });
+          for (const m of msgs.slice(msgs.findLastIndex((x) => x.role !== 'tool') + 1)) results.push({ id: m.tool_call_id, content: text(m.content) });
           const next = `${String(last.tool_call_id).slice('call_'.length)}>`; // "c1>": the call right after c1's result
           return calls.has(next) && !used.has(next) ? call(next) : reply(res, body, { content: 'Done.' });
         }
@@ -82,7 +83,9 @@ export function fakeHands(dir) {
   fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
-const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }, { id: 2, role: 'text area', label: 'Message', bounds: [10, 40, 300, 24], focused: true }];
+let value = ''; // what the message box has, after the acts so far
+for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) value = s.do === 'fill' ? s.text : s.do === 'type' ? value + s.text : s.do === 'click_text' && s.text === 'Send' ? '' : value;
+const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }, { id: 2, role: 'text area', label: 'Message', ...(value ? { value } : {}), bounds: [10, 40, 300, 24], focused: true }];
 let o = { ok: true, window: win };
 if (a[0] === 'act') {
   const p = JSON.parse(a[1]);

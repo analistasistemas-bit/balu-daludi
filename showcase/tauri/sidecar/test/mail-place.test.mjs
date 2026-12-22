@@ -168,12 +168,12 @@ try {
     const clean = (sc, target) => (/^(?:Mail|Microsoft Outlook|Microsoft Edge|Google Chrome)$/.test(sc.app) ? run('clean', { ...sc, ...(sc.app === 'Google Chrome' ? GMAIL : {}), front: undefined }, target, [[click('Enviar')]], 'yes') : null);
     const on = `${lang}, Skip Allow ${skipAllow ? 'on' : 'off'}`;
     for (const [what, sc, target, calls, want] of CASES.filter(([what]) => every || MAIN.has(what))) await check(`${on}: ${what}`, async () => {
-      const n = calls.filter(Array.isArray).length, yes = await run(what, sc, target, calls, 'yes');
+      const n = calls.filter(Array.isArray).flat().length, steps = (r) => r.ran.flatMap((x) => x.steps).length, yes = await run(what, sc, target, calls, 'yes');
       assert.deepEqual(yes.cards.map((c) => [c.review?.kind, c.review?.text]), want);
-      assert.equal(yes.ran.length, n, yes.result);
+      assert.equal(steps(yes), n, yes.result); // each step once; a Send runs on its own, after the window was read again
       if (!want.length) return clean(sc, target);
       const no = await run(what, sc, target, calls.filter((c) => c !== 'turn'), null);
-      assert.ok(no.ran.length < n, 'a no stops it');
+      assert.ok(steps(no) < n, 'a no stops it');
       assert.match(no.result, /said no/);
       await clean(sc, target);
     });
@@ -189,7 +189,7 @@ try {
       fs.writeFileSync(scene, JSON.stringify(MAIL));
       const from = acts().length;
       const r = await turn('swap', [['act_in_app', { steps: [type('Oi'), key('return'), type(TWO)] }]], 'yes', () => fs.writeFileSync(scene, JSON.stringify({ app: 'WhatsApp', title: 'Ana' })));
-      assert.equal(r.cards.length, 1);
+      assert.deepEqual(r.cards.map((c) => c.review.app.split(' — ')[0]), ['Mail', 'WhatsApp'], 'the window there now has a card of its own');
       assert.equal(acts().length, from, 'nothing typed');
       assert.match(r.result, /changed before the typing/);
     });

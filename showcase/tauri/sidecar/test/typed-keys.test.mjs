@@ -81,14 +81,20 @@ await check('Composio: known reads run, only by exact name and only there', asyn
 
 // ---------- typing and keys ----------
 const log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs'), scene = path.join(TMP, 'scene.json');
-// The helper's window is whatever the scene says; after an act, the control in `then` has the focus and, with `keeps`,
-// the field has what it typed.
+// The helper's window is whatever the scene says; after an act, the control in `then` has the focus. The field has what
+// this turn typed there (`from`: the acts before it), as an app would: in a chat a line break sends what is before it,
+// unless it `keeps` it as a new line, and Return or Enviar empties it.
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const s = JSON.parse(fs.readFileSync(${JSON.stringify(scene)}, 'utf8')), window = { id: 7, app: s.app, title: s.title ?? '', bounds: [0, 0, 800, 600] };
 let list = (focus) => [{ role: 'text field', label: 'Nome' }, { role: 'button', label: 'Enviar' }, { role: 'button', label: '' }, { role: 'button', label: 'Cancelar' }].map((c, i) => ({ ...c, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(focus === i + 1 ? { focused: true } : {}) }));
-const acts = s.keeps ? fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act') : [], last = acts.length ? JSON.parse(acts.at(-1)[1]).steps.at(-1) : {};
-if (last.do === 'type') { const plain = list; list = (focus) => plain(focus).map((c) => (c.label === 'Nome' ? { ...c, value: last.text } : c)); }
+const acts = fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').slice(s.from ?? 0), chat = /WhatsApp|Slack|Telegram/.test(s.app + s.title) || /chat/.test(s.url ?? '');
+let value = '';
+for (const x of acts.flatMap((c) => JSON.parse(c[1]).steps)) {
+  if (x.do === 'type' || x.do === 'fill') { value = (x.do === 'fill' ? '' : value) + x.text; if (chat && !s.keeps) value = value.split(/[\\n\\r\\u2028\\u2029\\u0003]/).at(-1); }
+  if (x.text === 'Enviar' || (x.do === 'key' && x.key === 'return')) value = '';
+}
+if (value) { const plain = list; list = (focus) => plain(focus).map((c) => (c.label === 'Nome' ? { ...c, value } : c)); }
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list(s.focus), texts: [] };
 if (a[0] === 'find-text') o = { ok: true, window, matches: [{ text: 'Nome', label: 'Nome', role: 'text field', rect: [10, 10, 180, 24], bounds: [10, 10, 180, 24] }] };
@@ -99,7 +105,9 @@ console.log(JSON.stringify(o));
 `);
 const plans = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []);
 const type = (text) => ({ do: 'type', text }), fill = (text, field = 'Nome') => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k });
-const TWO = 'Oi, Ana!\nTudo bem?';
+// The steps that may send, run or press something by themselves, as the cases below use them.
+const submits = (x) => (x.do === 'key' ? /return|space|delete|backspace/.test(x.key) : x.do === 'type' || x.do === 'fill' ? /[\n\r\u2028\u2029\u0003]|^ $/.test(x.text) : x.text === 'Enviar' || (x.do === 'set' && /\n/.test(x.text)));
+const TWO = 'Oi, Ana!\nTudo bem?', IS_TEXT = /\n|^Tudo bem/; // the rest of what a case wants is a button or a key
 // [what, the scene, target ('' : the front app), the calls ([steps] each; 'read' is a read_window), the cards: [kind, text or target]…, once: only with Skip Allow on]
 const CASES = [
   // 1. line breaks where Return sends or runs
@@ -109,9 +117,10 @@ const CASES = [
   ['set in an email', { app: 'Mail', title: 'Nova mensagem' }, 'Mail', ['read', [{ do: 'set', id: 1, text: TWO }]], []],
   ...[['\\r', '\r'], ['\\u2028', '\u2028'], ['\\u2029', '\u2029'], ['the keypad Enter', '\u0003']].map(([n, c]) => [`${n} in a chat`, { app: 'WhatsApp', title: 'Ana' }, '', [[type(`oi${c}`)]], [['send', `oi${c}`]]]),
   ['text split in two steps shows it all', { app: 'Telegram', title: 'Ana' }, 'Telegram', [[type('Oi'), type('\n')]], [['send', 'Oi\n\n']]],
-  ['a Return after it asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', TWO]]],
+  ['a Return after it asks again', { app: 'WhatsApp', title: 'Ana', focus: 1, then: 1 }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', 'Tudo bem?']]],
+  ['a Return after it, where the line break stayed', { app: 'WhatsApp', title: 'Ana', keeps: true }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', TWO]]],
   ['a Return in the next call asks again', { app: 'WhatsApp', title: 'Ana', keeps: true }, '', [[type(TWO)], [key('return')]], [['send', TWO], ['send', TWO]]],
-  ['a Send after it asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO), { do: 'click_text', text: 'Enviar' }]], [['send', TWO], ['send', TWO]]],
+  ['a Send after it asks again', { app: 'WhatsApp', title: 'Ana', focus: 1, then: 1 }, '', [[type(TWO), { do: 'click_text', text: 'Enviar' }]], [['send', TWO], ['send', 'Tudo bem?']]],
   ['a chat in a browser, by its title', { app: 'Google Chrome', title: '(2) WhatsApp' }, 'browser', [[fill(TWO)]], [['send', TWO]]],
   ['a chat in a browser, by its address', { app: 'Google Chrome', title: 'Ana', url: 'https://chat.google.com/dm/1' }, '', [[fill(TWO)]], [['send', TWO]]],
   ['a browser whose page nothing names', { app: 'Safari' }, 'Safari', [[fill(TWO)]], [['other', TWO]]],
@@ -158,8 +167,8 @@ try {
     let k = 0;
     // The calls in one request; each card is answered with `answer`. Returns the cards, and what ran before the first.
     const turn = async (what, sc, calls, answer) => {
-      fs.writeFileSync(scene, JSON.stringify(sc));
       const marker = `t${skipAllow}${++k}`, from = s.out.length, before = plans().length, cards = [];
+      fs.writeFileSync(scene, JSON.stringify({ ...sc, from: before }));
       calls.forEach(([tool, args], i) => model.queue(marker + '>'.repeat(i), tool, args));
       s.send({ type: 'voice', text: `please [[${marker}]]` });
       let seen = from, early = null;
@@ -177,17 +186,19 @@ try {
     const on = `Skip Allow ${skipAllow ? 'on' : 'off'}`;
     for (const [what, sc, target, calls, want, once] of CASES) {
       if (once && !skipAllow) continue; // the names of the apps don't depend on the setting
-      const acts = calls.filter((c) => c !== 'read').length;
+      const acts = calls.filter((c) => c !== 'read'), steps = acts.flat().map((x) => x.do);
       const list = calls.map((c) => (c === 'read' ? ['read_window', target ? { target } : {}] : ['act_in_app', { ...(target ? { target } : {}), steps: c }]));
       await check(`${on}: ${what}`, async () => {
         const yes = await turn(what, sc, list, 'yes');
-        assert.deepEqual(yes.cards.map((c) => [c.review?.kind, c.review?.target ?? c.review?.text]), want.map(([kind, x], i) => [kind, yes.cards[i]?.review?.target ? (/\n/.test(x) ? yes.cards[i].review.target : x) : x]));
+        assert.deepEqual(yes.cards.map((c) => [c.review?.kind, c.review?.target ?? c.review?.text]), want.map(([kind, x], i) => [kind, yes.cards[i]?.review?.target ? (IS_TEXT.test(x) ? yes.cards[i].review.target : x) : x]));
         // A Return or Send after the text shows that text too.
-        want.forEach(([, x], i) => { if (/\n/.test(x)) assert.equal(yes.cards[i].review.text, x); });
-        assert.equal(yes.ran.length, acts, yes.result);
+        want.forEach(([, x], i) => { if (IS_TEXT.test(x)) assert.equal(yes.cards[i].review.text, x); });
+        assert.deepEqual(yes.ran.flat().map((x) => x.do), steps, yes.result);
         if (!want.length) return;
         const no = await turn(what, sc, list, null);
-        assert.equal(no.early, acts - 1 && want.length === 1 ? acts - 1 : 0, 'what runs before the first card');
+        const first = acts.flat().findIndex(submits);
+        assert.ok(no.ran.flat().length <= first && !no.ran.flat().some(submits), 'nothing that sends, runs or presses ran before the card');
+        assert.deepEqual(no.ran.flat().map((x) => x.do), steps.slice(0, no.ran.flat().length));
         assert.equal(no.ran.length, no.early, 'a no never types or presses');
         assert.match(no.result, /said no/);
       });

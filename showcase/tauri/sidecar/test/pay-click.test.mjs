@@ -37,11 +37,15 @@ const hands = (name) => {
   const log = path.join(TMP, `${name}.jsonl`), file = path.join(TMP, `${name}.mjs`);
   fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
-const mail = a.some((x) => /Mail/.test(x)), window = { id: 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
+// The message has what this app's acts typed: a field's value comes with 80 characters, its whole text with find-text, up to 2000.
+let body = '';
+for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const x of JSON.parse(c[1]).steps) body = x.do === 'type' ? body + x.text : x.text === 'Programar envio' ? '' : body;
+const mail = a.some((x) => /Mail|window"?:8/.test(x)), said = [...body], window = { id: mail ? 8 : 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
 const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
-if (mail) controls.push({ id: 901, role: 'text field', label: 'Para', bounds: [300, 10, 400, 24] }, { id: 902, role: 'text area', label: 'Corpo da mensagem', bounds: [300, 40, 400, 300], focused: true });
+if (mail) controls.push({ id: 901, role: 'text field', label: 'Para', bounds: [300, 10, 400, 24] }, { id: 902, role: 'text area', label: 'Corpo da mensagem', bounds: [300, 40, 400, 300], focused: true, ...(body ? { value: said.slice(0, 80).join('') } : {}) });
 let o = { ok: true, window };
-if (a[0] === 'ui') o = { ok: true, window, controls, texts: [] };
+if (a[0] === 'ui') o = { ok: true, window, controls, texts: mail ? ['Para', 'Nova mensagem'] : [] };
+if (a[0] === 'find-text') o = { ok: true, window, matches: body.includes(a[2]) ? [{ text: said.slice(0, 80).join(''), name: said.slice(0, 2000).join(''), ...(said.length > 2000 ? { cut: true } : {}), role: 'text area', bounds: [300, 40, 400, 300] }] : [] };
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: window.app, title: window.title };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window, controls, texts: [] };
@@ -100,9 +104,11 @@ try {
         assert.equal(r.ran.length, 1);
       });
     }
-    // The email typed, then "Programar envio": the click's card has all of it, and only the last yes runs the plan.
-    for (const answers of [['yes', null], ['yes', 'yes']]) {
-      await check(`a long email and "Programar envio", ${answers.at(-1) ? 'yes' : 'no'}`, async () => {
+    // The email typed, then "Programar envio": the click's card has all of it, and nothing runs before it. Once typed,
+    // it's more than the helper reads (2000 characters), so it can't be told to be the one on the card: one more asks,
+    // with no text, and only its yes clicks.
+    for (const answers of [[null], ['yes', 'yes'], ['yes', null]]) {
+      await check(`a long email and "Programar envio", ${answers.map((x) => x ?? 'no').join(', ')}`, async () => {
         const marker = `m${skipAllow}${++k}`, before = plans().length, cards = [];
         let from = s.out.length;
         model.queue(marker, 'act_in_app', { target: 'Mail', steps: [{ do: 'type', text: EMAIL }, { do: 'click_text', text: 'Programar envio' }] });
@@ -110,16 +116,17 @@ try {
         for (;;) {
           const m = await s.next((x) => isAsk(x) || isDone(x), 'a card or the reply', from, 30000);
           if (isDone(m)) break;
-          assert.equal(plans().length, before, 'nothing ran before the answer');
+          assert.deepEqual(plans().slice(before).flat().map((x) => x.do), cards.length ? ['type'] : [], 'what ran before this answer');
           from = s.out.indexOf(m) + 1;
           cards.push(m.msg.review);
           await new Promise((r) => setTimeout(r, 1000));
           s.send({ type: 'answer', id: m.msg.id, text: answers[cards.length - 1] ?? null, via: 'click', from: 'overlay', nonce: m.msg.review.nonce });
         }
-        assert.deepEqual(cards.map((c) => [c.kind, c.target, c.text === EMAIL, c.textMore ?? 0]), [['send', undefined, true, 0], ['send', 'Programar envio', true, 0]]);
-        const ran = plans().slice(before);
-        if (!answers.at(-1)) assert.equal(ran.length, 0, 'a no never types or clicks');
-        else { assert.equal(ran.length, 1); assert.equal(ran[0][0].text, EMAIL); assert.deepEqual(ran[0][1], { do: 'click_text', text: 'Programar envio', confirmed: true }); }
+        const ran = plans().slice(before).flat();
+        assert.deepEqual(cards.slice(0, 1).map((c) => [c.kind, c.target, c.text === EMAIL, c.textMore ?? 0]), [['send', 'Programar envio', true, 0]]);
+        assert.deepEqual(cards.slice(1).map((c) => [c.kind, c.target, c.text ?? '']), answers.length > 1 ? [['send', 'Programar envio', '']] : []);
+        if (answers.length > 1) assert.equal(ran.shift().text, EMAIL);
+        assert.deepEqual(ran, answers.length > 1 && answers.at(-1) ? [{ do: 'click_text', text: 'Programar envio', confirmed: true }] : []);
       });
     }
     s.child.kill();
