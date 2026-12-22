@@ -681,7 +681,7 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   assert.deepEqual(sent('flows_get'), [{ type: 'flows_get' }]);
   assert.equal($$('.flow').length, 0);
   assert.match($('#flow-empty').textContent, /No flows yet/);
-  assert.ok($('#flow-text') && !$('#flow-plan').disabled && $('#flow-error').hidden);
+  assert.ok($('#flow-text') && !$('#flow-plan').disabled && !$('#flow-error'));
 }
 
 // Files (v2.1): the list, adding one in 256 KB pieces with a bar and Cancel, the 50 MB check before anything goes,

@@ -489,12 +489,17 @@
   function redraw(id) {
     if (page !== id) return;
     const a = document.activeElement, fid = a?.id, sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
+    const n = $('center').querySelector('.told')?.getBoundingClientRect(), c = $('center').getBoundingClientRect(), seen = !!n && n.bottom > c.top && n.top < c.bottom;
     drawPage();
     const b = fid && $(fid);
-    if (!b) return;
-    b.focus();
-    if (sel && sel[0] != null && typeof b.setSelectionRange === 'function') try { b.setSelectionRange(...sel); } catch {}
+    if (b) b.focus();
+    if (b && sel && sel[0] != null && typeof b.setSelectionRange === 'function') try { b.setSelectionRange(...sel); } catch {}
+    if (seen) showTold();
   }
+  // The answer to a click, in the card that was clicked (Connections, Flows): what went wrong, or else the note.
+  const told = (id, note, error) => (error ? el('p', { className: 'form-error told', id: `${id}-error`, role: 'alert', textContent: String(error) })
+    : note ? el('p', { className: 'conn-note told', id: `${id}-note`, role: 'status', textContent: $t(note) }) : null);
+  const showTold = () => $('center').querySelector('.told')?.scrollIntoView?.({ block: 'nearest' });
   // An on/off switch: a button that says whether it's on (Enter and Space flip it).
   const toggle = (props, on) => el('button', { type: 'button', role: 'switch', ...props, className: `switch ${props.className ?? ''}`.trim(), 'aria-checked': on ? 'true' : 'false' },
     el('span', { className: 'knob', 'aria-hidden': 'true' }));
@@ -506,19 +511,21 @@
   // on in v2.0. Refresh asks for the apps' state only when you click it (nothing periodic).
   const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
   const APP_STATES = { connected: $k('Connected'), not_connected: $k('Not connected'), off: $k('Off§connection'), error: $k('Error§connection') };
-  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '', keyDel = false; // keyDel: Remove asks first
+  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '', connAt = null, keyDel = false; // keyDel: Remove asks first
+  // connAt: where the last click was ('key', 'apps', an app's id, or null for none), so its answer shows there.
+  const connSay = (at) => (connAt === at ? told('conn', connNote, conns?.error) : null);
+  const connTell = (at, note = '') => { connAt = at; connNote = note; if (conns) conns.error = null; };
   // Only ever bullets and the last 4 characters, whatever comes in.
   const maskOf = (m) => `••••••••${String(m ?? '').replace(/[•*·\s]/g, '').slice(-4)}`;
   function connectionsPage(sec) {
     const hasKey = !!conns?.key?.set;
     sec.append(...filled(
       el('p', { className: 'conn-privacy', id: 'conn-privacy' }, icon(ICONS.info), el('span', { textContent: $t("On Gemini's free plan, Google may use what you say.") })),
-      el('p', { className: 'form-error', id: 'conn-error', role: 'alert', hidden: !conns?.error, textContent: conns?.error ? String(conns.error) : '' }),
+      connSay(null),
       conns ? keyCard(hasKey) : el('p', { className: 'hist-note', textContent: $t('Loading…') }),
       askCard(),
       conns ? appsCard(hasKey) : null,
-      bridge ? bridgeCard() : null,
-      el('p', { className: 'conn-note', id: 'conn-note', role: 'status', textContent: connNote ? $t(connNote) : '' })));
+      bridge ? bridgeCard() : null));
   }
   function keyCard(hasKey) {
     const head = el('h2', { className: 'card-title', id: 'key-title' }, icon(ICONS.key), el('span', { textContent: $t('Your Composio key') }));
@@ -527,7 +534,7 @@
         keyDel ? bridgeAsk('key-del', $t('Delete the key for {0}?', 'Composio'), $t('Delete§history'), () => { keyDel = false; redraw('connections'); $('key-remove')?.focus(); }, removeKey) : el('div', { className: 'key-row' },
           el('code', { className: 'key-mask', id: 'key-mask', textContent: maskOf(conns.key.masked), 'aria-label': $t('Saved key, ending in {0}', maskOf(conns.key.masked).slice(-4)) }),
           el('span', { className: 'key-where' }, icon(ICONS.lock), el('span', { textContent: $t("Kept only in your Mac's Keychain.") })),
-          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { keyDel = true; connNote = ''; redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))));
+          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { keyDel = true; connTell('key'); redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))), connSay('key'));
     }
     const input = el('input', { className: 'key-input', id: 'key-input', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: $t('Paste your key here'), 'aria-describedby': 'key-steps' });
     return el('section', { className: 'card conn-key', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
@@ -538,7 +545,7 @@
       el('form', { className: 'key-form', id: 'key-form', autocomplete: 'off', on: { submit: saveKey } },
         el('label', { className: 'sr-only', for: 'key-input', textContent: $t('Composio key') }), input,
         el('button', { className: 'btn primary', id: 'key-save', type: 'submit', disabled: keySaving },
-          el('span', { textContent: keySaving ? $t('Saving…') : $t('Save') }))));
+          el('span', { textContent: keySaving ? $t('Saving…') : $t('Save') }))), connSay('key'));
   }
   // The key goes to the sidecar once and the field is emptied at once: it isn't kept here or shown anywhere.
   function saveKey(e) {
@@ -549,7 +556,7 @@
     input.value = '';
     if (!key) { input.focus(); return; }
     send({ type: 'composio_key_set', key });
-    keySaving = true; connNote = '';
+    keySaving = true; connTell('key');
     const b = $('key-save');
     if (b) { b.disabled = true; b.replaceChildren(el('span', { textContent: $t('Saving…') })); }
   }
@@ -557,9 +564,10 @@
     send({ type: 'composio_key_remove' });
     keyDel = false;
     if (conns) conns.key = { set: false, masked: null };
-    connNote = $k('Key removed.');
+    connTell('key', $k('Key removed.'));
     redraw('connections');
     $('key-input')?.focus();
+    showTold();
   }
   function askCard() {
     return el('section', { className: 'card ask-lock', id: 'ask-lock', 'aria-labelledby': 'ask-name' },
@@ -579,6 +587,7 @@
         el('h2', { className: 'card-title', id: 'apps-title', textContent: $t('Apps') }),
         el('button', { className: 'btn ghost apps-refresh', id: 'apps-refresh', type: 'button', disabled: busy || !hasKey, 'aria-busy': busy ? 'true' : null, on: { click: refreshApps } },
           icon(ICONS.refresh), el('span', { textContent: busy ? $t('Refreshing…') : $t('Refresh') }))),
+      connSay('apps'),
       hasKey ? null : el('p', { className: 'card-hint', id: 'apps-nokey', textContent: $t('Save your key above to connect apps. Balu works normally without them.') }),
       list(featured, 'app-list'),
       more.length ? el('details', { className: 'more-apps', id: 'more-apps', open: moreOpen, on: { toggle: (e) => { moreOpen = e.currentTarget.open; } } },
@@ -594,31 +603,41 @@
         el('span', { className: 'app-name', textContent: name }),
         st === 'error' && a.error ? el('span', { className: 'app-error', textContent: String(a.error) }) : null),
       el('span', { className: `chip is-${st}`, textContent: $t(APP_STATES[st]) }),
-      el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go })) : null),
-      toggle({ className: 'app-switch', disabled: !hasKey, 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on));
+      el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, id: `connect-${a.id}`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go })) : null),
+      toggle({ className: 'app-switch', disabled: !hasKey, 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on),
+      connSay(a.id));
   }
   function connectApp(a) {
     send({ type: 'connection_connect', app: a.id });
-    connNote = $k('The sign-in page opens in your browser. Come back here when you are done.');
-    const n = $('conn-note'); if (n) n.textContent = $t(connNote);
+    connTell(a.id, $k('The sign-in page opens in your browser. Come back here when you are done.'));
+    redraw('connections');
+    showTold();
   }
   function toggleApp(a) {
-    a.on = !a.on;
+    a.on = !a.on; connTell(a.id);
     send({ type: 'connection_toggle', app: a.id, on: a.on });
     const b = $('center').querySelector(`[data-app="${CSS.escape(String(a.id))}"] .app-switch`);
     if (b) b.setAttribute('aria-checked', a.on ? 'true' : 'false');
   }
   function refreshApps() {
     send({ type: 'connection_refresh' });
-    refreshing = true;
+    refreshing = true; connTell('apps');
     redraw('connections');
   }
   function gotConnections(m) {
+    const failed = !!m.error && m.error !== conns?.error;
     conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
-    if (keySaving) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
+    const saved = keySaving && !m.busy;
+    if (saved) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
     if (!m.busy) refreshing = false;
     if (!conns.key.set) keyDel = false;
+    if (connAt && !['key', 'apps'].includes(connAt)) {
+      const app = conns.apps.find((a) => a?.id === connAt);
+      if (!app) connAt = null;
+      if (conns.error || !app || app.state === 'connected') connNote = ''; // signed in: its chip says so
+    }
     redraw('connections');
+    if (saved || failed) showTold();
   }
 
   // ---------------------------------------------------------------- OpenBot team (hidden)
@@ -834,7 +853,10 @@
   const RUN_RESULTS = { ok: $k('Done§action'), stopped: $k('Stopped'), waiting: $k('Waiting for your approval'), error: $k("Didn't work") };
   const RUN_ICONS = { ok: ICONS.check, stopped: ICONS.cross, waiting: ICONS.shield, error: ICONS.alert };
   let flows = null, flowsMax = 20, flowsMaxSteps = 10, flowsBusy = null, flowsError = null;
-  let flowText = '', flowWhen = '', planning = false, flowNote = '', flowEdit = null, flowAsk = null;
+  let flowText = '', flowWhen = '', planning = false, flowNote = '', flowAt = null, flowGone = 0, flowEdit = null, flowAsk = null;
+  // flowAt: where the last click was (a flow's id, 'gone' for one just deleted, null for New flow), so its answer shows there.
+  const flowSay = (at) => (flowAt === at ? told('flow', flowNote, flowsError) : null);
+  const flowTell = (at, note = '') => { flowAt = at; flowNote = note; flowsError = null; };
   // The review card's own guard (review-card.js): only a real click (mouse, touchpad, pen). One made by the keyboard
   // (Enter, Space) has detail 0 and one made by a script isn't trusted; and none in the first moment after it shows.
   const ARM_MS = 450;
@@ -850,13 +872,13 @@
   const whenOf = (f) => (f?.schedule && typeof f.schedule === 'object' ? String(f.schedule.label ?? '') : '');
   function flowsPage(sec) {
     const full = !!flows && flows.length >= flowsMax, busy = planning || flowsBusy === 'plan';
-    sec.append(el('p', { className: 'form-error', id: 'flow-error', role: 'alert', hidden: !flowsError, textContent: flowsError ? String(flowsError) : '' }), newFlowCard(full, busy));
+    sec.append(newFlowCard(full, busy));
     if (busy) sec.append(el('p', { className: 'flow-planning', id: 'flow-planning', role: 'status' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: $t('Balu is building the plan with Claude…') })));
-    sec.append(el('p', { className: 'conn-note', id: 'flow-note', role: 'status', textContent: flowNote ? $t(flowNote) : '' }));
     if (!flows) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
     sec.append(el('h2', { className: 'flow-list-title', id: 'flow-list-title', textContent: $t('Your flows') }));
-    if (!flows.length) { sec.append(el('p', { className: 'flow-empty', id: 'flow-empty', textContent: $t('No flows yet. Describe one above: Balu builds the plan and you turn it on with a click.') })); return; }
-    sec.append(el('ul', { className: 'flow-list', id: 'flow-list', 'aria-labelledby': 'flow-list-title' }, flows.map(flowCard)));
+    const gone = flowSay('gone');
+    if (!flows.length) { sec.append(...filled(gone), el('p', { className: 'flow-empty', id: 'flow-empty', textContent: $t('No flows yet. Describe one above: Balu builds the plan and you turn it on with a click.') })); return; }
+    sec.append(el('ul', { className: 'flow-list', id: 'flow-list', 'aria-labelledby': 'flow-list-title' }, gone ? flows.map(flowCard).toSpliced(flowGone, 0, el('li', {}, gone)) : flows.map(flowCard)));
   }
   function newFlowCard(full, busy) {
     const text = el('textarea', { className: 'as-text flow-text', id: 'flow-text', rows: 3, value: flowText, disabled: full, placeholder: $t('For example: read my unread emails and send me a summary.'), 'aria-describedby': 'flow-new-hint',
@@ -871,14 +893,14 @@
         el('div', { className: 'flow-form-foot' },
           el('p', { className: 'card-hint', id: 'flow-new-hint', textContent: full ? $t('You have {0} flows, the most there can be. Delete one to make another.', flowsMax) : $t('Balu plans the steps with Claude. Nothing runs until you approve it with a click.') }),
           el('button', { className: 'btn primary', id: 'flow-plan', type: 'submit', disabled: full || busy, 'aria-busy': busy ? 'true' : null },
-            icon(ICONS.flows), el('span', { textContent: busy ? $t('Building the plan…') : $t('Build the plan') })))));
+            icon(ICONS.flows), el('span', { textContent: busy ? $t('Building the plan…') : $t('Build the plan') })))), flowSay(null));
   }
   function planFlow() {
     const text = flowText.trim(), when = flowWhen.trim();
     if (planning || flowsBusy === 'plan' || (flows && flows.length >= flowsMax)) return;
     if (!text) { $('flow-text')?.focus(); return; }
     send({ type: 'flow_plan', text, ...(when ? { schedule: when } : {}) });
-    planning = true; flowNote = ''; flowsError = null;
+    planning = true; flowTell(null);
     redraw('flows');
   }
   function flowCard(f) {
@@ -898,14 +920,14 @@
         el('span', { textContent: $t('Last run: {0}', when(last.at)) }),
         el('span', { className: `badge is-${res}` }, icon(RUN_ICONS[res]), el('span', { textContent: $t(RUN_RESULTS[res]) })),
         last.note ? el('span', { className: 'flow-last-note', textContent: String(last.note) }) : null) : null);
-    if (editing) { card.append(editForm(f)); return card; }
+    if (editing) { card.append(...filled(editForm(f), flowSay(f.id))); return card; }
     const list = el('ol', { className: 'flow-steps', 'aria-label': $t('Steps') }, steps.map((s) => el('li', { className: s.change ? 'is-change' : null },
       el('span', { className: 'step-text', textContent: s.text }),
       s.app ? el('span', { className: 'step-app', textContent: String(s.app) }) : null,
       s.change ? el('span', { className: 'badge is-asks' }, icon(ICONS.shield), el('span', { textContent: $t('asks for approval') })) : null)));
     if (st === 'draft') card.append(list, estimateNode(f, `fe-est-${f.id}`));
     else card.append(el('details', { className: 'flow-more' }, el('summary', { textContent: $n(steps.length, '{0} step', '{0} steps') }), list));
-    card.append(flowAsk?.id === f.id ? askNode(f, title) : actionsNode(f, st, running));
+    card.append(...filled(flowAsk?.id === f.id ? askNode(f, title) : actionsNode(f, st, running), flowSay(f.id)));
     return card;
   }
   // What it will take: the steps, how many ask for your click, about how many requests to Claude and minutes, the apps.
@@ -933,12 +955,12 @@
       // Never reached with Tab (as the review card's Approve), so Enter or Space can't press it.
       b.push(el('button', { className: 'btn primary flow-approve', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(key, () => approveFlow(f)) }, icon(ICONS.check), el('span', { textContent: $t('Approve and turn on') })));
     } else {
-      b.push(el('button', { className: 'btn primary flow-run', id: `fb-run-${f.id}`, type: 'button', disabled: running, on: { click: () => { flowAsk = { id: f.id, kind: 'run' }; flowNote = ''; redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') })));
-      if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => { send({ type: 'flow_pause', id: f.id }); flowNote = $k('Flow paused. It runs again only after you resume it.'); redraw('flows'); focusIn(f.id, '.flow-run'); } } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
-      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => { send({ type: 'flow_resume', id: f.id, via: 'click' }); flowNote = $k('Flow resumed.'); redraw('flows'); }) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
+      b.push(el('button', { className: 'btn primary flow-run', id: `fb-run-${f.id}`, type: 'button', disabled: running, on: { click: () => { flowAsk = { id: f.id, kind: 'run' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') })));
+      if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => { send({ type: 'flow_pause', id: f.id }); flowTell(f.id, $k('Flow paused. It runs again only after you resume it.')); redraw('flows'); focusIn(f.id, '.flow-run'); showTold(); } } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
+      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => { send({ type: 'flow_resume', id: f.id, via: 'click' }); flowTell(f.id, $k('Flow resumed.')); redraw('flows'); showTold(); }) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
     }
     b.push(el('button', { className: 'btn ghost flow-edit', id: `fb-edit-${f.id}`, type: 'button', on: { click: () => startEdit(f) } }, icon(ICONS.edit), el('span', { textContent: $t('Edit') })),
-      el('button', { className: 'btn ghost flow-del', id: `fb-del-${f.id}`, type: 'button', on: { click: () => { flowAsk = { id: f.id, kind: 'delete' }; flowNote = ''; redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') })));
+      el('button', { className: 'btn ghost flow-del', id: `fb-del-${f.id}`, type: 'button', on: { click: () => { flowAsk = { id: f.id, kind: 'delete' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') })));
     const click = st === 'draft' || st === 'paused';
     return el('div', { className: 'flow-actions' }, el('div', { className: 'flow-buttons' }, b),
       click ? el('p', { className: 'card-hint flow-hint', id: `fh-${f.id}`, textContent: st === 'draft' ? $t('Only a mouse click turns it on. Voice, typing and keys never do.') : $t('Only a mouse click resumes it.') }) : null);
@@ -965,29 +987,32 @@
   const focusIn = (id, sel) => $('flow-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
   function approveFlow(f) {
     send({ type: 'flow_approve', id: f.id, via: 'click' });
-    flowNote = whenOf(f) ? $k('Flow on. It runs on its schedule.') : $k('Flow on. Run it whenever you like.');
+    flowTell(f.id, whenOf(f) ? $k('Flow on. It runs on its schedule.') : $k('Flow on. Run it whenever you like.'));
     redraw('flows');
+    showTold();
   }
   function runFlow(f) {
     send({ type: 'flow_run', id: f.id, via: 'click' });
-    flowAsk = null; flowNote = $k('Running. Follow it in Live, on the right.');
+    flowAsk = null; flowTell(f.id, $k('Running. Follow it in Live, on the right.'));
     redraw('flows');
     focusIn(f.id, '.flow-run');
+    showTold();
   }
   function deleteFlow(f) {
     send({ type: 'flow_delete', id: f.id });
     const i = flows.findIndex((x) => x.id === f.id);
     flows = flows.filter((x) => x.id !== f.id);
-    flowAsk = null; flowNote = $k('Flow deleted.');
+    flowAsk = null; flowGone = i; flowTell('gone', $k('Flow deleted.'));
     redraw('flows');
     const next = flows[Math.min(i, flows.length - 1)];
     if (next) focusIn(next.id, 'button:not([tabindex="-1"])'); else $('flow-text')?.focus();
+    showTold();
   }
   // Edit: title, steps (add, remove, reword) and the schedule, in place. Saving sends only what changed; an approved
   // flow goes back to draft and needs your click again.
   function startEdit(f) {
     flowEdit = { id: f.id, title: String(f.title ?? ''), steps: stepsOf(f).map((s) => ({ id: s.id ?? null, text: s.text })), when: whenOf(f) };
-    flowAsk = null; flowNote = '';
+    flowAsk = null; flowTell(f.id);
     redraw('flows');
     $('fe-title')?.focus();
   }
@@ -1024,22 +1049,29 @@
     if (JSON.stringify(steps) !== JSON.stringify(before)) msg.steps = steps.slice(0, flowsMaxSteps);
     if (when !== whenOf(f)) msg.schedule = when || null;
     flowEdit = null;
-    if (Object.keys(msg).length > 2) { send(msg); flowNote = f.state === 'draft' ? $k('Changes saved.') : $k('Changes saved. The flow is a draft again: approve it with a click.'); }
+    if (Object.keys(msg).length > 2) { send(msg); flowTell(f.id, f.state === 'draft' ? $k('Changes saved.') : $k('Changes saved. The flow is a draft again: approve it with a click.')); }
     redraw('flows');
     focusIn(f.id, '.flow-edit');
+    showTold();
   }
   function gotFlows(m) {
+    const ran = flowsBusy, failed = !!m.error && String(m.error) !== flowsError;
     flows = (Array.isArray(m.flows) ? m.flows : []).filter((f) => f && f.id != null);
     if (Number.isFinite(m.max) && m.max > 0) flowsMax = m.max;
     if (Number.isFinite(m.maxSteps) && m.maxSteps > 0) flowsMaxSteps = m.maxSteps;
     flowsBusy = m.busy ?? null; flowsError = m.error ? String(m.error) : null;
-    if (planning && flowsBusy !== 'plan') {
+    const planned = planning && flowsBusy !== 'plan';
+    if (planned) {
       planning = false;
+      flowAt = null;
       if (!flowsError) { flowText = ''; flowWhen = ''; flowNote = $k('The plan is ready below. Check it and turn it on with a click.'); }
     }
+    if (flowsError || (ran === flowAt && flowsBusy !== ran && flowAt)) flowNote = ''; // it failed, or the run is over: the card says how it went
+    if (flowAt && flowAt !== 'gone' && !flowById(flowAt)) { flowAt = null; flowNote = ''; }
     if (flowEdit && !flowById(flowEdit.id)) flowEdit = null;
     if (flowAsk) { const f = flowById(flowAsk.id); if (!f || (flowAsk.kind === 'run' && f.state === 'draft')) flowAsk = null; }
     redraw('flows');
+    if (planned || failed) showTold();
   }
 
   // ---------------------------------------------------------------- Files

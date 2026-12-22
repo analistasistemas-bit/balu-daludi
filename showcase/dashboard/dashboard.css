@@ -314,6 +314,10 @@ button { font: inherit; color: inherit; }
 .form-error { margin: 0; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; color: var(--ink); background: rgba(255, 181, 71, 0.08); border: 1px solid rgba(255, 181, 71, 0.5); }
 .form-error[hidden] { display: none; }
 .conn-note { margin: 0; min-height: 1.5em; color: var(--ink-3); font-size: 13px; }
+/* The answer to a click, inside the card that was clicked. */
+.told { scroll-margin-block: 14px; }
+.conn-note.told { color: var(--ink); }
+.app-row > .told { grid-column: 1 / -1; }
 .switch {
   position: relative; flex: none; width: 42px; height: 24px; padding: 0; border-radius: 999px; cursor: pointer;
   background: var(--surface); border: 1px solid var(--line-hi); transition: background 120ms var(--ease), border-color 120ms var(--ease);
@@ -400,7 +404,6 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .flow-form-foot .card-hint { flex: 1 1 280px; }
 .flow-planning { margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1px dashed rgba(0, 194, 168, 0.45); background: rgba(0, 245, 196, 0.05); font-size: 14px; }
 .flow-planning .pulse { margin-top: 0; }
-.page-flows > .conn-note:empty { min-height: 0; margin-top: -18px; }
 .flow-list-title { font: 600 13px/1.2 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
 .flow-empty { margin: -8px 0 0; padding: 18px; border-radius: 14px; border: 1px dashed var(--line-hi); color: var(--ink-3); font-size: 14px; text-align: center; }
 .flow-list { list-style: none; margin: -8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
