@@ -302,9 +302,11 @@ pub fn whole_match(m: &str, text: &str, q: &str) -> bool {
 }
 
 // Clicks that delete, pay, send or sign out run only when the sidecar has asked the user ("confirmed").
-// RISKY_CLICK in sidecar/safety.mjs, word for word, minus the lookarounds on "sair" and "formatar" (checked in code:
-// this crate has no regex). risky() reads it itself: groups, [classes], ?, \s+ and |. A test holds the two equal.
+// RISKY_CLICK in sidecar/safety.mjs, word for word, minus its lookarounds, checked in code (this crate has no
+// regex). risky() reads it itself: groups, [classes], ?, {0,2}, \s+ and |. A test holds the two equal.
 const RISKY_RE: &str = concat!(
+    r"mover?|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:browsing|browser|search)\s+)?history|clear\s+all|",
+    r"leave\s+(?:(?:the|this|my)\s+)?group|assinar|subscribe|contratar|",
     r"delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|",
     r"unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|",
     r"send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|",
@@ -316,6 +318,15 @@ const RISKY_RE: &str = concat!(
     r"entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|",
     r"betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan",
 );
+// "Move … to Trash", the pattern's first words, not before an "@". "~" is a space, then up to 300 characters of
+// anything that end at a word's start, or nothing.
+const TO_TRASH: &str = concat!(
+    r"(?:(?:mover|enviar|mandar|move|send)~(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)~(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+",
+    r#"(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'"]?"#,
+    r"(?:lixo|lixeira|itens\s+(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)",
+);
+// Risky only as the whole label.
+const RISKY_WHOLE: &str = "substituir|replace";
 // Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
 const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
 const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
@@ -327,8 +338,16 @@ const RISKY_CJK: &[&str] = &[
 enum Re {
     Set(Vec<char>),
     Ws,
+    Gap,
     Alt(Vec<Vec<Re>>),
-    Opt(Box<Re>),
+    Opt(Box<Re>, u32), // none, or up to this many
+}
+// \s and \p{L} as JavaScript reads them: Rust's own also count U+0085 and, as letters, numerals (Ⅷ) and circled letters (ⓘ).
+fn is_space(c: char) -> bool {
+    c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
+}
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && !c.is_numeric() && !matches!(c, '\u{24b6}'..='\u{24e9}' | '\u{1f130}'..='\u{1f189}')
 }
 // The branches of a pattern written in the subset above (up to the `)` that closes the group it's in).
 fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
@@ -351,9 +370,14 @@ fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
                 p.nth(1); // \s+, the only escape used
                 Re::Ws
             }
-            '?' => {
+            '~' => Re::Gap,
+            '?' | '{' => {
                 let a = seq.pop().expect("? after something");
-                Re::Opt(Box::new(a))
+                let most = if c == '?' { Some('1') } else { p.nth(2) }; // the 2 of {0,2}
+                if c == '{' {
+                    p.next(); // }
+                }
+                Re::Opt(Box::new(a), most.and_then(|n| n.to_digit(10)).expect("a count"))
             }
             c => Re::Set(vec![c]),
         };
@@ -368,11 +392,22 @@ fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
     let mut here = vec![];
     match first {
         Re::Set(cs) => here.extend(l.get(i).filter(|c| cs.contains(c)).map(|_| i + 1)),
-        Re::Ws => here.extend((i..l.len()).take_while(|&j| l[j].is_whitespace()).map(|j| j + 1)),
+        // All of them: in the pattern no space follows \s+.
+        Re::Ws => here.extend(Some(i + l[i..].iter().take_while(|&&c| is_space(c)).count()).filter(|&j| j > i)),
         Re::Alt(bs) => bs.iter().for_each(|b| re_ends(b, l, i, &mut here)),
-        Re::Opt(a) => {
+        Re::Gap if l.get(i).is_some_and(|&c| is_space(c)) => {
+            here.push(i + 1);
+            here.extend((i + 2..l.len().min(i + 303)).filter(|&j| !is_letter(l[j - 1]) && "ptaàin".contains(l[j])));
+        }
+        Re::Gap => {}
+        Re::Opt(a, most) => {
             here.push(i);
-            re_ends(std::slice::from_ref(&**a), l, i, &mut here);
+            let mut from = 0;
+            for _ in 0..*most {
+                for k in std::mem::replace(&mut from, here.len())..here.len() {
+                    re_ends(std::slice::from_ref(&**a), l, here[k], &mut here);
+                }
+            }
         }
     }
     here.sort_unstable();
@@ -386,7 +421,7 @@ fn re_ends_all(alts: &[Vec<Re>], l: &[char], i: usize) -> Vec<usize> {
 }
 
 // Lowercased, with the accents the pattern spells composed as NFC does ("e" + U+0301 is "é"): no Unicode tables here,
-// so only these marks on Latin letters (enough for every word in RISKY_RE).
+// so only these marks on Latin letters (enough for every word in the pattern).
 fn composed_lower(s: &str) -> Vec<char> {
     const MARKS: [(char, &str, &str); 6] = [
         ('\u{300}', "aeinouwy", "àèìǹòùẁỳ"),
@@ -397,7 +432,13 @@ fn composed_lower(s: &str) -> Vec<char> {
         ('\u{327}', "cdeghklnrst", "çḑȩģḩķļņŗşţ"),
     ];
     let mut out: Vec<char> = vec![];
-    for c in s.to_lowercase().chars() {
+    // As JavaScript folds case: "ſ" is an s, "İ" isn't an i.
+    let lower = |c: char| match c {
+        'ſ' => 's',
+        'İ' => c,
+        _ => c.to_lowercase().next().unwrap_or(c),
+    };
+    for c in s.chars().map(lower) {
         let mark = MARKS.iter().find(|m| m.0 == c);
         match (mark, out.last_mut()) {
             (Some((_, base, done)), Some(last)) if base.contains(*last) => *last = done.chars().nth(base.chars().position(|b| b == *last).unwrap()).unwrap(),
@@ -409,19 +450,25 @@ fn composed_lower(s: &str) -> Vec<char> {
 
 pub fn risky(s: &str) -> bool {
     use std::sync::OnceLock;
-    static RES: OnceLock<[Vec<Vec<Re>>; 3]> = OnceLock::new();
-    let [main, sair_not, formatar_not] = RES.get_or_init(|| [RISKY_RE, SAIR_NOT, FORMATAR_NOT].map(|p| re_parse(&mut p.chars().peekable())));
+    static RES: OnceLock<[Vec<Vec<Re>>; 4]> = OnceLock::new();
+    let [main, to_trash, sair_not, formatar_not] = RES.get_or_init(|| [RISKY_RE, TO_TRASH, SAIR_NOT, FORMATAR_NOT].map(|p| re_parse(&mut p.chars().peekable())));
     if RISKY_CJK.iter().any(|w| s.contains(w)) {
         return true;
     }
     let l = composed_lower(s);
-    let letter = |j: usize| l.get(j).is_some_and(|c| c.is_alphabetic());
+    let whole: String = l.iter().collect();
+    if RISKY_WHOLE.split('|').any(|w| w == whole.trim_matches(is_space)) {
+        return true;
+    }
+    let letter = |j: usize| l.get(j).is_some_and(|&c| is_letter(c));
     let before = |alts: &[Vec<Re>], j: usize| re_ends_all(alts, &l, j).into_iter().any(|k| !letter(k));
     (0..l.len()).filter(|&i| i == 0 || !letter(i - 1)).any(|i| {
-        re_ends_all(main, &l, i).into_iter().any(|e| {
+        re_ends_all(to_trash, &l, i).into_iter().any(|e| !letter(e) && l.get(e) != Some(&'@')) || re_ends_all(main, &l, i).into_iter().any(|e| {
             let w: String = l[i..e].iter().collect();
             !letter(e)
                 && match w.as_str() {
+                    // A label cut at 80 characters, its destination maybe missing.
+                    "move" | "mover" => i == 0 && (74..=90).contains(&(l.len() - e)),
                     // (?<!\p{L}[^\p{L}]sair): not the second word ("Salvar e sair").
                     "sair" => !(i >= 2 && letter(i - 2)) && !before(sair_not, e),
                     "formatar" => !before(formatar_not, e),
@@ -926,7 +973,7 @@ mod tests {
     // The labels of sidecar/test/confirm-pt.test.mjs, as typed, in capitals and with accents decomposed.
     fn cases(s: &str) -> Vec<String> {
         let nfd: String = s.chars().flat_map(|c| match c {
-            'á' => vec!['a', '\u{301}'], 'ã' => vec!['a', '\u{303}'], 'ç' => vec!['c', '\u{327}'], 'é' => vec!['e', '\u{301}'],
+            'à' => vec!['a', '\u{300}'], 'á' => vec!['a', '\u{301}'], 'í' => vec!['i', '\u{301}'], 'ã' => vec!['a', '\u{303}'], 'ç' => vec!['c', '\u{327}'], 'é' => vec!['e', '\u{301}'],
             'ê' => vec!['e', '\u{302}'], 'ó' => vec!['o', '\u{301}'], 'õ' => vec!['o', '\u{303}'],
             c => vec![c],
         }).collect();
@@ -943,11 +990,19 @@ mod tests {
         "Desconectar", "Cancelar\u{a0} assinatura", "Sair do Google", "Sair do grupo", "SAIR DO WHATSAPP",
         "Delete", "Delete account", "Format", "Close my account", "Cancel subscription", "Place order", "Send", "Transfer", "Sign out", "Reset",
         "Empty Trash", "Publish",
+        "Mover para o Lixo", "Mover para a Lixeira\u{2026}", "Mover “foto.png” para o Lixo", "Mover 3 itens para a pasta do Lixo", "Enviar à lixeira", "Mandar pro lixo",
+        "Colocar no Lixo", "Jogar relatório na lixeira", "Mover para Itens Excluídos", "Mover para os Itens eliminados", "Move to Trash", "Move “foto.png” to the Trash",
+        "Move to Recycle Bin", "Move to my \"Trash\"", "Put Back in the Trash", "Throw into the bin", "Move to Deleted Items",
+        "Limpar histórico", "Limpar todo o meu histórico", "Clear history", "Clear all my browsing history", "Clear all", "Leave group", "Leave the group",
+        "Assinar", "Assinar agora", "Subscribe", "Contratar", "Substituir", " Replace ",
     ];
     const SAFE: &[&str] = &[
         "Formatar texto", "Formatar o texto", "Sair da tela cheia", "Salvar e sair", "Publicações", "Publicação", "Remetente", "Transferências", "Cancelar",
         "Fechar", "Encerrar", "Finalizar", "Confirmar", "Configurações", "Redefinição", "Formato", "Pagamentos", "Minha conta", "Sessão", "Pedidos",
         "Assinaturas", "Settings", "Information", "Sender", "Formatting", "Sair do modo de edição", "Sair da apresentação",
+        "Abrir Lixo", "Open Trash", "Lixo", "Trash", "OK", "Salvar", "Save", "Mover", "Move", "Mover para Projetos", "Move to Projects", "Mover da Lixeira para Documentos",
+        "Put Back", "Mover para lixo@casa.com", "Mover para Lixões", "Localizar e substituir", "Substituir tudo", "Find and Replace", "Replace all",
+        "Clear", "Clear the my your history", "Limpar", "Histórico", "Assinado", "Subscribers", "Leave",
     ];
 
     #[test]
@@ -968,14 +1023,40 @@ mod tests {
         }
     }
 
-    // RISKY_RE is RISKY_CLICK, word for word, once its lookarounds are put back.
+    #[test]
+    fn long_and_odd_labels_match_the_sidecar() {
+        // "Mover" and what follows it, 74 to 90 characters: a label cut before its destination.
+        for (n, asks) in [(73, false), (74, true), (75, true), (90, true), (91, false)] {
+            for verb in ["Mover", "Move"] {
+                assert_eq!(super::risky(&format!("{verb} {}", "é".repeat(n - 1))), asks, "{verb} and {n} more");
+                assert!(!super::risky(&format!("Não {verb} {}", "é".repeat(n - 1))), "{verb} isn't first");
+            }
+        }
+        // Up to 300 characters and a space between the verb and the destination.
+        assert!(super::risky(&format!("Mover {} para o Lixo", "é".repeat(300))));
+        assert!(!super::risky(&format!("Mover {} para o Lixo", "é".repeat(301))));
+        // Case, spaces and letters as JavaScript has them.
+        for (t, asks) in [("ſubſcribe", true), ("BELİ", false), ("Clear\u{feff}all", true), ("Clear\u{85}all", false), ("ⓘDelete", true), ("Delete Ⅷ", true), ("", false), ("🗑️", false)] {
+            assert_eq!(super::risky(t), asks, "{t:?}");
+        }
+        // Huge text ends, and soon.
+        let start = std::time::Instant::now();
+        for t in ["mover para ", "mover a ", " ", "clear all\u{301}", "🗑️\u{301}"] {
+            super::risky(&t.repeat(5_000 / t.chars().count()));
+        }
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+
+    // TO_TRASH, RISKY_RE and the rest are RISKY_CLICK, word for word, once its lookarounds are put back.
     #[test]
     fn risky_pattern_is_the_sidecars() {
         let js = include_str!("../../../sidecar/safety.mjs");
         let line = js.lines().find_map(|l| l.strip_prefix("export const RISKY_CLICK = /")).expect("RISKY_CLICK in safety.mjs");
-        let ours = super::RISKY_RE
+        let trash = super::TO_TRASH.replace('~', r"\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?").replace('"', r"\x22");
+        let ours = format!("{trash}(?!@)|{}", super::RISKY_RE)
+            .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|")
             .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
             .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
-        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}/iu;", super::RISKY_CJK.join("|")));
+        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}|^\\s*(?:{})\\s*$/iu;", super::RISKY_CJK.join("|"), super::RISKY_WHOLE));
     }
 }
