@@ -144,17 +144,29 @@ if (browser) {
     let at = s?.out.length ?? 0, line = Promise.resolve();
     const pump = setInterval(() => { for (; at < (s?.out.length ?? 0); at++) { const m = s.out[at]; if (m.type === 'ui') line = line.then(() => host(m.msg)).catch(() => {}); } }, 10);
     // A real mouse click on the notice, in the bubble (drawn: agent.js) or the capsule (page buttons): a button by its
-    // place (0: Resume), or the notice itself (-1).
+    // place (0: Resume), or the notice itself (-1). null: not drawn yet.
+    const place = (i) => page.evaluate((n) => {
+      if (Jarvis.notchTakes?.()) {
+        const e = [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && ['Resume', 'Not now'].includes(b.textContent));
+        if (!e[Math.max(n, 0)]) return null;
+        const c = e[Math.max(n, 0)].getBoundingClientRect(), box = Jarvis.notch.rect();
+        return n < 0 ? [box[0] + box[2] / 2, c.top - 12] : [c.left + c.width / 2, c.top + c.height / 2];
+      }
+      const r = Jarvis.tiles.find((t) => t.creature?.agent).creature.agent.bubble?.input?.choices?.rects[Math.max(n, 0)];
+      if (!r) return null;
+      const [x, y, w, h] = r;
+      return n < 0 ? [x + w / 2, y - 14] : [x + w / 2, y + h / 2];
+    }, i);
+    // The bubble opens and settles frame by frame, slower on a busy machine: the click waits until the button is there and
+    // in the same place twice in a row, drawn again in between.
     const click = async (i) => {
-      const p = await page.evaluate((n) => {
-        if (Jarvis.notchTakes?.()) {
-          const e = [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && ['Resume', 'Not now'].includes(b.textContent));
-          const c = e[Math.max(n, 0)].getBoundingClientRect(), box = Jarvis.notch.rect();
-          return n < 0 ? [box[0] + box[2] / 2, c.top - 12] : [c.left + c.width / 2, c.top + c.height / 2];
-        }
-        const [x, y, w, h] = Jarvis.tiles.find((t) => t.creature?.agent).creature.agent.bubble.input.choices.rects[Math.max(n, 0)];
-        return n < 0 ? [x + w / 2, y - 14] : [x + w / 2, y + h / 2];
-      }, i);
+      const t = Date.now();
+      let was = null, p = await place(i);
+      while (!was || !p || Math.hypot(p[0] - was[0], p[1] - was[1]) >= 1) {
+        if (Date.now() - t > 5000) throw new Error(`button ${i} of the notice ${p ? `still moving (${was} to ${p})` : 'not on screen'} after 5 s`);
+        await page.evaluate(() => new Promise((r) => { let k = 3; const f = () => (--k ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); }));
+        was = p; p = await place(i);
+      }
       await page.mouse.click(...p); await settle(250);
     };
     const focus = () => page.evaluate(() => document.activeElement?.tagName);

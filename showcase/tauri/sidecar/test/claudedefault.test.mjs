@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { APP_FOLDER, LOGIN_FOLDER } from '../identity.mjs';
 
@@ -123,11 +124,24 @@ async function saved(pred, what) {
 const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: data };
 for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$/.test(k)) delete env[k];
 const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
-let err = ''; child.stderr.on('data', (d) => { err += d; }); child.stdout.on('data', () => {});
+let err = ''; child.stderr.on('data', (d) => { err += d; });
+// Its answer to the key: opening takes most of the time on a busy machine, so saved()'s limit only starts after it.
+const keyed = new Promise((res, rej) => {
+  const t = setTimeout(() => rej(new Error('no answer to the Gemini key in 30 s')), 30000); // as in scriptedmodel.mjs ready()
+  const end = (why) => { clearTimeout(t); if (why) rej(new Error(why)); else res(); };
+  child.once('error', (e) => end(`the app didn't start: ${e.message}`));
+  child.once('exit', (code, sig) => end(`the app closed (${sig ?? code}) before answering the Gemini key`));
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    let m; try { m = JSON.parse(line).msg; } catch { return; }
+    if (m?.kind !== 'login' || m.provider !== 'gemini') return;
+    if (m.phase === 'done') end(); else if (m.phase === 'error') end(`the Gemini key was refused: ${m.error}`);
+  });
+});
 const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
 try {
   send({ type: 'ob_hello', from: 'onboarding' });
   send({ type: 'ob_apikey', provider: 'gemini', key: 'AIzaFAKE-claudedefault-0123456789abcdef' });
+  await keyed;
   const auto = await saved((c) => c.provider === 'gemini', 'a Gemini key makes the app pick Gemini');
   assert.equal(auto.modelAuto, true, 'ensureModel marks its pick auto');
   const other = getModelsForProvider('gemini').find((m) => m.id !== auto.model && m.supportsImages && String(m.authStorageKeys) === String(getModel(auto.model)?.authStorageKeys))?.id; // same key
