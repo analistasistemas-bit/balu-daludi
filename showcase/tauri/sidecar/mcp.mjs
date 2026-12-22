@@ -120,10 +120,12 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     const j = read(), e = j.mcpServers[name];
     if (!e) return null;
     e.enabled = !!on;
+    const was = live.get(name);
+    if (on && was && !was.ok) was.trying = true; // Try again: "Connecting…" until it answers
     await write(j);
     if (!on) { if (mgr) await mgr.disconnect(name).catch(() => {}); live.delete(name); return null; }
     await ready();
-    return connect(name, e);
+    return connect(name, e).finally(() => { if (was) was.trying = false; });
   }
 
   /** OAuth sign-in for a remote server: the browser opens at onUrl; then it's connected again. */
@@ -141,7 +143,7 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   function status() {
     return Object.entries(read().mcpServers).map(([name, e]) => {
       const l = live.get(name), on = e.enabled !== false;
-      const state = !on ? 'off' : !l ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.requiresAuth ? 'needs-login' : 'error';
+      const state = !on ? 'off' : !l || l.trying ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.requiresAuth ? 'needs-login' : 'error';
       return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, key: l?.needsKey?.join(', ') ?? null, error: l && !l.ok ? l.error : null };
     });
   }

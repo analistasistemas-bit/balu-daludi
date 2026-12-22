@@ -18,7 +18,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' } };
+  const ui = { key: null, conn: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' } };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -417,7 +417,7 @@
   }
   function pager(key, pg, pages, label) {
     const go = (d) => {
-      ui.pg[key] = pg + d; disarm();
+      ui.pg[key] = pg + d; ui.conn = null; disarm();
       // Keep focus on an arrow that still works at the end of the list.
       const edge = pg + d === 0 || pg + d === pages - 1;
       refresh(`${key}:${edge ? (d < 0 ? 'next' : 'prev') : d < 0 ? 'prev' : 'next'}`);
@@ -973,9 +973,10 @@
           armed($t('Remove'), $t('Confirm'), `job:remove:${j.id}`, `job:remove:${j.id}`, $t`Remove ${j.title}`))))) : el('p', { className: 'empty', textContent: $t('No scheduled jobs yet.') }));
   }
   // Apps and services I use through their MCP servers. They're added by asking me (I find the server, ask before
-  // connecting, and take any key in the chat input); here they're switched off, signed in to or removed.
+  // connecting, and take any key in the chat input); here they're switched off, signed in to or removed. One tried
+  // again (ui.conn) stays in view: its row gets shorter meanwhile, which can move the pages.
   const CONN_STATE = { connected: (x) => $n(x.toolCount, 'Connected · {0} tool', 'Connected · {0} tools'), 'needs-login': () => $t('Needs sign-in'), 'needs-key': (x) => $t`Needs a key${x.key ? ` (${x.key})` : ''}`,
-    error: (x) => $t`Not working: ${x.error ?? $t('no answer')}`, off: () => $t('Off§connection'), connecting: () => $t('Connecting…'), idle: () => $t('Not connected yet') };
+    error: (x) => x.error ?? $t('Not connected yet'), off: () => $t('Off§connection'), connecting: () => $t('Connecting…'), idle: () => $t('Not connected yet') };
   function connectionsTab() {
     const list = state.connections ?? [];
     const { box, nav } = paged('connections', list, (x) => {
@@ -987,8 +988,11 @@
           x.state === 'needs-login' ? link($t('Sign in'), () => act(`mcp:login:${x.name}`, true), { k: `mcp:login:${x.name}`, aria: $t`Sign in to ${x.name}` }) : null,
           armed($t('Remove'), $t('Confirm'), `mcp:remove:${x.name}`, `mcp:remove:${x.name}`, $t`Remove the ${x.name} connection and its keys`),
           el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!x.enabled), 'aria-labelledby': `lbl-mcp-${x.name}`, 'data-k': `mcp:sw:${x.name}`,
-            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } }))));
-    }, { label: $t('Connections'), empty: $t('No apps connected yet.') });
+            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } }))),
+      x.state === 'error' ? el('span', { className: 'row-btns' },
+        link($t('Try again'), () => { ui.conn = x.name; act(`mcp:on:${x.name}`); }, { k: `mcp:again:${x.name}`, aria: $t`Try to connect ${x.name} again` }),
+        link($t('Copy details'), () => act(`mcp:details:${x.name}`), { k: `mcp:details:${x.name}`, aria: $t`Copy the error details of ${x.name}` })) : null);
+    }, { label: $t('Connections'), empty: $t('No apps connected yet.'), pin: list.findIndex((x) => x.name === ui.conn) });
     return {
       body: [group(null, $t('Apps like Linear and Notion I can use for you.'), null), el('div', { className: 'group paged' }, box)],
       foot: foot(btn($t('Connect an app'), () => act('askconnect', true), { k: 'askconnect' }), nav),
@@ -1288,7 +1292,7 @@
     const changed = name !== tab;
     if (!changed && !focus) return;
     syncNo(); tab = name;
-    disarm(); ui.key = null; ui.rec = null;
+    disarm(); ui.key = null; ui.conn = null; ui.rec = null;
     for (const t of Object.keys(PANES)) {
       if (t === name) navi(t)?.setAttribute('aria-current', 'page'); else navi(t)?.removeAttribute('aria-current');
       $(`pane-${t}`).hidden = t !== name;
@@ -1457,7 +1461,7 @@
         { slug: 'weekly-invoice', name: $t('Weekly invoice'), description: $t('When making the Friday invoice in Numbers from the hours sheet.') }], learnSkills: true,
       connections: [{ name: 'linear', remote: true, where: 'https://mcp.linear.app/mcp', enabled: true, state: 'connected', toolCount: 23, error: null },
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: $t('Requires login.') },
-        { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
+        { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: $t("It needs a program this computer doesn't have.") },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
       name: 'Balu', look: 'jarvis', looks: [['jarvis', 'Balu'], ['hexa', 'Hexa'], ['anel', 'Anel'], ['bit', 'Bit'], ['tuba', 'Tuba'], ['mangue', 'Mangue'], ['orbita', 'Órbita'], ['holo', 'Holo']],
       size: 'default', sizes: [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]],
@@ -1528,7 +1532,7 @@
       if (cmd !== 'sidecar_send') return null;
       console.log('[preview] would send', JSON.stringify(args.msg));
       // A look change comes back as new state, as from the sidecar, so Jarvis's reaction can be seen.
-      if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
+      if (args.msg?.type === 'copy_problem' || String(args.msg?.id).startsWith('mcp:details:')) setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
       const id = args.msg?.id ?? '';
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

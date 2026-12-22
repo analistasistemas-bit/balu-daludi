@@ -111,6 +111,19 @@ const AREAS = {
       ['E72', NO_ACCESS, () => $t("I couldn't write the diagnostics file there.")],
     ],
   },
+  // An app on the Abilities page's Connections tab (an MCP server): the program it runs, or its address.
+  connection: {
+    code: 'E80',
+    unknown: () => $t("This connection didn't work (E80). Try again."),
+    known: [
+      ['E81', /ENOENT|command not found|not recogni[sz]ed as/i, () => $t("It needs a program this computer doesn't have."), true],
+      ['E82', /\b40[13]\b|unauthori[sz]ed|forbidden|access_denied|invalid_(?:grant|client|token)|(?:invalid|incorrect|bad|expired).{0,12}(?:token|credentials?|password|api.?key)/i, () => $t("It didn't accept the key or sign-in. Connect it again."), true],
+      ['E83', /\b429\b|rate.?limit|too many requests/i, () => $t('It hit a usage limit. Try again later.'), true],
+      ['E84', /(?<!E)timed? ?out|-32001|took too long/i, () => $t('It took too long to answer. Try again.'), true],
+      // "Connection closed" is a program here that stopped, not the internet.
+      ['E85', (e, s) => NET.test(s.replace(/connection closed/gi, '')), () => $t("I can't reach it. Check your internet."), true],
+    ],
+  },
 };
 export const AREA_NAMES = Object.keys(AREAS);
 

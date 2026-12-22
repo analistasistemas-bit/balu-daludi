@@ -3298,7 +3298,8 @@ function panelState() {
     usage: usageToday.requests ? { requests: usageToday.requests, tokens: usageToday.tokens } : null,
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
     jobs: listJobs().map(jobRow),
-    connections: mcp.status(),
+    // What went wrong in plain words; the raw error is for Copy details (mcp:details below).
+    connections: mcp.status().map((x) => ({ ...x, error: x.state === 'error' ? explain('connection', x.error).text : null })),
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${whenShown(c.due)}${c.repeat ? $t` · repeats ${repeatShown(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
@@ -3655,14 +3656,15 @@ async function onMenu(id, via) {
     else { await deleteSkill(slug); panelNote($t`Removed the skill “${k.name}”.`); menu(); }
   }
   // Connections, from their page. Adding one is only by asking (add_connection); Remove is asked first in the panel.
-  else if (/^mcp:(on|off|login|remove):[a-z0-9][a-z0-9_-]{0,31}$/i.test(id)) {
+  else if (/^mcp:(on|off|login|remove|details):[a-z0-9][a-z0-9_-]{0,31}$/i.test(id)) {
     const [, what, name] = id.split(':');
     if (!mcp.has(name)) return;
+    if (what === 'details') { problem('connection', mcp.status().find((x) => x.name === name)?.error); return copyProblem('panel'); }
     const done = what === 'remove' ? mcp.remove(name).then(() => panelNote($t`Removed ${name}.`))
       : what === 'login' ? (say($t`Opening ${name}'s sign-in in your browser.`, 'happy'), mcp.login(name, (u) => openUrl(u)).then(() => say($t`${name} is connected.`, 'happy')))
         : mcp.setEnabled(name, what === 'on');
     panel();
-    await done.catch((e) => { logLine('mcp_panel', { what, error: String(e?.message ?? e).slice(0, 160) }); if (what === 'login') say($t`${name}'s sign-in didn't finish: ${e.message}`, 'concerned'); else panelNote(`${name}: ${e.message}`, true); });
+    await done.catch((e) => { logLine('mcp_panel', { what, error: String(e?.message ?? e).slice(0, 160) }); const p = problem('connection', e); if (what === 'login') say($t`${name}'s sign-in didn't finish: ${p.text}`, 'concerned'); else panelNote(`${name}: ${p.text}`, true, p); });
     menu();
   }
   else if (id === 'askconnect') await typeToAsk({ value: $t('Connect my ') });

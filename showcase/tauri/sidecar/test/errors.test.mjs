@@ -21,19 +21,19 @@ for (const who of NAMES) for (const store of STORES) {
   }
 }
 assert.deepEqual([MAX_LINE, GUIDE_LINE, GUIDE_LINKED], [60, 55, 41]);
-assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics']);
+assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics', 'connection']);
 const lines = everyLine({ who: 'ChatGPT' });
 // E24 has a second wording for Google's free tier, E22 one for Claude Code's "Please run /login"; every other cause has its own code.
 assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 2, 'each cause has its own code');
 assert.deepEqual(lines.filter((l) => l.code === 'E24').length, 2);
-for (const l of lines) assert.match(l.code, /^E[1-7][0-9A-F]$/);
+for (const l of lines) assert.match(l.code, /^E[1-8][0-9A-F]$/);
 
 // ---- a cause Balu doesn't know: the area's code in the line, and Copy details offered
 for (const area of AREA_NAMES) {
   const p = explain(area, new Error('zxqv never seen before'), { who: 'ChatGPT' });
   assert.equal(p.known, false);
   assert.equal(p.copy, true);
-  assert.match(p.code, /^E[1-7]0$/);
+  assert.match(p.code, /^E[1-8]0$/);
   assert.ok(p.text.includes(`(${p.code})`), `${area}: "${p.text}" carries its code`);
   assert.match(p.raw, /zxqv never seen before/, 'the raw error is kept for the log');
 }
@@ -133,6 +133,16 @@ const CASES = [
   ['screen', new Error("Balu didn't answer in time."), 'x', 'The screenshot took too long. Try again.'],
   ['diagnostics', Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }), 'x', 'Not enough disk space for the diagnostics file.'],
   ['diagnostics', Object.assign(new Error("EACCES: permission denied, open '/Users/jane/Downloads/jarvis-diagnostics.log'"), { code: 'EACCES' }), 'x', "I couldn't write the diagnostics file there."],
+  // A connection: gg's own words for what went wrong (its client.js), as the panel used to show them.
+  ['connection', 'spawn npx ENOENT', 'x', "It needs a program this computer doesn't have."],
+  ['connection', 'fetch failed', 'x', "I can't reach it. Check your internet."],
+  ['connection', 'getaddrinfo ENOTFOUND mcp.example.com', 'x', "I can't reach it. Check your internet."],
+  ['connection', 'connect ETIMEDOUT 10.0.0.1:443', 'x', "I can't reach it. Check your internet."],
+  ['connection', 'Server responded with HTTP 403 Forbidden.', 'x', "It didn't accept the key or sign-in. Connect it again."],
+  ['connection', 'OAuth error (invalid_grant): expired', 'x', "It didn't accept the key or sign-in. Connect it again."],
+  ['connection', 'Timed out waiting for the server to respond.', 'x', 'It took too long to answer. Try again.'],
+  ['connection', 'Login timed out waiting for the browser callback.', 'x', 'It took too long to answer. Try again.'],
+  ['connection', 'Rate limited (429) — try again in a moment.', 'x', 'It hit a usage limit. Try again later.'],
 ];
 // Google's free tier, by code and in both languages; the real out-of-credit causes stay E23.
 {
@@ -151,6 +161,8 @@ for (const [area, err, who, text, store] of CASES) {
   assert.equal(p.known, true);
   assert.ok(!p.text.includes(`(${p.code})`), 'a known cause needs no code in its line');
 }
+// A program here that stopped isn't the internet.
+for (const err of ['Connection closed before the server finished starting up.', null]) assert.equal(explain('connection', err).text, "This connection didn't work (E80). Try again.");
 // Where to fix it, for the lines whose fix is on the Model page.
 assert.equal(explain('reply', new Error('Not logged in')).where, 'model');
 assert.equal(explain('reply', fetchFailed).where, null);
