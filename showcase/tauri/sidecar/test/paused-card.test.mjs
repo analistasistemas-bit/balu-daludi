@@ -1,6 +1,7 @@
 // The paused notice (paused-notice.test.mjs) and the review cards: an ignored notice never holds a card up, a card open
 // never loses its place to a notice, and neither's answer goes to the other. The real sidecar with a scripted model, and
-// the real overlay (desktop.html) in a real Chrome. Also a mic with no sound while a card is open.
+// the real overlay (desktop.html) in a real Chrome. Also a mic with no sound while a card is open, and that no key
+// resumes listening: only a click on Resume. A notice that came late never asks for the keyboard (set_typing).
 // No Chrome: that part is skipped, or fails with BALU_REQUIRE_CHROME=1. No network. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -131,9 +132,10 @@ const browser = await chrome();
 if (browser) {
   /** desktop.html tied to that sidecar (or alone): sent, host(message), card() and frames as the shell has them. */
   async function overlay(s = null) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' }), sent = [];
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' }), sent = [], typing = [];
     await page.exposeFunction('__shell', (m) => { sent.push(m); s?.send({ ...m, from: 'overlay' }); });
-    await page.addInitScript(() => { window.JARVIS_LANG = 'en'; window.__TAURI__ = { core: { invoke: async (c, a) => { if (a?.msg) window.__shell(a.msg); return null; } } }; });
+    await page.exposeFunction('__typing', (on) => { typing.push(on); });
+    await page.addInitScript(() => { window.JARVIS_LANG = 'en'; window.__TAURI__ = { core: { invoke: async (c, a) => { if (a?.msg) window.__shell(a.msg); else if (c === 'set_typing') window.__typing(a.on); return null; } } }; });
     await page.goto(new URL('../../../desktop.html', import.meta.url).href);
     await page.waitForFunction(() => window.__jarvisHost && window.BaluLive?.renderReview);
     await page.evaluate(() => window.__jarvisPtr(640, 400));
@@ -141,7 +143,22 @@ if (browser) {
     const host = (m) => page.evaluate((x) => window.__jarvisHost(x), m);
     let at = s?.out.length ?? 0, line = Promise.resolve();
     const pump = setInterval(() => { for (; at < (s?.out.length ?? 0); at++) { const m = s.out[at]; if (m.type === 'ui') line = line.then(() => host(m.msg)).catch(() => {}); } }, 10);
-    return { page, sent, host, answers: () => sent.filter((m) => m.type === 'answer').map((m) => [m.id, m.text]), close: async () => { clearInterval(pump); await page.close(); } };
+    // A real mouse click on the notice, in the bubble (drawn: agent.js) or the capsule (page buttons): a button by its
+    // place (0: Resume), or the notice itself (-1).
+    const click = async (i) => {
+      const p = await page.evaluate((n) => {
+        if (Jarvis.notchTakes?.()) {
+          const e = [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && ['Resume', 'Not now'].includes(b.textContent));
+          const c = e[Math.max(n, 0)].getBoundingClientRect(), box = Jarvis.notch.rect();
+          return n < 0 ? [box[0] + box[2] / 2, c.top - 12] : [c.left + c.width / 2, c.top + c.height / 2];
+        }
+        const [x, y, w, h] = Jarvis.tiles.find((t) => t.creature?.agent).creature.agent.bubble.input.choices.rects[Math.max(n, 0)];
+        return n < 0 ? [x + w / 2, y - 14] : [x + w / 2, y + h / 2];
+      }, i);
+      await page.mouse.click(...p); await settle(250);
+    };
+    const focus = () => page.evaluate(() => document.activeElement?.tagName);
+    return { page, sent, typing, host, click, focus, answers: () => sent.filter((m) => m.type === 'answer').map((m) => [m.id, m.text]), close: async () => { clearInterval(pump); await page.close(); } };
   }
   const q = (id, more = {}) => ({ kind: 'ask', id, placeholder: 'Listening is paused.', choices: ['Resume', 'Not now'], notice: true, ...more });
   const only = async (name, f) => { const o = await overlay(); try { await f(o); console.log(`ok   ${name}`); } catch (e) { failed.push(name); console.error(`FAIL ${name}\n     ${String(e.stack).split('\n').slice(0, 5).join('\n     ')}`); } await o.close(); };
@@ -186,7 +203,7 @@ if (browser) {
     assert.ok(!file.there()); assert.ok(!s.out.slice(from).some(isPause(false)), 'still paused');
     await o.close();
   });
-  await scenario('with the overlay: a card open, then the notice on screen after the reply, and Y resumes', async (a, s) => {
+  await scenario('with the overlay: a card open, then the notice on screen after the reply, and a click on Resume resumes', async (a, s) => {
     const o = await overlay(s);
     await a.pause(); const from = a.mark(); a.ask(); await o.page.waitForSelector('#balu-review-card:not([hidden])', { timeout: 8000 });
     a.talk(); await settle(AFTER * 2);
@@ -194,8 +211,100 @@ if (browser) {
     await settle(300); await o.page.click('#balu-review-card [data-answer="no"]');
     await a.notice(from); await settle(900);
     assert.ok(!s.out.slice(from).some(isPause(false)));
-    await o.page.keyboard.press('y'); await s.next(isPause(false), 'resumed', from, 3000);
+    await o.click(0); await s.next(isPause(false), 'resumed', from, 3000);
     await o.close();
+  });
+
+  // ---------- no key resumes listening ----------
+  const PHRASES = ['segunda-feira', 'sim', 'vamos sair'], KEYS = ['Enter', 'Space', 'Tab', 'Enter', 'Tab', 'Space', 'ArrowRight', 'Enter', 'ArrowLeft', 'Enter'];
+  const press = async (o, keys) => { for (const k of keys) await o.page.keyboard.press(k); await settle(250); };
+  for (const capsule of [false, true]) {
+    const where = capsule ? 'capsule' : 'bubble';
+    const open = async (s) => { const o = await overlay(s); if (capsule) await o.host({ kind: 'notch', on: true }); return o; };
+    /** Paused, a card open, they try to talk, the card is answered: the notice comes late. → { from, kb }: marks taken before it. */
+    const late = async (a, s, o) => {
+      await a.pause(); const from = a.mark(); a.ask(); await o.page.waitForSelector('#balu-review-card:not([hidden])', { timeout: 8000 });
+      a.talk(); await settle(300); await o.page.click('#balu-review-card [data-answer="no"]'); await settle(300);
+      const kb = o.typing.length, answers = o.answers().length;
+      const note = await a.notice(from); return { from, kb, note, answers };
+    };
+    await scenario(`late notice (${where}): what they were typing never resumes listening, and the keyboard is not asked for`, async (a, s) => {
+      const o = await open(s), resumed = [];
+      for (const phrase of PHRASES) {
+        const { from, kb, answers } = await late(a, s, o);
+        await settle(150); await o.page.keyboard.type(phrase, { delay: 30 }); await settle(300);
+        if (s.out.slice(from).some(isPause(false))) { resumed.push(phrase); continue; }
+        assert.equal(o.answers().length, answers, `"${phrase}": the notice is still open`);
+        assert.equal(await o.focus(), 'BODY', 'the hidden field is not focused');
+        await a.pause(false); await settle(300); // resumed by the shortcut: it closes
+        assert.deepEqual(o.typing.slice(kb), [], `"${phrase}": no set_typing, from opening to closing by the shortcut`);
+      }
+      assert.ok(!resumed.length, `turned the mic back on: ${resumed.join(', ')}`);
+      const { from, kb } = await late(a, s, o); await settle(150);
+      await press(o, KEYS); assert.ok(!s.out.slice(from).some(isPause(false)), 'Enter, Space, Tab and arrows: still paused');
+      assert.deepEqual(o.typing.slice(kb), []);
+      await o.close();
+    });
+    await scenario(`late notice (${where}): a click on Resume resumes; a card takes its place; no set_typing of its own`, async (a, s) => {
+      const o = await open(s);
+      let l = await late(a, s, o); await settle(700);
+      await o.click(0); await s.next(isPause(false), 'resumed by the click', l.from, 3000);
+      assert.deepEqual(o.typing.slice(l.kb), []);
+      l = await late(a, s, o); await settle(400); a.ask();
+      await o.page.waitForSelector('#balu-review-card:not([hidden])', { timeout: 8000 }); await settle(200);
+      assert.deepEqual(o.typing.slice(l.kb), [true], 'only the card asks for the keyboard');
+      await o.close();
+    });
+    await scenario(`the notice at once (${where}): no key resumes, N and Esc close it, a click on Resume resumes`, async (a, s) => {
+      const o = await open(s), resumed = [];
+      const now = async () => { await a.pause(); const from = a.mark(); a.talk(); const note = await a.notice(from); return { from, note }; };
+      const paused = (from, what) => assert.ok(!s.out.slice(from).some(isPause(false)), `${what}: still paused`);
+      for (const phrase of PHRASES) {
+        const { from } = await now(); await settle(150); await o.page.keyboard.type(phrase, { delay: 30 }); await settle(300);
+        if (s.out.slice(from).some(isPause(false))) resumed.push(phrase); else { await a.pause(false); await settle(200); }
+      }
+      assert.ok(!resumed.length, `turned the mic back on: ${resumed.join(', ')}`);
+      for (const no of ['n', 'Escape']) {
+        const { from, note } = await now(); await settle(400);
+        assert.equal(await o.focus(), 'INPUT', 'it has the keyboard');
+        assert.equal(await o.page.evaluate(() => document.activeElement.getAttribute('aria-label')), note.msg.placeholder, 'its name offers no key');
+        const n = o.answers().length;
+        await press(o, [...KEYS, 'y', 's']); paused(from, 'keys'); assert.equal(o.answers().length, n, 'and still open');
+        await press(o, [no]); assert.deepEqual(o.answers().slice(n), [[note.msg.id, null]], `${no} closes it`); paused(from, no);
+        await a.pause(false);
+      }
+      const { from } = await now(); await settle(700); await o.click(0); await s.next(isPause(false), 'resumed by the click', from, 3000);
+      await o.close();
+    });
+    const LATE = { clickOnly: true, quiet: true };
+    const WAYS = {
+      'Not now': (o) => o.click(1), Resume: (o) => o.click(0),
+      'a click on the notice, then Not now': async (o) => { await o.click(-1); assert.deepEqual(o.answers(), [], 'still open'); await o.click(1); },
+      'a text over it': (o) => o.host({ kind: 'agent', e: { type: 'start' } }).then(() => o.host({ kind: 'agent', e: { type: 'text', text: 'Here is the answer.' } })),
+      'the app': (o) => o.host({ kind: 'cancel_ask', id: 'n1' }),
+      'the global Esc': (o) => o.host({ kind: 'esc' }),
+    };
+    for (const [way, go] of Object.entries(WAYS)) await only(`overlay: a late notice closed by ${way} (${where}): no set_typing`, async (o) => {
+      if (capsule) await o.host({ kind: 'notch', on: true });
+      await o.host(q('n1', LATE)); await settle(700); await go(o); await settle(300);
+      assert.deepEqual(o.answers(), way === 'the app' ? [] : [['n1', way === 'Resume' ? 'yes' : null]]);
+      assert.deepEqual(o.typing, []);
+      await o.host(q('n2', { notice: undefined })); await settle(200); await o.page.keyboard.press('y'); await settle(200);
+      assert.deepEqual(o.answers().at(-1), ['n2', 'yes'], 'any other question still takes Y');
+      assert.deepEqual(o.typing, [true, false], 'and the keyboard');
+    });
+  }
+  await only('overlay: the capsule offers Y or N, but not on this notice', async (o) => {
+    await o.host({ kind: 'notch', on: true });
+    const hint = () => o.page.evaluate(() => [...document.querySelectorAll('.nc-keys')].some((e) => e.getClientRects().length > 0));
+    await o.host(q('n1', { clickOnly: true })); await settle(500); assert.equal(await hint(), false);
+    await o.host(q('n2', { notice: undefined })); await settle(500); assert.equal(await hint(), true);
+  });
+  await only('overlay: in the capsule, Enter or Space on a focused Resume button does nothing', async (o) => {
+    await o.host({ kind: 'notch', on: true }); await o.host(q('n1', { clickOnly: true, quiet: true })); await settle(500);
+    await o.page.getByRole('button', { name: 'Resume' }).focus(); assert.equal(await o.focus(), 'BUTTON');
+    await press(o, ['Enter', 'Space']); assert.deepEqual(o.answers(), []);
+    await o.click(0); assert.deepEqual(o.answers(), [['n1', 'yes']], 'the mouse does');
   });
   await browser.close();
 }

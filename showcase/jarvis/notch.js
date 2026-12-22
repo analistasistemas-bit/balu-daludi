@@ -846,7 +846,8 @@
     // The reply moved to the research card: the capsule stops showing it.
     reset() { st.text = ''; st.heard = ''; render(); },
     // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Y, N, Tab, Enter.
-    prompt(question, choices, onChoose, onGone) {
+    // clickOnly: the first button takes only a real click (one made by the keyboard has detail 0), and no key is offered.
+    prompt(question, choices, onChoose, onGone, clickOnly = false) {
       if (closing()) fresh();
       const me = { onChoose, onGone };
       st.prompt = me; st.lingerAt = 0; st.folded = false;
@@ -858,12 +859,12 @@
       choices.forEach((c, i) => {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = c;
-        b.addEventListener('click', (e) => { e.stopPropagation(); onChoose(i); });
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (clickOnly && i === 0 && !e.detail) return; onChoose(i); });
         choicesEl.appendChild(b);
       });
       const keys = document.createElement('span');
       keys.className = 'nc-keys'; keys.textContent = $t('Y or N');
-      choicesEl.appendChild(keys);
+      if (!clickOnly) choicesEl.appendChild(keys);
       choicesEl.hidden = false;
       render(); show();
       return {

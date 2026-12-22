@@ -2386,7 +2386,8 @@ async function pausedNotice(via) {
   try {
     const onShow = () => { const v = VOICE_ON() && !waited ? speech.start() : null; if (v) { v.say(text); v.end(); } };
     const onCovered = () => { if (gen === pauseGen) pausedTold = false; };
-    const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')], notice: true, onShow, onCovered }, card.signal);
+    // Resumes only by a click: no key, typed for something else, turns the mic back on. Late, it leaves the keyboard alone.
+    const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')], notice: true, clickOnly: true, quiet: waited, onShow, onCovered }, card.signal);
     if (pausedCard === card) pausedCard = null; // answered: nothing left to close
     if (answer === 'yes' && config.micPaused) setMicPaused(false, 'notice');
   } catch (e) { console.error('paused notice', e); } finally { if (pausedCard === card) pausedCard = null; }

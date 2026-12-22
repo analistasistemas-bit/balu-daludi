@@ -109,12 +109,12 @@
   // back with the card's nonce.
   const finishAsk = (text, via) => {
     if (!ask) return;
-    const { id, h, label, nonce } = ask;
+    const { id, h, label, nonce, quiet } = ask;
     const ask0 = ask;
     ask = null;
     if (label != null) field.setAttribute('aria-label', label);
     field.blur(); field.value = '';
-    typing(false);
+    if (!quiet) typing(false); // never asked for: this would take the keyboard from the app they're in
     h.close();
     if (id) send({ type: 'answer', id, text, ...(via ? { via } : {}), ...(nonce ? { nonce } : {}) });
     // A typed request: the capsule comes out now, not when the brain gets round to starting the turn.
@@ -143,14 +143,17 @@
     // A yes/no: Allow answers yes, any other button no. The field only takes keys then (Y, N, Tab, arrows, Enter).
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
     // A notice (listening is paused) whose bubble goes any other way (replaced, hidden) closes too, as a no.
+    // clickOnly (that notice): no key says yes, only a click on its first button. quiet (it came late, they may be
+    // typing in another app by now): it never asks for the keyboard, so it has none to give back either.
+    const clickOnly = !!m.clickOnly, quiet = !!m.quiet;
     const onGone = m.notice ? () => { if (h && ask?.h === h) finishAsk(null); } : undefined;
     let h = null;
     h = capR() && choices && !m.mask
-      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null), onGone)
-      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null), onGone });
-    ask = { id: m.id, h, choices, sel: -1, label: null };
-    if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', $t`${question} Press Y to allow or N to decline.`); }
-    focusField();
+      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null), onGone, clickOnly)
+      : a.prompt({ placeholder: question, mask: m.mask, onPress: quiet ? undefined : focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null), onGone });
+    ask = { id: m.id, h, choices, sel: -1, label: null, clickOnly, quiet };
+    if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', clickOnly ? question : $t`${question} Press Y to allow or N to decline.`); }
+    if (!quiet) focusField();
   };
   // The bubble draws the caret where the field has it, so moving back to fix a word shows where typing goes.
   const syncField = () => ask && !ask.bar && !ask.choices && ask.h.set(field.value, field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd);
@@ -171,8 +174,9 @@
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       e.preventDefault();
       const n = ask.choices.length, key = e.key.toLowerCase();
-      if (key === 'y' || key === 's') finishAsk('yes'); // S for sim
-      else if (key === 'n' || key === 'escape') finishAsk(null);
+      if (key === 'n' || key === 'escape') finishAsk(null);
+      else if (ask.clickOnly) return;
+      else if (key === 'y' || key === 's') finishAsk('yes'); // S for sim
       else if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
         const back = key === 'arrowleft' || (key === 'tab' && e.shiftKey);
         ask.sel = ask.sel < 0 ? (back ? n - 1 : 0) : (ask.sel + (back ? n - 1 : 1)) % n;
