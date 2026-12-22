@@ -76,7 +76,7 @@ if (browser) {
       const ask = (await s.next(isAsk, `the card for ${tool}`, from, 30000)).msg;
       await p.waitForSelector('.wait-first .balu-review-buttons');
       await settle(600); // a click right as the card shows doesn't count
-      try { await look(ask.review); } finally { await p.click(`.wait-first [data-answer="${click}"]`, { force: true, timeout: 5000 }); }
+      try { await look(ask.review); } finally { await p.click(`.wait-first [data-answer="${click}"]`, { force: true, timeout: 30000 }); }
       await s.next(isDone, `the reply after ${tool}`, from, 30000);
       await p.waitForFunction(() => !document.querySelector('.wait-first'));
       return model.resultFor(marker) ?? '';
@@ -97,12 +97,15 @@ if (browser) {
         await check('See all', async () => {
           const size = () => p.$eval('.wait-first', (e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; });
           const small = await size();
-          await p.click('.wait-first .balu-review-all', { timeout: 3000 });
+          // The page's clock stands still for the two clicks: on a slow computer the second would come too late.
+          await p.evaluate(() => { const t = performance.now(); performance.now = () => t; });
+          await p.click('.wait-first .balu-review-all', { timeout: 30000 });
           const big = await size();
           assert.ok(big.w > small.w * 2 && big.h > 600, `the card takes the window: ${JSON.stringify(big)}`);
           // A double click's second one lands where the card grew: it approves nothing.
           await p.click('.wait-first [data-answer="yes"]');
           assert.ok(await p.$('.wait-first'), 'a click right after it changed size approves nothing');
+          await p.evaluate(() => { delete performance.now; });
           await p.$eval('.wait-first .balu-review-rows', (e) => { e.scrollTop = 1e7; });
           const seen = await p.evaluate((end) => { // the mark's own place, against the box it scrolls in
             const t = document.querySelector('.wait-first .balu-review-text').firstChild, r = document.createRange(), i = t.data.indexOf(end);
@@ -182,7 +185,7 @@ if (browser) {
       await o.evaluate((r) => { window.__jarvisPtr(1000, 600); window.__jarvisHost({ kind: 'ask', id: r.id, placeholder: 'x', choices: ['Allow', "Don't allow"], review: r }); }, review);
       await o.waitForSelector('#balu-review-card:not([hidden])');
       assert.ok(await o.$eval('#balu-review-card .balu-review-text', (e) => e.textContent) === text, 'the whole text');
-      await o.click('#balu-review-card .balu-review-all', { timeout: 3000 });
+      await o.click('#balu-review-card .balu-review-all', { timeout: 30000 });
       await o.waitForTimeout(600);
       const r = await o.$eval('#balu-review-card', (e) => { const b = e.getBoundingClientRect(); return { in: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, h: b.height }; });
       assert.ok(r.in && r.h > 600, `large, and inside the screen: ${JSON.stringify(r)}`);
