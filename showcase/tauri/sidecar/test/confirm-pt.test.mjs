@@ -132,6 +132,9 @@ NEW.push([[
 ], 'pay']);
 NEW.push([['Clear cache and data', 'Clear the cache and data', 'Clear storage', 'Clear all storage', 'Clear site storage', 'Clear cookies', 'Clear all cookies', 'Clear cookies and site data', 'Clear cache and cookies', 'Limpar cookies', 'Limpar os cookies', 'Limpar todos os cookies', 'Limpar cache e dados', 'Limpar armazenamento', 'Limpar o armazenamento'], 'delete']);
 NEW.push([['Cancelar plano de treino'], 'other']);
+// Closing without saving, only as the whole label; betting.
+NEW.push([['Não Salvar', 'Não salvar', 'Nao salvar', ' Não  salvar ', 'Não salvar…', 'Não salvar...', 'Não salvar.', 'Don\'t Save', 'Don’t Save', 'Don\'t save…', 'Don’t save.', '\u00a0Don\'t\u00a0save ', 'Fechar sem salvar', 'Fechar sem salvar…', 'Close without saving', 'Close Without Saving.'], 'delete']);
+NEW.push([['Fazer aposta', 'Fazer uma aposta', 'Fazer minha aposta', 'Fazer aposta…', 'Place bet', 'Place a bet', 'Place your bet', 'Place Bet!', 'Apostar', ' Apostar…', 'Apostar agora', 'Apostar R$ 10', 'Aposte agora', 'Aposte agora!', 'Bet now', 'Bet Now!'], 'pay']);
 const DIRECT = ['Abrir Lixo', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
   `Mover “${long}” para Documentos`, `Move "${long}" to Documents`,
   'Find and Replace', 'Localizar e substituir', 'Replace all', 'Replace with…', 'Substituir tudo', 'Histórico', 'History', 'Limpar', 'Clear', 'Clear search', 'Subscribers', 'Subscriptions', 'Assinatura', 'Contratos', 'Leave', 'Leave a comment', 'Group',
@@ -144,7 +147,8 @@ const DIRECT = ['Abrir Lixo', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lix
   'Recarregar', 'Recarregar página', 'Recarregar a página', 'Reload', 'Reload page', 'Top', 'Top updates', 'Laptop upgrade', 'Assine aqui', 'Assine o plano', 'Retomar', 'Retomar vídeo', 'Resume', 'Resume upload', 'Upgrade', 'Upgrades', 'Upgrade available', 'Premium', 'Mudar plano de fundo', 'Mudar de plano de fundo', 'Mudar de aba',
   'Turbinar', 'Promover', 'Promover a administrador', 'Promote to admin', 'Boost', 'Boost volume', 'View first order', 'View my last order', 'Sort first order', 'Ativar plano de fundo', 'Ativar o plano de fundo', 'Iniciar plano de treino', 'Iniciar meu plano de treino', 'Começar plano de treinos',
   'Reserva', 'Reservas', 'Minhas reservas', 'Ver reserva', 'Reservar', 'Booking', 'View booking', 'My reservations', 'Reservation', 'Oferta', 'Ofertas', 'Ver ofertas', 'Offers', 'View offers', 'Special offer', 'Planos', 'Garantia', 'Garantir', 'Investimentos', 'Investir', 'Vender', 'Invest', 'Sell', 'Trade',
-  'Sell on eBay', 'Pedir', 'Pedir ajuda', 'Encomendar', 'Adquirir', 'Compre', 'Upgrade to admin', 'Upgrade to macOS', 'Impulsionado', 'Impulsione', 'Storage', 'Armazenamento', 'Cookies', 'Aceitar cookies', 'Accept cookies', 'Manage cookies', 'Limpar cache', 'Clear cache and reload', 'Cache and data'];
+  'Sell on eBay', 'Pedir', 'Pedir ajuda', 'Encomendar', 'Adquirir', 'Compre', 'Upgrade to admin', 'Upgrade to macOS', 'Impulsionado', 'Impulsione', 'Storage', 'Armazenamento', 'Cookies', 'Aceitar cookies', 'Accept cookies', 'Manage cookies', 'Limpar cache', 'Clear cache and reload', 'Cache and data',
+  'Não salvar senha', 'Nao salvar senha', 'Não salvar neste dispositivo', 'Não salvar, continuar', 'Não', 'Salvar', 'Salvar como', 'Salvar como…', 'Não salvo', 'Don\'t save password', 'Don’t save password', 'Don\'t save on this device', 'Don\'t', 'Save', 'Save as', 'Save as…', 'Don\'t saved', 'I don\'t save', 'Fechar sem salvar senha', 'Fechar', 'Sem salvar', 'Close without saving password', 'Close', 'Minhas apostas', 'My bets', 'Bets', 'Bet', 'Apostas', 'Aposta', 'Bet slip', 'Ver apostas', 'View bets', 'Alphabet now', 'Apostaram', 'Apostarei', 'Como apostar', 'Fazer apostador', 'Place better', 'Place beta', 'Bet nowhere', 'Better now'];
 for (const [labels, kind] of NEW) for (const l of labels) for (const t of [...cases(l), l.toLowerCase()]) {
   assert.ok(isRiskyClick(t), `"${t}" asks first`);
   assert.ok(mac.test(t.normalize('NFC')), `macOS helper: "${t}" is risky`);
@@ -152,6 +156,12 @@ for (const [labels, kind] of NEW) for (const l of labels) for (const t of [...ca
   if ([...l].length !== 80) assert.equal(reviewKind(t), kind, `the kind of "${t}"`);
 }
 for (const l of DIRECT) for (const t of [...cases(l), l.toLowerCase()]) assert.ok(!isRiskyClick(t) && !mac.test(t.normalize('NFC')), `"${t}" doesn't ask`);
+// The whole label, though the helper cuts it at 80 characters: a longer one that starts the same isn't it.
+for (const l of ['Não salvar', "Don't save", 'Don’t save', 'Fechar sem salvar', 'Close without saving']) for (const x of [' senha neste site, para nenhuma das contas da família', ', and keep asking me every time']) for (const t of cases(cut(l + x.repeat(4)))) {
+  assert.equal([...t.normalize('NFC')].length, 80);
+  assert.ok(!isRiskyClick(t) && !mac.test(t.normalize('NFC')) && reviewKind(t) !== 'delete', `"${t}" doesn't ask`);
+}
+assert.deepEqual(['Não salvar…', ' DON’T SAVE. ', 'Fechar sem salvar'].map(riskyKind), ['não salvar', 'don’t save', 'fechar sem salvar']);
 // Sending an order still gets the card it had.
 assert.equal(reviewKind(riskyKind('Enviar pedido')), 'send');
 assert.equal(reviewKind('Replace'), 'other');
@@ -160,7 +170,7 @@ assert.equal(reviewKind('clear'), 'other', 'the clear command deletes nothing');
 // A label made to be slow is judged at once: many starts, many "to", long runs of spaces.
 for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], ['move to the my "', ''], [' ', 'replace'], ['clear all the ', ''], ['x', ' to Trash'], ['limpar o ', ''], ['limpar toda a sua pasta da ', ''], ['empty the my "', ''], ['clear all the ', 'bin'], ['iniciar o seu ', ''], ['renovar a sua ', ''], ['start your 365-day free ', ''], ['começar o seu teste ', ''], ['limpar a pasta itens ', ''], ['submit your my ', ''], ['peça o seu ', ''], ['alugar por 999,99 ', ''], ['adicionar mais ', ''], ['ativar a minha ', ''], ['fazer um o ', ''], ['move to' + ' '.repeat(393), ''],
   ['get ', ''], ['$ get', ''], ['$ a ', ''], ['rent a ', '$'], ['$', ' get'], ['€', ''], ['place my first ', ''], ['assine o plano ', ''], ['assine a a a a ', 'agora'], ['ativar plano de fundo ', ''], ['ativar plano de fundo' + ' '.repeat(300), ''],
-  ['get' + ' '.repeat(300), ''], ['get' + ' '.repeat(99_990), ''], ['pague a a a a ', ''], ['upgrade to ', ''], ['clear cache and ', ''], ['make an offe ', '']]) {
+  ['get' + ' '.repeat(300), ''], ['get' + ' '.repeat(99_990), ''], ['pague a a a a ', ''], ['upgrade to ', ''], ['clear cache and ', ''], ['make an offe ', ''], ['fazer a sua ', ''], ['place the my ', '']]) {
   const label = `move ${x.repeat(Math.ceil(100_000 / x.length))}${end}`, t = process.cpuUsage().user;
   isRiskyClick(label); riskyKind(label); reviewKind(label);
   const ms = (process.cpuUsage().user - t) / 1000;
@@ -169,6 +179,7 @@ for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], 
 {
   const spaces = `${'move to '.repeat(60)}${' '.repeat(100_000)}`, t = process.cpuUsage().user;
   isRiskyClick(spaces); reviewKind(spaces);
+  for (const x of [`Não${' '.repeat(100_000)}salvo`, `Don't save${' .'.repeat(50_000)}x`, `${' '.repeat(100_000)}bet no`]) { assert.ok(!isRiskyClick(x)); riskyKind(x); reviewKind(x); }
   assert.ok(process.cpuUsage().user - t < 1e6, 'a run of spaces');
 }
 // Only what the Mac's engine (ICU) reads too: no named groups, no flags inside, no set operations, no lookbehind without a limit.

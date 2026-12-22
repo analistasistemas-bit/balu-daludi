@@ -315,8 +315,8 @@ const RISKY_RE: &str = concat!(
     r"(?:leave|exit)\s+(?:(?:the|this|my|your)\s+)?(?:group|channel)|",
     r"start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|iniciar\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+gratuita|",
     r"(?:submit|make|complete|authori[sz]e|approve|process|finali[sz]e|schedule|send|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?payments?|(?:submit|complete|finali[sz]e|place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?(?:orders?|purchases?|bids?|bookings?|reservations?|offers?)|make\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?offers?|(?:concluir|confirmar|finalizar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}reservas?|",
-    r"(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}lances?|",
-    r"(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade)\s+now|",
+    r"(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}lances?|fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}aposta|place\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}bet|",
+    r"(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender|aposte|apostar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade)\s+now|",
     r"pague\s+(?:n[oa]|via)|(?:compre|pague)\s+com|(?:alugar|alugue|rent|obter|obtenha|get)«[$€£¥]|(?:r|us)?[$€£¥]»(?:alugar|alugue|rent|obter|obtenha|get)|(?:assine|compre|contrate|pague)\s+§{0,5}(?:j[aá]|agora)|(?:fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}upgrade|(?:mudar|trocar)\s+de\s+planos?¬|(?:go|seja)\s+premium|top(?:[-‑–]|\s+)up|upgrade\s+to\s+§?(?:pro|premium|plus))|recarregar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:saldos?|celular|cr[eé]ditos?|contas?)|(?:boost|promote)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:posts?|ads?)|(?:turbinar|promover)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:posts?|publica[cç](?:[aã]o|[oõ]es)|an[uú]ncios?)|",
     r"(?:start|(?:re)?activate|renew|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|iniciar|come[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?¬|assinaturas?)|(?:reativar|renovar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|",
     r"(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|",
@@ -343,6 +343,10 @@ const TO_TRASH: &str = concat!(
 );
 // Risky only as the whole label.
 const RISKY_WHOLE: &str = "substituir|replace";
+// The same, and dots may follow: closing without saving. "Não salvar senha" isn't it.
+const NOT_SAVED: &str = r"n[aã]o\s+salvar|don['’]t\s+save|fechar\s+sem\s+salvar|close\s+without\s+saving";
+// Risky only as the label's first words.
+const BET: &str = r"apostar|bet\s+now";
 // Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
 const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
 const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
@@ -497,8 +501,8 @@ fn composed_lower(s: &str) -> Vec<char> {
 
 pub fn risky(s: &str) -> bool {
     use std::sync::OnceLock;
-    static RES: OnceLock<[Vec<Vec<Re>>; 4]> = OnceLock::new();
-    let [main, to_trash, sair_not, formatar_not] = RES.get_or_init(|| [RISKY_RE, TO_TRASH, SAIR_NOT, FORMATAR_NOT].map(|p| re_parse(&mut p.chars().peekable())));
+    static RES: OnceLock<[Vec<Vec<Re>>; 6]> = OnceLock::new();
+    let [main, to_trash, sair_not, formatar_not, not_saved, bet] = RES.get_or_init(|| [RISKY_RE, TO_TRASH, SAIR_NOT, FORMATAR_NOT, NOT_SAVED, BET].map(|p| re_parse(&mut p.chars().peekable())));
     if RISKY_CJK.iter().any(|w| s.contains(w)) {
         return true;
     }
@@ -508,6 +512,10 @@ pub fn risky(s: &str) -> bool {
         return true;
     }
     let letter = |j: usize| l.get(j).is_some_and(|&c| is_letter(c));
+    let first = l.iter().take_while(|&&c| is_space(c)).count();
+    if re_ends_all(not_saved, &l, first).into_iter().any(|e| l[e..].iter().all(|&c| is_space(c) || c == '.' || c == '…')) || re_ends_all(bet, &l, first).into_iter().any(|e| !letter(e)) {
+        return true;
+    }
     let before = |alts: &[Vec<Re>], j: usize| re_ends_all(alts, &l, j).into_iter().any(|k| !letter(k));
     (0..l.len()).filter(|&i| i == 0 || !letter(i - 1)).any(|i| {
         re_ends_all(to_trash, &l, i).into_iter().any(|e| !letter(e) && l.get(e) != Some(&'@')) || re_ends_all(main, &l, i).into_iter().any(|e| {
@@ -1091,6 +1099,10 @@ mod tests {
         "Upgrade to the Pro plan", "Upgrade to ChatGPT Plus", "Impulsionar", "Impulsionar…", "Make offer", "Make an offer", "Make your offer", "Make another offer", "Submit offer", "Submit your offer", "Submit an offer", "Invest now", "Sell now", "Trade now",
         "Investir agora", "Investir já", "Invista agora", "Vender agora", "Vender já", "Venda agora", "Clear cache and data", "Clear the cache and data", "Clear storage", "Clear all storage", "Clear site storage", "Clear cookies", "Clear all cookies", "Clear cookies and site data",
         "Clear cache and cookies", "Limpar cookies", "Limpar os cookies", "Limpar todos os cookies", "Limpar cache e dados", "Limpar armazenamento", "Limpar o armazenamento",
+        "Não Salvar", "Não salvar", "Nao salvar", " Não  salvar ", "Não salvar…", "Não salvar...", "Não salvar.", "Don't Save", "Don’t Save", "Don't save…",
+        "Don’t save.", "\u{a0}Don't\u{a0}save ", "Fechar sem salvar", "Fechar sem salvar…", "Close without saving", "Close Without Saving.", "Fazer aposta", "Fazer uma aposta", "Fazer minha aposta", "Fazer aposta…",
+        "Place bet", "Place a bet", "Place your bet", "Place Bet!", "Apostar", " Apostar…", "Apostar agora", "Apostar R$ 10", "Aposte agora", "Aposte agora!",
+        "Bet now", "Bet Now!",
     ];
     const SAFE: &[&str] = &[
         "Formatar texto", "Formatar o texto", "Sair da tela cheia", "Salvar e sair", "Publicações", "Publicação", "Remetente", "Transferências", "Cancelar",
@@ -1122,6 +1134,11 @@ mod tests {
         "Reserva", "Reservas", "Minhas reservas", "Ver reserva", "Reservar", "Booking", "View booking", "My reservations", "Reservation", "Oferta", "Ofertas", "Ver ofertas", "Offers", "View offers", "Special offer", "Planos", "Garantia", "Garantir",
         "Investimentos", "Investir", "Vender", "Invest", "Sell", "Trade", "Sell on eBay", "Pedir", "Pedir ajuda", "Encomendar", "Adquirir", "Compre", "Upgrade to admin", "Upgrade to macOS", "Impulsionado", "Impulsione", "Storage", "Armazenamento",
         "Cookies", "Aceitar cookies", "Accept cookies", "Manage cookies", "Limpar cache", "Clear cache and reload", "Cache and data",
+        "Não salvar senha", "Nao salvar senha", "Não salvar neste dispositivo", "Não salvar, continuar", "Não", "Salvar", "Salvar como", "Salvar como…", "Não salvo", "Don't save password",
+        "Don’t save password", "Don't save on this device", "Don't", "Save", "Save as", "Save as…", "Don't saved", "I don't save", "Fechar sem salvar senha", "Fechar",
+        "Sem salvar", "Close without saving password", "Close", "Minhas apostas", "My bets", "Bets", "Bet", "Apostas", "Aposta", "Bet slip",
+        "Ver apostas", "View bets", "Alphabet now", "Apostaram", "Apostarei", "Como apostar", "Fazer apostador", "Place better", "Place beta", "Bet nowhere",
+        "Better now",
     ];
 
     #[test]
@@ -1150,6 +1167,12 @@ mod tests {
                 assert_eq!(super::risky(&format!("{verb} {}", "é".repeat(n - 1))), asks, "{verb} and {n} more");
                 assert!(!super::risky(&format!("Não {verb} {}", "é".repeat(n - 1))), "{verb} isn't first");
             }
+        }
+        // Closing without saving is the whole label: one that starts the same, cut at 80 characters or not, isn't it.
+        for l in ["Não salvar", "Na\u{303}o salvar", "Don't save", "Don’t save", "Fechar sem salvar", "Close without saving"] {
+            let long = format!("{l}{}", " senha neste site, para nenhuma conta".repeat(4));
+            assert!(super::risky(l) && !super::risky(&long) && !super::risky(&long.chars().take(80).collect::<String>()), "{l}");
+            assert!(super::risky(&format!("{l:<80}")), "{l} and spaces");
         }
         // Up to 300 characters and a space between the verb and the destination.
         assert!(super::risky(&format!("Mover {} para o Lixo", "é".repeat(300))));
@@ -1181,6 +1204,6 @@ mod tests {
             .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|")
             .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
             .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
-        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}|^\\s*(?:{})\\s*$/iu;", super::RISKY_CJK.join("|"), super::RISKY_WHOLE));
+        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}|^\\s*(?:{})\\s*$|^\\s*(?:{})[\\s.…]*$|^\\s*(?:{})(?!\\p{{L}})/iu;", super::RISKY_CJK.join("|"), super::RISKY_WHOLE, super::NOT_SAVED, super::BET));
     }
 }

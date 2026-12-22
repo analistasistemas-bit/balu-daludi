@@ -14,9 +14,12 @@ process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: t
 const PAY = ['Submit payment', 'Make a payment', 'Submit your order', 'Order now', 'Rent for $3.99', 'Place bid', 'Start subscription', 'Add funds', 'Launch campaign',
   'Compre agora', 'Pague agora', 'Pague com Pix', 'Enviar pagamento', 'Alugar por R$ 9,90', 'Dar lance', 'Ativar plano', 'Adicionar saldo', 'Ativar campanha',
   'Rent movie HD $3.99', '$4.99 Get', 'Alugar filme por R$ 9,90', 'Obter por 4,99 €', 'Upgrade your plan', 'Resume subscription', 'Assine o plano agora', 'Mudar de plano', 'Top up', 'Recarregar celular', 'Boost post', 'Turbinar publicação', 'Começar campanha', 'Place my first order',
-  'Concluir reserva', 'Complete booking', 'Reservar agora', 'Garanta já', 'Compre com 1 clique', 'Pague sua conta agora', 'Submit secure payment', 'Upgrade to Pro', 'Impulsionar', 'Make an offer', 'Sell now', 'Vender agora'];
-const DELETE = ['Clear data', 'Limpar dados', 'Empty Spam', 'Limpar spam', 'Clear cache and data', 'Clear storage', 'Limpar cookies'];
-const DIRECT = ['Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam', 'Get started', 'Tênis R$ 199,90', 'Recarregar página', 'Ativar plano de fundo', 'Minhas reservas', 'Ver ofertas', 'Storage'];
+  'Concluir reserva', 'Complete booking', 'Reservar agora', 'Garanta já', 'Compre com 1 clique', 'Pague sua conta agora', 'Submit secure payment', 'Upgrade to Pro', 'Impulsionar', 'Make an offer', 'Sell now', 'Vender agora',
+  'Fazer aposta', 'Fazer uma aposta', 'Place bet', 'Place your bet', 'Apostar', 'Apostar agora', 'Aposte agora', 'Bet now'];
+const DELETE = ['Clear data', 'Limpar dados', 'Empty Spam', 'Limpar spam', 'Clear cache and data', 'Clear storage', 'Limpar cookies',
+  'Não Salvar', 'Nao salvar', 'Don\'t Save', 'Don’t Save', 'Fechar sem salvar', 'Close without saving'];
+const DIRECT = ['Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam', 'Get started', 'Tênis R$ 199,90', 'Recarregar página', 'Ativar plano de fundo', 'Minhas reservas', 'Ver ofertas', 'Storage',
+  'Não salvar senha', 'Não salvar neste dispositivo', 'Don\'t save password', 'Salvar', 'Save', 'Salvar como', 'Minhas apostas', 'My bets', 'Bet slip', 'Aposta', 'Alphabet now'];
 const LABELS = [...PAY, ...DELETE, ...DIRECT], log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
