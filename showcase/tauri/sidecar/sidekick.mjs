@@ -2094,8 +2094,9 @@ function showAsk(opts, signal) {
   if (opts.cardOnly) { const { cardOnly: _, ...rest } = opts; opts = rest; }
   // The setup guide has no review card, and a review is never turned into a typed y there (security review A-F10): no.
   if (onboarding && opts.review) { logLine('review', { kind: opts.review.kind ?? 'other', via: 'no_card', approved: false }); return Promise.resolve(NO_CARD); }
-  // A notice there (Live's two questions) has no button to click, so nothing typed says yes to it.
-  const noYes = onboarding && !!opts.notice;
+  // A question with buttons there (Live's two) says yes only from a click on its own: the guide gets a nonce with it,
+  // which has to come back with the click (onAnswer).
+  const guide = onboarding && opts.choices ? randomBytes(16).toString('hex') : null;
   const review = opts.review ? { ...opts.review, id } : null;
   // Answered in the big window (or emptied by Stop everything) while it waited its turn: never shown.
   const early = review && reviewQ.find((r) => r.id === id)?.early;
@@ -2105,17 +2106,18 @@ function showAsk(opts, signal) {
     reviewed(review, yes, early.via === 'stop' ? 'stop' : 'answer');
     return Promise.resolve(yes ? 'yes' : null);
   }
-  const shown = { kind: 'ask', id, ...opts, ...(review ? { review } : {}) };
+  const shown = { kind: 'ask', id, ...opts, ...(review ? { review } : {}), ...(guide ? { nonce: guide } : {}) };
   to(shown);
   return new Promise((resolve) => {
     let timer = null;
-    const done = (v) => { clearTimeout(timer); resolve(noYes ? null : v); };
+    const done = (v) => { clearTimeout(timer); resolve(v); };
     pending.set(id, review ? Object.assign((text, via) => {
       const yes = via === 'click' && text === 'yes' && reviewWhole(review);
       logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
       reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
       done(yes ? 'yes' : null);
-    }, { review: true, again: () => to(shown) }) : Object.assign(done, { notice: !!opts.notice, bar: !!opts.bar }));
+    }, { review: true, again: () => to(shown) }) : Object.assign(guide ? (text, via) => done(via === 'click' && text === 'yes' ? 'yes' : null) : done,
+      { notice: !!opts.notice, bar: !!opts.bar, ...(guide ? { guide, again: () => to(shown) } : {}) }));
     if (review) {
       timer = setTimeout(() => {
         if (!pending.has(id)) return;
@@ -3626,6 +3628,7 @@ function switchVoiceMode(mode) {
   if (!setVoiceMode(config, mode)) return;
   if (voiceModeOf(config) !== was) liveCall.hangUp('switch');
   saveConfig(); voiceConfig(); menu();
+  if (onboarding) obState(); // the setup guide shows which one is on
 }
 
 async function onMenu(id, via) {
@@ -4076,6 +4079,8 @@ async function filesStatus(request) {
 
 let keysBefore = null;
 async function onGuide(m) {
+  // Drawn again (the language changed): what it was asking went with the page, a no.
+  if (m.type === 'ob_hello' && onboarding) askQueued?.closeNotice();
   if (m.type === 'ob_hello') { onboarding = true; await refreshAuth(); await voiceKeysLoaded; obState(); }
   // The guide closed: the intro's drawn tour plays, then the guided tour's welcome (armed at ob_done) once I'm idle.
   else if (m.type === 'ob_closed') { onboarding = false; askQueued?.closeNotice(); endIntro(); stopShowcase(); if (tourPending) setTimeout(() => playTour().finally(() => tourSoon()), 800); else tourSoon(); }
@@ -4171,24 +4176,25 @@ function heldClick(m) {
 // that shows review cards and with that card's nonce; anything else is a typed answer, which a review takes as no.
 // The same answer from the big window: its review card on the overlay is taken down (and the other way round, the
 // queue it shows is sent again). A card still waiting its turn is answered there before it's ever shown.
+// The setup guide's own questions with buttons (Live's two) hold to the same, from that window only.
 function onAnswer(m) {
   const id = String(m.id ?? ''), r = pending.get(id), q = r ? null : reviewQ.find((x) => x.id === id);
-  const isReview = !!(r?.review || q);
+  const isReview = !!(r?.review || q), guide = r?.guide;
   let via = m.via === 'click' ? 'click' : null;
-  if (isReview && via) {
-    const why = !CARD_WINDOWS.has(m.from) ? 'window' : !sameNonce(reviewNonces.get(id), m.nonce) ? 'nonce' : null;
+  if ((isReview || guide) && via) {
+    const why = !(guide ? m.from === 'onboarding' : CARD_WINDOWS.has(m.from)) ? 'window' : !sameNonce(guide ?? reviewNonces.get(id), m.nonce) ? 'nonce' : null;
     if (why) { logLine('review_click_refused', { from: fromOf(m), why }); via = null; }
     else if (m.text === 'yes' && handsHeld()) {
       // Right after a synthetic click: ignored, and the card is put back where it was clicked.
       logLine('click_held', { type: 'answer', from: fromOf(m) });
-      if (r && m.from === 'overlay') r.again?.();
+      if (r && (guide || m.from === 'overlay')) r.again?.();
       sendReviews();
       return;
     }
   }
   if (isReview) reviewNonces.delete(id); // used once
   pending.delete(id);
-  if (r?.review) (onboarding ? ob : ui)({ kind: 'cancel_ask', id });
+  if (r?.review || guide) (guide || onboarding ? ob : ui)({ kind: 'cancel_ask', id });
   if (r) r(m.text ?? null, via);
   else if (q) q.early ??= { text: m.text ?? null, via };
 }

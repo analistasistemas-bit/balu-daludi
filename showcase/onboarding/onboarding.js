@@ -527,6 +527,33 @@
     send({ type: 'answer', id: askId, text: v });
     askId = null; $('code-form').hidden = true; $('code-input').value = '';
   });
+  // A question with buttons (Live's two: what a call sends to Google, and Switch to Classic): over the footer, on
+  // whatever step is up. Yes is only a real mouse click on its button, and not one that was already on its way when
+  // the question showed (the cards' rule, review-card.js). No key says yes: Tab doesn't stop on it. Not now, Esc,
+  // another step or leaving the guide say no.
+  const ARM_MS = 450;
+  const notice = {
+    id: null, nonce: null, at: Infinity,
+    show(msg) {
+      if (at('demo')) demo.stop(); // it may have this window out of the way
+      Object.assign(notice, { id: msg.id, nonce: msg.nonce, at: performance.now() });
+      $('notice-text').textContent = msg.placeholder;
+      [$('notice-yes').textContent, $('notice-no').textContent] = msg.choices;
+      $('notice').hidden = false;
+      // Read out, buttons too, without taking the focus from a field.
+      $('notice-say').textContent = `${msg.placeholder} ${msg.choices.join(', ')}. ${$('notice-hint').textContent}`;
+      nav();
+    },
+    hide() { notice.id = notice.nonce = null; $('notice').hidden = true; $('notice-say').textContent = ''; nav(); },
+    answer(text) {
+      if (!notice.id) return;
+      send({ type: 'answer', id: notice.id, text, via: 'click', nonce: notice.nonce });
+      notice.hide();
+    },
+  };
+  $('notice-yes').addEventListener('click', (e) => { if (e.isTrusted && e.detail > 0 && performance.now() - notice.at >= ARM_MS) notice.answer('yes'); });
+  $('notice-no').addEventListener('click', () => notice.answer(null));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.repeat && !e.defaultPrevented) notice.answer(null); });
   for (const [id, type, line] of [['autolisten-switch', 'ob_autolisten', $t("I'll listen right after.")], ['wake-switch', 'ob_wake', $t('Just say hey!')], ['lite-switch', 'ob_lite', $t('Light and quick!')]]) {
     $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-checked') !== 'true'; $(id).setAttribute('aria-checked', String(on)); send({ type, on }); if (on) quip(line); });
   }
@@ -1375,9 +1402,13 @@
     $('skip').hidden = !(s.skip && !ready) && !(escape && !ready);
     $('skip').textContent = s.skip ? $t('Skip for now') : $t('Continue anyway');
     s.nav?.();
+    // Under a question with a Continue of its own, this one isn't another, nor the one that stands out.
+    if (notice.id && $('next').textContent === $t('Continue')) $('next').textContent = $t('Next step');
+    $('next').classList.toggle('primary', !notice.id); $('next').classList.toggle('ghost', !!notice.id);
   }
   function go(i) {
     if (i === cur || i < 0 || i >= STEPS.length) return;
+    notice.answer(null);
     STEPS[cur]?.onLeave?.();
     clearTimeout(stuckTimer); escape = false;
     sections.forEach((sec, j) => { sec.hidden = j !== i; });
@@ -1397,6 +1428,7 @@
     h.tabIndex = -1; h.focus({ preventScroll: true });
   }
   async function finish() {
+    notice.answer(null);
     $('next').disabled = true;
     STEPS[cur]?.onLeave?.();
     if (!reduced.matches) { sidekick.vanish('materialize'); await wait(700); }
@@ -1444,6 +1476,7 @@
       case 'brain': brain.on(msg); break;
       case 'fish': replies.onFish(msg); break;
       case 'ask':
+        if (msg.choices) { notice.show(msg); break; }
         askId = msg.id;
         $('code-label').textContent = msg.prompt || $t('Paste the code from your browser');
         $('code-input').type = msg.mask ? 'password' : 'text';
@@ -1451,7 +1484,7 @@
         $('code-form').hidden = false; if (at('ai')) ai.render(); $('code-input').focus();
         quip($t('Paste the code here'));
         break;
-      case 'cancel_ask': if (askId === msg.id) { askId = null; $('code-form').hidden = true; if (at('ai')) ai.render(); } break;
+      case 'cancel_ask': if (notice.id === msg.id) notice.hide(); if (askId === msg.id) { askId = null; $('code-form').hidden = true; if (at('ai')) ai.render(); } break;
       case 'files': perms.applyFiles(msg.status); if (at('perms')) perms.render(); break;
       case 'keys':
         if (state) state.keys = msg.keys;

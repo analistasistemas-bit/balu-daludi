@@ -227,6 +227,16 @@
       <dl class="recap" id="recap"></dl>
     </section>
 
+    <!-- A question with buttons (Live's two), on whatever step is up. Only the mouse says yes here. -->
+    <div class="px notice" id="notice" role="alertdialog" aria-labelledby="notice-text" aria-describedby="notice-hint" hidden>
+      <p id="notice-text"></p>
+      <div class="notice-row">
+        <p class="note" id="notice-hint">Only a mouse click says yes. Esc says no.</p>
+        <button class="px btn ghost" type="button" id="notice-no"></button>
+        <button class="px btn primary" type="button" id="notice-yes" tabindex="-1"></button>
+      </div>
+    </div>
+    <p class="sr-only" id="notice-say" role="alert"></p>
     <footer class="nav">
       <button class="btn text" type="button" id="back">Back</button>
       <span class="spacer"></span>
