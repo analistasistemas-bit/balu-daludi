@@ -56,7 +56,7 @@ await check('a connection with more in its call', async () => {
 await check('a Composio step', async () => {
   const gate = { hidden: () => false, blocked: () => null, alwaysAsk: () => true, reads: () => false, describe: (_, tool, args) => composio.describeCall(tool, args) };
   const { card } = await call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: 'GMAIL_SEND_EMAIL', arguments: { recipient_email: 'ana@example.com', subject: 'Hi', body: text } }] }, gate);
-  assert.ok(card.target === 'ana@example.com' && card.text.includes(text) && card.text.includes('subject: Hi'), 'the subject and the whole body are on the card');
+  assert.ok(card.target === 'ana@example.com' && card.text.includes(text) && card.text.includes('Subject: Hi'), 'the subject and the whole body are on the card');
 });
 
 // ---------- the real card, on the real sidecar ----------

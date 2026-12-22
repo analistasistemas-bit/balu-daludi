@@ -303,23 +303,27 @@ pub fn whole_match(m: &str, text: &str, q: &str) -> bool {
 
 // Clicks that delete, pay, send or sign out run only when the sidecar has asked the user ("confirmed").
 // RISKY_CLICK in sidecar/safety.mjs, word for word, minus its lookarounds, checked in code (this crate has no
-// regex). risky() reads it itself: groups, [classes], ?, {0,2}, \s+ and |, and four signs. "§" is any one word and its
-// space. "«" is what may stand from a verb to its price: nothing, or a character that isn't a letter, any spaces and up
-// to 80 characters. "»" is the way back: nothing, or up to 80 characters with no price among them and one that isn't a
-// letter. "¬" is that no PLANO_NOT follows. A test holds the two equal.
+// regex). risky() reads it itself: groups, [classes], ?, {0,2}, \s+ and |, and a few signs. "<…>" is not before those
+// words when they end the label. "§" is any one word and its space, and "¬" the same but not one of NOT_WORD. "«" is what
+// may stand from a verb to its price: nothing, or a character that isn't a letter, any spaces and up to 80 characters.
+// "»" is the way back: nothing, or up to 80 characters with no price among them and one that isn't a letter. A test holds
+// the two equal.
 const RISKY_RE: &str = concat!(
-    r"mover?|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:(?:browsing|browser|search)\s+)?history|(?:cache\s+and\s+)?(?:(?:browsing|browser|site|website|app|cached)\s+)?(?:data|storage|cookies)|chats?|conversations?)|",
+    r"in\s+(?:den\s+)?papierkorb\s+(?:legen|verschieben|bewegen|werfen)|naar\s+(?:de\s+)?prullen(?:mand|bak)\s+verplaatsen|",
+    r#"vaciar\s+(?:(?:la|mi|tu|su|esta)\s+)?[“”‘’'"]?(?:papelera|basura)|vider\s+(?:(?:la|ma|votre)\s+)?[“”‘’'"]?(?:corbeille|poubelle)|svuota(?:re)?\s+(?:(?:il|mio|tuo)\s+){0,2}[“”‘’'"]?cestino|"#,
+    r#"papierkorb\s+(?:leeren|entleeren)|prullen(?:mand|bak)\s+(?:legen|leegmaken)|leeg\s+(?:de\s+)?[“”‘’'"]?prullen(?:mand|bak)|kosongkan\s+[“”‘’'"]?(?:tong\s+)?sampah|"#,
+    r"mover?|(?:colocar|jogar|put|throw)|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:(?:browsing|browser|search)\s+)?history|(?:cache\s+and\s+)?(?:(?:browsing|browser|site|website|app|cached|third(?:[-‑–]|\s+)party)\s+)?(?:data<\s+filters>|storage|cookies)|chats|chat<\s+filters>|conversations?|messages)|",
     r#"(?:empty|clear)\s+(?:(?:the|my|your|this|all)\s+){0,2}[“”‘’'"]?(?:trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bins?|deleted\s+items|spam|junk)|"#,
-    r#"(?:esvaziar|limpar)\s+(?:tod[oa]s?\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:(?:(?:pasta|caixa)\s+(?:d[aeo]s?\s+)?)?[“”‘’'"]?(?:spam|lixos?|lixeiras?|itens\s+eliminados|(?:itens\s+)?exclu[ií]dos)|conversas?|(?:cache\s+e\s+)?(?:dados|cookies|armazenamento))|"#,
-    r"jogar\s+fora|trash\s+this|clear\s+all|",
+    r#"(?:esvaziar|limpar)\s+(?:tod[oa]s?\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:(?:(?:pasta|caixa)\s+(?:d[aeo]s?\s+)?)?[“”‘’'"]?(?:spam|lixos?|lixeiras?|(?:itens\s+)?(?:exclu[ií]dos|eliminados))|conversas?|mensagens|(?:cache\s+e\s+)?(?:dados<\s+d[eo]\s+formul[aá]rio>|cookies|armazenamento))|"#,
+    r"jogar\s+fora<\s+de\s+casa>|trash\s+this|clear\s+all<\s+(?:(?:the|my)\s+)?(?:filters|notifications)>|",
     r"(?:leave|exit)\s+(?:(?:the|this|my|your)\s+)?(?:group|channel)|",
-    r"start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|iniciar\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+gratuita|",
-    r"(?:submit|make|complete|authori[sz]e|approve|process|finali[sz]e|schedule|send|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?payments?|(?:submit|complete|finali[sz]e|place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?(?:orders?|purchases?|bids?|bookings?|reservations?|offers?)|make\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?offers?|(?:concluir|confirmar|finalizar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}reservas?|",
-    r"(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}lances?|fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}aposta|place\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}bet|",
-    r"(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender|aposte|apostar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade)\s+now|",
-    r"pague\s+(?:n[oa]|via)|(?:compre|pague)\s+com|(?:alugar|alugue|rent|obter|obtenha|get)«[$€£¥]|(?:r|us)?[$€£¥]»(?:alugar|alugue|rent|obter|obtenha|get)|(?:assine|compre|contrate|pague)\s+§{0,5}(?:j[aá]|agora)|(?:fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}upgrade|(?:mudar|trocar)\s+de\s+planos?¬|(?:go|seja)\s+premium|top(?:[-‑–]|\s+)up|upgrade\s+to\s+§?(?:pro|premium|plus))|recarregar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:saldos?|celular|cr[eé]ditos?|contas?)|(?:boost|promote)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:posts?|ads?)|(?:turbinar|promover)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:posts?|publica[cç](?:[aã]o|[oõ]es)|an[uú]ncios?)|",
-    r"(?:start|(?:re)?activate|renew|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|iniciar|come[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?¬|assinaturas?)|(?:reativar|renovar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|",
-    r"(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|",
+    r"start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|(?:iniciar|come[cç]ar)\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+(?:gr[aá]tis|gratuita)|",
+    r"(?:submit|make<\s+(?:(?:the|my|your|this|it)\s+){0,2}default\s+payment\s+method>|complete|authori[sz]e|approve|process|finali[sz]e|schedule|send|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}§?payments?<\s+method\s+(?:as\s+)?default>|(?:submit|complete<\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}offers?\s+form>|finali[sz]e|finish|place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}¬?(?:orders?|purchases?|bids?|bookings?|reservations?<\s+details>|offers?)|(?:make|accept)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}¬?offers?|(?:concluir|confirmar|finalizar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}reservas?|",
+    r"(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|aceitar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:lances?|ofertas?)|(?:fazer|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}apostas?|(?:place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}bets?|pedir\s+de\s+novo|order\s+again|confirm(?:ar)?\s+uberx?|solicitar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}viage(?:m|ns)|request\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}rides?|",
+    r"(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender|aposte|apostar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade|recharge)\s+now|",
+    r"pague\s+(?:n[oa]|via)|(?:compre|pague)\s+com|(?:alugar|alugue|rent|obter<\s+cupo(?:m|ns)\s+de\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}>|obtenha|get<\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}\s+off>)«[$€£¥]|(?:r|us)?[$€£¥]»(?:alugar|alugue|rent|obter|obtenha|get)|(?:assine<\s+(?:(?:a|nossa|minha|sua)\s+)?newsletter\s+agora>|compre|contrate|pague)\s+§{0,5}(?:j[aá]|agora)|(?:fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}upgrade<\s+do\s+navegador>|(?:mudar|trocar)\s+de\s+planos?<\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)>|change\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}plan|(?:go|get|seja)\s+premium|top(?:[-‑–]|\s+)up<\s+history>|upgrade\s+to\s+§?(?:pro|premium|plus|max|business))|recarregar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:saldos?|celular|cr[eé]ditos?|contas?|moedas?)|(?:boost|promote)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:posts?|ads?)|(?:turbinar|promover)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:posts?|publica[cç](?:[aã]o|[oõ]es)|an[uú]ncios?)|",
+    r"(?:start|(?:re)?activate|renew|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|iniciar|come[cç]ar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?<\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)>|assinaturas?)|(?:reativar|renovar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|",
+    r"(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?<\s+cards?>|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|",
     r"(?:start|(?:re)?activate|launch)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}campaigns?|(?:(?:re)?ativar|iniciar|come[cç]ar|lan[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}campanhas?|",
     r"doar|donate|impulsionar|",
     r"assinar|subscribe|contratar|",
@@ -328,6 +332,7 @@ const RISKY_RE: &str = concat!(
     r"send|transfer|withdraw|uninstall|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|",
     r"(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:(?:[oa]s?|uma?)\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|",
     r"confirmar\s+(?:a\s+)?exclus[aã]o|",
+    r"restaurar\s+(?:[oa]s?\s+)?(?:padr(?:[aã]o|[oõ]es)|configura[cç](?:[aã]o|[oõ]es))\s+d[ae]\s+f[aá]brica|restore\s+(?:(?:the|my|your|all)\s+){0,2}factory\s+(?:defaults?|settings)|",
     r"limpar\s+tudo|sair|formatar|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|",
     r"redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|",
     r"enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|",
@@ -337,12 +342,15 @@ const RISKY_RE: &str = concat!(
 // "Move … to Trash", the pattern's first words, not before an "@". "~" is a space, then up to 300 characters of
 // anything that end at a word's start, or nothing.
 const TO_TRASH: &str = concat!(
-    r"(?:(?:mover|enviar|mandar|move|send)~(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)~(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+",
+    r"(?:(?:(?:mover|enviar|mandar|move|send)~(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)~(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+",
     r#"(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'"]?"#,
-    r"(?:lixo|lixeira|(?:itens\s+)?(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)",
+    r"(?:lixo|lixeira|(?:itens\s+)?(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)|",
+    r"(?:mover|mueve|enviar|mandar|poner|tirar|echar|pasar|d[eé]placer|placer|mettre|envoyer|jeter|sposta|spostare|metti|verschieben?|bewegen?|legen?|verplaats|verplaatsen|zet|gooi|pindahkan|pindah|alihkan|alih|buang)~",
+    r#"(?:a|à|al|dans|vers|en|nel|in|naar|ke)\s+(?:(?:la|mi|tu|su|ma|votre|mio|tuo|den|de)\s+)?[“”‘’'"]?(?:papelera|basura|corbeille|poubelle|papierkorb|cestino|prullenmand|prullenbak|(?:tong\s+)?sampah))"#,
 );
-// Risky only as the whole label.
-const RISKY_WHOLE: &str = "substituir|replace";
+// Risky only as the whole label. The second ones, also with an ellipsis or dots at the end.
+const RISKY_WHOLE: &str = "substituir|replace|sobrescrever|overwrite";
+const RISKY_WHOLE_DOTS: &str = "upgrade|renovar|renew|reservar|reserve|depositar|deposit";
 // The same, and dots may follow: closing without saving. "Não salvar senha" isn't it.
 const NOT_SAVED: &str = r"n[aã]o\s+salvar|don['’]t\s+save|fechar\s+sem\s+salvar|close\s+without\s+saving";
 // Risky only as the label's first words.
@@ -350,22 +358,26 @@ const BET: &str = r"apostar|bet\s+now";
 // Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
 const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
 const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
-// Left out after "Ativar plano": "Ativar plano de fundo", up to the label's end.
-const PLANO_NOT: &str = r"\s+de\s+(?:fundo|treinos?)";
-const RISKY_CJK: &[&str] = &[
-    "删除", "刪除", "移除", "清空", "支付", "付款", "购买", "購買", "发送", "發送", "退出登录", "登出", "注销", "削除", "消去", "支払", "購入", "送信", "ログアウト", "退会",
-    "삭제", "결제", "구매", "전송", "보내기", "로그아웃",
-];
+// A sort order, a work order or a job offer pays nothing.
+const NOT_WORD: [&str; 3] = ["job", "work", "sort"];
+// Left out after "auto-renew" when the label ends right there: a switch's name.
+const AUTO_RENEW_NOT: &str = r"\s+subscription";
+// Risky anywhere, even inside a word.
+const RISKY_CJK: &str = concat!(
+    "删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃|",
+    "(?:移到|移至|移入|移动到|移動到|放入|放到|丢到|丟到|扔到)(?:废纸篓|廢紙簍|回收站|垃圾桶|垃圾箱|資源回收筒)|",
+    r"(?:ゴミ箱|ごみ箱)(?:に入れる|に移動|へ移動|に移す|に捨てる|を空にする)|휴지통(?:으로|에)\s+(?:이동|옮기기|버리기|넣기)|휴지통을?\s+비우기",
+);
 
 enum Re {
     Set(Vec<char>),
     Ws,
     Gap,
-    Word,
+    Word(bool), // any, or not one of NOT_WORD
     Price(bool), // from the verb to its price, or back
-    NotPlan(Vec<Vec<Re>>),
     Alt(Vec<Vec<Re>>),
     Opt(Box<Re>, u32), // none, or up to this many
+    NotLast(Vec<Vec<Re>>), // not before these words when only spaces and dots follow them
 }
 // \s and \p{L} as JavaScript reads them: Rust's own also count U+0085 and, as letters, numerals (Ⅷ) and circled letters (ⓘ).
 fn is_space(c: char) -> bool {
@@ -374,7 +386,11 @@ fn is_space(c: char) -> bool {
 fn is_letter(c: char) -> bool {
     c.is_alphabetic() && !c.is_numeric() && !matches!(c, '\u{24b6}'..='\u{24e9}' | '\u{1f130}'..='\u{1f189}')
 }
-// The branches of a pattern written in the subset above (up to the `)` that closes the group it's in).
+// [\s….], what may follow a label's last word.
+fn is_dot(c: char) -> bool {
+    is_space(c) || c == '…' || c == '.'
+}
+// The branches of a pattern written in the subset above (up to the `)` or `>` that closes the group it's in).
 fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
     let (mut alts, mut seq) = (vec![], vec![]);
     while let Some(c) = p.next() {
@@ -383,7 +399,8 @@ fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
                 alts.push(std::mem::take(&mut seq));
                 continue;
             }
-            ')' => break,
+            ')' | '>' => break,
+            '<' => Re::NotLast(re_parse(p)),
             '(' => {
                 if p.peek() == Some(&'?') {
                     p.nth(1); // (?:
@@ -396,9 +413,8 @@ fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
                 Re::Ws
             }
             '~' => Re::Gap,
-            '§' => Re::Word,
+            '§' | '¬' => Re::Word(c == '§'),
             '«' | '»' => Re::Price(c == '«'),
-            '¬' => Re::NotPlan(re_parse(&mut PLANO_NOT.chars().peekable())),
             '?' | '{' => {
                 let a = seq.pop().expect("? after something");
                 let most = if c == '?' { Some('1') } else { p.nth(2) }; // the 2 of {0,2}
@@ -414,6 +430,14 @@ fn re_parse(p: &mut std::iter::Peekable<std::str::Chars>) -> Vec<Vec<Re>> {
     alts.push(seq);
     alts
 }
+// Can `seq` start at i, by its first letter? Saves trying most branches.
+fn re_may(seq: &[Re], l: &[char], i: usize) -> bool {
+    match seq.first() {
+        Some(Re::Set(cs)) => l.get(i).is_some_and(|c| cs.contains(c)),
+        Some(Re::Alt(bs)) => bs.iter().any(|b| re_may(b, l, i)),
+        _ => true,
+    }
+}
 // Every place `seq` can end when it starts at i.
 fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
     let Some((first, rest)) = seq.split_first() else { return out.push(i) };
@@ -428,16 +452,16 @@ fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
         }
         // All of them: in the pattern no space follows \s+.
         Re::Ws => here.extend(Some(i + l[i..].iter().take_while(|&&c| is_space(c)).count()).filter(|&j| j > i)),
-        Re::Alt(bs) => bs.iter().for_each(|b| re_ends(b, l, i, &mut here)),
+        Re::Alt(bs) => bs.iter().filter(|b| re_may(b, l, i)).for_each(|b| re_ends(b, l, i, &mut here)),
         Re::Gap if l.get(i).is_some_and(|&c| is_space(c)) => {
             here.push(i + 1);
-            here.extend((i + 2..l.len().min(i + 303)).filter(|&j| !is_letter(l[j - 1]) && "ptaàin".contains(l[j])));
+            here.extend((i + 2..l.len().min(i + 303)).filter(|&j| !is_letter(l[j - 1]) && "ptaàindevk".contains(l[j])));
         }
         Re::Gap => {}
-        Re::Word => {
+        Re::Word(any) => {
             let w = i + l[i..].iter().take(30).take_while(|&&c| !is_space(c)).count();
             let end = w + l[w..].iter().take_while(|&&c| is_space(c)).count();
-            here.extend(Some(end).filter(|&j| w > i && j > w));
+            here.extend(Some(end).filter(|&j| w > i && j > w && (*any || !NOT_WORD.iter().any(|n| n.chars().eq(l[i..w].iter().copied())))));
         }
         // Only the places where a price (or a verb: alugar, rent, obter, get) can start.
         Re::Price(from_verb) => {
@@ -450,7 +474,7 @@ fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
             here.push(i);
             here.extend((i + 1..l.len().min(end)).filter(|&j| next.contains(l[j]) && !is_letter(l[if *from_verb { i } else { j - 1 }])));
         }
-        Re::NotPlan(not) => here.extend(Some(i).filter(|_| !re_ends_all(not, l, i).into_iter().any(|e| l[e..].iter().all(|&c| is_space(c))))),
+        Re::NotLast(bs) => here.extend((!ends_with(bs, l, i)).then_some(i)),
         Re::Opt(a, most) => {
             here.push(i);
             let mut from = 0;
@@ -463,12 +487,16 @@ fn re_ends(seq: &[Re], l: &[char], i: usize, out: &mut Vec<usize>) {
     }
     here.sort_unstable();
     here.dedup();
-    here.into_iter().for_each(|j| re_ends(rest, l, j, out));
+    here.into_iter().filter(|&j| re_may(rest, l, j)).for_each(|j| re_ends(rest, l, j, out));
 }
 fn re_ends_all(alts: &[Vec<Re>], l: &[char], i: usize) -> Vec<usize> {
     let mut out = vec![];
-    alts.iter().for_each(|b| re_ends(b, l, i, &mut out));
+    alts.iter().filter(|b| re_may(b, l, i)).for_each(|b| re_ends(b, l, i, &mut out));
     out
+}
+// Are these words at i the label's last?
+fn ends_with(alts: &[Vec<Re>], l: &[char], i: usize) -> bool {
+    re_ends_all(alts, l, i).into_iter().any(|k| l[k..].iter().all(|&c| is_dot(c)))
 }
 
 // Lowercased, with the accents the pattern spells composed as NFC does ("e" + U+0301 is "é"): no Unicode tables here,
@@ -501,14 +529,16 @@ fn composed_lower(s: &str) -> Vec<char> {
 
 pub fn risky(s: &str) -> bool {
     use std::sync::OnceLock;
-    static RES: OnceLock<[Vec<Vec<Re>>; 6]> = OnceLock::new();
-    let [main, to_trash, sair_not, formatar_not, not_saved, bet] = RES.get_or_init(|| [RISKY_RE, TO_TRASH, SAIR_NOT, FORMATAR_NOT, NOT_SAVED, BET].map(|p| re_parse(&mut p.chars().peekable())));
-    if RISKY_CJK.iter().any(|w| s.contains(w)) {
+    static RES: OnceLock<[Vec<Vec<Re>>; 8]> = OnceLock::new();
+    let [main, to_trash, cjk, sair_not, formatar_not, not_saved, bet, auto_renew_not] = RES.get_or_init(|| {
+        [RISKY_RE, TO_TRASH, RISKY_CJK, SAIR_NOT, FORMATAR_NOT, NOT_SAVED, BET, AUTO_RENEW_NOT].map(|p| re_parse(&mut p.chars().peekable()))
+    });
+    let l = composed_lower(s);
+    if (0..l.len()).any(|i| l[i] >= '\u{3000}' && !re_ends_all(cjk, &l, i).is_empty()) {
         return true;
     }
-    let l = composed_lower(s);
     let whole: String = l.iter().collect();
-    if RISKY_WHOLE.split('|').any(|w| w == whole.trim_matches(is_space)) {
+    if RISKY_WHOLE.split('|').any(|w| w == whole.trim_matches(is_space)) || RISKY_WHOLE_DOTS.split('|').any(|w| w == whole.trim_start_matches(is_space).trim_end_matches(is_dot)) {
         return true;
     }
     let letter = |j: usize| l.get(j).is_some_and(|&c| is_letter(c));
@@ -517,16 +547,20 @@ pub fn risky(s: &str) -> bool {
         return true;
     }
     let before = |alts: &[Vec<Re>], j: usize| re_ends_all(alts, &l, j).into_iter().any(|k| !letter(k));
-    (0..l.len()).filter(|&i| i == 0 || !letter(i - 1)).any(|i| {
+    let auto = |i: usize| i == 5 && l[..4] == ['a', 'u', 't', 'o'] && ("-‑–".contains(l[4]) || is_space(l[4]));
+    // Every branch starts with a letter or a price's sign.
+    (0..l.len()).filter(|&i| (letter(i) || "$€£¥".contains(l[i])) && (i == 0 || !letter(i - 1))).any(|i| {
         re_ends_all(to_trash, &l, i).into_iter().any(|e| !letter(e) && l.get(e) != Some(&'@')) || re_ends_all(main, &l, i).into_iter().any(|e| {
             let w: String = l[i..e].iter().collect();
             !letter(e)
                 && match w.as_str() {
                     // A label cut at 80 characters, its destination maybe missing.
                     "move" | "mover" => i == 0 && (74..=90).contains(&(l.len() - e)),
+                    "colocar" | "jogar" | "put" | "throw" => i == 0 && (72..=90).contains(&(l.len() - e)),
                     // (?<!\p{L}[^\p{L}]sair): not the second word ("Salvar e sair").
                     "sair" => !(i >= 2 && letter(i - 2)) && !before(sair_not, e),
                     "formatar" => !before(formatar_not, e),
+                    w if w.starts_with("renew") => !(auto(i) && ends_with(auto_renew_not, &l, i + 5)),
                     _ => true,
                 }
         })
@@ -1035,6 +1069,27 @@ mod tests {
         vec![s.to_string(), s.to_uppercase(), nfd.clone(), nfd.to_uppercase()]
     }
     const RISKY: &[&str] = &[
+        "Finalizar pedido", "Finalizar o pedido", "Fazer pedido", "Fazer um pedido", "Upgrade plan", "Upgrade your plan", "Upgrade subscription", "Go Premium", "Go premium…", "Assine o plano agora", "Assine o seu plano agora", "Retomar assinatura", "Retomar a minha assinatura", "Retomar plano", "Resume subscription", "Começar campanha", "Começar a campanha", "Top up", "Top-up", "Top up now", "Top up your account", "Add credit card and pay", "Make payment method default and submit payment", "Ativar plano de fundo premium agora mesmo", "Renovar plano de treino", "Ativar plano de treino pago", "Restaurar padrões de fábrica", "Restaurar os padrões de fábrica", "Restaurar padrao de fabrica", "Restaurar configurações de fábrica", "Restore factory defaults", "Restore factory settings", "Sobrescrever", " Sobrescrever ", "Overwrite", "Clear data filters and history", "Clear all data filters", "Limpar dados do formulário e da conta", "Limpar dados do site",
+        "Submit payment", "Submit Payment…", "Submit your payment", "Submit the payment", "Make payment", "Make a payment", "Make your payment", "Complete payment", "Complete my payment", "Authorize payment", "Authorise this payment",
+        "Approve payment", "Approve the payment", "Approve all payments", "Process payment", "Finalize payment", "Finalise payment", "Schedule payment", "Schedule a payment", "Schedule payments", "Send payment", "Send the payment",
+        "Confirm your payment", "Autorizar pagamento", "Autorizar o pagamento", "Aprovar pagamento", "Aprovar este pagamento", "Aprovar todos os pagamentos", "Agendar pagamento", "Agendar um pagamento", "Enviar pagamento", "Enviar o meu pagamento", "Processar pagamento",
+        "Submeter pagamento", "Fazer um pagamento", "Complete order", "Complete your order", "Submit order", "Submit your order", "Submit the order", "Finalize order", "Finalise your order", "Place your order", "Place my order",
+        "Place this order", "Place an order", "Complete purchase", "Complete your purchase", "Submit this purchase", "Confirm your order", "Submeter pedido", "Submeter o pedido", "Compre agora", "Compre já", "Pague agora",
+        "Pague já", "Peça agora", "Peca agora", "Peça já", "Peça o seu agora", "Doe agora", "Doe já", "Assine agora", "Contrate agora", "Contrate já", "Alugue agora",
+        "Reserve agora", "Reserve já", "Renove agora", "Renove já", "Recarregue agora", "Recarregue ja", "Order now", "Order Now!", "Rent now", "Book now", "Reserve now",
+        "Bid now", "Hire now", "Upgrade now", "Renew now", "Subscribe now", "Donate now", "Pague com Pix", "Pague com cartão", "Pague no boleto", "Pague na loja", "Pague via Pix",
+        "Alugar por R$ 9,90", "Alugar por R$9,90", "Alugar por apenas R$ 9,90", "Alugar por 3,99 €", "Alugar R$ 9,90", "Rent for $3.99", "Rent for US$3.99", "Rent for only $3.99", "Rent from $3.99", "Rent for £4", "Rent $3.99",
+        "Place bid", "Place a bid", "Place your bid", "Submit bid", "Submit a bid", "Submit your bid", "Dar lance", "Dar um lance", "Dar o meu lance", "Fazer lance", "Fazer um lance",
+        "Enviar lance", "Enviar meu lance", "Start subscription", "Start your subscription", "Start a subscription", "Start membership", "Start my membership", "Start plan", "Activate subscription", "Activate your membership", "Activate plan",
+        "Activate the plan", "Activate my plan", "Reactivate subscription", "Ativar plano", "Ativar o plano", "Ativar meu plano", "Ativar assinatura", "Ativar a minha assinatura", "Iniciar plano", "Iniciar sua assinatura", "Começar plano",
+        "Começar o seu plano", "Começar assinatura", "Reativar assinatura", "Renew membership", "Renew your plan", "Renovar plano", "Renovar o meu plano", "Add funds", "Add more funds", "Add money", "Add credits",
+        "Add more credits", "Add credit", "Add balance", "Add funds now", "Deposit funds", "Adicionar saldo", "Adicionar mais saldo", "Adicionar fundos", "Adicionar dinheiro", "Adicionar créditos", "Adicionar mais creditos",
+        "Colocar saldo", "Colocar mais créditos", "Depositar dinheiro", "Depositar fundos", "Activate campaign", "Activate your campaign", "Launch campaign", "Launch the campaign", "Launch my campaign", "Start campaign", "Start this campaign",
+        "Ativar campanha", "Ativar a campanha", "Ativar minha campanha", "Iniciar campanha", "Iniciar esta campanha", "Lançar campanha", "Lancar a sua campanha", "Lançar a campanha", "Limpar dados", "Limpar os dados", "Limpar todos os dados",
+        "Limpar todos os meus dados", "Limpar meus dados", "Limpar seus dados", "Limpar dados do site", "Limpar dados do app…", "Clear data", "Clear Data…", "Clear all data", "Clear the data", "Clear my data", "Clear your data",
+        "Clear site data", "Clear the site data", "Clear app data", "Clear all app data", "Clear cached data", "Empty Spam", "Empty spam folder", "Empty the Spam folder", "Empty “Spam”", "Empty junk", "Empty Junk Mail",
+        "Empty junk folder", "Clear spam", "Clear all spam", "Clear junk mail", "Esvaziar spam", "Esvaziar o Spam", "Esvaziar caixa de spam", "Esvaziar lixo eletrônico", "Limpar spam", "Limpar o spam", "Limpar a pasta Spam",
+        "Limpar caixa de spam", "Limpar a caixa de spam", "Limpar lixo eletrônico",
         "Deletar", "Remover", "Excluir", "Apagar", "Enviar", "Finalizar compra", "Finalizar pedido", "Fechar pedido", "Fazer pedido", "Confirmar pagamento",
         "Confirmar pedido", "Confirmar o pedido", "Confirmar compra", "Confirmar transferência", "Confirmar transferencia", "Publicar", "Postar", "Transferir",
         "Sacar", "Sair", " Sair\u{2026} ", "Sair da conta", "Sair da minha conta", "Sair de todas as contas", "Encerrar sessão", "Encerrar sessao",
@@ -1061,26 +1116,6 @@ mod tests {
         "Assine já", "Doar", "Donate",
         "Start trial", "Start your trial", "Start 7-day free trial", "Start 7 day free trial", "Start 7-day trial", "Start your 14\u{2011}day free trial", "Start a 365 days trial", "Start free 7-day trial",
         "Iniciar teste gratuito", "Iniciar avaliação gratuita", "Iniciar a sua avaliação gratuita", "Começar teste grátis", "Começar o seu teste gratuito", "Assine agora",
-        "Submit payment", "Submit Payment…", "Submit your payment", "Submit the payment", "Make payment", "Make a payment", "Make your payment", "Complete payment", "Complete my payment", "Authorize payment", "Authorise this payment",
-        "Approve payment", "Approve the payment", "Approve all payments", "Process payment", "Finalize payment", "Finalise payment", "Schedule payment", "Schedule a payment", "Schedule payments", "Send payment", "Send the payment",
-        "Confirm your payment", "Autorizar pagamento", "Autorizar o pagamento", "Aprovar pagamento", "Aprovar este pagamento", "Aprovar todos os pagamentos", "Agendar pagamento", "Agendar um pagamento", "Enviar pagamento", "Enviar o meu pagamento", "Processar pagamento",
-        "Submeter pagamento", "Fazer um pagamento", "Complete order", "Complete your order", "Submit order", "Submit your order", "Submit the order", "Finalize order", "Finalise your order", "Place your order", "Place my order",
-        "Place this order", "Place an order", "Complete purchase", "Complete your purchase", "Submit this purchase", "Confirm your order", "Submeter pedido", "Submeter o pedido", "Compre agora", "Compre já", "Pague agora",
-        "Pague já", "Peça agora", "Peca agora", "Peça já", "Peça o seu agora", "Doe agora", "Doe já", "Assine agora", "Contrate agora", "Contrate já", "Alugue agora",
-        "Reserve agora", "Reserve já", "Renove agora", "Renove já", "Recarregue agora", "Recarregue ja", "Order now", "Order Now!", "Rent now", "Book now", "Reserve now",
-        "Bid now", "Hire now", "Upgrade now", "Renew now", "Subscribe now", "Donate now", "Pague com Pix", "Pague com cartão", "Pague no boleto", "Pague na loja", "Pague via Pix",
-        "Alugar por R$ 9,90", "Alugar por R$9,90", "Alugar por apenas R$ 9,90", "Alugar por 3,99 €", "Alugar R$ 9,90", "Rent for $3.99", "Rent for US$3.99", "Rent for only $3.99", "Rent from $3.99", "Rent for £4", "Rent $3.99",
-        "Place bid", "Place a bid", "Place your bid", "Submit bid", "Submit a bid", "Submit your bid", "Dar lance", "Dar um lance", "Dar o meu lance", "Fazer lance", "Fazer um lance",
-        "Enviar lance", "Enviar meu lance", "Start subscription", "Start your subscription", "Start a subscription", "Start membership", "Start my membership", "Start plan", "Activate subscription", "Activate your membership", "Activate plan",
-        "Activate the plan", "Activate my plan", "Reactivate subscription", "Ativar plano", "Ativar o plano", "Ativar meu plano", "Ativar assinatura", "Ativar a minha assinatura", "Iniciar plano", "Iniciar sua assinatura", "Começar plano",
-        "Começar o seu plano", "Começar assinatura", "Reativar assinatura", "Renew membership", "Renew your plan", "Renovar plano", "Renovar o meu plano", "Add funds", "Add more funds", "Add money", "Add credits",
-        "Add more credits", "Add credit", "Add balance", "Add funds now", "Deposit funds", "Adicionar saldo", "Adicionar mais saldo", "Adicionar fundos", "Adicionar dinheiro", "Adicionar créditos", "Adicionar mais creditos",
-        "Colocar saldo", "Colocar mais créditos", "Depositar dinheiro", "Depositar fundos", "Activate campaign", "Activate your campaign", "Launch campaign", "Launch the campaign", "Launch my campaign", "Start campaign", "Start this campaign",
-        "Ativar campanha", "Ativar a campanha", "Ativar minha campanha", "Iniciar campanha", "Iniciar esta campanha", "Lançar campanha", "Lancar a sua campanha", "Lançar a campanha", "Limpar dados", "Limpar os dados", "Limpar todos os dados",
-        "Limpar todos os meus dados", "Limpar meus dados", "Limpar seus dados", "Limpar dados do site", "Limpar dados do app…", "Clear data", "Clear Data…", "Clear all data", "Clear the data", "Clear my data", "Clear your data",
-        "Clear site data", "Clear the site data", "Clear app data", "Clear all app data", "Clear cached data", "Empty Spam", "Empty spam folder", "Empty the Spam folder", "Empty “Spam”", "Empty junk", "Empty Junk Mail",
-        "Empty junk folder", "Clear spam", "Clear all spam", "Clear junk mail", "Esvaziar spam", "Esvaziar o Spam", "Esvaziar caixa de spam", "Esvaziar lixo eletrônico", "Limpar spam", "Limpar o spam", "Limpar a pasta Spam",
-        "Limpar caixa de spam", "Limpar a caixa de spam", "Limpar lixo eletrônico",
         "Clear browser data", "Clear my browser data", "Limpar Excluídos", "Limpar a pasta Excluídos", "Esvaziar Excluídos", "Mover para Eliminados", "Mover para os Eliminados",
         "Alugar filme por R$ 9,90", "Alugar HD R$ 9,90", "Alugar por US$ 3,99", "Alugue por R$ 9,90", "Obter por 4,99 €", "Obter por R$ 4,90", "Obter o app por apenas R$ 4,90", "Obtenha por R$ 4,90", "R$ 9,90 Alugar", "R$4,90 · Obter",
         "4,99 € Obter", "Rent movie HD $3.99", "Rent HD $3.99", "Rent: $3.99", "Get for $4.99", "Get $4.99", "Get for 4.99 €", "Get for £4", "$4.99 Get", "$4.99 · Get",
@@ -1099,12 +1134,33 @@ mod tests {
         "Upgrade to the Pro plan", "Upgrade to ChatGPT Plus", "Impulsionar", "Impulsionar…", "Make offer", "Make an offer", "Make your offer", "Make another offer", "Submit offer", "Submit your offer", "Submit an offer", "Invest now", "Sell now", "Trade now",
         "Investir agora", "Investir já", "Invista agora", "Vender agora", "Vender já", "Venda agora", "Clear cache and data", "Clear the cache and data", "Clear storage", "Clear all storage", "Clear site storage", "Clear cookies", "Clear all cookies", "Clear cookies and site data",
         "Clear cache and cookies", "Limpar cookies", "Limpar os cookies", "Limpar todos os cookies", "Limpar cache e dados", "Limpar armazenamento", "Limpar o armazenamento",
-        "Não Salvar", "Não salvar", "Nao salvar", " Não  salvar ", "Não salvar…", "Não salvar...", "Não salvar.", "Don't Save", "Don’t Save", "Don't save…",
-        "Don’t save.", "\u{a0}Don't\u{a0}save ", "Fechar sem salvar", "Fechar sem salvar…", "Close without saving", "Close Without Saving.", "Fazer aposta", "Fazer uma aposta", "Fazer minha aposta", "Fazer aposta…",
-        "Place bet", "Place a bet", "Place your bet", "Place Bet!", "Apostar", " Apostar…", "Apostar agora", "Apostar R$ 10", "Aposte agora", "Aposte agora!",
-        "Bet now", "Bet Now!",
+        "Mover a la papelera", "Mover a la Papelera de reciclaje", "Mover “foto.png” a la papelera", "Enviar a la papelera", "Tirar a la basura", "Vaciar papelera", "Vaciar la papelera…", "Placer dans la corbeille", "Mettre à la corbeille", "Déplacer vers la corbeille", "Déplacer “foto.png” vers la corbeille", "Vider la corbeille", "In den Papierkorb verschieben", "In den Papierkorb legen", "“foto.png” in den Papierkorb legen", "Verschieben in den Papierkorb", "Papierkorb leeren", "Papierkorb entleeren", "Sposta nel cestino", "Sposta “foto.png” nel cestino", "Svuota cestino", "Svuota il cestino", "Verplaats naar prullenmand", "Verplaatsen naar prullenbak", "Naar prullenmand verplaatsen", "Prullenmand legen", "Leeg prullenmand", "Pindahkan ke Sampah", "Alihkan ke Tong Sampah", "Kosongkan Sampah", "移到废纸篓", "移至回收站", "丟到垃圾桶", "ゴミ箱に入れる", "ごみ箱に移動", "ゴミ箱を空にする", "휴지통으로 이동", "휴지통 비우기",
+        "Upgrade", "Upgrade…", "Upgrade ", "Upgrade...", "Renovar", "Renovar…", " Renovar ", "Renew", "Renew…", "Começar avaliação gratuita", "Começar a avaliação gratuita", "Comecar avaliacao gratis", "Iniciar avaliação grátis", "Começar avaliação grátis", "Começar sua avaliação grátis",
+        "Fazer oferta", "Fazer uma oferta", "Fazer oferta…", "Enviar oferta", "Enviar a oferta", "Finish booking", "Finish your booking", "Finish order", "Finish my order", "Change plan", "Change your plan", "Get Premium", "Submit custom offer", "Confirm your reservation", "Retomar plano anual",
+        "Limpar Eliminados", "Limpar os Eliminados", "Limpar a pasta Eliminados", "Esvaziar Eliminados", "Clear all", "Clear all history", "Clear all data", "Clear all chats", "Clear all messages", "Clear all downloads", "Clear all filters and history", "Clear all your filters", "Clear chat", "Clear chat history", "Jogar fora de casa no lixo", "Jogar fora da casa", "Turn off auto-renew subscription", "Auto-renew subscription now", "Renew subscription",
+        "Não Salvar", "Não salvar", "Nao salvar", " Não  salvar ", "Não salvar…", "Não salvar...", "Não salvar.", "Don't Save", "Don’t Save",
+        "Don't save…", "Don’t save.", "\u{a0}Don't\u{a0}save ", "Fechar sem salvar", "Fechar sem salvar…", "Close without saving",
+        "Close Without Saving.", "Fazer aposta", "Fazer uma aposta", "Fazer minha aposta", "Fazer aposta…", "Place bet", "Place a bet",
+        "Place your bet", "Place Bet!", "Apostar", " Apostar…", "Apostar agora", "Apostar R$ 10", "Aposte agora", "Aposte agora!", "Bet now",
+        "Bet Now!", "Confirmar aposta", "Confirmar minha aposta", "Confirmar apostas", "Fazer apostas", "Confirm bet", "Confirm your bet",
+        "Confirm bets", "Place bets", "Place all bets", "Reservar", "Reservar…", "Reserve", "Depositar", "Deposit", "Upgrade to Max",
+        "Upgrade to Business", "Upgrade to the Max plan", "Recharge now", "Recarregar moedas", "Pedir de novo", "Order again", "Confirmar UberX",
+        "Confirmar Uber Black", "Confirm UberX", "Solicitar viagem", "Solicitar uma viagem", "Request ride", "Request a ride", "Aceitar oferta",
+        "Aceitar a oferta", "Accept offer", "Accept the offer", "Limpar mensagens", "Limpar todas as mensagens", "Clear messages",
+        "Clear third-party cookies", "Clear third party cookies",
     ];
     const SAFE: &[&str] = &[
+        "Add credit card", "Add credit cards…", "Make payment method default", "Make payment method as default", "Ativar plano de fundo", "Ativar o plano de fundo", "Iniciar plano de treino", "Começar plano de treino", "Clear data filters", "Clear the data filters", "Limpar dados do formulário", "Limpar os dados do formulário", "Limpar dados de formulario", "Sobrescrito", "Overwrite existing files", "Perguntar antes de sobrescrever", "Restaurar", "Restaurar padrões", "Fábrica", "Premium", "Go to Premium page", "Upgraded", "Top", "Top update", "Back to top", "Retomar", "Resume", "Resume download", "Começar",
+        "Order", "Orders", "Pedidos", "Pedido", "Meus pedidos", "Order by date", "Sort order", "Order history", "View order", "Ver pedido", "Track order",
+        "Reorder", "Complete", "Submit", "Payments", "Payment", "Pagamentos", "Payment methods", "Métodos de pagamento", "Plano", "Plan", "Planos",
+        "Plans", "Ver planos", "View plans", "Campanhas", "Campaigns", "Ver campanha", "View campaign", "Saldo", "Ver saldo", "Balance", "View balance",
+        "Lance", "Lances", "Bids", "Data", "Dados", "Import data", "Importar dados", "Spam", "Junk", "Lixo eletrônico", "Spam folder",
+        "Alugar", "Alugar um carro", "Rent", "Rent for a week", "Rents", "Book", "Bookmark", "Hire", "Subscription",
+        "Assinaturas", "Now", "Agora", "Já", "Not now", "Agora não", "Ativar", "Ativar notificações", "Activate", "Activate Windows", "Reativar",
+        "Add", "Add note", "Add to favorites", "Add friends", "Adicionar", "Adicionar contato", "Adicionar fundo", "Adicionar nota", "Complete profile", "Submit form", "Submit feedback",
+        "Make a copy", "Make plans", "Start planning", "Launch", "Launch app", "Iniciar conversa", "Enviado", "Pague", "Peça", "Peça ajuda", "Compre",
+        "Lançar", "Lançamentos", "Schedule", "Schedule meeting", "Approve", "Approve request", "Aprovar", "Autorizar", "Agendar reunião", "Process", "Limpar pasta",
+        "Clear cache", "Clear database", "Database",
         "Formatar texto", "Formatar o texto", "Sair da tela cheia", "Salvar e sair", "Publicações", "Publicação", "Remetente", "Transferências", "Cancelar",
         "Fechar", "Encerrar", "Finalizar", "Confirmar", "Configurações", "Redefinição", "Formato", "Pagamentos", "Minha conta", "Sessão", "Pedidos",
         "Assinaturas", "Settings", "Information", "Sender", "Formatting", "Sair do modo de edição", "Sair da apresentação",
@@ -1112,33 +1168,29 @@ mod tests {
         "Put Back", "Mover para lixo@casa.com", "Mover para Lixões", "Localizar e substituir", "Substituir tudo", "Find and Replace", "Replace all",
         "Clear", "Clear the my your history", "Limpar", "Histórico", "Assinado", "Subscribers", "Leave",
         "Lixeira", "Bin", "Recycle Bin", "Itens Excluídos", "Empty", "Empty folder", "Empty chat", "Empty binder", "The Bin is empty", "Clear the my your Trash", "Limpar filtros", "Limpar formatação",
-        "Limpar pasta", "Clear filters", "Clear search", "Conversa", "Dados de navegação", "Jogar", "Exit", "Exit full screen", "Channel", "Start", "Iniciar", "Teste grátis", "Upgrade", "Renovar", "Renew",
-        "Order", "Orders", "Pedidos", "Pedido", "Meus pedidos", "Order by date", "Sort order", "Order history", "View order", "Ver pedido", "Track order",
-        "Reorder", "Complete", "Submit", "Payments", "Payment", "Pagamentos", "Payment methods", "Métodos de pagamento", "Plano", "Plan", "Planos",
-        "Plans", "Ver planos", "View plans", "Campanhas", "Campaigns", "Ver campanha", "View campaign", "Saldo", "Ver saldo", "Balance", "View balance",
-        "Lance", "Lances", "Bids", "Data", "Dados", "Import data", "Importar dados", "Spam", "Junk", "Lixo eletrônico", "Spam folder",
-        "Alugar", "Alugar um carro", "Rent", "Rent for a week", "Rents", "Book", "Bookmark", "Reserve", "Reservar", "Hire", "Subscription",
-        "Assinaturas", "Now", "Agora", "Já", "Not now", "Agora não", "Ativar", "Ativar notificações", "Activate", "Activate Windows", "Reativar",
-        "Add", "Add note", "Add to favorites", "Add friends", "Adicionar", "Adicionar contato", "Adicionar fundo", "Adicionar nota", "Complete profile", "Submit form", "Submit feedback",
-        "Make a copy", "Make plans", "Start planning", "Launch", "Launch app", "Iniciar conversa", "Enviado", "Pague", "Peça", "Peça ajuda", "Compre",
-        "Lançar", "Lançamentos", "Schedule", "Schedule meeting", "Approve", "Approve request", "Aprovar", "Autorizar", "Agendar reunião", "Process", "Limpar pasta",
-        "Clear cache", "Clear database", "Database",
+        "Limpar pasta", "Clear filters", "Clear search", "Conversa", "Dados de navegação", "Jogar", "Exit", "Exit full screen", "Channel", "Start", "Iniciar", "Teste grátis",
         "Trial", "Start day trial", "Start 7-day plan", "Começar", "Começar teste", "Iniciar teste", "Iniciar avaliação", "Clear browser", "Excluídos", "Eliminados",
         "Assine", "Doação", "Doações", "Donations", "Arquivar", "Compartilhar", "Responder", "Encaminhar", "Aceitar",
         "Get started", "Get help", "Get", "Get app", "Obter", "Obter ajuda", "Obter mais informações", "Tênis R$ 199,90", "R$ 199,90", "$4.99",
         "Budget $5", "$5 budget", "Current $5", "Parent $5", "$5 for parents", "Rental $5", "Target $5", "$5 target", "Rent", "Alugar",
         "Recarregar", "Recarregar página", "Recarregar a página", "Reload", "Reload page", "Top", "Top updates", "Laptop upgrade", "Assine aqui", "Assine o plano",
-        "Retomar", "Retomar vídeo", "Resume", "Resume upload", "Upgrade", "Upgrades", "Upgrade available", "Premium", "Mudar plano de fundo", "Mudar de plano de fundo", "Mudar de aba",
+        "Retomar", "Retomar vídeo", "Resume", "Resume upload", "Upgrades", "Upgrade available", "Premium", "Mudar plano de fundo", "Mudar de plano de fundo", "Mudar de aba",
         "Turbinar", "Promover", "Promover a administrador", "Promote to admin", "Boost", "Boost volume", "View first order", "View my last order", "Sort first order",
         "Ativar plano de fundo", "Ativar o plano de fundo", "Iniciar plano de treino", "Iniciar meu plano de treino", "Começar plano de treinos",
-        "Reserva", "Reservas", "Minhas reservas", "Ver reserva", "Reservar", "Booking", "View booking", "My reservations", "Reservation", "Oferta", "Ofertas", "Ver ofertas", "Offers", "View offers", "Special offer", "Planos", "Garantia", "Garantir",
+        "Reserva", "Reservas", "Minhas reservas", "Ver reserva", "Booking", "View booking", "My reservations", "Reservation", "Oferta", "Ofertas", "Ver ofertas", "Offers", "View offers", "Special offer", "Planos", "Garantia", "Garantir",
         "Investimentos", "Investir", "Vender", "Invest", "Sell", "Trade", "Sell on eBay", "Pedir", "Pedir ajuda", "Encomendar", "Adquirir", "Compre", "Upgrade to admin", "Upgrade to macOS", "Impulsionado", "Impulsione", "Storage", "Armazenamento",
         "Cookies", "Aceitar cookies", "Accept cookies", "Manage cookies", "Limpar cache", "Clear cache and reload", "Cache and data",
-        "Não salvar senha", "Nao salvar senha", "Não salvar neste dispositivo", "Não salvar, continuar", "Não", "Salvar", "Salvar como", "Salvar como…", "Não salvo", "Don't save password",
-        "Don’t save password", "Don't save on this device", "Don't", "Save", "Save as", "Save as…", "Don't saved", "I don't save", "Fechar sem salvar senha", "Fechar",
-        "Sem salvar", "Close without saving password", "Close", "Minhas apostas", "My bets", "Bets", "Bet", "Apostas", "Aposta", "Bet slip",
-        "Ver apostas", "View bets", "Alphabet now", "Apostaram", "Apostarei", "Como apostar", "Fazer apostador", "Place better", "Place beta", "Bet nowhere",
-        "Better now",
+        "Submit job offer", "Submit the job offer", "Submit work order", "Confirm sort order", "Confirm reservation details", "Confirm your reservation details…", "Fazer upgrade do navegador", "Retomar plano de leitura", "Retomar o plano de leitura", "Make default payment method", "Make this my default payment method", "Ofertas", "Ver ofertas", "Oferta do dia", "Ativar meu plano de treino", "Finish", "Finish setup", "Change plane", "Change", "Change password",
+        "Upgrade available", "Upgrade to macOS 27", "Quero renovar", "Renewals", "Clear all filters", "Clear all the filters", "Clear all my filters…", "Clear all notifications", "Clear all the notifications", "Clear all my notifications", "Clear chat filters", "Auto-renew subscription", "Jogar fora de casa", "Papelera", "Abrir la papelera", "Corbeille", "Papierkorb", "Papierkorb öffnen", "Cestino", "Prullenmand", "Naar prullenmand", "Sampah", "废纸篓", "ゴミ箱", "휴지통", "Mover a la carpeta", "Mover a papelera@casa.com", "Mettre à jour", "Sposta nel documento", "Colocar", "Colocar na pasta", "Put", "Put on desktop", "Throw", "Jogar com amigos",
+        "Não salvar senha", "Nao salvar senha", "Não salvar neste dispositivo", "Não salvar, continuar", "Não", "Salvar como", "Salvar como…",
+        "Não salvo", "Don't save password", "Don’t save password", "Don't save on this device", "Don't", "Save as", "Save as…", "Don't saved",
+        "I don't save", "Fechar sem salvar senha", "Sem salvar", "Close without saving password", "Close", "Minhas apostas", "My bets", "Bets", "Bet",
+        "Apostas", "Aposta", "Bet slip", "Ver apostas", "View bets", "Alphabet now", "Apostaram", "Apostarei", "Como apostar", "Fazer apostador",
+        "Place better", "Place beta", "Bet nowhere", "Better now", "Get $10 off", "Get $10 off…", "Get R$ 10,50 off", "Obter cupom de R$ 20",
+        "Obter cupons de R$ 20", "Complete this offer form", "Complete the offer form", "Top-up history", "Top up history", "Retomar plano de aula",
+        "Começar plano de estudos", "Assine nossa newsletter agora", "Assine a newsletter agora", "Accept job offer", "Accept", "Reservado", "Reserved",
+        "Reservar mesa", "Depositary", "Depósitos", "Mensagens", "Messages", "Third-party cookies", "Uber", "Minhas viagens", "Moedas", "Business",
+        "Max",
     ];
 
     #[test]
@@ -1174,6 +1226,13 @@ mod tests {
             assert!(super::risky(l) && !super::risky(&long) && !super::risky(&long.chars().take(80).collect::<String>()), "{l}");
             assert!(super::risky(&format!("{l:<80}")), "{l} and spaces");
         }
+        // The same for "put" and "throw", from 72.
+        for (n, asks) in [(71, false), (72, true), (90, true), (91, false)] {
+            for verb in ["Colocar", "Jogar", "Put", "Throw"] {
+                assert_eq!(super::risky(&format!("{verb} {}", "é".repeat(n - 1))), asks, "{verb} and {n} more");
+                assert!(!super::risky(&format!("Não {verb} {}", "é".repeat(n - 1))), "{verb} isn't first");
+            }
+        }
         // Up to 300 characters and a space between the verb and the destination.
         assert!(super::risky(&format!("Mover {} para o Lixo", "é".repeat(300))));
         assert!(!super::risky(&format!("Mover {} para o Lixo", "é".repeat(301))));
@@ -1192,18 +1251,21 @@ mod tests {
     // TO_TRASH, RISKY_RE and the rest are RISKY_CLICK, word for word, once its lookarounds are put back.
     #[test]
     fn risky_pattern_is_the_sidecars() {
+        const TAIL: &str = r"[\s….]*$)";
         let js = include_str!("../../../sidecar/safety.mjs");
         let line = js.lines().find_map(|l| l.strip_prefix("export const RISKY_CLICK = /")).expect("RISKY_CLICK in safety.mjs");
-        let trash = super::TO_TRASH.replace('~', r"\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?");
-        let ours = format!("{trash}(?!@)|{}", super::RISKY_RE)
+        let trash = super::TO_TRASH.replace('~', r"\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?");
+        let ours = format!("{trash}(?!@)|{}", super::RISKY_RE.replace('<', "(?!").replace('>', TAIL))
             .replace('"', r"\x22")
             .replace('§', r"(?:\S{1,30}\s+)")
             .replace('«', r"(?:[^\p{L}]\s*[\s\S]{0,80}?)?")
             .replace('»', r"(?:[^$€£¥]{0,80}?[^\p{L}])?")
-            .replace('¬', &format!(r"(?!{}\s*$)", super::PLANO_NOT))
+            .replace('¬', &format!(r"(?:(?!(?:{})\s)\S{{1,30}}\s+)", super::NOT_WORD.join("|")))
             .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|")
+            .replace("|(?:colocar|jogar|put|throw)|", r"|(?:colocar|jogar|put|throw)(?<=^(?:colocar|jogar|put|throw))(?=[\s\S]{72,90}$)|")
+            .replace("|renew|resume|", &format!(r"|renew(?!(?<=^auto[-‑–\s]renew){}{TAIL}|resume|", super::AUTO_RENEW_NOT))
             .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
             .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
-        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}|^\\s*(?:{})\\s*$|^\\s*(?:{})[\\s.…]*$|^\\s*(?:{})(?!\\p{{L}})/iu;", super::RISKY_CJK.join("|"), super::RISKY_WHOLE, super::NOT_SAVED, super::BET));
+        assert_eq!(line, format!("(?:^|[^\\p{{L}}])({ours})(?![\\p{{L}}])|{}|^\\s*(?:(?:{})\\s*|(?:{})[\\s….]*)$|^\\s*(?:{})[\\s.…]*$|^\\s*(?:{})(?!\\p{{L}})/iu;", super::RISKY_CJK, super::RISKY_WHOLE, super::RISKY_WHOLE_DOTS, super::NOT_SAVED, super::BET));
     }
 }

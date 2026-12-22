@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { $k, $t } from './i18n.mjs';
-import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpActionText, mcpReviewKind, riskyMcpArgs } from './safety.mjs';
+import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, fieldLabel, makeReview, mcpActionText, mcpReviewKind, riskyMcpArgs } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
 export const SECRET_MARK = '@jarvis-secret'; // an env or header value kept in the secret store
@@ -234,11 +234,11 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
     const to = pick(args, /^(to|recipients?|recipient_email|to_email|email|emails|channel|chat|user|username|phone|number|address)$/i), file = pick(args, /^(path|file|filename|file_path|filepath)$/i), url = pick(args, /^(url|link|uri)$/i);
     const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption)$/i) ?? pick(args, /^(subject|status)$/i);
     const target = to ?? file ?? url ?? id;
-    const rest = words ? Object.keys(args).filter((k) => k !== words[0] && k !== target?.[0]).map((k) => `${k}: ${typeof args[k] === 'string' ? args[k] : JSON.stringify(args[k])}`) : [];
+    const rest = words ? Object.keys(args).filter((k) => k !== words[0] && k !== target?.[0]).map((k) => `${fieldLabel(k)}: ${typeof args[k] === 'string' ? args[k] : JSON.stringify(args[k])}`) : [];
     return {
       kind: d?.kind ?? mcpReviewKind(tool), action: d?.action ?? mcpActionText(tool, server), app: d?.app ?? server,
       ...(target ? { target: target[1], targetKind: to ? 'recipient' : file ? 'file' : url ? 'url' : 'item' } : {}),
-      ...(words ? { text: rest.length ? `${rest.join('\n')}\n\n${words[0]}: ${words[1]}` : words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
+      ...(words ? { text: rest.length ? `${rest.join('\n')}\n\n${fieldLabel(words[0])}: ${words[1]}` : words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
     };
   };
   const SOURCES = { gg: 'GG Coder', 'claude-desktop': 'Claude Desktop' };

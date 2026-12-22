@@ -11,7 +11,7 @@ import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scripte
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-trash-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
-const long = `Mover “${'relatório final '.repeat(15)}.pdf” para o Lixo`, cut = [...long].slice(0, 80).join('');
+const long = `Mover “${'relatório final '.repeat(15)}.pdf” para o Lixo`, cut = [...long].slice(0, 80).join(''), putCut = [...long.replace('Mover', 'Colocar')].slice(0, 80).join('');
 // The window's controls: ids 1, 2, 3… (a label is cut at 80 characters, as the real helper does).
 const LABELS = ['Mover para o Lixo', 'Move “foto.png” to Trash', cut, 'Abrir Lixo', 'Mover da Lixeira para Documentos', 'Limpar histórico', 'Subscribe', 'Substituir', 'Salvar',
   'Limpar a Lixeira', 'Empty Recycle Bin'];
@@ -65,12 +65,22 @@ const ASKS = [
   ['empty the deleted items', [{ do: 'click_text', text: 'Limpar Excluídos' }], 'delete', 'Limpar Excluídos'],
   ['move to the deleted items', [{ do: 'click_text', text: 'Mover para Eliminados' }], 'delete', 'Mover para Eliminados'],
   ['donate', [{ do: 'click_text', text: 'Donate' }], 'pay', 'Donate'],
+  ['upgrade, on its own', [{ do: 'click_text', text: 'Upgrade' }], 'pay', 'Upgrade'],
+  ['renew, on its own', [{ do: 'click_text', text: 'Renovar…' }], 'pay', 'Renovar…'],
+  ['a free evaluation, by its other names', [{ do: 'click_text', text: 'Começar avaliação grátis' }], 'pay', 'Começar avaliação grátis'],
+  ['empty the deleted items, by their other name', [{ do: 'click_text', text: 'Limpar Eliminados' }], 'delete', 'Limpar Eliminados'],
+  ['move to the Trash in Spanish', [{ do: 'click_text', text: 'Mover a la papelera' }], 'delete', 'Mover a la papelera'],
+  ['empty the Trash in Spanish', [{ do: 'click_text', text: 'Vaciar papelera' }], 'delete', 'Vaciar papelera'],
+  ['move to the Trash in German', [{ do: 'click_text', text: 'In den Papierkorb legen' }], 'delete', 'In den Papierkorb legen'],
+  ['put in the Trash, cut short', [{ do: 'click_text', text: putCut }], 'delete', putCut],
+  ['clear all the history', [{ do: 'click_text', text: 'Clear all history' }], 'delete', 'Clear all history'],
   ['clear history', byId('Limpar histórico'), 'delete', 'Limpar histórico'],
   ['subscribe', byId('Subscribe'), 'pay', 'Subscribe'],
   ['replace', byId('Substituir'), 'other', 'Substituir'],
 ];
 const DIRECT = ['Abrir Lixo', 'Mover da Lixeira para Documentos', 'Salvar'];
-const DIRECT_TEXT = ['Open Trash', 'Lixeira', 'Empty folder', 'Limpar filtros', 'Clear filters', 'Donations', 'Exit full screen', 'Teste grátis', 'Excluídos', 'Clear browser'];
+const DIRECT_TEXT = ['Open Trash', 'Lixeira', 'Empty folder', 'Limpar filtros', 'Clear filters', 'Donations', 'Exit full screen', 'Teste grátis', 'Excluídos', 'Clear browser',
+  'Upgrade available', 'Quero renovar', 'Clear all filters', 'Clear all my notifications', 'Clear chat filters', 'Auto-renew subscription', 'Jogar fora de casa'];
 
 const model = await scriptedModel(), failures = [];
 try {

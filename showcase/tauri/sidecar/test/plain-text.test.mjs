@@ -14,7 +14,7 @@ process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 const { $t, I18N } = await import('../i18n.mjs');
 const { describeCall } = await import('../composio.mjs');
 const { createMcpTools } = await import('../mcp.mjs');
-const { checkMcpCall, isYes, keyLabel, makeReview, mcpActionText } = await import('../safety.mjs');
+const { checkMcpCall, fieldLabel, isYes, keyLabel, makeReview, mcpActionText } = await import('../safety.mjs');
 const { toolErrorText } = await import('../errors.mjs');
 
 const MULTI = 'COMPOSIO_MULTI_EXECUTE_TOOL';
@@ -27,9 +27,9 @@ const CALLS = [
   ['GMAIL_DELETE_MESSAGE', { message_id: 'm1' }, 'Delete something in Gmail', 'Apagar algo no Gmail'],
   ['GMAIL_MOVE_TO_TRASH', { message_id: 'm1' }, 'Delete something in Gmail', 'Apagar algo no Gmail'],
   ['SLACK_SENDS_A_MESSAGE_TO_A_SLACK_CHANNEL', { text: 'hi' }, 'Send a message in Slack', 'Enviar mensagem no Slack'],
-  ['GMAIL_CREATE_EMAIL_DRAFT', {}, 'Create a draft in Gmail', 'Criar rascunho no Gmail'],
+  ['GMAIL_CREATE_EMAIL_DRAFT', {}, 'Create a draft in Gmail', 'Criar um rascunho no Gmail'],
   ['STRIPE_CREATE_PAYMENT_INTENT', { amount: 1 }, 'Make a payment in Stripe', 'Fazer pagamento no Stripe'],
-  ['GOOGLECALENDAR_CREATE_EVENT', {}, 'Create something in Google Calendar', 'Criar algo no Google Calendar'],
+  ['GOOGLECALENDAR_CREATE_EVENT', {}, 'Create an event in Google Calendar', 'Criar um evento no Google Calendar'],
   ['GOOGLESHEETS_BATCH_UPDATE', {}, 'Update something in Google Sheets', 'Atualizar algo no Google Sheets'],
   ['GMAIL_FETCH_EMAILS', {}, 'Look something up in Gmail', 'Consultar algo no Gmail'],
   ['NOTION_FROBNICATE_THING', {}, 'Change something in Notion', 'Alterar algo no Notion'], // an unknown verb
@@ -45,6 +45,14 @@ for (const [lang, col] of [['en', 2], ['pt-BR', 3]]) {
   }
   // a connected server that isn't Composio: its tool's name never reaches the card either
   assert.equal(mcpActionText('send_message', 'notes'), lang === 'en' ? 'Send a message in notes' : 'Enviar mensagem no notes');
+  // What it creates, when its name says so plainly; in doubt, "something".
+  for (const [name, en, pt] of [['create_comment', 'a comment', 'um comentário'], ['add_comment_to_issue', 'a comment', 'um comentário'], ['createIssueComment', 'a comment', 'um comentário'], ['post_comment', 'a comment', 'um comentário'], ['events_create', 'an event', 'um evento'],
+    ['create_a_new_event', 'an event', 'um evento'], ['create_doc', 'a document', 'um documento'], ['create_document', 'a document', 'um documento'], ['new_task', 'a task', 'uma tarefa'], ['create_page_in_space', 'a page', 'uma página'], ['create_draft', 'a draft', 'um rascunho'],
+    ['create_reminder', 'a reminder', 'um lembrete'], ['create_contact', 'a contact', 'um contato'], ['create_folder', 'a folder', 'uma pasta'], ['upload_file', 'a file', 'um arquivo'], ['create_issue', 'an issue', 'um registro'], ['create_record', 'a record', 'um registro'],
+    ...['create_widget', 'create_event_type', 'create_page_template', 'create_or_update_file', 'add_contact_to_list', 'add_issue_to_project', 'create_pages', 'create_calendar', 'create_constructor', 'create'].map((n) => [n, 'something', 'algo'])]) {
+    assert.equal(mcpActionText(name, 'trabalho'), lang === 'en' ? `Create ${en} in trabalho` : `Criar ${pt} no trabalho`, `${lang}: ${name}`);
+  }
+  assert.equal(mcpActionText('send_comment', 'notes'), lang === 'en' ? 'Send a message in notes' : 'Enviar mensagem no notes', 'a send stays a send');
   // A key's name on the card; what isn't a card about a key keeps its words.
   for (const [k, en, pt] of [['space', 'Space', 'Espaço'], ['return', 'Enter', 'Enter'], ['enter', 'Enter', 'Enter'], ['tab', 'Tab', 'Tab'], ['delete', 'Delete', 'Apagar'], ['backspace', 'Delete', 'Apagar'], ['escape', 'Esc', 'Esc'], ['up', 'Up Arrow', 'Seta para cima'],
     ['arrowdown', 'Down Arrow', 'Seta para baixo'], ['left', 'Left Arrow', 'Seta para a esquerda'], ['right', 'Right Arrow', 'Seta para a direita'], ['home', 'Home', 'Home'], ['end', 'End', 'End'], ['pageup', 'Page Up', 'Page Up'], ['page_down', 'Page Down', 'Page Down'],
@@ -71,6 +79,31 @@ for (const [lang, col] of [['en', 2], ['pt-BR', 3]]) {
   await assert.rejects(T.use_connection.execute({ server: 'composio', tool: 'GMAIL_SEND_EMAIL', args: JSON.stringify({ recipient_email: 'a@example.test', body: 'oi' }) }), /said no/);
   await assert.rejects(T.use_connection.execute({ server: 'notes', tool: 'delete_note', args: JSON.stringify({ id: 'n1' }) }), /said no/);
   assert.deepEqual(asked.map((a) => [a.review.kind, a.review.action, a.review.app]), [['send', 'Enviar e-mail no Gmail', 'Gmail'], ['delete', 'Apagar algo no notes', 'notes']]);
+}
+
+// The fields of a call on its card: named in the app's language, the values and the call itself as they came.
+{
+  const FIELDS = [['subject', 'Subject', 'Assunto'], ['body', 'Body', 'Texto'], ['text', 'Text', 'Texto'], ['to', 'To', 'Para'], ['cc', 'Cc', 'Cc'], ['bcc', 'Bcc', 'Cco'], ['title', 'Title', 'Título'], ['message', 'Message', 'Mensagem'], ['channel', 'Channel', 'Canal'], ['date', 'Date', 'Data'],
+    ['start', 'Start', 'Início'], ['end', 'End', 'Fim'], ['description', 'Description', 'Descrição'], ['comment', 'Comment', 'Comentário'], ['content', 'Content', 'Conteúdo'], ['Subject', 'Subject', 'Assunto'], ['thread_ts', 'thread_ts', 'thread_ts'], ['constructor', 'constructor', 'constructor']];
+  const mine = 'Oi, Ana.\nsubject: isto é meu\nbody: isto também\nPress space, message: fim', head = 'body: subject: Re: cc';
+  for (const [lang, col] of [['en', 1], ['pt-BR', 2]]) for (const mode of ['a yes', 'a no']) {
+    I18N.set(lang);
+    for (const f of FIELDS) assert.equal(fieldLabel(f[0]), f[col], `${lang}: ${f[0]}`);
+    const asked = [], judged = [], ran = [];
+    const mcp = { tool: async (server, name) => ({ name, annotations: null, execute: async (a) => { ran.push(JSON.stringify(a)); return 'ok'; } }) };
+    const [use] = createMcpTools({ mcp, ask: async (o) => { asked.push(o.review); return mode === 'a yes' ? 'yes' : null; }, isYes, userName: 'Ken', checkCall: (c) => { judged.push(JSON.stringify(c.args)); return checkMcpCall(c); } }).filter((t) => t.name === 'use_connection');
+    const call = (tool, args) => { const p = use.execute({ server: 'trabalho', tool, args: JSON.stringify(args) }, {}); return mode === 'a yes' ? p : assert.rejects(p, /said no/); };
+    const mail = { to: 'ana@example.test', subject: head, cc: ['bia@example.test'], thread_ts: '1.2', body: mine }, only = { to: 'ana@example.test', body: mine };
+    await call('send_email', mail);
+    const L = (k) => FIELDS.find((f) => f[0] === k)[col];
+    assert.equal(asked[0].text, `${L('subject')}: ${head}\n${L('cc')}: ["bia@example.test"]\nthread_ts: 1.2\n\n${L('body')}: ${mine}`, `${lang}: only the labels change`);
+    assert.equal(asked[0].target, 'ana@example.test');
+    await call('send_email', only);
+    assert.equal(asked[1].text, mine, `${lang}: a message on its own is shown as written`);
+    assert.deepEqual(judged, [mail, only].map((a) => JSON.stringify(a)), 'what is judged is the call as it came');
+    assert.deepEqual(ran, mode === 'a yes' ? judged : [], 'and so is what runs, only after a yes');
+  }
+  I18N.set('pt-BR');
 }
 
 // The conversation's action card for a connection takes the same words (not "Used composio").
