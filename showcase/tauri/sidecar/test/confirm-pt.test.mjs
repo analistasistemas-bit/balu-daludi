@@ -2,7 +2,7 @@
 // the word list (safety.mjs and the macOS helper) catch the same labels.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { isRiskyClick, isYes, reviewKind, RISKY_CLICK, riskyKind, EMPTY_TRASH, TO_TRASH } from '../safety.mjs';
+import { dialogAsks, dialogKey, isRiskyClick, isRiskyControl, isYes, NAME_MAX, reviewKind, RISKY_CLICK, riskyKind, EMPTY_TRASH, TO_TRASH } from '../safety.mjs';
 import { $t, I18N } from '../i18n.mjs';
 
 const cases = (s) => [s, s.toUpperCase(), s.normalize('NFD')];
@@ -66,7 +66,7 @@ assert.equal(pattern, RISKY_CLICK.source, 'RISKY in hands/main.swift is RISKY_CL
 const mac = new RegExp(pattern, 'iu');
 for (const [l] of [...RISKY, ...ENGLISH]) for (const t of cases(l)) assert.ok(mac.test(t.normalize('NFC')), `macOS helper: "${t}" is risky`);
 for (const l of SAFE) for (const t of cases(l)) assert.ok(!mac.test(t.normalize('NFC')), `macOS helper: "${t}" isn't`);
-assert.match(swift, /func risky\([^{]*\{\s*let s = label\.precomposedStringWithCanonicalMapping/, 'the helper composes accents too');
+assert.match(swift, /func risky\([^{]*\{\s*if label\.utf16\.count > NAME_MAX \{ return true \}\s*let s = label\.precomposedStringWithCanonicalMapping/, 'the helper composes accents too');
 
 // A yes with a catch isn't one, and leaving an account or a group is asked about however it's named.
 for (const t of ['sim, mas só o primeiro', 'ok, deixa pra lá', 'sim, depois', 'ok, esquece', 'sim, menos o último', 'yes but only one', 'sure, later', 'ok hold on', 'ok forget it']) assert.ok(!isYes(t), t);
@@ -149,10 +149,13 @@ NEW.push([['Fazer oferta', 'Fazer uma oferta', 'Fazer oferta…', 'Enviar oferta
 // Betting, booking, ordering again, a ride, an offer taken, coins; and clearing messages and other sites' cookies.
 NEW.push([['Confirmar aposta', 'Confirmar minha aposta', 'Confirmar apostas', 'Fazer apostas', 'Confirm bet', 'Confirm your bet', 'Confirm bets', 'Place bets', 'Place all bets', 'Reservar', 'Reservar…', 'Reserve', 'Depositar', 'Deposit', 'Upgrade to Max', 'Upgrade to Business', 'Upgrade to the Max plan', 'Recharge now', 'Recarregar moedas', 'Pedir de novo', 'Order again', 'Confirmar UberX', 'Confirmar Uber Black', 'Confirm UberX', 'Solicitar viagem', 'Solicitar uma viagem', 'Request ride', 'Request a ride', 'Aceitar oferta', 'Aceitar a oferta', 'Accept offer', 'Accept the offer'], 'pay']);
 NEW.push([['Limpar mensagens', 'Limpar todas as mensagens', 'Clear messages', 'Clear third-party cookies', 'Clear third party cookies'], 'delete']);
-const DIRECT = ['Abrir Lixo', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
+// The Trash of a Mac in English; the neighbours of "Don't Save" and of betting.
+NEW.push([['Empty', ' Empty… ', 'Empty...', 'Don\'t save changes', 'Don’t save the changes…', 'Dont save', 'Do not save', 'Não guardar', 'Não salvar alterações', 'Não salvar as alterações', 'Não salvar mudanças', 'Fechar sem guardar', 'Fechar sem salvar as alterações', 'Sair sem salvar', 'Continuar sem salvar', 'Encerrar sem salvar', 'Prosseguir sem salvar', 'Close without saving changes', 'Exit without saving', 'Quit without saving', 'Leave without saving', 'Continue without saving', 'Reverter alterações', 'Reverter todas as alterações', 'Revert changes', 'Revert all changes'], 'delete']);
+NEW.push([['Finalizar aposta', 'Concluir aposta', 'Concluir a minha aposta', 'Dobrar aposta', 'Aumentar aposta', 'Registrar aposta', 'Submit bet', 'Make a bet', 'Double bet', 'Raise bet', 'Place wager', 'Place a wager', 'Confirm wager', 'Bet $10', 'Bet 10', 'Bet R$ 10', 'Bet €5', 'Cash out', 'Cash-out', 'Cashout'], 'pay']);
+const DIRECT = ['Abrir Lixo', 'Reverter', 'Revert', 'Bet history', 'Bet nowhere', 'Cash', 'Fechar sem salvar senha', 'Sair do modo de edição sem salvar', 'Dobrar', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
   `Mover “${long}” para Documentos`, `Move "${long}" to Documents`,
   'Find and Replace', 'Localizar e substituir', 'Replace all', 'Replace with…', 'Substituir tudo', 'Histórico', 'History', 'Limpar', 'Clear', 'Clear search', 'Subscribers', 'Subscriptions', 'Assinatura', 'Contratos', 'Leave', 'Leave a comment', 'Group',
-  'Empty', 'Empty folder', 'Empty chat', 'Empty binder', 'Empty state', 'The Bin is empty', 'Trash is empty', 'Lixeira vazia', 'A Lixeira está vazia', 'Limpar filtros', 'Limpar formatação', 'Limpar busca', 'Limpar pasta', 'Clear filters', 'Clear formatting', 'Clear binding',
+  'Empty folder', 'Empty chat', 'Empty binder', 'Empty state', 'The Bin is empty', 'Trash is empty', 'Lixeira vazia', 'A Lixeira está vazia', 'Limpar filtros', 'Limpar formatação', 'Limpar busca', 'Limpar pasta', 'Clear filters', 'Clear formatting', 'Clear binding',
   'Clear chatter', 'Limpar conversação', 'Conversa', 'Conversas', 'Chat', 'Conversation', 'Dados de navegação', 'Browsing data', 'Jogar', 'Jogar agora', 'Mover para Projetos', 'Excluídos', 'Mover dos Excluídos para Documentos', 'Exit', 'Exit full screen', 'Leave a review', 'Channel', 'Canal',
   'Start', 'Start trialing', 'Start day trial', 'Start 7-day plan', 'Start 7-day challenge', 'Trial', 'Trials', 'Free trial', '7-day free trial', 'Começar', 'Começar agora', 'Começar teste', 'Iniciar avaliação', 'Avaliação gratuita', 'Teste gratuito', 'Clear browser', 'Browser data', 'Eliminados', 'Mover dos Eliminados para Documentos', 'Restaurar Excluídos', 'Iniciar', 'Iniciar teste', 'Teste grátis', 'Assine', 'Assine a lista', 'Doação', 'Doações', 'Doador', 'Donation', 'Donations', 'Donated',
   'Add credit card', 'Add credit cards…', 'Make payment method default', 'Make payment method as default', 'Ativar plano de fundo', 'Ativar o plano de fundo', 'Iniciar plano de treino', 'Começar plano de treino', 'Clear data filters', 'Clear the data filters', 'Limpar dados do formulário', 'Limpar os dados do formulário', 'Limpar dados de formulario', 'Sobrescrito', 'Overwrite existing files', 'Perguntar antes de sobrescrever', 'Restaurar', 'Restaurar padrões', 'Fábrica', 'Premium', 'Go to Premium page', 'Upgraded', 'Top', 'Top update', 'Back to top', 'Retomar', 'Resume', 'Resume download', 'Começar',
@@ -202,8 +205,26 @@ for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], 
 {
   const spaces = `${'move to '.repeat(60)}${' '.repeat(100_000)}`, t = process.cpuUsage().user;
   isRiskyClick(spaces); reviewKind(spaces);
-  for (const x of [`Não${' '.repeat(100_000)}salvo`, `Don't save${' .'.repeat(50_000)}x`, `${' '.repeat(100_000)}bet no`]) { assert.ok(!isRiskyClick(x)); riskyKind(x); reviewKind(x); }
+  // As long as a name that is still read may be, then far longer: that one isn't read, it asks.
+  for (const [n, asks] of [[NAME_MAX - 20, false], [100_000, true]]) for (const x of [`Não${' '.repeat(n)}salvo`, `Don't save${' .'.repeat(n / 2)}x`, `${' '.repeat(n)}bet no`]) { assert.equal(isRiskyClick(x), asks); riskyKind(x); reviewKind(x); }
   assert.ok(process.cpuUsage().user - t < 1e6, 'a run of spaces');
+}
+// ---------- the whole name, and the keys that answer a dialog ----------
+{
+  const x80 = 'x'.repeat(80), late = `${x80} e excluir a conta`;
+  for (const [c, asks] of [[{ label: 'Salvar', role: 'button' }, false], [{ label: 'Excluir' }, true], [{ label: 'x'.repeat(79) }, false], [{ label: x80 }, true], [{ label: x80, name: x80 }, false], [{ label: x80, name: `${x80} e mais nada` }, false],
+    [{ label: x80, name: late, role: 'button' }, true], [{ label: x80, name: x80, cut: true }, true], [{ label: 'Salvar', cut: true }, true], [{ label: x80, name: late, role: 'text area' }, false], [{ label: x80, role: 'search field' }, false], [{}, false], [null, false]]) {
+    assert.equal(isRiskyControl(c), asks, JSON.stringify(c));
+  }
+  for (const [n, asks] of [[299, false], [300, true], [1500, true]]) for (const v of ['Mover', 'Move', 'Colocar', 'Put']) {
+    const l = `${v} ${'é'.repeat(n - 1)}`;
+    assert.ok(isRiskyClick(l) === asks && mac.test(l) === asks, `${v} and ${n} more: its destination may be too far to see`);
+  }
+  assert.ok(!isRiskyClick('a'.repeat(NAME_MAX)) && isRiskyClick('a'.repeat(NAME_MAX + 1)), 'a name too long to read asks');
+  // The same files test the Windows helper (logic.rs) and hold for the macOS one (its --self-test has a few of them).
+  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+  for (const [key, kind] of read('./dialog-keys.txt').trimEnd().split('\n').slice(1).map((l) => l.split('\t'))) assert.equal(dialogKey(key), kind, JSON.stringify(key));
+  for (const [key, d, want] of JSON.parse(read('./dialog-cases.json'))) { const v = dialogAsks(key, d); assert.equal(v.label ?? v, want, `${key} in ${JSON.stringify(d)}`); }
 }
 // Only what the Mac's engine (ICU) reads too: no named groups, no flags inside, no set operations, no lookbehind without a limit.
 assert.doesNotMatch(pattern, /\\(?:k<|p\{(?!L\}))|\(\?<(?![=!])|\(\?[a-z-]+[:)]|--|&&/);

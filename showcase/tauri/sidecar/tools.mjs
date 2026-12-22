@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, computerName, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isShellField, isYes, mailFieldKind, makeReview, placeKind, reviewKind, riskyKind, splitCommand } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, computerName, dialogAsks, dialogKey, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -346,8 +346,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         if (Date.now() - axNudged > 60_000) { axNudged = Date.now(); openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); }
         throw new Error(`Accessibility is off for ${APP_NAME}, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on ${APP_NAME} there, then ask again. Tell the user exactly that, briefly.`);
       }
-      // What an act plan did before it stopped, in the helper's words.
-      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {});
+      // What an act plan did before it stopped, in the helper's words; stopped: the step that needs a yes it doesn't have.
+      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {}, res.stopped ? { stopped: res.stopped } : {});
     }
     return res;
   }
@@ -401,7 +401,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const c = (controls ?? []).find((x) => x.focused), name = String(c?.label ?? '').trim();
     if (focused?.turn !== turn) focused = null;
     if (!c || (!name && !FIELD_ROLE.test(c.role ?? ''))) return;
-    focused = !FIELD_ROLE.test(c.role ?? '') && isRiskyClick(name) ? { turn, app, label: name } : null;
+    focused = !FIELD_ROLE.test(c.role ?? '') && isRiskyControl(c) ? { turn, app, label: name, name: c.name, cut: c.cut } : null;
   }
   // Where an act plan types: { app, title, kind, win, controls } (placeKind: message, email, terminal, editor, page,
   // other, or unknown when it can't be told). It goes by the app and, in a browser, the page's address; the title only
@@ -501,10 +501,15 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // the recipient's name).
   const appOf = (app) => (app && !/^(front|browser)$/i.test(app) ? app : lastRead?.turn === turn ? lastRead.app : '');
   // own: typed is this step's own text (typed since the plan's last card), never text from an earlier call.
-  const clickReview = (label, app, typed, own = false) => {
-    const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '';
-    return { kind: reviewKind(riskyKind(label) ?? label), action: $t`Click "${label}"`, app: title ? `${a} — ${title}` : a, target: label, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message' };
+  // c: the button's words, or the control ({ label, name, cut }): a long name is short in the title, with a "…", and
+  // whole below it; one that came cut says so.
+  const shortName = (c) => { const name = typeof c === 'string' ? c : wholeName(c), short = [...name.slice(0, 200)].slice(0, 80).join(''); return c.cut || short.length < name.length ? `${short}…` : name; };
+  const clickReview = (c, app, typed, own = false) => {
+    const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
+    return { kind: reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX)), action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
   };
+  // A key that presses something nobody can name.
+  const blindReview = (key, app, text) => ({ kind: 'other', action: $t`Press ${key}`, app, target: key, targetKind: 'item', text, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") });
   // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
   // The kind goes by the programs it runs, never their arguments (cp post.txt isn't sending anything).
   const commandReview = (command, cwd, reason) => {
@@ -689,8 +694,10 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // there, not that spot on the canvas). Several matches are never guessed between, and words that could delete, pay,
   // send or sign out ask first, as the helper does for click_text. An error after that is marked partial: steps
   // before the click have run, so the plan isn't to be run again whole.
-  async function runAct(plan, ctx) {
+  // before: the text typed by the steps already run, for the card of a Send.
+  async function runAct(plan, ctx, before = '') {
     try { return await hands('act', JSON.stringify(plan)); } catch (err) {
+      if (plan.steps[err?.stopped?.step] && !plan.steps[err.stopped.step].confirmed) return goOn(plan, ctx, before, err);
       const i = +(/^Step (\d+): no visible text "/.exec(String(err?.message ?? err))?.[1] ?? 0) - 1;
       const s = plan.steps[i];
       if (s?.do !== 'click_text' || s.near || !String(s.text ?? '').trim()) throw err;
@@ -704,17 +711,32 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
-      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : ''), typedBefore(plan.steps, i)), true)
+      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, planApp(plan), typedSoFar(plan, i, before)), true)
         .catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
       if (!s.confirmed && isRiskyClick(words) && !(await askIt())) {
         throw Object.assign(new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`), { partial: i > 0 });
       }
-      const before = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
+      const did = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
       let res;
-      try { res = await hands('act', JSON.stringify({ ...plan, steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] })); }
+      try { res = await runAct({ ...plan, steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before)); }
       catch (e) { throw Object.assign(e, { partial: true }); }
-      return { ...res, done: [...before, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
+      return { ...res, done: [...did, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
     }
+  }
+  const planApp = (plan) => plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : '');
+  const typedSoFar = (plan, i, before) => [before, typedBefore(plan.steps, i)].filter(Boolean).join('\n');
+  // The helper stopped before a step only it could tell needs a yes: the whole name of what the words matched, or the
+  // button a key presses in the dialog a step before it opened. Ask by that name, and go on from that step after a yes.
+  async function goOn(plan, ctx, before, err) {
+    const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
+    const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
+    const yes = await confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`,
+      ctx, known ? clickReview(c, app, text) : blindReview(s.key, app, text), true).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
+    if (!yes) throw Object.assign(new Error(`${userName} said no, so I didn't ${s.do === 'key' ? `press ${s.key}` : `click "${shortName(c)}"`} (nothing after it ran either).`), { partial: i > 0, done: err.done });
+    try {
+      const res = await runAct({ ...plan, ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text);
+      return { ...res, done: [...(err.done ?? []), ...(res.done ?? [])] };
+    } catch (e) { throw Object.assign(e, { partial: true, done: [...(err.done ?? []), ...(e.done ?? [])] }); }
   }
   // How each kind of place is found. retry: just after a click, when a menu or dialog may still be opening.
   function lookups(spec, retry) {
@@ -1067,7 +1089,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const mapped = [];
           for (const [i, s] of steps.entries()) {
             if (s.do === 'click_at' && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true }); }
-            else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label, role: c.role }); }
+            else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label, role: c.role, name: c.name, cut: c.cut }); }
             else mapped.push(s);
           }
           // Delete, pay, send, sign out: ask first, whatever the request was. The helper refuses these clicks without it.
@@ -1078,7 +1100,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const press = (x) => x.do === 'key' && (isSubmitKey(x.key) || isSpaceKey(x.key));
           const writes = (x) => ['type', 'fill', 'set'].includes(x.do) && String(x.text ?? '') !== '';
           // An e-mail's text is kept from the first word, so its place is looked up for any typing where one may be.
-          const mailMaybe = (mapped.some(writes) || (mailDraft && mapped.some((x) => isRiskyClick(x.do === 'click_text' ? x.text : x.label) || x.do === 'click_at')))
+          const mailMaybe = (mapped.some(writes) || (mailDraft && mapped.some((x) => (x.do === 'click_text' ? isRiskyClick(x.text) : isRiskyControl(x)) || x.do === 'click_at')))
             && (/^front$/i.test(asked) || ['email', 'unknown'].includes(placeKind(appOf(asked) || asked)) || isBrowserApp(appOf(asked) || asked));
           const place = await placeOf(asked, mailMaybe || mapped.some((x) => press(x) || breaksIn(x) || (x.do === 'key' && DELETE_KEY.test(plainKey(x.key).toLowerCase()))), mapped.some(breaksIn));
           const here = place.app || appOf(appName), browser = isBrowserApp(here) || /^(?:web |my )?browser$/i.test(asked);
@@ -1091,6 +1113,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const had = mail ? draftFor(place) : [];
           let draft = had, free = false, carded = false;
           if (focused?.turn !== turn || (focused.app && here && focused.app !== here)) focused = null;
+          // Return, Space or Cmd+D before anything the plan clicks answers the dialog that's open, if there is one: it's
+          // the click on its button. (For one that a step opens, the helper looks, and stops: goOn.)
+          const presses = (x) => (x.do === 'key' ? String(x.key ?? '') : ['type', 'fill', 'set'].includes(x.do) && /[\n\r]/.test(String(x.text ?? '')) ? 'return' : '');
+          const changes = (x) => ['click', 'click_text', 'press_button', 'click_at', 'choose', 'key'].includes(x.do);
+          const first = mapped.findIndex((x) => changes(x) || presses(x)), looked = first >= 0 && dialogKey(presses(mapped[first])) !== 'other';
+          let dialog = looked ? (await hands('dialog', spec).catch(() => null))?.dialog ?? null : null;
           let land = !mail ? {} : focused && !focused.label && !(place.controls ?? []).some((x) => x.focused) ? { odd: true } : mailFocus(place);
           for (const [i, s] of mapped.entries()) {
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
@@ -1106,20 +1134,27 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               : focused?.label ? /[^\S\t]/.exec(words)?.[0]
                 : (focused && /^[^\S\t]/.exec(words)?.[0]) || /\t([^\S\t])/.exec(words)?.[1];
             let question = null, review = null, typing = false;
-            if (label && isRiskyClick(label)) {
-              question = $t`Click "${label}"${where}? It could delete, pay, send or sign out.`;
-              review = clickReview(label, appName, all || typed, own);
+            // The button this step presses in the open dialog: 'go' (none, or a harmless one), 'unknown' or a risky one.
+            const answers = dialog && presses(s) ? dialogAsks(presses(s), dialog) : 'go';
+            if (label && (s.do === 'click' ? isRiskyControl(s) : isRiskyClick(label))) {
+              const c = s.do === 'click' ? s : label;
+              question = $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.`;
+              review = clickReview(c, appName, all || typed, own);
             } else if (breaksIn(s) && (SENDS.includes(kind) || (kind === 'email' && mailBreakAsks(s, place, land)))) {
               typing = true;
               ({ question, review } = breaksCard({ ...place, kind: kind === 'email' ? 'message' : kind }, s.do === 'choose' ? s.option : typedBefore(mapped.slice(Math.max(from, shown), i + 1))));
+            } else if (answers.label) {
+              question = $t`Click "${shortName(answers)}"${where}? It could delete, pay, send or sign out.`;
+              review = clickReview(answers, appName, all || typed, own);
+              typing = s.do !== 'key';
             } else if (focused?.label && (pressed || (press(s) && (!typed || isSpaceKey(s.key))))) {
-              question = $t`Click "${focused.label}"${where}? It could delete, pay, send or sign out.`;
-              review = clickReview(focused.label, appName, all ? all : pressed ? typedBefore(mapped.slice(from, i + 1)) : typed, own);
+              question = $t`Click "${shortName(focused)}"${where}? It could delete, pay, send or sign out.`;
+              review = clickReview(focused, appName, all ? all : pressed ? typedBefore(mapped.slice(from, i + 1)) : typed, own);
               typing = !!pressed;
             } else if (pressed || (focused && press(s) && (isSpaceKey(s.key) || !(typed || messaging || earlier)))) {
               const key = pressed ? (pressed === ' ' ? 'space' : 'return') : s.key;
               question = $t`Press ${key}${where}? I can't tell what has the focus; it could send, pay or delete.`;
-              review = { kind: 'other', action: $t`Press ${key}`, app: here, target: key, targetKind: 'item', text: all || (pressed ? typedBefore(mapped.slice(from, i + 1)) : typed) || earlier, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") };
+              review = blindReview(key, here, all || (pressed ? typedBefore(mapped.slice(from, i + 1)) : typed) || earlier);
               typing = !!pressed;
             } else if (s.do === 'key' && deletesWith(s.key, !typed && (messaging || FILES_APP.test(appOf(appName)) || (browser && !earlier)))) {
               question = $t`Press ${s.key}${where}? It could delete what is selected.`;
@@ -1130,14 +1165,19 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             } else if (s.do === 'click_at') {
               question = $t`Click a spot on the screen${where}? I can't tell what is there; it could send, pay or delete.`;
               review = { kind: 'other', action: $t('Click a spot on the screen'), app: here, text: all || typed || earlier, textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
+            } else if (answers === 'unknown') {
+              question = $t`Press ${presses(s)}${where}? I can't tell what has the focus; it could send, pay or delete.`;
+              review = blindReview(presses(s), here, all || typed || earlier);
+              typing = s.do !== 'key';
             }
             if (review) {
-              const what = typing ? 'type that' : label ? `click "${label}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
+              const what = typing ? 'type that' : label ? `click "${shortName(s.do === 'click' ? s : label)}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
               if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`);
               // A yes to typed text covers only the typing: a Return or a Send after it still asks, with that text.
               carded = true;
               if (typing) shown = i + 1;
-              else { s.confirmed = true; from = i + 1; if (SENT_KEY.test(plainKey(s.key)) || SENT_LABEL.test(label ?? focused?.label ?? '')) draft = []; }
+              // A yes to a key covers the dialog that was looked at, not one the steps before it may open: the helper checks that.
+              else { if (s.do !== 'key' || (looked && i === first)) s.confirmed = true; from = i + 1; if (SENT_KEY.test(plainKey(s.key)) || SENT_LABEL.test(label ?? focused?.label ?? '')) draft = []; }
             } else if (kind === 'email' && breaksIn(s)) free = true;
             if (mail) {
               if (['fill', 'set', 'focus'].includes(s.do)) land = { label: String((s.do === 'fill' ? s.field ?? s.label : s.label) ?? '') };
@@ -1153,13 +1193,15 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             if (kind === 'editor' && isCodeEditor(here) && ((label && isShellField(label)) || (s.do === 'key' && /^(?:ctrl|control)\+(?:shift\+)?[`'"]$/i.test(plainKey(s.key))))) kind = 'terminal';
             if (s.do === 'focus') {
               const name = String(s.label ?? '').trim();
-              focused = FIELD_ROLE.test(s.role ?? '') || (name && !isRiskyClick(name)) ? null : { turn, app: here, label: name || null };
+              focused = FIELD_ROLE.test(s.role ?? '') || (name && !isRiskyControl(s)) ? null : { turn, app: here, label: name || null, name: s.name, cut: s.cut };
+              if (dialog) dialog.focus = { label: s.label ?? '', name: s.name, cut: s.cut, field: FIELD_ROLE.test(s.role ?? '') };
             } else if ((s.do === 'key' && TAB_KEY.test(plainKey(s.key))) || (s.do === 'type' && /\t$/.test(words))) focused = kind === 'editor' ? null : { turn, app: here, label: null };
             else if (!['key', 'wait', 'scroll'].includes(s.do)) focused = null;
             // Another tab, or an address typed: the page's title says nothing about where the next text lands.
             if (browser && ((s.do === 'key' && /^(?:(?:ctrl|control)\+(?:shift\+)?(?:tab|pageup|pagedown)|(?:cmd|command|ctrl|control|alt)\+(?:\d|t)|(?:cmd|command)\+(?:shift|opt|option|alt)\+(?:\[|\]|\{|\}|left|right))$/i.test(plainKey(s.key)))
               || (label && MESSAGING.test(label) && !(webMail && isComposeClick(label))) || (s.do === 'type' && ADDRESS.test(words.trim())))) kind = 'unknown';
-            delete s.label; delete s.role;
+            if (changes(s) || presses(s)) dialog = null;
+            delete s.label; delete s.role; delete s.name; delete s.cut;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
           // Line breaks typed with no question belong in the place that was looked at: after a card (its answer can take

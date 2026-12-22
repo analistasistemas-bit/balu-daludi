@@ -1,7 +1,7 @@
 // A window's controls and text through UI Automation: the whole tree in one cached round trip, then walked here
 // like walk()/findTextEls()/scanText() in hands/main.swift, with the same roles, ids and output.
 use crate::logic::*;
-use crate::win::{hwnd, monitors, Mon};
+use crate::win::{class_of, front_hwnd, hwnd, monitors, pid_of, Mon};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 use windows::core::{Interface, BSTR};
@@ -295,7 +295,9 @@ impl Tree {
                     label = format!("{near} ({})", n.help);
                 }
             }
-            let mut item = json!({ "role": role, "label": label.chars().take(80).collect::<String>(), "bounds": f.ints() });
+            let mut item = name_info("label", &label);
+            item["role"] = role.into();
+            item["bounds"] = json!(f.ints());
             if !n.password && !n.value.is_empty() {
                 item["value"] = n.value.chars().take(80).collect::<String>().into();
             }
@@ -332,7 +334,11 @@ impl Tree {
                 continue;
             }
             let score = match_score(text_fold(t.trim()).as_str(), &q);
-            hits.push((score, n.web, f.area(), n, json!({ "text": t.chars().take(80).collect::<String>(), "match": MATCH_NAMES[score], "role": n.kind(), "bounds": f.ints() })));
+            let mut hit = name_info("text", t);
+            hit["match"] = MATCH_NAMES[score].into();
+            hit["role"] = n.kind().into();
+            hit["bounds"] = json!(f.ints());
+            hits.push((score, n.web, f.area(), n, hit));
         }
         hits.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.total_cmp(&b.2)));
         hits.into_iter().take(limit).map(|h| (h.3.clone(), h.4)).collect()
@@ -457,6 +463,62 @@ pub fn live_rect(el: &IUIAutomationElement) -> Option<Rect> {
 }
 pub fn is_focused(el: &IUIAutomationElement) -> bool {
     unsafe { el.CurrentHasKeyboardFocus() }.is_ok_and(|b| b.as_bool())
+}
+
+fn current(el: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> VARIANT {
+    unsafe { el.GetCurrentPropertyValue(p) }.unwrap_or_default()
+}
+fn current_bool(el: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> bool {
+    let mut v = current(el, p);
+    let b = var_bool(&v);
+    let _ = unsafe { VariantClear(&mut v) };
+    b
+}
+/// The button Enter presses, wherever the focus is.
+fn is_default_button(el: &IUIAutomationElement) -> bool {
+    const STATE_SYSTEM_DEFAULT: i32 = 0x100;
+    let v = current(el, UIA_LegacyIAccessibleStatePropertyId);
+    unsafe { v.Anonymous.Anonymous.vt == VT_I4 && v.Anonymous.Anonymous.Anonymous.lVal & STATE_SYSTEM_DEFAULT != 0 }
+}
+/// The dialog or message box a key pressed now would answer, for dialog_verdict; null when none is open. It's the app's
+/// front window, else the one the focused element is in (a web page's).
+pub fn dialog_now(w: &Win) -> Value {
+    let front = front_hwnd();
+    let h = if pid_of(front) == w.pid { front } else { hwnd(w.id) };
+    let Ok(el) = (unsafe { uia().a.ElementFromHandle(h) }) else { return Value::Null };
+    let t = Tree::read(&el, 12000);
+    if t.nodes.is_empty() {
+        return Value::Null;
+    }
+    let focus = t.nodes.iter().rposition(|n| n.focused);
+    let mut root = if class_of(h) == "#32770" { Some(0) } else { None };
+    let mut cur = Some(focus.unwrap_or(0));
+    while let (None, Some(i)) = (root, cur) {
+        let e = &t.nodes[i].el;
+        if current_bool(e, UIA_IsDialogPropertyId) || current_bool(e, UIA_WindowIsModalPropertyId) {
+            root = Some(i);
+        }
+        cur = t.nodes[i].parent;
+    }
+    let Some(root) = root else { return Value::Null };
+    let mut inside = vec![false; t.nodes.len()];
+    for i in root..t.nodes.len() {
+        inside[i] = i == root || t.nodes[i].parent.is_some_and(|p| inside[p]);
+    }
+    let called = |n: &Node| name_info("label", &n.label());
+    let web = t.nodes[root].web;
+    let buttons: Vec<&Node> = (root..t.nodes.len()).filter(|&i| inside[i] && [CT_BUTTON, CT_SPLITBUTTON].contains(&t.nodes[i].ct)).map(|i| &t.nodes[i]).take(30).collect();
+    let mut d = json!({ "web": web, "buttons": buttons.iter().map(|n| called(n)).collect::<Vec<Value>>() });
+    if let Some(b) = buttons.iter().find(|n| !web && is_default_button(&n.el)) {
+        d["button"] = called(b);
+    }
+    if let Some(n) = focus.map(|i| &t.nodes[i]) {
+        // Only something a key can press has a name here: the dialog's own title says nothing about its buttons.
+        let list = [CT_LIST, CT_TREE, CT_TABLE].contains(&n.ct);
+        d["focus"] = if n.role().is_some() && !list { called(n) } else { json!({ "label": "" }) };
+        d["focus"]["field"] = (list || n.is_field()).into();
+    }
+    d
 }
 
 /// The element with keyboard focus anywhere, with its process and control type.

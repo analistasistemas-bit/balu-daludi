@@ -47,7 +47,7 @@ export function parseSipsSize(out) {
 
 export const sameBounds = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 1);
 
-const same = (a, b) => a.role === b.role && (a.label ?? '').trim() === (b.label ?? '').trim();
+const same = (a, b) => a.role === b.role && (a.label ?? '').trim() === (b.label ?? '').trim() && (a.name ?? '') === (b.name ?? '');
 
 // read_window ids are list positions, so after the page changes the same id can be another control.
 // expected: what read_window listed at that id; fresh: the window's controls now. Returns the live control or null.

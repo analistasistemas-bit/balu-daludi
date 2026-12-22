@@ -130,6 +130,12 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             let Some(w) = resolve(t) else { fail(&no_window(t)) };
             out(json!({ "ok": true, "window": win_info(&w) }))
         }
+        // The dialog open in the target's window, so the sidecar can ask before an Enter or Space that answers it.
+        "dialog" => {
+            let Some(t) = arg(1) else { fail("usage: dialog <target>") };
+            let Some(w) = resolve(t) else { fail(&no_window(t)) };
+            out(json!({ "ok": true, "dialog": uia::dialog_now(&w) }))
+        }
         "capture" => {
             let (Some(file), Some(target)) = (arg(1), arg(2)) else { fail("usage: capture <out> <target> [max] [thumb thumbMax]") };
             let max = arg(3).and_then(|m| m.parse().ok());

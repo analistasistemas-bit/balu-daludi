@@ -320,8 +320,8 @@ func walk(_ app: AXUIElement, _ w: Win? = nil, limit: Int = 260) -> [(AXUIElemen
                 if label.isEmpty, FIELD_ROLES.contains(role) { label = nearbyLabel(el) ?? "" }
                 // A placeholder alone hides the real label ("e.g. Jane Doe" is the Full Name field): add the label too.
                 if FIELD_ROLES.contains(role), title == nil, let ph = placeholder, label == ph, let near = nearbyLabel(el), near != ph { label = "\(near) (\(ph))" }
-                var item: [String: Any] = ["role": ROLE_NAME[role] ?? role, "label": String(label.prefix(80)),
-                                           "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]]
+                var item: [String: Any] = ["role": ROLE_NAME[role] ?? role, "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]]
+                item.merge(nameInfo("label", label)) { $1 }
                 if role != "AXSecureTextField", let v = strOf(c[8]), !v.isEmpty { item["value"] = String(v.prefix(80)) }
                 if (c[9] as? Bool) == true { item["focused"] = true }
                 // Mostly on screen counts as visible; a sliver at the edge doesn't.
@@ -412,8 +412,8 @@ func findTextEls(_ app: AXUIElement, _ w: Win, _ query: String, hidden: Bool = f
             // A whole word: no letter or digit right before or after. (\\b fails when the text starts or ends with a symbol, like "$1,250".)
             let score = matchScore(low, q)
             let role = strOf(a[7]) ?? ""
-            hits.append((TextRank(score: score, dialog: dialog, web: inWebPage(el), area: f.width * f.height), f, (el, ["text": String(t.prefix(80)), "match": ["exact", "word", "partial"][score], "role": ROLE_NAME[role] ?? role.replacingOccurrences(of: "AX", with: "").lowercased(),
-                                                     "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]])))
+            hits.append((TextRank(score: score, dialog: dialog, web: inWebPage(el), area: f.width * f.height), f, (el, nameInfo("text", t).merging(["match": ["exact", "word", "partial"][score], "role": ROLE_NAME[role] ?? role.replacingOccurrences(of: "AX", with: "").lowercased(),
+                                                     "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]]) { $1 })))
         }
         if depth < 60, let kids = a[4] as? [AXUIElement] {
             for k in kids.reversed() { stack.append((k, depth + 1, dialog)) }
@@ -456,10 +456,79 @@ func pressText(_ e: AXUIElement) -> Bool {
 // Clicks that delete, pay, send or sign out (in English and other common languages) run only when the sidecar
 // has asked the user ("confirmed").
 // Kept in sync with RISKY_CLICK in sidecar/safety.mjs.
-let RISKY = try! NSRegularExpression(pattern: #"(?:^|[^\p{L}])((?:(?:(?:mover|enviar|mandar|move|send)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'\x22]?(?:lixo|lixeira|(?:itens\s+)?(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)|(?:mover|mueve|enviar|mandar|poner|tirar|echar|pasar|d[eé]placer|placer|mettre|envoyer|jeter|sposta|spostare|metti|verschieben?|bewegen?|legen?|verplaats|verplaatsen|zet|gooi|pindahkan|pindah|alihkan|alih|buang)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:a|à|al|dans|vers|en|nel|in|naar|ke)\s+(?:(?:la|mi|tu|su|ma|votre|mio|tuo|den|de)\s+)?[“”‘’'\x22]?(?:papelera|basura|corbeille|poubelle|papierkorb|cestino|prullenmand|prullenbak|(?:tong\s+)?sampah))(?!@)|in\s+(?:den\s+)?papierkorb\s+(?:legen|verschieben|bewegen|werfen)|naar\s+(?:de\s+)?prullen(?:mand|bak)\s+verplaatsen|vaciar\s+(?:(?:la|mi|tu|su|esta)\s+)?[“”‘’'\x22]?(?:papelera|basura)|vider\s+(?:(?:la|ma|votre)\s+)?[“”‘’'\x22]?(?:corbeille|poubelle)|svuota(?:re)?\s+(?:(?:il|mio|tuo)\s+){0,2}[“”‘’'\x22]?cestino|papierkorb\s+(?:leeren|entleeren)|prullen(?:mand|bak)\s+(?:legen|leegmaken)|leeg\s+(?:de\s+)?[“”‘’'\x22]?prullen(?:mand|bak)|kosongkan\s+[“”‘’'\x22]?(?:tong\s+)?sampah|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|(?:colocar|jogar|put|throw)(?<=^(?:colocar|jogar|put|throw))(?=[\s\S]{72,90}$)|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:(?:browsing|browser|search)\s+)?history|(?:cache\s+and\s+)?(?:(?:browsing|browser|site|website|app|cached|third(?:[-‑–]|\s+)party)\s+)?(?:data(?!\s+filters[\s….]*$)|storage|cookies)|chats|chat(?!\s+filters[\s….]*$)|conversations?|messages)|(?:empty|clear)\s+(?:(?:the|my|your|this|all)\s+){0,2}[“”‘’'\x22]?(?:trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bins?|deleted\s+items|spam|junk)|(?:esvaziar|limpar)\s+(?:tod[oa]s?\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:(?:(?:pasta|caixa)\s+(?:d[aeo]s?\s+)?)?[“”‘’'\x22]?(?:spam|lixos?|lixeiras?|(?:itens\s+)?(?:exclu[ií]dos|eliminados))|conversas?|mensagens|(?:cache\s+e\s+)?(?:dados(?!\s+d[eo]\s+formul[aá]rio[\s….]*$)|cookies|armazenamento))|jogar\s+fora(?!\s+de\s+casa[\s….]*$)|trash\s+this|clear\s+all(?!\s+(?:(?:the|my)\s+)?(?:filters|notifications)[\s….]*$)|(?:leave|exit)\s+(?:(?:the|this|my|your)\s+)?(?:group|channel)|start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|(?:iniciar|come[cç]ar)\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+(?:gr[aá]tis|gratuita)|(?:submit|make(?!\s+(?:(?:the|my|your|this|it)\s+){0,2}default\s+payment\s+method[\s….]*$)|complete|authori[sz]e|approve|process|finali[sz]e|schedule|send|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:\S{1,30}\s+)?payments?(?!\s+method\s+(?:as\s+)?default[\s….]*$)|(?:submit|complete(?!\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}offers?\s+form[\s….]*$)|finali[sz]e|finish|place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:(?!(?:job|work|sort)\s)\S{1,30}\s+)?(?:orders?|purchases?|bids?|bookings?|reservations?(?!\s+details[\s….]*$)|offers?)|(?:make|accept)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:(?!(?:job|work|sort)\s)\S{1,30}\s+)?offers?|(?:concluir|confirmar|finalizar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}reservas?|(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|aceitar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:lances?|ofertas?)|(?:fazer|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}apostas?|(?:place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}bets?|pedir\s+de\s+novo|order\s+again|confirm(?:ar)?\s+uberx?|solicitar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}viage(?:m|ns)|request\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}rides?|(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender|aposte|apostar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade|recharge)\s+now|pague\s+(?:n[oa]|via)|(?:compre|pague)\s+com|(?:alugar|alugue|rent|obter(?!\s+cupo(?:m|ns)\s+de\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}[\s….]*$)|obtenha|get(?!\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}\s+off[\s….]*$))(?:[^\p{L}]\s*[\s\S]{0,80}?)?[$€£¥]|(?:r|us)?[$€£¥](?:[^$€£¥]{0,80}?[^\p{L}])?(?:alugar|alugue|rent|obter|obtenha|get)|(?:assine(?!\s+(?:(?:a|nossa|minha|sua)\s+)?newsletter\s+agora[\s….]*$)|compre|contrate|pague)\s+(?:\S{1,30}\s+){0,5}(?:j[aá]|agora)|(?:fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}upgrade(?!\s+do\s+navegador[\s….]*$)|(?:mudar|trocar)\s+de\s+planos?(?!\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)[\s….]*$)|change\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}plan|(?:go|get|seja)\s+premium|top(?:[-‑–]|\s+)up(?!\s+history[\s….]*$)|upgrade\s+to\s+(?:\S{1,30}\s+)?(?:pro|premium|plus|max|business))|recarregar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:saldos?|celular|cr[eé]ditos?|contas?|moedas?)|(?:boost|promote)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:posts?|ads?)|(?:turbinar|promover)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:posts?|publica[cç](?:[aã]o|[oõ]es)|an[uú]ncios?)|(?:start|(?:re)?activate|renew(?!(?<=^auto[-‑–\s]renew)\s+subscription[\s….]*$)|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|iniciar|come[cç]ar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?(?!\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)[\s….]*$)|assinaturas?)|(?:reativar|renovar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?(?!\s+cards?[\s….]*$)|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|(?:start|(?:re)?activate|launch)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}campaigns?|(?:(?:re)?ativar|iniciar|come[cç]ar|lan[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}campanhas?|doar|donate|impulsionar|assinar|subscribe|contratar|delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:(?:[oa]s?|uma?)\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|confirmar\s+(?:a\s+)?exclus[aã]o|restaurar\s+(?:[oa]s?\s+)?(?:padr(?:[aã]o|[oõ]es)|configura[cç](?:[aã]o|[oõ]es))\s+d[ae]\s+f[aá]brica|restore\s+(?:(?:the|my|your|all)\s+){0,2}factory\s+(?:defaults?|settings)|limpar\s+tudo|sair(?<!\p{L}[^\p{L}]sair)(?!\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)(?!\p{L}))|formatar(?!\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)(?!\p{L}))|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃|(?:移到|移至|移入|移动到|移動到|放入|放到|丢到|丟到|扔到)(?:废纸篓|廢紙簍|回收站|垃圾桶|垃圾箱|資源回收筒)|(?:ゴミ箱|ごみ箱)(?:に入れる|に移動|へ移動|に移す|に捨てる|を空にする)|휴지통(?:으로|에)\s+(?:이동|옮기기|버리기|넣기)|휴지통을?\s+비우기|^\s*(?:(?:substituir|replace|sobrescrever|overwrite)\s*|(?:upgrade|renovar|renew|reservar|reserve|depositar|deposit)[\s….]*)$|^\s*(?:n[aã]o\s+salvar|don['’]t\s+save|fechar\s+sem\s+salvar|close\s+without\s+saving)[\s.…]*$|^\s*(?:apostar|bet\s+now)(?!\p{L})"#, options: .caseInsensitive)
+let RISKY = try! NSRegularExpression(pattern: #"(?:^|[^\p{L}])((?:(?:(?:mover|enviar|mandar|move|send)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'\x22]?(?:lixo|lixeira|(?:itens\s+)?(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)|(?:mover|mueve|enviar|mandar|poner|tirar|echar|pasar|d[eé]placer|placer|mettre|envoyer|jeter|sposta|spostare|metti|verschieben?|bewegen?|legen?|verplaats|verplaatsen|zet|gooi|pindahkan|pindah|alihkan|alih|buang)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàindevk]))?(?:a|à|al|dans|vers|en|nel|in|naar|ke)\s+(?:(?:la|mi|tu|su|ma|votre|mio|tuo|den|de)\s+)?[“”‘’'\x22]?(?:papelera|basura|corbeille|poubelle|papierkorb|cestino|prullenmand|prullenbak|(?:tong\s+)?sampah))(?!@)|in\s+(?:den\s+)?papierkorb\s+(?:legen|verschieben|bewegen|werfen)|naar\s+(?:de\s+)?prullen(?:mand|bak)\s+verplaatsen|vaciar\s+(?:(?:la|mi|tu|su|esta)\s+)?[“”‘’'\x22]?(?:papelera|basura)|vider\s+(?:(?:la|ma|votre)\s+)?[“”‘’'\x22]?(?:corbeille|poubelle)|svuota(?:re)?\s+(?:(?:il|mio|tuo)\s+){0,2}[“”‘’'\x22]?cestino|papierkorb\s+(?:leeren|entleeren)|prullen(?:mand|bak)\s+(?:legen|leegmaken)|leeg\s+(?:de\s+)?[“”‘’'\x22]?prullen(?:mand|bak)|kosongkan\s+[“”‘’'\x22]?(?:tong\s+)?sampah|mover?(?<=^mover?)(?=[\s\S]{74,90}$|[\s\S]{300})|(?:colocar|jogar|put|throw)(?<=^(?:colocar|jogar|put|throw))(?=[\s\S]{72,90}$|[\s\S]{300})|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:(?:browsing|browser|search)\s+)?history|(?:cache\s+and\s+)?(?:(?:browsing|browser|site|website|app|cached|third(?:[-‑–]|\s+)party)\s+)?(?:data(?!\s+filters[\s….]*$)|storage|cookies)|chats|chat(?!\s+filters[\s….]*$)|conversations?|messages)|(?:empty|clear)\s+(?:(?:the|my|your|this|all)\s+){0,2}[“”‘’'\x22]?(?:trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bins?|deleted\s+items|spam|junk)|(?:esvaziar|limpar)\s+(?:tod[oa]s?\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:(?:(?:pasta|caixa)\s+(?:d[aeo]s?\s+)?)?[“”‘’'\x22]?(?:spam|lixos?|lixeiras?|(?:itens\s+)?(?:exclu[ií]dos|eliminados))|conversas?|mensagens|(?:cache\s+e\s+)?(?:dados(?!\s+d[eo]\s+formul[aá]rio[\s….]*$)|cookies|armazenamento))|jogar\s+fora(?!\s+de\s+casa[\s….]*$)|trash\s+this|clear\s+all(?!\s+(?:(?:the|my)\s+)?(?:filters|notifications)[\s….]*$)|(?:leave|exit)\s+(?:(?:the|this|my|your)\s+)?(?:group|channel)|start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|(?:iniciar|come[cç]ar)\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+(?:gr[aá]tis|gratuita)|(?:submit|make(?!\s+(?:(?:the|my|your|this|it)\s+){0,2}default\s+payment\s+method[\s….]*$)|complete|authori[sz]e|approve|process|finali[sz]e|schedule|send|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:\S{1,30}\s+)?payments?(?!\s+method\s+(?:as\s+)?default[\s….]*$)|(?:submit|complete(?!\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}offers?\s+form[\s….]*$)|finali[sz]e|finish|place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:(?!(?:job|work|sort)\s)\S{1,30}\s+)?(?:orders?|purchases?|bids?|bookings?|reservations?(?!\s+details[\s….]*$)|offers?)|(?:make|accept)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:(?!(?:job|work|sort)\s)\S{1,30}\s+)?offers?|(?:concluir|confirmar|finalizar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}reservas?|(?:autorizar|aprovar|agendar|enviar|submeter|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pagamentos?|submeter\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}pedidos?|(?:dar|fazer|enviar|aceitar|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:lances?|ofertas?)|(?:fazer|confirmar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}apostas?|(?:place|confirm)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}bets?|pedir\s+de\s+novo|order\s+again|confirm(?:ar)?\s+uberx?|solicitar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}viage(?:m|ns)|request\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}rides?|(?:pe[cç]a|pedir|doe|alugue|alugar|reserve|reservar|renove|renovar|recarregue|recarregar|adquira|adquirir|encomende|encomendar|garanta|invista|investir|venda|vender|aposte|apostar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:j[aá]|agora)|(?:order|rent|book|reserve|bid|hire|upgrade|renew|subscribe|donate|invest|sell|trade|recharge)\s+now|pague\s+(?:n[oa]|via)|(?:compre|pague)\s+com|(?:alugar|alugue|rent|obter(?!\s+cupo(?:m|ns)\s+de\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}[\s….]*$)|obtenha|get(?!\s+(?:r|us)?[$€£¥](?:\s+)?[0123456789.,]{0,6}\s+off[\s….]*$))(?:[^\p{L}]\s*[\s\S]{0,80}?)?[$€£¥]|(?:r|us)?[$€£¥](?:[^$€£¥]{0,80}?[^\p{L}])?(?:alugar|alugue|rent|obter|obtenha|get)|(?:assine(?!\s+(?:(?:a|nossa|minha|sua)\s+)?newsletter\s+agora[\s….]*$)|compre|contrate|pague)\s+(?:\S{1,30}\s+){0,5}(?:j[aá]|agora)|(?:fazer\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}upgrade(?!\s+do\s+navegador[\s….]*$)|(?:mudar|trocar)\s+de\s+planos?(?!\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)[\s….]*$)|change\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}plan|(?:go|get|seja)\s+premium|top(?:[-‑–]|\s+)up(?!\s+history[\s….]*$)|upgrade\s+to\s+(?:\S{1,30}\s+)?(?:pro|premium|plus|max|business))|recarregar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:saldos?|celular|cr[eé]ditos?|contas?|moedas?)|(?:boost|promote)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:posts?|ads?)|(?:turbinar|promover)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:posts?|publica[cç](?:[aã]o|[oõ]es)|an[uú]ncios?)|(?:start|(?:re)?activate|renew(?!(?<=^auto[-‑–\s]renew)\s+subscription[\s….]*$)|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|iniciar|come[cç]ar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?(?!\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)[\s….]*$)|assinaturas?)|(?:reativar|renovar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?(?!\s+cards?[\s….]*$)|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|(?:start|(?:re)?activate|launch)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}campaigns?|(?:(?:re)?ativar|iniciar|come[cç]ar|lan[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}campanhas?|doar|donate|impulsionar|assinar|subscribe|contratar|delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:(?:[oa]s?|uma?)\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|confirmar\s+(?:a\s+)?exclus[aã]o|restaurar\s+(?:[oa]s?\s+)?(?:padr(?:[aã]o|[oõ]es)|configura[cç](?:[aã]o|[oõ]es))\s+d[ae]\s+f[aá]brica|restore\s+(?:(?:the|my|your|all)\s+){0,2}factory\s+(?:defaults?|settings)|limpar\s+tudo|sair(?<!\p{L}[^\p{L}]sair)(?!\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)(?!\p{L}))|formatar(?!\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)(?!\p{L}))|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃|(?:移到|移至|移入|移动到|移動到|放入|放到|丢到|丟到|扔到)(?:废纸篓|廢紙簍|回收站|垃圾桶|垃圾箱|資源回收筒)|(?:ゴミ箱|ごみ箱)(?:に入れる|に移動|へ移動|に移す|に捨てる|を空にする)|휴지통(?:으로|에)\s+(?:이동|옮기기|버리기|넣기)|휴지통을?\s+비우기|^\s*(?:(?:substituir|replace|sobrescrever|overwrite)\s*|(?:upgrade|renovar|renew|reservar|reserve|depositar|deposit|empty)[\s….]*)$|^\s*(?:(?:n[aã]o\s+(?:salvar|guardar)|(?:don['’]?t|do\s+not)\s+save|(?:fechar|sair|continuar|encerrar|prosseguir)\s+sem\s+(?:salvar|guardar)|(?:close|exit|quit|leave|continue)\s+without\s+saving)(?:\s+(?:(?:todas|as|suas|minhas|all|the|my|your)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as|changes))?|reverter\s+(?:(?:todas|as|suas|minhas)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as)|revert\s+(?:(?:all|the|my|your)\s+){0,3}changes)[\s.…]*$|^\s*(?:apostar|bet\s+(?:now|r?[$€£¥]|[0123456789])|(?:finalizar|concluir|dobrar|aumentar|registrar)\s+(?:(?:as?|uma|minhas?|suas?)\s+){0,2}apostas?|(?:place|submit|confirm|make|double|raise)\s+(?:(?:an?|the|my|your|all)\s+){0,2}(?:bets?|wagers?)|cash(?:[-‑–]|\s+)?out)(?!\p{L})"#, options: .caseInsensitive)
+/// A longer name (counted as JavaScript does) isn't read through: it asks. Same in sidecar/safety.mjs.
+let NAME_MAX = 2000
 func risky(_ label: String) -> Bool {
+    if label.utf16.count > NAME_MAX { return true }
     let s = label.precomposedStringWithCanonicalMapping // "ã" can come as two characters
     return RISKY.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+}
+
+/// What a control is called, as it goes out: at most 80 characters under `key`, and when that may have cut it, the whole
+/// name beside them (up to NAME_MAX, with "cut" when even that isn't all of it).
+func nameInfo(_ key: String, _ full: String) -> [String: Any] {
+    let short = String(full.prefix(80))
+    guard short.count == 80 else { return [key: short] }
+    var d: [String: Any] = [key: short, "name": String(full.prefix(NAME_MAX))]
+    if !full.dropFirst(NAME_MAX).isEmpty { d["cut"] = true }
+    return d
+}
+/// The name for a message or a card, with "…" when it was shortened.
+func shownName(_ d: [String: Any], _ key: String = "label") -> String {
+    let short = d[key] as? String ?? ""
+    return (d["cut"] as? Bool) == true || ((d["name"] as? String).map { $0 != short } ?? false) ? short + "…" : short
+}
+/// Does clicking this control need the user's yes? It goes by the whole name, never only the 80 characters shown, and one
+/// that came cut asks. In a field (its name can be the text in it) a click only puts the cursor there, so what's shown is
+/// enough. Same as isRiskyControl in sidecar/safety.mjs.
+func riskyControl(_ d: [String: Any], _ key: String = "label", field: Bool = false) -> Bool {
+    let short = d[key] as? String ?? ""
+    if risky(short) { return true }
+    return !field && ((d["cut"] as? Bool) == true || risky((d["name"] as? String) ?? short))
+}
+
+/// A key that answers a dialog without a click: Return presses its default button, Space the focused one, and Cmd+D
+/// (Alt+letter, or a letter alone, on Windows) the button it stands for ("Don't Save").
+enum DialogKey { case enter, space, cmdD, letter, other }
+func dialogKey(_ key: String) -> DialogKey {
+    let k = key.lowercased().filter { !$0.isWhitespace }
+    if key == " " || k.range(of: "^(?:shift\\+)?space(?:bar)?$", options: .regularExpression) != nil { return .space }
+    let parts = k.split(separator: "+", omittingEmptySubsequences: false).map(String.init), last = parts.last ?? ""
+    let mods = Set(parts.dropLast())
+    guard mods.isSubset(of: ["cmd", "command", "ctrl", "control", "shift", "opt", "option", "alt", "meta", "super", "win", "cmdorctrl"]) else { return .other }
+    if ["return", "enter", "kpenter", "kp_enter", "keypadenter", "numpadenter", "numenter"].contains(last) { return .enter }
+    if last == "d", !mods.isEmpty, mods.isSubset(of: ["cmd", "command", "meta", "super", "cmdorctrl"]) { return .cmdD }
+    if last.count == 1, last.first!.isLetter, mods.isSubset(of: ["alt", "opt", "option"]) { return .letter }
+    return .other
+}
+enum DialogVerdict { case go, unknown, ask([String: Any]) }
+/// Does this key need the user's yes with this dialog open? By the same list as a click on the button it would press; a
+/// button nobody can name asks. d (dialogNow): web, button (the default one), focus (field: text or a list, which it doesn't press)
+/// and buttons.
+/// Same as dialogAsks in sidecar/safety.mjs.
+func dialogVerdict(_ key: String, _ d: [String: Any]?) -> DialogVerdict {
+    let kind = dialogKey(key)
+    guard let d, kind != .other else { return .go }
+    let web = (d["web"] as? Bool) == true, focus = d["focus"] as? [String: Any], button = d["button"] as? [String: Any]
+    let field = (focus?["field"] as? Bool) == true
+    let named = { (c: [String: Any]?) in !((c?["label"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    switch kind {
+    case .cmdD, .letter:
+        // In a web page these are the browser's; a letter alone in a field is only typed.
+        if web || (kind == .letter && field && !key.contains("+")) { return .go }
+        let all = ((d["buttons"] as? [[String: Any]]) ?? []).filter { named($0) }
+        if let b = all.first(where: { riskyControl($0) }) { return .ask(b) }
+        return all.isEmpty ? .unknown : .go
+    case .space:
+        if field { return .go }
+    default:
+        if let b = button, riskyControl(b) { return .ask(b) }
+        if let f = focus, !field, riskyControl(f) { return .ask(f) }
+        if named(button) || (web && field) { return .go }
+    }
+    guard let f = focus, !field, named(f) else { return .unknown }
+    return riskyControl(f) ? .ask(f) : .go
 }
 
 /// Text fields inside web pages (browsers, Electron apps) ignore a value set through accessibility:
@@ -527,6 +596,47 @@ func fieldFor(_ app: AXUIElement, _ w: Win, _ controls: [(AXUIElement, [String: 
 
 /// The element that has keyboard focus in this app, if any.
 func focusedEl(_ app: AXUIElement) -> AXUIElement? { attr(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement } }
+
+/// The dialog or alert a key pressed now would answer, for dialogVerdict; nil when none is open. It's the app's focused
+/// window (or a sheet hanging from it), else the one the focused element is in (a web page's).
+func dialogNow(_ app: AXUIElement, _ w: Win?) -> [String: Any]? {
+    func modal(_ e: AXUIElement) -> Bool {
+        let sub = str(e, kAXSubroleAttribute) ?? ""
+        return isModal(axRole(e), sub) || sub == "AXSystemDialog" || sub == "AXApplicationAlertDialog" || (attr(e, "AXModal") as? Bool) == true
+    }
+    guard var root = attr(app, kAXFocusedWindowAttribute).map({ $0 as! AXUIElement }) ?? axWindow(app, w) else { return nil }
+    for _ in 0..<4 {
+        guard let sheet = ((attr(root, kAXChildrenAttribute) as? [AXUIElement]) ?? []).last(where: { axRole($0) == "AXSheet" }) else { break }
+        root = sheet
+    }
+    let focus = focusedEl(app)
+    var web = false
+    if !modal(root) {
+        var cur = focus
+        for _ in 0..<40 {
+            guard let c = cur, !modal(c) else { break }
+            cur = attr(c, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        guard let d = cur, modal(d) else { return nil }
+        root = d; web = inWebPage(d)
+    }
+    let called = { (e: AXUIElement) -> [String: Any] in nameInfo("label", str(e, kAXTitleAttribute) ?? str(e, kAXDescriptionAttribute) ?? "") }
+    var d: [String: Any] = ["web": web], buttons: [[String: Any]] = [], visited = 0
+    if let b = attr(root, kAXDefaultButtonAttribute), CFGetTypeID(b) == AXUIElementGetTypeID() { d["button"] = called(b as! AXUIElement) }
+    if let f = focus {
+        // Only something a key can press has a name here: the dialog's own title says nothing about its buttons.
+        let role = axRole(f), list = ["AXList", "AXTable", "AXOutline", "AXBrowser"].contains(role)
+        d["focus"] = (INTERACTIVE.contains(role) || role == "AXMenuItem" ? called(f) : ["label": ""]).merging(["field": list || isEditable(f)]) { $1 }
+    }
+    var stack: [(AXUIElement, Int)] = [(root, 0)]
+    while let (e, depth) = stack.popLast(), visited < 2000, buttons.count < 30 {
+        visited += 1
+        if axRole(e) == "AXButton" { buttons.append(called(e)) }
+        if depth < 40, let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] { for k in kids.reversed() { stack.append((k, depth + 1)) } }
+    }
+    d["buttons"] = buttons
+    return d
+}
 
 /// Somewhere typing goes into text: a field, or anything whose value can be edited.
 func isEditable(_ e: AXUIElement?) -> Bool {
@@ -1663,6 +1773,18 @@ case "--self-test":
     check("and the browser's own tabs", takeLooseBox(hit: (web: false, dialog: false), box: (web: true, dialog: false)))
     check("without a dialog, the smaller hit still wins", textHitFirst(TextRank(score: 0, dialog: false, web: true, area: 400), TextRank(score: 0, dialog: false, web: true, area: 9000)))
     check("and a closer match still beats a looser one", textHitFirst(TextRank(score: 0, dialog: true, web: true, area: 9000), TextRank(score: 1, dialog: true, web: true, area: 400)))
+    // The whole name decides, not the 80 characters shown; the keys that answer a dialog go by the same list. The rest
+    // of these cases, shared with the sidecar and the Windows helper: sidecar/test/dialog-keys.txt and dialog-cases.json.
+    let x80 = String(repeating: "x", count: 80), late = nameInfo("label", x80 + " e excluir a conta")
+    check("a risky word past the cut asks", !risky(x80) && riskyControl(late) && !riskyControl(late, field: true) && shownName(late) == x80 + "…")
+    check("a long harmless name doesn't", !riskyControl(nameInfo("label", x80 + " e mais nada")) && !riskyControl(nameInfo("label", "Salvar")))
+    check("a name too long to read whole asks", riskyControl(nameInfo("label", String(repeating: "a", count: NAME_MAX + 1))) && risky(String(repeating: "mover para ", count: 9000)))
+    check("Empty asks, an empty folder doesn't", risky("Empty") && risky("Empty…") && !risky("Empty folder"))
+    let sheet: [String: Any] = ["button": ["label": "Save"], "focus": ["label": "Save as", "field": true], "buttons": [["label": "Don't Save"], ["label": "Save"]]]
+    let asks = { (key: String, d: [String: Any]?) -> String in switch dialogVerdict(key, d) { case .go: return "go"; case .unknown: return "unknown"; case .ask(let b): return b["label"] as? String ?? "" } }
+    check("Return presses the marked button", asks("return", ["button": ["label": "Delete"]]) == "Delete" && asks("return", sheet) == "go" && asks("return", nil) == "go")
+    check("with no marked button to name, it asks", asks("return", ["buttons": [["label": "Delete"]]]) == "unknown" && asks("space", ["button": ["label": "OK"]]) == "unknown")
+    check("Cmd+D is Don't Save", asks("cmd+d", sheet) == "Don't Save" && asks("cmd+d", nil) == "go")
     check("a sheet or dialog subrole is a dialog in front", isModal("AXSheet", "") && isModal("AXGroup", "AXApplicationDialog") && isModal("AXWindow", "AXDialog") && !isModal("AXGroup", "AXDocument"))
     // Waits after a click or key end early once the page reacts, wherever they are; others always run in full.
     check("wait after a click, before a screenshot, can end early", reactWaits(["click_at", "wait", "take_screenshot"]) == [1])
@@ -1756,6 +1878,12 @@ case "locate":
     if args[1] == "screen" { out(["ok": true, "what": "screen"]) }
     guard let w = resolve(args[1]) else { fail("No matching window is open\(args[1].hasPrefix("app:") ? " for \(args[1].dropFirst(4))" : "").") }
     out(["ok": true, "window": winInfo(w)])
+
+case "dialog":
+    // The dialog open in the target's window, so the sidecar can ask before a Return, Space or Cmd+D that answers it.
+    guard args.count >= 2 else { fail("usage: dialog <target>") }
+    guard let w = resolve(args[1]) else { fail("No matching window is open.") }
+    out(["ok": true, "dialog": dialogNow(axApp(w), w) ?? NSNull()])
 
 case "capture":
     // capture <out> <target> [max]: with max, the image is shrunk here to at most max px on its long side
@@ -1921,6 +2049,14 @@ case "act":
         }
         progress(d)
     }
+    // A step that needs the user's yes and doesn't have it: "stopped" tells the sidecar which, so it can ask and go on.
+    func needsYes(_ i: Int, _ error: String, _ c: [String: Any], _ key: String = "label") -> Never {
+        var stopped: [String: Any] = ["step": i, "label": c[key] as? String ?? ""]
+        if let n = c["name"] { stopped["name"] = n }
+        if let cut = c["cut"] { stopped["cut"] = cut }
+        if switched { stopped["window"] = w.id }
+        out(["ok": false, "error": error, "done": done, "stopped": stopped])
+    }
     func el(_ s: [String: Any]) -> (AXUIElement, [String: Any])? {
         guard let id = s["id"] as? Int, id >= 1, id <= controls.count else { return nil }
         return controls[id - 1]
@@ -1977,8 +2113,8 @@ case "act":
         case "focus", "click", "set", "press_button":
             guard let (e, info) = el(s) else { out(["ok": false, "error": "Step \(i + 1): no control with id \(s["id"] ?? "?"). Call read_window again.", "done": done]) }
             emitStep(i, what, e, label: (info["label"] as? String) ?? "", text: what == "set" ? s["text"] as? String : nil)
-            if (what == "click" || what == "press_button"), risky((info["label"] as? String) ?? ""), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before clicking \"\(qt(info["label"] ?? ""))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
+            if (what == "click" || what == "press_button"), (s["confirmed"] as? Bool) != true, riskyControl(info, field: FIELD_ROLES.contains(axRole(e))) {
+                needsYes(i, "Stopped before clicking \"\(qt(shownName(info)))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", info)
             }
             if what == "set", let text = s["text"] as? String {
                 // Native fields take the value directly; web page fields need real keystrokes or the page never sees it.
@@ -2007,6 +2143,7 @@ case "act":
             let q = s["text"] as? String ?? ""
             var hit: (AXUIElement, [String: Any])?
             var opened = ""
+            let asText = { (c: [String: Any]) in c.merging(["text": c["label"] ?? q]) { $1 } }
             // A checkbox or radio by its label: press the control itself; clicking the words doesn't always tick it.
             // Browser tabs are radio buttons too (a tab titled "Sign in"), so a box inside the web page comes first, and
             // one outside it only when the words aren't found in the page.
@@ -2014,7 +2151,7 @@ case "act":
             // Labels that only start with the words: taken when no whole-label text was found in the page first.
             let loose = controls.filter { ["AXCheckBox", "AXRadioButton"].contains(axRole($0.0)) && boxLabelMatch(($0.1["label"] as? String) ?? "", q) && ($0.1["offscreen"] as? Bool) != true }
             if let box = boxes.first(where: { inWebPage($0.0) }) {
-                hit = (box.0, ["text": box.1["label"] ?? q])
+                hit = (box.0, asText(box.1))
             } else if let near = s["near"] as? String, !near.isEmpty {
                 // Many matches (a "Reply" under every post): the one that goes with the near text.
                 guard let a = anchorFrame(app, w, near) else {
@@ -2028,8 +2165,8 @@ case "act":
                 }
             } else {
                 hit = findTextEls(app, w, q).first(where: { clickMatch($0.1) })
-                if let box = boxes.first, hit == nil || !inWebPage(hit!.0) { hit = (box.0, ["text": box.1["label"] ?? q]) }
-                else if let box = loose.first(where: { inWebPage($0.0) }) ?? loose.first, takeLooseBox(hit: hit.map { (web: inWebPage($0.0), dialog: inDialog($0.0)) }, box: (web: inWebPage(box.0), dialog: inDialog(box.0))) { hit = (box.0, ["text": box.1["label"] ?? q]) }
+                if let box = boxes.first, hit == nil || !inWebPage(hit!.0) { hit = (box.0, asText(box.1)) }
+                else if let box = loose.first(where: { inWebPage($0.0) }) ?? loose.first, takeLooseBox(hit: hit.map { (web: inWebPage($0.0), dialog: inDialog($0.0)) }, box: (web: inWebPage(box.0), dialog: inDialog(box.0))) { hit = (box.0, asText(box.1)) }
                 if hit == nil, !q.isEmpty, scrollToText(app, w, q) { hit = findTextEls(app, w, q).first(where: { clickMatch($0.1) }) }
                 // Not in the plan's window: an earlier step may have opened a new one (cmd+n, a dialog). Look there.
                 if hit == nil, !q.isEmpty {
@@ -2043,8 +2180,8 @@ case "act":
             guard !q.isEmpty, let (e, info) = hit else {
                 out(["ok": false, "error": "Step \(i + 1): no visible text \"\(qt(s["text"] ?? ""))\" in \(w.app). Check the exact words with a screenshot or read_window.", "done": done])
             }
-            if risky((info["text"] as? String) ?? q), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before clicking \"\(qt(info["text"] ?? q))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
+            if (s["confirmed"] as? Bool) != true, riskyControl(info, "text", field: FIELD_ROLES.contains(axRole(e))) {
+                needsYes(i, "Stopped before clicking \"\(qt(shownName(info, "text")))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", info, "text")
             }
             emitStep(i, "click_text", e, label: (info["text"] as? String) ?? q)
             if !pressText(e) {
@@ -2153,20 +2290,31 @@ case "act":
             }
             let label = (info["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
             emitStep(i, "choose", e, label: label, text: option)
-            if risky(option), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before choosing \"\(qt(option))\": it could delete, pay, send or sign out, and the user hasn't said yes to that.", "done": done])
+            let unasked = (s["confirmed"] as? Bool) != true
+            func mustAsk(_ text: String) -> Never {
+                let c = nameInfo("label", text)
+                needsYes(i, "Stopped before choosing \"\(qt(shownName(c)))\": it could delete, pay, send or sign out, and the user hasn't said yes to that.", c)
+            }
+            if unasked, risky(option) { mustAsk(option) }
+            // The option found can say more than the words asked for ("All" → "All of it, and delete the rest").
+            func pick(_ o: AXUIElement) {
+                if unasked, let more = [str(o, kAXTitleAttribute), str(o, kAXValueAttribute), str(o, kAXDescriptionAttribute)].compactMap({ $0 }).first(where: risky) {
+                    _ = pressKey("escape")
+                    mustAsk(more)
+                }
+                activate(o)
             }
             activate(e)
             Thread.sleep(forTimeInterval: 0.35)
             let typeable = ["AXComboBox", "AXTextField", "AXSearchField"].contains(axRole(e))
             if let o = findOption(app, w, option, excluding: e) {
-                activate(o)
+                pick(o)
             } else if typeable, typeInto(app, e, option).ok, { Thread.sleep(forTimeInterval: 0.5); return true }(),
                       let o = findOption(app, w, option, excluding: e) {
                 // Type-to-search: the suggestions appear once there's text in the box.
-                activate(o)
+                pick(o)
             } else if !typeable, let f = frame(e), let list = openList(app, w, near: f), let o = scrollListFor(app, w, list, option) {
-                activate(o)
+                pick(o)
             } else if typeable {
                 _ = pressKey("return")
             } else {
@@ -2235,6 +2383,15 @@ case "act":
         case "key":
             emitStep(i, "key", nil, label: s["key"] as? String ?? "")
             let combo = (s["key"] as? String ?? "").lowercased().replacingOccurrences(of: " ", with: "")
+            // Return, Space or Cmd+D with a dialog open is a click on one of its buttons (the steps before may have opened it).
+            if (s["confirmed"] as? Bool) != true, dialogKey(s["key"] as? String ?? "") != .other {
+                let tip = "it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them press it themselves."
+                switch dialogVerdict(s["key"] as? String ?? "", dialogNow(app, w)) {
+                case .go: break
+                case .unknown: needsYes(i, "Stopped before pressing \(s["key"] ?? ""): a dialog is open and I can't tell which button that presses; \(tip)", [:])
+                case .ask(let b): needsYes(i, "Stopped before pressing \(s["key"] ?? ""): in this dialog it presses \"\(qt(shownName(b)))\"; \(tip)", b)
+                }
+            }
             // Cmd+S in the background: its menu item is greyed out while the app is behind, so ask the app to save
             // its front document directly (no dialog for one that already has a file; a new one still needs the cursor).
             if inBackground, ["cmd+s", "command+s"].contains(combo), saveInBackground(w) { done.append("pressed \(s["key"]!) (saved)"); break }

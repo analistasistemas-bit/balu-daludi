@@ -1,0 +1,33 @@
+# key<TAB>what it does in a dialog: read by the tests of the three helpers and of safety.mjs
+return	enter
+Enter	enter
+cmd+return	enter
+ctrl+enter	enter
+shift+Return	enter
+KP_Enter	enter
+numpadenter	enter
+space	space
+ 	space
+Shift+Space	space
+spacebar	space
+cmd+d	cmdd
+Command+D	cmdd
+cmd + D	cmdd
+cmd+shift+d	other
+cmdorctrl+d	cmdd
+meta+d	cmdd
+d	letter
+n	letter
+alt+n	letter
+Option+D	letter
+ã	letter
+ctrl+d	other
+cmd+s	other
+escape	other
+tab	other
+cmd+space	other
+hyper+d	other
+f5	other
+down	other
+5	other
+cmd+	other

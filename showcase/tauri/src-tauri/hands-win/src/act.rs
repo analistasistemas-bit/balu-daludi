@@ -7,6 +7,7 @@ use crate::uia::*;
 use crate::win::*;
 use crate::{out, progress};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -176,6 +177,8 @@ struct Ctx {
     i: usize,
     clicked_spot: bool,
     switched: bool,
+    /// The step that needs the user's yes and doesn't have it, so the sidecar can ask and go on.
+    stopped: RefCell<Value>,
 }
 
 fn s_str<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
@@ -183,6 +186,12 @@ fn s_str<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
 }
 fn label_of(info: &Value) -> String {
     info["label"].as_str().unwrap_or("").to_string()
+}
+/// A control from walk(), as find_text() gives one: its name under "text".
+fn as_text(info: &Value) -> Value {
+    let mut v = info.clone();
+    v["text"] = info["label"].clone();
+    v
 }
 fn prefix(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -205,7 +214,26 @@ impl Ctx {
         format!("Step {}: needs the real mouse, but the user was typing or using the mouse, so I didn't take over (their keys would have gone into {}). Nothing after it ran. Tell them, and offer to finish when they're free.", self.n(), self.w.app)
     }
     fn stop(&self, msg: String) -> ! {
-        out(json!({ "ok": false, "error": msg, "done": self.done }))
+        let mut o = json!({ "ok": false, "error": msg, "done": self.done });
+        let stopped = self.stopped.take();
+        if !stopped.is_null() {
+            o["stopped"] = stopped;
+        }
+        out(o)
+    }
+    /// Notes which control (c, its name under `key`) needs the user's yes; the message goes back as it is.
+    fn needs_yes(&self, msg: String, c: &Value, key: &str) -> String {
+        let mut d = json!({ "step": self.i, "label": c[key].as_str().unwrap_or("") });
+        for k in ["name", "cut"] {
+            if !c[k].is_null() {
+                d[k] = c[k].clone();
+            }
+        }
+        if self.switched {
+            d["window"] = self.w.id.into();
+        }
+        *self.stopped.borrow_mut() = d;
+        msg
     }
     fn tree(&self) -> Tree {
         Tree::of_window(&self.w)
@@ -514,8 +542,9 @@ impl Ctx {
                 let label = label_of(&info);
                 let pressing = what == "click" || what == "press_button";
                 self.emit_step(what, Some(&e), None, &label, if what == "set" { s_str(s, "text") } else { None });
-                if pressing && risky(&label) && !confirmed {
-                    return Err(format!("Stopped before clicking \"{label}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves."));
+                if pressing && !confirmed && risky_control(&info, "label", e.is_field()) {
+                    let msg = format!("Stopped before clicking \"{}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", shown_name(&info, "label"));
+                    return Err(self.needs_yes(msg, &info, "label"));
                 }
                 let or = |d: &str| if label.is_empty() { d.to_string() } else { label.clone() };
                 if what == "set" {
@@ -552,10 +581,10 @@ impl Ctx {
                 let mut tree = self.tree();
                 // A checkbox or radio by its label: press the control itself; clicking the words doesn't always tick it.
                 let boxes: Vec<(Node, Value)> = self.controls.iter().filter(|c| [CT_CHECKBOX, CT_RADIO].contains(&c.0.ct) && fold(&label_of(&c.1)) == fold(&q) && c.1["offscreen"].as_bool() != Some(true)).cloned().collect();
-                let mut hit: Option<(Node, String)> = None;
+                let mut hit: Option<(Node, Value)> = None;
                 let mut opened = String::new();
                 if let Some(b) = boxes.iter().find(|b| b.0.web) {
-                    hit = Some((b.0.clone(), label_of(&b.1)));
+                    hit = Some((b.0.clone(), as_text(&b.1)));
                 } else if let Some(near) = s_str(s, "near").filter(|n| !n.is_empty()) {
                     // Many matches (a "Reply" under every post): the one that goes with the near text.
                     let Some(a) = self.anchor(&tree, near) else { return Err(format!("Step {n}: no text \"{near}\" on this page to find \"{q}\" near.")) };
@@ -564,18 +593,18 @@ impl Ctx {
                     let same: Vec<&(Node, Value)> = all.iter().filter(|m| Some(&m.1["match"]) == best.as_ref()).collect();
                     let rects: Vec<Rect> = same.iter().map(|m| m.0.r.unwrap_or_default()).collect();
                     if let Some(k) = nearest_after(&a, &rects) {
-                        hit = Some((same[k].0.clone(), same[k].1["text"].as_str().unwrap_or(&q).to_string()));
+                        hit = Some(same[k].clone());
                         if !rects[k].is_empty() && !self.w.r.contains(rects[k].mid_x(), rects[k].mid_y()) {
                             scroll_into_view(&same[k].0.el);
                             ms(300);
                         }
                     }
                 } else {
-                    let first = |t: &Tree| t.find_text(self.w.r, &q, false, 8).into_iter().find(|m| click_match(m.1["match"].as_str().unwrap_or(""))).map(|m| (m.0, m.1["text"].as_str().unwrap_or("").to_string()));
+                    let first = |t: &Tree| t.find_text(self.w.r, &q, false, 8).into_iter().find(|m| click_match(m.1["match"].as_str().unwrap_or("")));
                     hit = first(&tree);
                     if let Some(b) = boxes.first() {
                         if hit.as_ref().is_none_or(|h| !h.0.web) {
-                            hit = Some((b.0.clone(), label_of(&b.1)));
+                            hit = Some((b.0.clone(), as_text(&b.1)));
                         }
                     }
                     if hit.is_none() && !q.is_empty() && self.scroll_to_text(&tree, &q) {
@@ -587,7 +616,7 @@ impl Ctx {
                         for nw in newer_windows(&windows(), &self.w) {
                             let t = Tree::of_window(&nw);
                             let Some(m) = t.find_text(nw.r, &q, false, 8).into_iter().find(|m| click_match(m.1["match"].as_str().unwrap_or(""))) else { continue };
-                            hit = Some((m.0, m.1["text"].as_str().unwrap_or("").to_string()));
+                            hit = Some(m);
                             opened = if nw.title.is_empty() { " (in the window that opened)".into() } else { format!(" (in the window that opened: {})", nw.title) };
                             tree = t;
                             B.lock().unwrap().win = Some(nw.clone());
@@ -597,12 +626,13 @@ impl Ctx {
                         }
                     }
                 }
-                let (Some((e, text)), false) = (hit, q.is_empty()) else {
+                let (Some((e, info)), false) = (hit, q.is_empty()) else {
                     return Err(format!("Step {n}: no visible text \"{q}\" in {}. Check the exact words with a screenshot or read_window.", self.w.app));
                 };
-                let text = if text.is_empty() { q.clone() } else { text };
-                if risky(&text) && !confirmed {
-                    return Err(format!("Stopped before clicking \"{text}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves."));
+                let text = info["text"].as_str().filter(|t| !t.is_empty()).unwrap_or(&q).to_string();
+                if !confirmed && risky_control(&info, "text", e.is_field()) {
+                    let msg = format!("Stopped before clicking \"{}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", shown_name(&info, "text"));
+                    return Err(self.needs_yes(msg, &info, "text"));
                 }
                 self.emit_step("click_text", Some(&e), None, &text, None);
                 let pressed = match tree.index_of(&e.el) {
@@ -718,8 +748,12 @@ impl Ctx {
                 };
                 let label = Some(label_of(&info)).filter(|l| !l.is_empty()).unwrap_or(name.clone());
                 self.emit_step("choose", Some(&e), None, &label, Some(&option));
+                let must_ask = |text: &str| {
+                    let c = name_info("label", text);
+                    self.needs_yes(format!("Stopped before choosing \"{}\": it could delete, pay, send or sign out, and the user hasn't said yes to that.", shown_name(&c, "label")), &c, "label")
+                };
                 if risky(&option) && !confirmed {
-                    return Err(format!("Stopped before choosing \"{option}\": it could delete, pay, send or sign out, and the user hasn't said yes to that."));
+                    return Err(must_ask(&option));
                 }
                 if !expand(&e.el) {
                     self.activate(&e)?;
@@ -727,6 +761,11 @@ impl Ctx {
                 ms(350);
                 let typeable = (e.ct == CT_COMBOBOX && e.editable()) || e.ct == CT_EDIT;
                 let pick = |o: &Node| -> Result<(), String> {
+                    // The option found can say more than the words asked for ("All" → "All of it, and delete the rest").
+                    if let Some(more) = [&o.name, &o.value, &o.help].into_iter().find(|t| !confirmed && risky(t.as_str())) {
+                        collapse(&e.el);
+                        return Err(must_ask(more));
+                    }
                     scroll_into_view(&o.el);
                     if !(select(&o.el) || invoke(&o.el)) {
                         self.activate(o)?;
@@ -835,6 +874,15 @@ impl Ctx {
             "key" => {
                 let key = s_str(s, "key").unwrap_or("");
                 self.emit_step("key", None, None, key, None);
+                // Enter, Space or Alt+letter with a dialog open is a click on one of its buttons (the steps before may have opened it).
+                if !confirmed && dialog_key(key) != DialogKey::Other {
+                    let tip = "it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them press it themselves.";
+                    match dialog_verdict(key, &dialog_now(&self.w)) {
+                        DialogVerdict::Go => {}
+                        DialogVerdict::Unknown => return Err(self.needs_yes(format!("Stopped before pressing {key}: a dialog is open and I can't tell which button that presses; {tip}"), &Value::Null, "label")),
+                        DialogVerdict::Ask(b) => return Err(self.needs_yes(format!("Stopped before pressing {key}: in this dialog it presses \"{}\"; {tip}", shown_name(&b, "label")), &b, "label")),
+                    }
+                }
                 if !press_key(key) {
                     return Err(format!("Step {n}: unknown key {key}"));
                 }
@@ -943,7 +991,7 @@ pub fn act(arg: &str) -> ! {
     if !bg && !bring_to_front(&w) {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }
-    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false };
+    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false, stopped: RefCell::new(Value::Null) };
     progress(json!({ "ev": "start", "window": win_info(&c.w), "steps": steps.len() }));
     let dos: Vec<&str> = steps.iter().map(|s| s_str(s, "do").unwrap_or("")).collect();
     let early = react_waits(&dos);

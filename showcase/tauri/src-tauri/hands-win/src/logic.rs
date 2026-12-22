@@ -2,6 +2,8 @@
 // click, key names, fitting a guessed box to the pixels. Ported from hands/main.swift; checked by `cargo test` on
 // any system and by `jarvis-hands --self-test`.
 
+use serde_json::{json, Value};
+
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Rect {
     pub x: f64,
@@ -350,11 +352,11 @@ const TO_TRASH: &str = concat!(
 );
 // Risky only as the whole label. The second ones, also with an ellipsis or dots at the end.
 const RISKY_WHOLE: &str = "substituir|replace|sobrescrever|overwrite";
-const RISKY_WHOLE_DOTS: &str = "upgrade|renovar|renew|reservar|reserve|depositar|deposit";
+const RISKY_WHOLE_DOTS: &str = "upgrade|renovar|renew|reservar|reserve|depositar|deposit|empty";
 // The same, and dots may follow: closing without saving. "Não salvar senha" isn't it.
-const NOT_SAVED: &str = r"n[aã]o\s+salvar|don['’]t\s+save|fechar\s+sem\s+salvar|close\s+without\s+saving";
+const NOT_SAVED: &str = r"(?:n[aã]o\s+(?:salvar|guardar)|(?:don['’]?t|do\s+not)\s+save|(?:fechar|sair|continuar|encerrar|prosseguir)\s+sem\s+(?:salvar|guardar)|(?:close|exit|quit|leave|continue)\s+without\s+saving)(?:\s+(?:(?:todas|as|suas|minhas|all|the|my|your)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as|changes))?|reverter\s+(?:(?:todas|as|suas|minhas)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as)|revert\s+(?:(?:all|the|my|your)\s+){0,3}changes";
 // Risky only as the label's first words.
-const BET: &str = r"apostar|bet\s+now";
+const BET: &str = r"apostar|bet\s+(?:now|r?[$€£¥]|[0123456789])|(?:finalizar|concluir|dobrar|aumentar|registrar)\s+(?:(?:as?|uma|minhas?|suas?)\s+){0,2}apostas?|(?:place|submit|confirm|make|double|raise)\s+(?:(?:an?|the|my|your|all)\s+){0,2}(?:bets?|wagers?)|cash(?:[-‑–]|\s+)?out";
 // Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
 const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
 const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
@@ -527,8 +529,14 @@ fn composed_lower(s: &str) -> Vec<char> {
     out
 }
 
+/// A longer name (counted as JavaScript does) isn't read through: it asks.
+pub const NAME_MAX: usize = 2000;
+
 pub fn risky(s: &str) -> bool {
     use std::sync::OnceLock;
+    if s.encode_utf16().nth(NAME_MAX).is_some() {
+        return true;
+    }
     static RES: OnceLock<[Vec<Vec<Re>>; 8]> = OnceLock::new();
     let [main, to_trash, cjk, sair_not, formatar_not, not_saved, bet, auto_renew_not] = RES.get_or_init(|| {
         [RISKY_RE, TO_TRASH, RISKY_CJK, SAIR_NOT, FORMATAR_NOT, NOT_SAVED, BET, AUTO_RENEW_NOT].map(|p| re_parse(&mut p.chars().peekable()))
@@ -554,9 +562,9 @@ pub fn risky(s: &str) -> bool {
             let w: String = l[i..e].iter().collect();
             !letter(e)
                 && match w.as_str() {
-                    // A label cut at 80 characters, its destination maybe missing.
-                    "move" | "mover" => i == 0 && (74..=90).contains(&(l.len() - e)),
-                    "colocar" | "jogar" | "put" | "throw" => i == 0 && (72..=90).contains(&(l.len() - e)),
+                    // A label cut at 80 characters, or too long for the 300 looked through: its destination maybe missing.
+                    "move" | "mover" => i == 0 && matches!(l.len() - e, 74..=90 | 300..),
+                    "colocar" | "jogar" | "put" | "throw" => i == 0 && matches!(l.len() - e, 72..=90 | 300..),
                     // (?<!\p{L}[^\p{L}]sair): not the second word ("Salvar e sair").
                     "sair" => !(i >= 2 && letter(i - 2)) && !before(sair_not, e),
                     "formatar" => !before(formatar_not, e),
@@ -565,6 +573,119 @@ pub fn risky(s: &str) -> bool {
                 }
         })
     })
+}
+
+/// What a control is called, as it goes out: at most 80 characters under `key`, and when that may have cut it, the whole
+/// name beside them (up to NAME_MAX, with "cut" when even that isn't all of it).
+pub fn name_info(key: &str, full: &str) -> Value {
+    let short: String = full.chars().take(80).collect();
+    let whole = short.chars().count() < 80;
+    let mut d = json!({ key: short });
+    if !whole {
+        d["name"] = full.chars().take(NAME_MAX).collect::<String>().into();
+        if full.chars().nth(NAME_MAX).is_some() {
+            d["cut"] = true.into();
+        }
+    }
+    d
+}
+/// The name for a message, with "…" when it was shortened.
+pub fn shown_name(d: &Value, key: &str) -> String {
+    let short = d[key].as_str().unwrap_or("");
+    let more = d["cut"] == true || d["name"].as_str().is_some_and(|n| n != short);
+    format!("{short}{}", if more { "…" } else { "" })
+}
+/// Does clicking this control need the user's yes? By its whole name, never only the 80 characters shown; one that came
+/// cut asks. In a field a click only puts the cursor there, so what's shown is enough. Same as isRiskyControl in
+/// sidecar/safety.mjs.
+pub fn risky_control(d: &Value, key: &str, field: bool) -> bool {
+    let short = d[key].as_str().unwrap_or("");
+    risky(short) || (!field && (d["cut"] == true || risky(d["name"].as_str().unwrap_or(short))))
+}
+
+/// A key that answers a dialog without a click: Enter presses its default button, Space the focused one, and Alt+letter
+/// (or a letter alone, or Cmd+D on the Mac) the button it stands for ("Don't Save").
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum DialogKey {
+    Enter,
+    Space,
+    CmdD,
+    Letter,
+    Other,
+}
+pub fn dialog_key(key: &str) -> DialogKey {
+    let k: String = key.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if key == " " || ["space", "spacebar", "shift+space", "shift+spacebar"].contains(&k.as_str()) {
+        return DialogKey::Space;
+    }
+    let mut mods: Vec<&str> = k.split('+').collect();
+    let last = mods.pop().unwrap_or("");
+    let only = |of: &[&str]| mods.iter().all(|m| of.contains(m));
+    if !only(&["cmd", "command", "ctrl", "control", "shift", "opt", "option", "alt", "meta", "super", "win", "cmdorctrl"]) {
+        DialogKey::Other
+    } else if ["return", "enter", "kpenter", "kp_enter", "keypadenter", "numpadenter", "numenter"].contains(&last) {
+        DialogKey::Enter
+    } else if last == "d" && !mods.is_empty() && only(&["cmd", "command", "meta", "super", "cmdorctrl"]) {
+        DialogKey::CmdD
+    } else if last.chars().count() == 1 && last.chars().all(is_letter) && only(&["alt", "opt", "option"]) {
+        DialogKey::Letter
+    } else {
+        DialogKey::Other
+    }
+}
+#[derive(Clone, PartialEq, Debug)]
+pub enum DialogVerdict {
+    Go,
+    Unknown,
+    Ask(Value),
+}
+/// Does this key need the user's yes with this dialog open (null: none is)? By the same list as a click on the button it
+/// would press; a button nobody can name asks. d (dialog_now): web, button (the default one), focus (field: text or a
+/// list, which it doesn't press) and buttons. Same as dialogAsks in sidecar/safety.mjs.
+pub fn dialog_verdict(key: &str, d: &Value) -> DialogVerdict {
+    use DialogVerdict::*;
+    let kind = dialog_key(key);
+    if d.is_null() || kind == DialogKey::Other {
+        return Go;
+    }
+    let web = d["web"] == true;
+    let (focus, button) = (&d["focus"], &d["button"]);
+    let field = focus["field"] == true;
+    let named = |c: &Value| c["label"].as_str().is_some_and(|l| !l.trim().is_empty());
+    match kind {
+        DialogKey::CmdD | DialogKey::Letter => {
+            // In a web page these are the browser's; a letter alone in a field is only typed.
+            if web || (kind == DialogKey::Letter && field && !key.contains('+')) {
+                return Go;
+            }
+            let all: Vec<&Value> = d["buttons"].as_array().into_iter().flatten().filter(|b| named(b)).collect();
+            return match all.iter().find(|b| risky_control(b, "label", false)) {
+                Some(b) => Ask((*b).clone()),
+                None if all.is_empty() => Unknown,
+                None => Go,
+            };
+        }
+        DialogKey::Space if field => return Go,
+        DialogKey::Space => {}
+        _ => {
+            if risky_control(button, "label", false) {
+                return Ask(button.clone());
+            }
+            if !field && risky_control(focus, "label", false) {
+                return Ask(focus.clone());
+            }
+            if named(button) || (web && field) {
+                return Go;
+            }
+        }
+    }
+    if field || !named(focus) {
+        Unknown
+    } else if risky_control(focus, "label", false) {
+        Ask(focus.clone())
+    } else {
+        Go
+    }
 }
 
 /// The waits (by index) that come right after a click or key, so they can end once the page has reacted.
@@ -1053,6 +1174,8 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     #[test]
     fn self_test_passes() {
         let bad: Vec<_> = super::self_test().into_iter().filter(|c| !c.1).map(|c| c.0).collect();
@@ -1148,6 +1271,10 @@ mod tests {
         "Confirmar Uber Black", "Confirm UberX", "Solicitar viagem", "Solicitar uma viagem", "Request ride", "Request a ride", "Aceitar oferta",
         "Aceitar a oferta", "Accept offer", "Accept the offer", "Limpar mensagens", "Limpar todas as mensagens", "Clear messages",
         "Clear third-party cookies", "Clear third party cookies",
+        "Empty", " Empty… ", "Don't save changes", "Do not save", "Dont save", "Não salvar alterações", "Não salvar as alterações…", "Não guardar", "Fechar sem guardar",
+        "Sair sem salvar", "Continuar sem salvar", "Encerrar sem salvar", "Exit without saving", "Quit without saving", "Leave without saving changes",
+        "Reverter alterações", "Reverter todas as alterações", "Revert changes", "Finalizar aposta", "Concluir aposta", "Dobrar aposta", "Aumentar a aposta", "Submit bet",
+        "Place wager", "Place a wager", "Double bet", "Raise bet", "Bet $10", "Bet 10", "Bet R$ 10", "Cash out", "Cashout",
     ];
     const SAFE: &[&str] = &[
         "Add credit card", "Add credit cards…", "Make payment method default", "Make payment method as default", "Ativar plano de fundo", "Ativar o plano de fundo", "Iniciar plano de treino", "Começar plano de treino", "Clear data filters", "Clear the data filters", "Limpar dados do formulário", "Limpar os dados do formulário", "Limpar dados de formulario", "Sobrescrito", "Overwrite existing files", "Perguntar antes de sobrescrever", "Restaurar", "Restaurar padrões", "Fábrica", "Premium", "Go to Premium page", "Upgraded", "Top", "Top update", "Back to top", "Retomar", "Resume", "Resume download", "Começar",
@@ -1167,7 +1294,7 @@ mod tests {
         "Abrir Lixo", "Open Trash", "Lixo", "Trash", "OK", "Salvar", "Save", "Mover", "Move", "Mover para Projetos", "Move to Projects", "Mover da Lixeira para Documentos",
         "Put Back", "Mover para lixo@casa.com", "Mover para Lixões", "Localizar e substituir", "Substituir tudo", "Find and Replace", "Replace all",
         "Clear", "Clear the my your history", "Limpar", "Histórico", "Assinado", "Subscribers", "Leave",
-        "Lixeira", "Bin", "Recycle Bin", "Itens Excluídos", "Empty", "Empty folder", "Empty chat", "Empty binder", "The Bin is empty", "Clear the my your Trash", "Limpar filtros", "Limpar formatação",
+        "Lixeira", "Bin", "Recycle Bin", "Itens Excluídos", "Empty folder", "Empty chat", "Empty binder", "The Bin is empty", "Clear the my your Trash", "Limpar filtros", "Limpar formatação",
         "Limpar pasta", "Clear filters", "Clear search", "Conversa", "Dados de navegação", "Jogar", "Exit", "Exit full screen", "Channel", "Start", "Iniciar", "Teste grátis",
         "Trial", "Start day trial", "Start 7-day plan", "Começar", "Começar teste", "Iniciar teste", "Iniciar avaliação", "Clear browser", "Excluídos", "Eliminados",
         "Assine", "Doação", "Doações", "Donations", "Arquivar", "Compartilhar", "Responder", "Encaminhar", "Aceitar",
@@ -1186,7 +1313,7 @@ mod tests {
         "Não salvo", "Don't save password", "Don’t save password", "Don't save on this device", "Don't", "Save as", "Save as…", "Don't saved",
         "I don't save", "Fechar sem salvar senha", "Sem salvar", "Close without saving password", "Close", "Minhas apostas", "My bets", "Bets", "Bet",
         "Apostas", "Aposta", "Bet slip", "Ver apostas", "View bets", "Alphabet now", "Apostaram", "Apostarei", "Como apostar", "Fazer apostador",
-        "Place better", "Place beta", "Bet nowhere", "Better now", "Get $10 off", "Get $10 off…", "Get R$ 10,50 off", "Obter cupom de R$ 20",
+        "Place better", "Place beta", "Bet nowhere", "Better now", "Empty state", "Bet history", "Cash", "Outcome", "Reverter", "Revert", "Sair do modo sem salvar", "Get $10 off", "Get $10 off…", "Get R$ 10,50 off", "Obter cupom de R$ 20",
         "Obter cupons de R$ 20", "Complete this offer form", "Complete the offer form", "Top-up history", "Top up history", "Retomar plano de aula",
         "Começar plano de estudos", "Assine nossa newsletter agora", "Assine a newsletter agora", "Accept job offer", "Accept", "Reservado", "Reserved",
         "Reservar mesa", "Depositary", "Depósitos", "Mensagens", "Messages", "Third-party cookies", "Uber", "Minhas viagens", "Moedas", "Business",
@@ -1214,7 +1341,7 @@ mod tests {
     #[test]
     fn long_and_odd_labels_match_the_sidecar() {
         // "Mover" and what follows it, 74 to 90 characters: a label cut before its destination.
-        for (n, asks) in [(73, false), (74, true), (75, true), (90, true), (91, false)] {
+        for (n, asks) in [(73, false), (74, true), (75, true), (90, true), (91, false), (299, false), (300, true), (500, true)] {
             for verb in ["Mover", "Move"] {
                 assert_eq!(super::risky(&format!("{verb} {}", "é".repeat(n - 1))), asks, "{verb} and {n} more");
                 assert!(!super::risky(&format!("Não {verb} {}", "é".repeat(n - 1))), "{verb} isn't first");
@@ -1227,15 +1354,19 @@ mod tests {
             assert!(super::risky(&format!("{l:<80}")), "{l} and spaces");
         }
         // The same for "put" and "throw", from 72.
-        for (n, asks) in [(71, false), (72, true), (90, true), (91, false)] {
+        for (n, asks) in [(71, false), (72, true), (90, true), (91, false), (299, false), (300, true), (500, true)] {
             for verb in ["Colocar", "Jogar", "Put", "Throw"] {
                 assert_eq!(super::risky(&format!("{verb} {}", "é".repeat(n - 1))), asks, "{verb} and {n} more");
                 assert!(!super::risky(&format!("Não {verb} {}", "é".repeat(n - 1))), "{verb} isn't first");
             }
         }
-        // Up to 300 characters and a space between the verb and the destination.
-        assert!(super::risky(&format!("Mover {} para o Lixo", "é".repeat(300))));
-        assert!(!super::risky(&format!("Mover {} para o Lixo", "é".repeat(301))));
+        // The destination is looked for within 300 characters: farther than that, it asks.
+        for n in [250, 300, 301, 1500] {
+            assert!(super::risky(&format!("Mover {} para o Lixo", "é".repeat(n))), "{n}");
+        }
+        // And past NAME_MAX nothing is read: it asks.
+        assert!(!super::risky(&"a".repeat(super::NAME_MAX)));
+        assert!(super::risky(&"a".repeat(super::NAME_MAX + 1)) && super::risky(&"🗑️".repeat(super::NAME_MAX)) && super::risky(&"mover para ".repeat(100_000)));
         // Case, spaces and letters as JavaScript has them.
         for (t, asks) in [("ſubſcribe", true), ("BELİ", false), ("Clear\u{feff}all", true), ("Clear\u{85}all", false), ("ⓘDelete", true), ("Delete Ⅷ", true), ("", false), ("🗑️", false)] {
             assert_eq!(super::risky(t), asks, "{t:?}");
@@ -1246,6 +1377,52 @@ mod tests {
             super::risky(&t.repeat(5_000 / t.chars().count()));
         }
         assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_cut_name_is_read_whole_or_asks() {
+        use super::{name_info, risky_control, shown_name};
+        let safe = format!("Relatório {}", "x".repeat(200));
+        let late = format!("{} e excluir a conta", "x".repeat(90));
+        assert_eq!(name_info("label", "Salvar"), json!({ "label": "Salvar" }));
+        assert_eq!(name_info("label", &late), json!({ "label": "x".repeat(80), "name": late }));
+        let huge = name_info("text", &"é".repeat(super::NAME_MAX + 1));
+        assert!(huge["cut"] == true && huge["name"].as_str().unwrap().chars().count() == super::NAME_MAX);
+        assert_eq!((shown_name(&name_info("label", "Salvar"), "label"), shown_name(&name_info("label", &late), "label")), ("Salvar".into(), format!("{}…", "x".repeat(80))));
+        for (d, field, asks) in [
+            (name_info("label", "Salvar"), false, false),
+            (name_info("label", "Excluir"), false, true),
+            (name_info("label", "Excluir"), true, true),
+            (name_info("label", &safe), false, false),
+            (name_info("label", &late), false, true),
+            (name_info("label", &late), true, false), // the text in a field: the click only puts the cursor there
+            (name_info("label", &"a".repeat(5000)), false, true),
+            (json!({ "label": "a", "cut": true }), false, true),
+        ] {
+            assert_eq!(risky_control(&d, "label", field), asks, "{d} {field}");
+        }
+    }
+
+    #[test]
+    fn a_key_in_a_dialog_is_a_click() {
+        use super::{dialog_verdict, DialogVerdict::*};
+        for (k, kind) in include_str!("../../../sidecar/test/dialog-keys.txt").lines().filter(|l| !l.starts_with('#')).map(|l| l.split_once('\t').unwrap()) {
+            assert_eq!(format!("{:?}", super::dialog_key(k)).to_lowercase(), kind, "{k:?}");
+        }
+        let cases: Vec<Value> = serde_json::from_str(include_str!("../../../sidecar/test/dialog-cases.json")).unwrap();
+        assert!(cases.len() > 20);
+        for c in &cases {
+            let want = match c[2].as_str() {
+                Some("go") => Go,
+                Some("unknown") => Unknown,
+                Some(label) => match dialog_verdict(c[0].as_str().unwrap(), &c[1]) {
+                    Ask(b) if b["label"] == label => continue,
+                    v => panic!("{c}: {v:?}"),
+                },
+                None => panic!("{c}"),
+            };
+            assert_eq!(dialog_verdict(c[0].as_str().unwrap(), &c[1]), want, "{c}");
+        }
     }
 
     // TO_TRASH, RISKY_RE and the rest are RISKY_CLICK, word for word, once its lookarounds are put back.
@@ -1261,8 +1438,8 @@ mod tests {
             .replace('«', r"(?:[^\p{L}]\s*[\s\S]{0,80}?)?")
             .replace('»', r"(?:[^$€£¥]{0,80}?[^\p{L}])?")
             .replace('¬', &format!(r"(?:(?!(?:{})\s)\S{{1,30}}\s+)", super::NOT_WORD.join("|")))
-            .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|")
-            .replace("|(?:colocar|jogar|put|throw)|", r"|(?:colocar|jogar|put|throw)(?<=^(?:colocar|jogar|put|throw))(?=[\s\S]{72,90}$)|")
+            .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$|[\s\S]{300})|")
+            .replace("|(?:colocar|jogar|put|throw)|", r"|(?:colocar|jogar|put|throw)(?<=^(?:colocar|jogar|put|throw))(?=[\s\S]{72,90}$|[\s\S]{300})|")
             .replace("|renew|resume|", &format!(r"|renew(?!(?<=^auto[-‑–\s]renew){}{TAIL}|resume|", super::AUTO_RENEW_NOT))
             .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
             .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
