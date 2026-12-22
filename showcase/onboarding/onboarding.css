@@ -140,6 +140,23 @@ body {
 /* The right padding keeps the scrollbar, when there is one, clear of the text. */
 .step { flex: 1; min-height: 0; overflow-y: auto; padding-inline-end: 10px; animation: step-in .32s var(--ease); }
 
+/* More of the step than the window shows: it fades out at the edge it goes on past, with an arrow on the lower one,
+   half in the gap under the step so it covers next to nothing. What gets the focus stops clear of both. */
+.step { scroll-padding-block: 36px; --up: 0px; --down: 0px; }
+.step.more-up { --up: 28px; }
+.step.more-down { --down: 34px; }
+.step:is(.more-up, .more-down) {
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--up), #000 calc(100% - var(--down)), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--up), #000 calc(100% - var(--down)), transparent);
+}
+.more { flex: none; position: relative; z-index: 1; height: 0; }
+.more[hidden] { display: none; }
+.more button {
+  position: absolute; bottom: -10px; left: calc(50% - 5px); transform: translateX(-50%); display: grid; place-items: center;
+  width: 38px; height: 20px; padding: 0; border: 0; cursor: pointer; color: var(--accent); --bc: var(--accent-lo); --fill: var(--panel);
+}
+.more button:hover { --bc: var(--accent); }
+
 /* ---------- scrollbars: a thin LED bar, square, in its own lane, never over the text ---------- */
 :root { --sb: 8px; }
 ::-webkit-scrollbar { width: var(--sb); height: var(--sb); background: transparent; }

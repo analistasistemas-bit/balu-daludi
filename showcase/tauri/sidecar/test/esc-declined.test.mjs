@@ -1,6 +1,6 @@
 // A card refused with Esc says so: in Recent and on the conversation's card ("Declined with Esc"), and for a moment on
 // the screen, because Esc is caught whatever app they're in. A no given another way is "Declined", never a failure;
-// a real failure still says it couldn't finish, and what the AI is told is the same as for any no. The real sidecar
+// in the big window's Conversation and What just happened too; a real failure still says it couldn't finish, and what the AI is told is the same as for any no. The real sidecar
 // with a scripted model, then the real overlay and big window in a real Chrome (none: skipped, or fails with
 // BALU_REQUIRE_CHROME=1). No network. Run: npm test
 import assert from 'node:assert/strict';
@@ -11,8 +11,8 @@ import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scripte
 
 const model = await scriptedModel(), browser = await chrome();
 const WORDS = {
-  en: { esc: 'Declined with Esc', recentEsc: 'Declined with Esc: running a command', recentNo: 'Declined: running a command', failed: /^Couldn't finish: read /, said: "You said no, so it wasn't done." },
-  'pt-BR': { esc: 'Recusado com Esc', recentEsc: 'Recusado com Esc: rodando um comando', recentNo: 'Recusado: rodando um comando', failed: /^Não deu para terminar: /, said: 'Você disse não, então não foi feito.' },
+  en: { no: 'Declined', notThis: /Didn't work|Cancelled|Not approved/, late: "No answer on the review card in time, so it wasn't done.", esc: 'Declined with Esc', recentEsc: 'Declined with Esc: running a command', recentNo: 'Declined: running a command', failed: /^Couldn't finish: read /, said: "You said no, so it wasn't done." },
+  'pt-BR': { no: 'Recusado', notThis: /Não deu certo|Cancelada|Não aprovada/, late: 'Ninguém respondeu', esc: 'Recusado com Esc', recentEsc: 'Recusado com Esc: rodando um comando', recentNo: 'Recusado: rodando um comando', failed: /^Não deu para terminar: /, said: 'Você disse não, então não foi feito.' },
 };
 let k = 0;
 /** One request to delete a file, its card answered by answer(ask): Recent's newest lines, the conversation's card and what the AI heard. then: a call the AI makes next. */
@@ -67,8 +67,38 @@ try {
       const t = await rm(s, async () => { await win.page.waitForSelector('#box-wait .wait-first'); await win.page.keyboard.press('Escape'); });
       assert.equal(t.recent[0].text, w.recentEsc, `${lang}: the big window's Esc`);
       await win.page.getByText(`${w.esc}.`).last().waitFor();
+      // Refused with Esc, with a click or by no answer in time: "Declined" in the conversation and in What just happened,
+      // never a failure or its colour.
+      const declined = async (page, reason, how) => {
+        await page.waitForFunction((r) => [...document.querySelectorAll('.msg.act')].at(-1)?.innerText.includes(r), reason);
+        const got = await page.evaluate(() => {
+          const warn = getComputedStyle(document.body).getPropertyValue('--warn').trim(), probe = document.body.appendChild(document.createElement('i')); probe.style.color = warn;
+          const color = getComputedStyle(probe).color; probe.remove();
+          return [[...document.querySelectorAll('.msg.act')].at(-1), document.querySelector('.log-row')].map((n) => ({ text: n.innerText, badges: [...n.querySelectorAll('.badge, .log-res, .log-appr')].map((b) => b.textContent),
+            warn: [n, ...n.querySelectorAll('*')].filter((e) => { const c = getComputedStyle(e); return c.color === color || c.borderInlineStartColor === color; }).length }));
+        });
+        for (const [i, g] of got.entries()) {
+          assert.deepEqual([g.badges, g.warn], [[w.no], 0], `${lang}: ${how}, ${i ? 'What just happened' : 'the conversation'}`);
+          assert.doesNotMatch(g.text, w.notThis);
+        }
+        if (process.env.BALU_SHOTS) { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(process.env.BALU_SHOTS, `recusado-${how}-${lang.slice(0, 2)}.png`) }); }
+      };
+      await declined(win.page, `${w.esc}.`, 'esc');
+      await rm(s, async (ask) => { await win.page.waitForSelector('#box-wait .wait-first'); s.send({ type: 'answer', id: ask.id, text: null, via: 'click', from: 'dashboard', nonce: ask.review.nonce }); });
+      await declined(win.page, w.said, 'click');
       assert.deepEqual(win.errors, []);
       await win.close();
+      const slow = await sidecar({ settings: { allowActions: true, appLang: lang }, env: { JARVIS_LANG: lang, JARVIS_REVIEW_MS: '1500' } });
+      await ready(slow, model.baseUrl);
+      const w2 = await bigWindow(browser, slow, { lang });
+      await w2.page.click('#nav-chat');
+      const gone = await rm(slow, () => {});
+      assert.equal(gone.card.approved, false);
+      await declined(w2.page, w.late, 'timeout');
+      // Something that really failed says so.
+      await rm(slow, () => {}, ['read_file', { path: '~/not-there.txt' }]);
+      await w2.page.waitForFunction(() => document.querySelector('.msg.act.is-error .badge.is-error') && document.querySelector('.log-res.is-error'));
+      await w2.close(); slow.child.kill();
     }
     s.child.kill();
   }

@@ -1743,7 +1743,6 @@ globalThis.JARVIS_PT_BR = {
   "No conversation has \"{0}\".": "Nenhuma conversa tem “{0}”.",
   "No conversations yet. They show up here after you talk to Balu.": "Nenhuma conversa ainda. Elas aparecem aqui depois que você conversar com o Balu.",
   "No messages in more than {0} days. This cannot be undone.": "Sem mensagens há mais de {0} dias. Não dá para desfazer.",
-  "Not approved": "Não aprovada",
   "Open \"{0}\"": "Abrir “{0}”",
   "Open now": "Aberta agora",
   "Running…": "Em andamento…",

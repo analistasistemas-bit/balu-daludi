@@ -192,7 +192,10 @@ button { font: inherit; color: inherit; }
 .act-what { margin: 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .act-meta { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); }
 .act-app { color: var(--ink); opacity: 0.9; }
+.act.is-refused .act-card { border-inline-start-color: var(--line-hi); }
+.act.is-refused :is(.act-icon, .act-reason) { color: var(--ink-3); }
 .act-reason { margin: 6px 0 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; padding: 6px 9px; border-radius: 8px; background: rgba(255, 181, 71, 0.07); }
+.act.is-refused .act-reason { background: var(--card); }
 .act-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 
 .chat-jump {
@@ -307,6 +310,12 @@ button { font: inherit; color: inherit; }
 .col-rest { text-transform: none; }
 @container chart (max-width: 480px) { .col-rest { display: none; } }
 @container chart (max-width: 290px) { .col:nth-child(odd) .col-date { visibility: hidden; } }
+@container chart (max-width: 330px) { :is(.n-3, .n-4, .n-5) .col:nth-child(odd) .col-date { visibility: hidden; } } /* a wider scale leaves the days less */
+/* n-<digits> is the longest number over a bar: where two of them would touch side by side, they stand up, read from below. */
+@container chart (max-width: 290px) { .chart.n-2 { margin-top: 36px; } .n-2 .col-n { writing-mode: vertical-rl; line-height: 1; transform: rotate(180deg); margin-bottom: 4px; } }
+@container chart (max-width: 405px) { .chart.n-3 { margin-top: 36px; } .n-3 .col-n { writing-mode: vertical-rl; line-height: 1; transform: rotate(180deg); margin-bottom: 4px; } }
+@container chart (max-width: 512px) { .chart.n-4 { margin-top: 36px; } .n-4 .col-n { writing-mode: vertical-rl; line-height: 1; transform: rotate(180deg); margin-bottom: 4px; } }
+@container chart (max-width: 620px) { .chart.n-5 { margin-top: 36px; } .n-5 .col-n { writing-mode: vertical-rl; line-height: 1; transform: rotate(180deg); margin-bottom: 4px; } }
 .chart-empty {
   position: absolute; top: 90px; left: calc(50% + 12px); transform: translate(-50%, -50%); width: max-content; max-width: 80%; margin: 0; text-wrap: balance;
   padding: 8px 16px; border-radius: 10px; background: var(--card); text-align: center; color: var(--ink-3); font-size: 14px;

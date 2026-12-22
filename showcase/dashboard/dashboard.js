@@ -167,25 +167,25 @@
   // ---------------------------------------------------------------- Conversation
   // Large messages in order: what you said (a mic for speech, keys for typed text), Balu's replies (the last one grows
   // while it speaks) and a short card for each action. Below, the field, Send and the mic, as in the compact panel.
-  const RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), running: $k('Running…'), cancelled: $k('Cancelled§action') };
-  const RESULT_ICONS = { ok: ICONS.check, error: ICONS.alert, running: ICONS.run, cancelled: ICONS.cross };
+  const RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), running: $k('Running…'), cancelled: $k('Cancelled§action'), refused: $k('Declined§sign') };
+  const RESULT_ICONS = { ok: ICONS.check, error: ICONS.alert, running: ICONS.run, cancelled: ICONS.cross, refused: ICONS.cross };
   const appOf = (a) => (a?.app ? String(a.app) : 'Mac');
   function approvedBadge(approved) {
     if (approved === true) return el('span', { className: 'badge is-approved' }, icon(ICONS.shield), el('span', { textContent: $t('Approved by you') }));
-    if (approved === false) return el('span', { className: 'badge is-refused' }, icon(ICONS.cross), el('span', { textContent: $t('Not approved') }));
     return null;
   }
   function itemNode(it) {
     const time = el('time', { className: 'msg-time', textContent: clock(it.at), dateTime: iso(it.at) });
     if (it.role === 'action') {
-      const a = it.action ?? {}, res = Object.hasOwn(RESULTS, a.result) ? a.result : 'running';
+      const a = it.action ?? {}, no = a.approved === false; // a no to its card (or no answer) isn't a failure
+      const res = no ? 'refused' : Object.hasOwn(RESULTS, a.result) ? a.result : 'running';
       return el('li', { className: `msg act is-${res}`, 'data-id': it.id },
         el('div', { className: 'act-card' },
           el('span', { className: 'act-icon', 'aria-hidden': 'true' }, icon(ICONS.action)),
           el('div', { className: 'act-body' },
             el('p', { className: 'act-what', textContent: a.what || it.text || '' }),
             el('p', { className: 'act-meta' }, el('span', { className: 'act-app', textContent: appOf(a) }), el('span', { className: 'dot', 'aria-hidden': 'true', textContent: '·' }), time),
-            res === 'error' && a.reason ? el('p', { className: 'act-reason', textContent: String(a.reason) }) : null),
+            (no || res === 'error') && a.reason ? el('p', { className: 'act-reason', textContent: String(a.reason) }) : null),
           el('div', { className: 'act-badges' },
             el('span', { className: `badge is-${res}` }, icon(RESULT_ICONS[res]), el('span', { textContent: $t(RESULTS[res]) })),
             approvedBadge(a.approved))));
@@ -453,13 +453,14 @@
         el('span', { className: 'col-day' }, day.slice(0, 1), el('span', { className: 'col-rest', textContent: day.slice(1) })), // a narrow chart keeps the letter (dashboard.css)
         el('span', { className: 'col-date', textContent: String(date.getDate()) }));
     });
+    const digits = Math.max(...days.map((d) => String(count(d.voice) + count(d.text)).length)); // long numbers stand up where they'd touch (dashboard.css)
     const legend = (k, label) => el('li', { className: `key is-${k}` }, el('span', { className: 'swatch', 'aria-hidden': 'true' }), el('span', { textContent: $t(label) }));
     return el('section', { className: 'card chart-card', id: 'home-chart', 'aria-labelledby': 'chart-title' },
       el('div', { className: 'chart-head' },
         el('h2', { className: 'card-title', id: 'chart-title' }, icon(ICONS.chart), el('span', { textContent: $t('Last 14 days') })),
         el('ul', { className: 'legend', 'aria-hidden': 'true' }, legend('voice', 'Voice'), legend('text', 'Text'))),
       el('p', { className: 'card-hint', textContent: $t('Your messages each day, by voice and typed.') }),
-      el('div', { className: 'chart', 'aria-hidden': 'true' },
+      el('div', { className: `chart n-${Math.min(digits, 5)}`, 'aria-hidden': 'true' },
         el('div', { className: 'chart-axis' }, el('span', { textContent: String(top) }), el('span', { textContent: String(top / 2) }), el('span', { textContent: '0' })),
         el('ol', { className: 'chart-cols' }, cols),
         none ? el('p', { className: 'chart-empty', id: 'chart-empty', textContent: $t('Nothing in these 14 days yet. Talk or type to Balu and it shows up here.') }) : null),
@@ -1486,7 +1487,7 @@
     drawWait(true);
   }
 
-  // What just happened, newest first: when, what, where, how it went and whether you approved it.
+  // What just happened, newest first: when, what, where, and how it went: approved by you or declined, too.
   const LOG_RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), cancelled: $k('Cancelled§action') };
   function drawLog() {
     if (!log.length) { box('box-log', $k('What just happened'), $k('Nothing yet in this session.')); return; }
@@ -1498,8 +1499,8 @@
           el('span', { className: 'log-main' },
             el('span', { className: 'log-what', textContent: l.what ?? '' }),
             el('span', { className: 'log-sub' }, el('span', { textContent: appOf(l) }),
-              el('span', { className: `log-res is-${res}`, textContent: $t(LOG_RESULTS[res]) }),
-              l.approved === true ? el('span', { className: 'log-appr', textContent: $t('Approved§log') }) : l.approved === false ? el('span', { className: 'log-appr no', textContent: $t('Not approved') }) : null)));
+              l.approved === false ? el('span', { className: 'log-appr no', textContent: $t('Declined§sign') }) : el('span', { className: `log-res is-${res}`, textContent: $t(LOG_RESULTS[res]) }),
+              l.approved === true ? el('span', { className: 'log-appr', textContent: $t('Approved§log') }) : null)));
       })));
   }
 

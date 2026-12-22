@@ -1403,6 +1403,23 @@
   const sections = STEPS.map(sectionOf);
   $('progress').replaceChildren(...STEPS.map(() => el('li')));
 
+  // A step with more than the window shows says so (onboarding.css), as it scrolls, grows, or loses room to a question.
+  function moreSign() {
+    const s = sections.find((x) => !x.hidden); if (!s) return;
+    const below = s.scrollHeight - s.clientHeight - s.scrollTop > 4;
+    s.classList.toggle('more-up', s.scrollTop > 4); s.classList.toggle('more-down', below);
+    $('more').hidden = !below;
+  }
+  const room = typeof ResizeObserver === 'function' && new ResizeObserver((l) => {
+    // The row in use stays in view when the step's own room changes.
+    const f = document.activeElement;
+    if (l.some((x) => x.target === f?.closest('.step')) && f.matches('button, input')) f.scrollIntoView({ block: 'nearest' });
+    moreSign();
+  });
+  if (room) for (const s of sections) { room.observe(s); for (const c of s.children) room.observe(c); s.addEventListener('scroll', moreSign); }
+  $('more-down').addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays where it was
+  $('more-down').addEventListener('click', () => { const s = sections[cur]; s.scrollBy({ top: s.clientHeight - 72, behavior: reduced.matches ? 'auto' : 'smooth' }); });
+
   // Required steps unlock after a while anyway, so a missed permission event can never trap anyone.
   let stuckTimer = null, escape = false;
   function nav() {
