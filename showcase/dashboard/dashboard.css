@@ -526,9 +526,10 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .live:has(.wait-first) > :is(.live-head, .live-foot, #box-now) { flex: none; }
 .live:has(.wait-first) > #box-now { max-height: 92px; overflow: auto; }
 /* The message shows at least 6 lines: in a short window the card takes the room of the log and, with others waiting, of Now;
-   in a shorter one, of Now and the small lines too (the number of requests stays in the title). */
+   from 740 down, of Now with one card too; in a shorter one, of the small lines as well (the number of requests stays in the title). */
 @media (max-height: 920px) { .live:has(.wait-first) .live-box.log, .live:has(.wait-first.is-many) > #box-now { display: none; } }
-@media (max-height: 700px) { .live:has(.wait-first) :is(#box-now, .stop-why), .live .wait-first.is-many ~ .wait-rest .wait-more, .live .wait-first.is-many:not(.is-open) .balu-review-hint { display: none; }
+@media (max-height: 740px) { .live:has(.wait-first) > #box-now { display: none; } }
+@media (max-height: 700px) { .live:has(.wait-first) .stop-why, .live .wait-first.is-many ~ .wait-rest .wait-more, .live .wait-first.is-many:not(.is-open) .balu-review-hint { display: none; }
   .live-box.wait > .wait-rest { min-height: 40px; margin-top: 6px; } }
 /* Others came or went under an open card: it keeps its height, so the buttons don't move under the mouse. Without room for
    it (a longer Now), the details give way as always. */

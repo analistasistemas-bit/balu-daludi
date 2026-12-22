@@ -269,7 +269,7 @@
   const KEEP = [[30, $k('30 days')], [90, $k('90 days')], [0, $k('Always§keep')]];
   function historyPage(sec) {
     const search = el('input', { className: 'hist-search', id: 'hist-search', type: 'search', value: histQuery, placeholder: $t('Search by a word'), 'aria-label': $t('Search conversations'), autocomplete: 'off', spellcheck: false,
-      on: { input: () => { histQuery = search.value; clearTimeout(histTimer); histTimer = setTimeout(askHistory, 250); }, keydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; histQuery = ''; askHistory(); } } } });
+      on: { input: () => { histQuery = search.value; keepScope(); clearTimeout(histTimer); histTimer = setTimeout(askHistory, 250); }, keydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; histQuery = ''; keepScope(); askHistory(); } } } });
     const keep = el('fieldset', { className: 'keep', id: 'hist-keep' }, el('legend', { textContent: $t('Keep conversations for') }),
       el('div', { className: 'keep-opts' }, KEEP.map(([days, label]) => el('label', { className: 'keep-opt' },
         el('input', { type: 'radio', name: 'keep', value: String(days), checked: days === retention, on: { change: () => pickKeep(days), click: () => { if (days === retention && keepWant != null) pickKeep(days); } } }),
@@ -296,6 +296,9 @@
   }
   $('collapse').addEventListener('click', dropKeep, true); // before the window collapses
   const keepCount = () => $n(keepAsk.count, '{0} conversation will be deleted.', '{0} conversations will be deleted.');
+  // With a search on, the list shows fewer than the question counts: it says so.
+  const scopeText = () => (histQuery.trim() ? ` ${$t('This counts your whole History, not just the search.')}` : '');
+  const keepScope = () => { const n = $('keep-scope'); if (n) n.textContent = scopeText(); };
   function keepBox() {
     const { days, key } = keepAsk;
     const cancel = () => { dropKeep(); keepRadios().find((r) => r.checked)?.focus(); };
@@ -304,7 +307,8 @@
       send({ type: 'history_retention', days, confirm: key }); askHistory();
     };
     return el('div', { className: 'flow-ask is-delete', id: 'keep-confirm', role: 'group', 'aria-labelledby': 'keep-ask', on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
-      el('p', { className: 'hist-ask', id: 'keep-ask' }, el('strong', { id: 'keep-count', textContent: keepCount() }), ' ', el('span', { textContent: $t('No messages in more than {0} days. This cannot be undone.', days) })),
+      el('p', { className: 'hist-ask', id: 'keep-ask' }, el('strong', { id: 'keep-count', textContent: keepCount() }), ' ', el('span', { textContent: $t('No messages in more than {0} days. This cannot be undone.', days) }),
+        el('span', { id: 'keep-scope', textContent: scopeText() })),
       el('div', { className: 'hist-ask-buttons' },
         el('button', { className: 'btn ghost', id: 'keep-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
         el('button', { className: 'btn danger', id: 'keep-yes', type: 'button', on: { click: yes } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
@@ -543,7 +547,7 @@
     const head = el('h2', { className: 'card-title', id: 'key-title' }, icon(ICONS.key), el('span', { textContent: $t('Your Composio key') }));
     if (hasKey) {
       return el('section', { className: 'card conn-key is-set', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
-        keyDel ? bridgeAsk('key-del', $t('Delete the key for {0}?', 'Composio'), $t('Delete§history'), () => { keyDel = false; redraw('connections'); $('key-remove')?.focus(); }, removeKey) : el('div', { className: 'key-row' },
+        keyDel ? bridgeAsk('key-del', $t('Delete the key for {0}?', 'Composio'), $t('Delete§history'), () => { keyDel = false; redraw('connections'); $('key-remove')?.focus(); }, removeKey, $t('Connected apps stop working until you paste the key again.')) : el('div', { className: 'key-row' },
           el('code', { className: 'key-mask', id: 'key-mask', textContent: maskOf(conns.key.masked), 'aria-label': $t('Saved key, ending in {0}', maskOf(conns.key.masked).slice(-4)) }),
           el('span', { className: 'key-where' }, icon(ICONS.lock), el('span', { textContent: $t("Kept only in your Mac's Keychain.") })),
           el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { if (keyBusy()) return; keyDel = true; connTell('key'); redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))), connSay('key'));
@@ -712,9 +716,10 @@
   }
   // Asks first, on the row (as Delete in Files), for the Composio key too; Esc is Cancel, and the second click of a double
   // click on the button that asked isn't a yes.
-  function bridgeAsk(id, question, yes, cancel, go) {
-    return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `${id}-q`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+  function bridgeAsk(id, question, yes, cancel, go, note) {
+    return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `${id}-q`, 'aria-describedby': note ? `${id}-note` : null, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
       el('p', { className: 'hist-ask', id: `${id}-q` }, el('strong', { textContent: question })),
+      note ? el('p', { className: 'hist-ask', id: `${id}-note` }, el('span', { textContent: note })) : null,
       el('div', { className: 'hist-ask-buttons' },
         el('button', { className: 'btn ghost', id: `${id}-no`, type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
         el('button', { className: 'btn danger', id: `${id}-yes`, type: 'button', on: { click: (e) => { if (e.detail > 1) $(`${id}-no`).focus(); else go(); } } }, icon(ICONS.trash), el('span', { textContent: yes }))));
@@ -1423,6 +1428,8 @@
     shownReview = first.id;
     const card = el('div', { className: `wait-first${reviews.length > 1 ? ' is-many' : ''}`, tabIndex: 0 });
     window.BaluLive?.renderReview(card, first, $t, (yes, how) => answer(first.id, yes, how, first.nonce));
+    // See all covers the page: a field left behind it doesn't keep the keys (Esc says no there too).
+    card.addEventListener('click', () => { if (card.classList.contains('is-open') && !card.contains(document.activeElement)) card.focus(); });
     b.replaceChildren(el('h3', { id: 'h-wait' }, el('span', { textContent: $t('Waiting for you') }), el('span', { className: 'count', textContent: String(reviews.length), 'aria-label': countText() })),
       card, el('div', { className: 'wait-rest', id: 'wait-rest' }));
     drawRest();
@@ -1484,6 +1491,16 @@
       })));
   }
 
+  // Esc says no to the card on top wherever the focus is, as it does on the card itself (review-card.js): one press, one
+  // card (a key held down does no more). It keeps its own job, and answers nothing, while you type in a field or pick
+  // from a list, and while a question of the page, a search or the guided tour is open.
+  const TYPED = 'textarea, select, [contenteditable], input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"])';
+  const askingHere = () => !!document.querySelector('#center :is(.flow-ask, .is-confirm)') || (page === 'history' && !!histQuery.trim()) || !!(tour && (tour.open || state?.tour?.active));
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    if (document.activeElement?.matches(TYPED) || askingHere()) return;
+    $('box-wait').querySelector('.wait-first')?.onkeydown?.(e);
+  });
   // Esc: nothing here closes, stops or collapses (Esc twice is the app-wide stop, handled by the shell).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
 

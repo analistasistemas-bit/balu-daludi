@@ -1,5 +1,5 @@
 // Approve and Don't, whole and clickable on every review card, whatever its size: on the big window's Live column (its
-// standard size and its smallest, one request and more, with at least 6 lines of the message in view) and on the card beside the mascot. Only the details scroll.
+// standard size, a low one and its smallest, one request and more, with at least 6 lines of the message in view) and on the card beside the mascot. Only the details scroll.
 // In a real Chrome, on the real pages, with test cards. Pictures: BALU_SHOTS=<folder>.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -77,7 +77,7 @@ const open = async (url, size, lang) => {
 };
 
 // ---------- the Live column ----------
-for (const lang of ['pt', 'en']) for (const [width, height] of [[1200, 760], [1200, 921], [960, 620]]) {
+for (const lang of ['pt', 'en']) for (const [width, height] of [[1200, 760], [1200, 921], [1200, 701], [960, 620]]) {
   const page = await open(`${new URL('../../../dashboard/index.html', import.meta.url).href}?lang=${lang}&page=home`, { width, height }, lang);
   await page.waitForFunction(() => window.__dashboard && document.querySelector('#box-wait h3'));
   const at = `${lang} ${width}x${height}`, feed = (items) => page.evaluate((i) => window.__dashboard({ kind: 'reviews', items: i }), items);

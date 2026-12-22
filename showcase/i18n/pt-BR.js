@@ -2065,5 +2065,7 @@ globalThis.JARVIS_PT_BR = {
   "End§field": "Fim",
   "Description§field": "Descrição",
   "Comment§field": "Comentário",
-  "Content§field": "Conteúdo"
+  "Content§field": "Conteúdo",
+  "This counts your whole History, not just the search.": "Conta todo o Histórico, não só a busca.",
+  "Connected apps stop working until you paste the key again.": "Os apps conectados param de funcionar até você colar a chave de novo."
 };

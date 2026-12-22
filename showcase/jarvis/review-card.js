@@ -170,9 +170,9 @@
     const real = (e) => e.isTrusted === true && e.detail > 0;
     yes.addEventListener('click', (e) => { e.preventDefault(); if (!real(e) || performance.now() - shownAt < ARM_MS) return; if (!tooBig) answer(true, 'click'); });
     no.addEventListener('click', (e) => { e.preventDefault(); answer(false, 'click'); });
-    // Keys: Esc says no; Enter and Space do nothing here.
+    // Keys: Esc says no (a press, not the key held down: that would go on to the next card); Enter and Space do nothing here.
     el.onkeydown = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); answer(false, 'esc'); }
+      if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) answer(false, 'esc'); }
       else if ((e.key === 'Enter' || e.key === ' ') && e.target !== all) e.preventDefault();
     };
     buttons.append(all, no, yes);
