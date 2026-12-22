@@ -135,7 +135,7 @@
   function show(id) {
     if (!Object.hasOwn(PAGES, id)) id = 'home';
     page = id;
-    dropKeep();
+    dropKeep(); keyDel = false;
     if (id === 'home') { homeConfirm = false; homeNote = ''; }
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
@@ -504,7 +504,7 @@
   // on in v2.0. Refresh asks for the apps' state only when you click it (nothing periodic).
   const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
   const APP_STATES = { connected: $k('Connected'), not_connected: $k('Not connected'), off: $k('Off§connection'), error: $k('Error§connection') };
-  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '';
+  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '', keyDel = false; // keyDel: Remove asks first
   // Only ever bullets and the last 4 characters, whatever comes in.
   const maskOf = (m) => `••••••••${String(m ?? '').replace(/[•*·\s]/g, '').slice(-4)}`;
   function connectionsPage(sec) {
@@ -522,10 +522,10 @@
     const head = el('h2', { className: 'card-title', id: 'key-title' }, icon(ICONS.key), el('span', { textContent: $t('Your Composio key') }));
     if (hasKey) {
       return el('section', { className: 'card conn-key is-set', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
-        el('div', { className: 'key-row' },
+        keyDel ? bridgeAsk('key-del', $t('Delete the key for {0}?', 'Composio'), $t('Delete§history'), () => { keyDel = false; redraw('connections'); $('key-remove')?.focus(); }, removeKey) : el('div', { className: 'key-row' },
           el('code', { className: 'key-mask', id: 'key-mask', textContent: maskOf(conns.key.masked), 'aria-label': $t('Saved key, ending in {0}', maskOf(conns.key.masked).slice(-4)) }),
           el('span', { className: 'key-where' }, icon(ICONS.lock), el('span', { textContent: $t("Kept only in your Mac's Keychain.") })),
-          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: removeKey } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))));
+          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { keyDel = true; connNote = ''; redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))));
     }
     const input = el('input', { className: 'key-input', id: 'key-input', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: $t('Paste your key here'), 'aria-describedby': 'key-steps' });
     return el('section', { className: 'card conn-key', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
@@ -553,6 +553,7 @@
   }
   function removeKey() {
     send({ type: 'composio_key_remove' });
+    keyDel = false;
     if (conns) conns.key = { set: false, masked: null };
     connNote = $k('Key removed.');
     redraw('connections');
@@ -614,6 +615,7 @@
     conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
     if (keySaving) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
     if (!m.busy) refreshing = false;
+    if (!conns.key.set) keyDel = false;
     redraw('connections');
   }
 
@@ -664,13 +666,14 @@
             el('span', { className: 'key-where', id: `${id}-has` }, icon(ICONS.lock), el('span', { textContent: $t('Key saved') })),
             el('button', { className: 'btn ghost key-remove bridge-forget', id: `${id}-forget`, type: 'button', on: { click: () => { bridgeDel = to; redraw('connections'); $(`${id}-del-no`)?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete key') }))));
   }
-  // Asks first, on the row (as Delete in Files); Esc is Cancel.
+  // Asks first, on the row (as Delete in Files), for the Composio key too; Esc is Cancel, and the second click of a double
+  // click on the button that asked isn't a yes.
   function bridgeAsk(id, question, yes, cancel, go) {
     return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `${id}-q`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
       el('p', { className: 'hist-ask', id: `${id}-q` }, el('strong', { textContent: question })),
       el('div', { className: 'hist-ask-buttons' },
         el('button', { className: 'btn ghost', id: `${id}-no`, type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
-        el('button', { className: 'btn danger', id: `${id}-yes`, type: 'button', on: { click: go } }, icon(ICONS.trash), el('span', { textContent: yes }))));
+        el('button', { className: 'btn danger', id: `${id}-yes`, type: 'button', on: { click: (e) => { if (e.detail > 1) $(`${id}-no`).focus(); else go(); } } }, icon(ICONS.trash), el('span', { textContent: yes }))));
   }
   function bridgeHistory() {
     const items = bridge.history.slice().sort((a, b) => (bridgeAt(b) || 0) - (bridgeAt(a) || 0)); // newest first

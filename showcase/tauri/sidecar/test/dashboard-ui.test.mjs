@@ -392,9 +392,12 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   nowhere();
   assert.match($('#conn-note').textContent, /Key saved/);
   assert.ok($('#more-apps'), 'the other apps under "More apps"');
-  // Remove: one click.
+  // Remove asks first (composio-remove.test.mjs clicks through it in a real Chrome); only Delete removes.
   $('#key-remove').dispatchEvent(ev('click'));
-  assert.deepEqual(sent('composio_key_remove'), [{ type: 'composio_key_remove' }], 'removed with one click');
+  assert.equal(sent('composio_key_remove').length, 0, 'one click only asks');
+  assert.equal(page.document.activeElement?.id, 'key-del-no', 'Cancel focused');
+  $('#key-del-yes').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('composio_key_remove'), [{ type: 'composio_key_remove' }], 'removed on Delete');
   assert.ok($('#key-input') && !$('#key-mask'), 'back to pasting a key');
   assert.equal(page.document.activeElement?.id, 'key-input');
   await tick(200);
