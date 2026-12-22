@@ -102,6 +102,33 @@ export function riskyKind(label) {
   return /^mover?$/.test(kind) ? 'move to trash' : kind; // cut before its destination
 }
 
+// ---------- where typed text lands ----------
+// Messaging and mail apps (or their web pages, by window title or address), where Return alone sends.
+export const MESSAGING = /\b(whatsapp|telegram|signal|slack|discord|teams|messages|mensagens|messenger|imessage|e?mail|webmail|hotmail|inbox|gmail|outlook|thunderbird|spark|airmail|mailspring|mimestream|fastmail|superhuman|skype|wechat|viber|mattermost|element|zoom|webex|linkedin|instagram|beeper|google chat|chat\.google)\b/i;
+// Terminals, where Return runs what was typed, by app name; and the words that say so in another app's window title.
+const TERMINAL_APP = /\b(terminal|windowsterminal|openconsole|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|konsole|gnome-terminal|powershell|pwsh|cmd|command prompt|prompt de comando|git bash|mintty|xterm|tabby|tilix|terminator|ptyxis|kgx|putty)\b/i;
+const TERMINAL_TITLE = /\b(terminal|zsh|bash|powershell|pwsh|command prompt|prompt de comando|cmd\.exe|cloud ?shell)\b/i;
+// Where a line break is only a new line, whatever the file is called; a code editor's title can still say terminal.
+const TEXT_EDITOR = /^\s*(?:textedit|editor de texto|text editor|gnome-text-editor|gedit|kate|mousepad|notes|notas|notepad|bloco de notas|(?:microsoft )?(?:word|onenote)|wordpad|pages|stickies|sticky notes|libreoffice.*|soffice.*|obsidian|bear|notion|evernote|typora|ulysses|scrivener)\s*$/i;
+const CODE_EDITOR = /^\s*(?:visual studio|vs ?code|code|vscodium|codium|cursor|windsurf|zed|sublime|xcode|intellij|pycharm|webstorm|phpstorm|goland|rider|clion|rubymine|datagrip|android studio|textmate|nova|bbedit|coteditor|notepad\+\+|macvim|gvim|emacs)(?![\p{L}\d])/iu;
+const BROWSER_APP = /\b(browser|safari|chrome|chromium|edge|firefox|arc|brave|opera|vivaldi|orion|zen)\b/i;
+export const isBrowserApp = (app) => BROWSER_APP.test(String(app ?? ''));
+// The characters that act as keys when text is typed key by key: line breaks (\n, \r, vertical tab, form feed, NEL, line
+// and paragraph separators, the keypad's Enter \x03) and the other control codes; all but Tab.
+export const TYPED_KEYS = /[\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]/;
+/** Where text typed in an app goes: 'message', 'terminal', 'editor' (text or code), 'page' (a browser's), 'other', or
+ *  'unknown' (no app, or a browser whose page nothing names). title: the window's title, with the page's address if any. */
+export function placeKind(app, title = '') {
+  const a = String(app ?? '').trim(), t = String(title ?? '').trim();
+  if (TERMINAL_APP.test(a)) return 'terminal';
+  if (TEXT_EDITOR.test(a)) return 'editor';
+  if (CODE_EDITOR.test(a)) return TERMINAL_TITLE.test(t) ? 'terminal' : 'editor';
+  if (MESSAGING.test(a) || MESSAGING.test(t)) return 'message';
+  if (TERMINAL_TITLE.test(t)) return 'terminal';
+  if (!a || (isBrowserApp(a) && !t)) return 'unknown';
+  return isBrowserApp(a) ? 'page' : 'other';
+}
+
 // ---------- the review card (an Allow with the details: what, where, on what, the exact text) ----------
 // Which card a risky step gets: send, delete, pay, or other (sign out, cancel, reset, run, connect…). Works on a
 // risky click's words, a tool's name (send_message → send) or a command; in doubt it's other.
@@ -881,11 +908,34 @@ function pausedAds(args) {
 /** Does a tool's name say it acts on the world (send, delete, pay…)? */
 export const riskyMcpName = (name) => MCP_RISKY.test(snake(name));
 
-/** A call to a connected server's tool: { name, annotations, args, server }. A read-only tool (readOnlyHint, not
- *  destructive, not named like an action) is SAFE. Anything else ASKs; `always` means even "Skip Allow prompts" doesn't
+// Tools of well-known servers that only read though their name doesn't say so to the rules above, by exact name and by
+// where the server really is (its address or its npm package), never by what the connection is called: the same name on
+// any other server keeps asking. From each server's own docs and code (looked up in December 2026):
+// - Notion's hosted server: developers.notion.com/guides/mcp/tools-faqs (the full tool list)
+// - @notionhq/notion-mcp-server: scripts/notion-openapi.json. Its proxy.ts marks every POST destructive, these two
+//   searches included, so for them that mark doesn't count (unmarked: true).
+// - @modelcontextprotocol/server-slack, @zencoderai/slack-mcp-server: src/slack/index.ts, index.ts
+// - slack-mcp-server (korotovsky): pkg/server/server.go, each marked read-only there
+const npm = (name) => new RegExp(`^npx(?:\\.cmd)? (?:(?:-y|--yes) )?${name.replace(/[/.]/g, '\\$&')}(?:@[\\w.~^-]+)?(?: |$)`);
+const KNOWN_READS = [
+  { at: /^https:\/\/mcp\.notion\.com\/(?:mcp|sse)\/?$/, tools: ['notion-ai-search', 'notion-connector-search', 'notion-memory-search', 'notion-query-data-sources', 'notion-query-meeting-notes'] },
+  { at: npm('@notionhq/notion-mcp-server'), unmarked: true, tools: ['API-post-search', 'API-query-data-source'] },
+  { at: npm('@modelcontextprotocol/server-slack'), tools: ['slack_get_thread_replies'] },
+  { at: npm('@zencoderai/slack-mcp-server'), tools: ['slack_get_thread_replies'] },
+  { at: npm('slack-mcp-server'), tools: ['conversations_history', 'conversations_replies', 'conversations_unreads', 'channels_me', 'saved_list', 'usergroups_list'] },
+];
+const knownRead = (name, where) => KNOWN_READS.find((k) => k.at.test(String(where ?? '')) && k.tools.includes(name)) ?? null;
+
+/** A call to a connected server's tool: { name, annotations, args, server, where }, where: the server's address or command.
+ *  A read-only tool (readOnlyHint, not destructive, not named like an action) is SAFE. Anything else ASKs; `always` means even "Skip Allow prompts" doesn't
  *  skip it: all but the everyday steps simpleMcpStep knows. The server's own marks can add a question, never free one. */
-export function checkMcpCall({ name, annotations, args, server } = {}) {
+export function checkMcpCall({ name, annotations, args, server, where } = {}) {
   const a = annotations ?? {}, always = () => ({ ...verdict(ASK, $t('It can change, send or delete things.')), always: true });
+  const known = knownRead(name, where);
+  if (known && (a.destructiveHint !== true || known.unmarked)) {
+    if (riskyMcpArgs(args, { reads: true })) return always();
+    return a.readOnlyHint === true ? verdict(SAFE) : { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false };
+  }
   if (a.destructiveHint === true || riskyMcpName(name)) return always();
   const step = simpleMcpStep(name, server, a.readOnlyHint === true);
   // A server can mark any tool read-only: its name must read too (list_notes, not sync_notes), as slugKind says.

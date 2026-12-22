@@ -129,9 +129,16 @@ const SLUG = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
 const EXECUTE = 'COMPOSIO_MULTI_EXECUTE_TOOL';
 const plainObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
+// App tools that only read though a word in their name says otherwise (block, run, star, "send as"…) or none says they
+// read, by exact name. From each toolkit's page at docs.composio.dev/toolkits (December 2026), what each one does.
+const KNOWN_READS = new Set(('NOTION_FETCH_ALL_BLOCK_CONTENTS NOTION_FETCH_BLOCK_CONTENTS NOTION_FETCH_BLOCK_METADATA NOTION_WHO_AM_I SLACK_TEST_AUTH SLACK_WHO_AM_I ' +
+  'GMAIL_LIST_SEND_AS GMAIL_WHO_AM_I GOOGLECALENDAR_EVENTS_INSTANCES GOOGLEDRIVE_GET_REPLY GOOGLEDRIVE_GET_CHANGES_START_PAGE_TOKEN GOOGLESHEETS_AGGREGATE_COLUMN_DATA YOUTUBE_LOAD_CAPTIONS ' +
+  'GITHUB_CHECK_IF_PULL_REQUEST_MERGED GITHUB_COMPARE_TWO_COMMITS GITHUB_GET_A_WORKFLOW_RUN GITHUB_GET_CHECK_RUN GITHUB_GET_WORKFLOW_RUN_JOB GITHUB_LIST_CHECK_RUN_ANNOTATIONS ' +
+  'GITHUB_LIST_JOBS_FOR_A_WORKFLOW_RUN GITHUB_LIST_WORKFLOW_RUN_ARTIFACTS').split(' '));
 /** 'read' when an app tool's name only reads (GMAIL_FETCH_EMAILS), else 'change' (Composio's own tools included). */
 export function slugKind(slug) {
   const s = typeof slug === 'string' ? slug.trim() : '';
+  if (KNOWN_READS.has(s)) return 'read';
   if (!SLUG.test(s) || /^composio_/i.test(s) || riskyMcpName(s)) return 'change';
   const w = s.toLowerCase().split('_');
   if (w.some((x) => CHANGE_WORDS.has(x))) return 'change';

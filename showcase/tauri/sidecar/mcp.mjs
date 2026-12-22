@@ -190,7 +190,10 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return isSecretMark(v) ? secrets.get(secretName(name, `${field}:${key}`)) : null;
   }
 
-  return { ready, probe, add, remove, setEnabled, login, status, liveText, tools, tool, importable, secret, has: (name) => !!read().mcpServers[name], dispose: async () => { await mgr?.dispose?.().catch(() => {}); } };
+  /** A server's address, or the command that starts it (safety.mjs knows some tools by where they really come from). */
+  const where = (name) => { const e = read().mcpServers[name]; return e ? whereOf(e) : ''; };
+
+  return { where, ready, probe, add, remove, setEnabled, login, status, liveText, tools, tool, importable, secret, has: (name) => !!read().mcpServers[name], dispose: async () => { await mgr?.dispose?.().catch(() => {}); } };
 }
 
 // gg's client, loaded only when a connection is first needed.
@@ -316,7 +319,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const off = gate.blocked(server, tool, parsed);
         if (off) throw new Error(off);
         const t = await mcp.tool(server, tool);
-        const v = checkCall({ name: tool, annotations: t.annotations, args: parsed, server });
+        const v = checkCall({ name: tool, annotations: t.annotations, args: parsed, server, where: mcp.where?.(server) });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
         const read = gate.reads?.(server, tool, parsed, t.annotations) === true && !riskyMcpArgs(parsed, { reads: true });
         const must = !read && gate.alwaysAsk(server, tool);
