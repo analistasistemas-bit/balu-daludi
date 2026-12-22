@@ -112,6 +112,8 @@ if (UNIX) {
   const side = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
   assert.ok(!/go ahead automatically/.test(side), 'the prompt line');
   assert.ok(!/go ahead without asking/.test(side), 'the menu line');
+  const panel = fs.readFileSync(new URL('../../../panel/panel.js', import.meta.url), 'utf8');
+  assert.match(panel, /toggle\(\$t\('Skip Allow prompts'\), \$t\('I do simple steps without asking\. Sending, paying and deleting still need your click\.'\)/, 'the option says what still asks');
 }
 
 // ---------- the real sidecar: F1 end to end, U1, F2 at startup ----------

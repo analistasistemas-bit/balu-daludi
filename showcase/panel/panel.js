@@ -1036,7 +1036,7 @@
             { off: $t('Everything beside your cursor, as usual.'), spread: $t('Everything in the notch, widening sideways.'), drop: state.notchReal ? $t('Everything in a capsule that drops from the notch.') : $t('Everything in a capsule at the top of the screen.') })) : null,
         state.gameMode != null ? toggle($t('Game mode'), $t('In a fullscreen game, I move to a panel at the edge of the screen.'), state.gameMode, () => act('gamemode'), 'gamemode') : null,
         toggle($t('Allow file edits and commands'), $t('Change files and run commands'), state.actions, () => act('actions'), 'actions'),
-        state.actions ? toggle($t('Skip Allow prompts'), $t('Go ahead without asking first. Blocked steps stay blocked.'), state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        state.actions ? toggle($t('Skip Allow prompts'), $t('I do simple steps without asking. Sending, paying and deleting still need your click.'), state.skipAllow, () => act('skipallow'), 'skipallow') : null,
         state.learnSkills != null ? toggle($t('Learn skills'), $t('After a long task that worked, I keep the how-to for next time.'), state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle($t('Open at login'), null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },

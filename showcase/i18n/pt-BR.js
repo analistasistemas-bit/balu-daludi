@@ -507,7 +507,7 @@ globalThis.JARVIS_PT_BR = {
   "Give me a brain": "Me dê um cérebro",
   "Give the full path of the folder, like ~/Documents/Notes.": "Informe o caminho completo da pasta, como ~/Documents/Notes.",
   "Give the server a name.": "Dê um nome ao servidor.",
-  "Go ahead without asking first. Blocked steps stay blocked.": "Faço sem perguntar antes. O que é bloqueado continua bloqueado.",
+  "I do simple steps without asking. Sending, paying and deleting still need your click.": "Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique.",
   "Go ahead, I'm listening.": "Pode falar, estou ouvindo.",
   "Google sign-in was removed. Add a Gemini API key from Google AI Studio instead.": "O login do Google foi removido. Adicione uma chave de API do Gemini, criada no Google AI Studio.",
   "Google's best voice quality, with more feeling in it.": "A melhor qualidade de voz do Google, com mais emoção.",

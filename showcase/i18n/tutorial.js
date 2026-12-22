@@ -556,8 +556,8 @@
     item({
       id: 'skip-allow', theme: 'safety', when: ['notLite'],
       title: T('Skip permission asks', 'Pular pedidos de permissão'),
-      text: T('Actions on the computer run without the Allow card. Risky steps like sending, deleting or paying still show a card.',
-        'As ações no computador rodam sem o cartão de permissão. Passos de risco, como enviar, apagar ou pagar, continuam com cartão.'),
+      text: T('I do simple steps without asking. Sending, paying and deleting still need your click.',
+        'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique.'),
       where: T('General, with Allow file edits and commands on', 'Geral, com Permitir arquivos e comandos ligado'),
       synonyms: { en: ['allow', 'permission', 'skip', 'ask'], pt: ['permitir', 'permissão', 'pular', 'perguntar'] },
       off: { flag: 'skipAllow', where: T('General', 'Geral') },
