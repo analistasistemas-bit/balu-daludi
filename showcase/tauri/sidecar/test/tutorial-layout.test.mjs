@@ -11,7 +11,8 @@
 //   - Skip, Back and Next stay where they were; Next has the focus; real presses on the lit option, with the mouse or
 //     with Enter, Space and the arrows, change nothing: the card says so, whole, with nothing moved, each time, to a
 //     screen reader too, and no longer on the next step. The first card, and no other, says it before.
-// Then: the index, the total changing under a step, closing (nothing left behind on the page), and the big window's column.
+// Then: the index, the total changing under a step, closing (nothing left behind on the page), opened again at once under
+// the hint a closed tour leaves (no press may land on it), and the big window's column.
 // It needs Google Chrome and playwright-core (not a dependency of the app): without either it prints SKIP and passes,
 // or fails with BALU_REQUIRE_CHROME=1 (a release check, where a skip would hide that nothing was checked).
 // Nothing here waits a fixed time: each step waits for its own card, with every movement off (prefers-reduced-motion).
@@ -316,16 +317,61 @@ async function around(lang) {
   if (JSON.stringify(sent.at(-1)) !== JSON.stringify({ type: 'tour', action: 'close', reason: 'esc' })) bad.push(`${label}: Esc told ${JSON.stringify(sent.at(-1))}`);
   await page.close();
 }
+// Closed with its ×, the tour leaves a hint for 12 s where the card's buttons go. Opened again at once, a real press on a
+// button's place does what the button says (page.click would wait for the hint to go, and hide it).
+function pressing(page, label) {
+  const hint = () => page.evaluate(() => { const n = document.querySelector('.bt-hint'); return !!n && !n.hidden; });
+  const press = async (k) => {
+    const q = await page.evaluate((x) => { const n = document.querySelector(`.bt-root:not([hidden]) .bt-card [data-tour="${x}"]`), b = n?.getBoundingClientRect(); return b && { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }, k);
+    if (!q) { bad.push(`${label}: no button ${k}`); return; }
+    await page.mouse.click(mid(q).x, mid(q).y);
+  };
+  const shut = async () => { await press('x'); await closed(page); if (!await hint()) bad.push(`${label}: closed, no hint about where to find it again`); };
+  const up = async (sel, what) => { try { await page.waitForSelector(`.bt-root:not([hidden]) ${sel}`, { timeout: 4000 }); await settled(page); } catch { bad.push(`${label}: ${what}: it didn't open`); } if (await hint()) bad.push(`${label}: ${what}: the hint is over the card`); };
+  // On step x of its menu.
+  const on = async (lang, x, what) => { const s = T.ui.stepOf[lang].replace('{0}', x).split('{1}')[0]; try { await page.waitForFunction((t) => document.querySelector('.bt-root:not([hidden]) .bt-count span')?.textContent.startsWith(t), s, { timeout: 4000 }); await settled(page); } catch { bad.push(`${label}: ${what}: not on step ${x}`); } };
+  return { press, shut, up, on };
+}
+async function reopened(lang, size) {
+  const label = `${size.width}x${size.height} ${lang}, opened again`, { page } = await general(lang, size, 14), { press, shut, up, on } = pressing(page, label);
+  const again = async () => { try { await page.click('#pane-general [data-k="tour"]', { timeout: 4000 }); } catch { bad.push(`${label}: the hint is over the link it names`); } };
+  await on(lang, 1, 'opened');
+  await shut(); await again(); await up('.bt-step', 'at the first step');
+  await press('next'); await on(lang, 2, 'Next');
+  await shut(); await again(); await up('.bt-offer', 'in the middle');
+  await press('resume'); await on(lang, 2, 'Continue');
+  await shut(); await again(); await up('.bt-offer', 'in the middle');
+  await press('restart'); await on(lang, 1, 'From the beginning');
+  await shut(); await again(); await up('.bt-step', 'at the first step');
+  await press('skippart'); await up('.bt-menus', 'Skip this menu');
+  await page.close();
+}
 // The big window has no menu in the tour yet: one made up here (two options of Assistant) shows the card in its column.
-async function big(lang, size) {
-  const label = `big window ${size.width}x${size.height} ${lang}`, { page } = await open('dashboard/index.html', `lang=${lang}&page=assistant`, size, '__dashboard');
-  await page.evaluate(() => {
+async function assistant(lang, size) {
+  const o = await open('dashboard/index.html', `lang=${lang}&page=assistant`, size, '__dashboard');
+  await o.page.evaluate(() => {
     const words = { en: 'Words. '.repeat(20), pt: 'Palavras. '.repeat(20) }, like = BALU_TUTORIAL.steps[0];
     BALU_TUTORIAL.menus.push({ id: 'made-up', title: { en: 'Assistant', pt: 'Assistente' }, window: 'dashboard', page: 'assistant' });
     for (const t of ['#as-lang', '#as-greet']) BALU_TUTORIAL.steps.push({ ...like, id: t, menu: 'made-up', window: 'dashboard', page: 'assistant', target: t, open: null, text: words });
   });
-  // In the preview's own tour state: it sends that again by itself.
-  await page.evaluate(() => { Object.assign(window.__last.tour, { active: true, stepId: '#as-lang' }); window.__dashboard({ kind: 'state', state: window.__last }); });
+  return o;
+}
+// The tour goes on (stepId) or off there, in the preview's own tour state: it sends that again by itself.
+const tourOn = (page, stepId) => page.evaluate((id) => { Object.assign(window.__last.tour, { active: !!id, stepId: id }); window.__dashboard({ kind: 'state', state: window.__last }); }, stepId);
+// The same in the big window, which the sidecar sends to a step.
+async function bigReopened(lang, size) {
+  const label = `big window ${size.width}x${size.height} ${lang}, opened again`, { page } = await assistant(lang, size), { press, shut, up, on } = pressing(page, label);
+  // The preview answers the X a moment later (its own push): opened again before that, it would close again.
+  const again = async () => { await page.waitForFunction(() => !window.__last.tour.active, null, { timeout: 4000 }); await tourOn(page, '#as-lang'); await up('.bt-step', 'at the first step'); };
+  await tourOn(page, '#as-lang'); await on(lang, 1, 'opened');
+  await shut(); await again(); await press('next'); await on(lang, 2, 'Next');
+  await shut(); await again(); await press('skippart'); await up('.bt-menus', 'Skip this menu');
+  await press('resume'); await on(lang, 1, 'Continue');
+  await page.close();
+}
+async function big(lang, size) {
+  const label = `big window ${size.width}x${size.height} ${lang}`, { page } = await assistant(lang, size);
+  await tourOn(page, '#as-lang');
   for (const [i, sel] of ['#as-lang', '#as-greet'].entries()) {
     const count = await cardAfter(page, i ? fill(T.ui.stepOf[lang], 1, 2) : null);
     const c = await page.evaluate((s) => {
@@ -355,6 +401,8 @@ try {
     for (const n of [14, 17]) await walk(lang, LOW, n, { quick: true });
     await walk(lang, WIDE, 17, { quick: true });
     await around(lang);
+    for (const size of [PANEL, LOW]) await reopened(lang, size);
+    await bigReopened(lang, WIDE);
     for (const size of BIG) await big(lang, size);
   }));
 } finally { if (bad.length) console.log(bad.join('\n')); await browser.close(); }

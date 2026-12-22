@@ -243,7 +243,7 @@
     // Said again when it is the same words: the region is emptied first.
     function tell(text) { clearTimeout(liveTimer); if (live) live.textContent = ''; if (text) liveTimer = setTimeout(() => { live.textContent = text; }, 80); }
     function draw(kind, name, ...parts) {
-      pane = kind;
+      pane = kind; hideHint();
       showRoot(); if (!root) return;
       const { lang } = ctx();
       card.className = `bt-card bt-${name}`;
@@ -434,7 +434,7 @@
     function go(id, { report = true, d = 1, follow = false } = {}) {
       const list = run(), step = nearest(CAT(), list, id, d) ?? list[0];
       if (!step) return close('done');
-      cur = step.id; dir = d; open = true; noted = false; tell('');
+      cur = step.id; dir = d; open = true; noted = false; tell(''); hideHint();
       if (report) send({ type: 'tour', action: 'step', stepId: step.id });
       if (step.window !== win) {
         token++; away = true; pane = null; intro ??= ''; hideRoot();
@@ -481,10 +481,12 @@
         hintBox = h('div', { className: 'bt-hint', role: 'status', hidden: true });
         D.body.append(hintBox);
       }
-      hintBox.replaceChildren(h('span', { textContent: T('hint') }), h('button', { type: 'button', className: 'bt-x', 'aria-label': T('close'), textContent: '×', on: { click: () => { hintBox.hidden = true; } } }));
+      hintBox.replaceChildren(h('span', { textContent: T('hint') }), h('button', { type: 'button', className: 'bt-x', 'aria-label': T('close'), textContent: '×', on: { click: hideHint } }));
       hintBox.hidden = false;
-      clearTimeout(hintTimer); hintTimer = setTimeout(() => { if (hintBox) hintBox.hidden = true; }, 12000);
+      clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 12000);
     }
+    // It sits where the card's buttons go: gone as soon as the tour goes on, here or in the other window, or draws any card.
+    function hideHint() { clearTimeout(hintTimer); if (hintBox) hintBox.hidden = true; }
 
     // ---- where the card goes: always at the bottom of the page's column, whole, never over the sidebar or the top. The
     // page scrolls the lit place up over it, with room made at its end (tour.css) so the last option can rise too.
@@ -611,7 +613,7 @@
       seen = { active: !!tr.active, stepId: tr.stepId ?? null };
       if (!tr.offer) offerDone = null;
       if (tr.offer && !tr.active && !open && pane !== 'resume' && offerDone !== tr.offer && win === 'panel') offerCard(tr.offer === 'update' ? 'update' : 'welcome');
-      if (tr.hint && !hintShown) showHint();
+      if (tr.hint && !hintShown && !tr.active && (!root || root.hidden)) showHint();
       if (!root || root.hidden) return;
       // Its option left the page (an error cleared, a switch turned off): on to the nearest step that shows.
       const s = cur != null && open && !away ? findStep(run(), cur) : null;
@@ -685,7 +687,7 @@
       get open() { return open && !away; },
       get step() { return cur; },
       get pane() { return pane; },
-      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('click', onClick, true); V.removeEventListener?.('resize', queuePlace); V.removeEventListener?.('scroll', queuePlace, true); root?.remove(); hintBox?.remove(); },
+      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('click', onClick, true); V.removeEventListener?.('resize', queuePlace); V.removeEventListener?.('scroll', queuePlace, true); root?.remove(); hideHint(); hintBox?.remove(); },
     };
   }
 

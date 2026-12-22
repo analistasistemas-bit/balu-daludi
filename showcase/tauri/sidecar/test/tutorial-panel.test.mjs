@@ -337,6 +337,30 @@ const EXPAND = { type: 'dashboard', action: 'expand' }, COLLAPSE = { type: 'dash
   m.tour.destroy();
 }
 
+// The hint of a closed tour sits where the card's buttons go: gone as soon as the tour is on again, here or in the other
+// window, whatever its first card; and never shown over one.
+for (const win of ['panel', 'dashboard']) {
+  const id = win === 'panel' ? 'quiet' : 'talks', other = win === 'panel' ? 'chat' : 'files';
+  const m = mount({ win, st: stateOf({ resumeStep: id }) }), hint = () => !!m.$('.bt-hint') && !m.$('.bt-hint').hidden;
+  const shutIt = () => { m.tour.close('x'); assert.ok(hint() && !m.tour.open, `${win}: closed, the hint is there`); };
+  for (const [what, open] of [['a step', () => m.tour.startAt(id)], ['the offer to go on', () => m.tour.begin()], ['a step in the other window', () => m.tour.startAt(other)],
+    ['the sidecar\'s step', () => { m.tour.update(stateOf()); m.tour.update(stateOf({ active: true, stepId: id })); }]]) {
+    shutIt(); open();
+    assert.ok(!hint(), `${win}: ${what}: the hint is gone at once`);
+    await tick(30); assert.ok(!hint(), `${win}: ${what}: and stays so`);
+  }
+  if (win === 'panel') { shutIt(); m.tour.update(stateOf()); m.tour.update(stateOf({ offer: 'welcome' })); assert.ok(m.btn('start') && !hint(), 'the welcome card: the hint is gone'); }
+  m.tour.destroy();
+  // Told to show it by the sidecar while a step is up: not over it.
+  const o = mount({ win, st: stateOf({ active: true, stepId: id }) }); await o.on(id);
+  o.tour.update(stateOf({ active: true, stepId: id, hint: true }));
+  assert.ok(!o.$('.bt-hint') || o.$('.bt-hint').hidden, `${win}: no hint over a card`);
+  o.tour.destroy();
+  const late = mount({ win, st: stateOf({ hint: true }) });
+  assert.ok(late.$('.bt-hint') && !late.$('.bt-hint').hidden, `${win}: with no card up, the sidecar's hint shows`);
+  late.tour.destroy();
+}
+
 // The opening cards: welcome, and after an update.
 {
   const m = mount(), offer = (o) => { m.tour.update(stateOf({ offer: null })); m.sent.length = 0; m.tour.update(stateOf(o)); };
