@@ -490,7 +490,10 @@ console.log('safety loophole tests: passed');
     [{ name: 'send_message', annotations: { readOnlyHint: true } }, ASK, true],
     [{ name: 'sendEmail' }, ASK, true],
     [{ name: 'delete_file' }, ASK, true],
-    [{ name: 'create_payment', annotations: {} }, ASK, false],
+    [{ name: 'create_payment', annotations: {} }, ASK, true],
+    [{ name: 'sync_notes', annotations: { readOnlyHint: true } }, ASK, true], // a name it doesn't know
+    [{ name: 'update_page', args: { archived: true } }, ASK, true], // the arguments delete
+    [{ name: 'list_pages', annotations: { readOnlyHint: true }, args: { status: 'deleted' } }, SAFE, undefined], // a filter
     [{ name: 'pay_invoice' }, ASK, true],
     [{ name: 'post' }, ASK, true],
     [{ name: 'list_posts', annotations: { readOnlyHint: true } }, SAFE, undefined],

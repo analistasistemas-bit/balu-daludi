@@ -6,7 +6,7 @@
 // Every call the model makes still goes through mcp.mjs use_connection and safety.mjs (a review card, only a click says yes).
 // The apps' state and sign-in links come from Composio's own MCP tool, only when the user clicks (nothing periodic).
 import { $t } from './i18n.mjs';
-import { checkMcpCall, mcpActionText, mcpReviewKind } from './safety.mjs';
+import { mcpActionText, mcpReviewKind, riskyMcpName } from './safety.mjs';
 
 export const COMPOSIO = 'composio';
 export const COMPOSIO_URL = 'https://connect.composio.dev/mcp';
@@ -132,7 +132,7 @@ const plainObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 /** 'read' when an app tool's name only reads (GMAIL_FETCH_EMAILS), else 'change' (Composio's own tools included). */
 export function slugKind(slug) {
   const s = typeof slug === 'string' ? slug.trim() : '';
-  if (!SLUG.test(s) || /^composio_/i.test(s) || checkMcpCall({ name: s }).always) return 'change';
+  if (!SLUG.test(s) || /^composio_/i.test(s) || riskyMcpName(s)) return 'change';
   const w = s.toLowerCase().split('_');
   if (w.some((x) => CHANGE_WORDS.has(x))) return 'change';
   return w.slice(1).some((x) => READ_WORDS.has(x)) ? 'read' : 'change';

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { $k, $t } from './i18n.mjs';
-import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpActionText, mcpReviewKind } from './safety.mjs';
+import { BLOCK, MCP_NAME, REVIEW_TIMED_OUT, checkMcpServer, makeReview, mcpActionText, mcpReviewKind, riskyMcpArgs } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
 export const SECRET_MARK = '@jarvis-secret'; // an env or header value kept in the secret store
@@ -284,7 +284,8 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
       parameters: z.object({ name: z.string().max(32) }),
       execute: async ({ name }, ctx) => {
         if (!mcp.has(name)) throw new Error(`There's no connection called ${name}.`);
-        if (!(await confirm($t`Remove the ${name} connection and its keys?`, ctx, false, { kind: 'delete', action: $t`Remove the ${name} connection and its keys`, app: name, target: name, targetKind: 'item' }))) throw new Error(`${userName} said no; ${name} stays.`);
+        // Always asked, even with Allow prompts skipped: its keys go for good.
+        if (!(await confirm($t`Remove the ${name} connection and its keys?`, ctx, true, { kind: 'delete', action: $t`Remove the ${name} connection and its keys`, app: name, target: name, targetKind: 'item' }))) throw new Error(`${userName} said no; ${name} stays.`);
         await mcp.remove(name);
         return `Removed ${name}.`;
       },
@@ -312,9 +313,9 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const off = gate.blocked(server, tool, parsed);
         if (off) throw new Error(off);
         const t = await mcp.tool(server, tool);
-        const v = checkCall({ name: tool, annotations: t.annotations });
+        const v = checkCall({ name: tool, annotations: t.annotations, args: parsed, server });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
-        const read = gate.reads?.(server, tool, parsed, t.annotations) === true;
+        const read = gate.reads?.(server, tool, parsed, t.annotations) === true && !riskyMcpArgs(parsed, { reads: true });
         const must = !read && gate.alwaysAsk(server, tool);
         if (!read && (v.level !== 'safe' || must) && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always || must, callReview(server, tool, parsed, v.reason)))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
         return t.execute(parsed, ctx);

@@ -360,6 +360,13 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Outlook's Alt+S.
   const SUBMIT_KEY = /^(?:(?:cmd|command|ctrl|control|shift|opt|option|alt|meta|super|win|cmdorctrl)\+)*(?:return|enter|kpenter|kp_enter|keypadenter|numpadenter|numenter)$|^(?:(?:cmd|command|ctrl|control)\+shift|shift\+(?:cmd|command|ctrl|control))\+d$|^alt\+s$/;
   const isSubmitKey = (key) => SUBMIT_KEY.test(String(key ?? '').toLowerCase().replace(/\s+/g, ''));
+  // Keys that delete the thing selected: Delete with a modifier (Finder's Cmd+Delete, Windows' Shift+Delete), or alone in
+  // an app of files, photos or messages when the plan typed nothing for it to edit.
+  const DELETE_KEY = /^(?:(?:cmd|command|ctrl|control|shift|opt|option|alt|meta|super|win|cmdorctrl)\+)*(?:delete|del|backspace|back|forwarddelete)$/;
+  const FILES_APP = /\b(finder|explorer|nautilus|dolphin|nemo|thunar|files|photos|calendar|reminders|contacts)\b/i;
+  const deletesWith = (key, picked) => { const m = DELETE_KEY.exec(String(key ?? '').toLowerCase().replace(/\s+/g, '')); return !!m && (/(?:cmd|command|ctrl|control|shift|meta|super|win|cmdorctrl)\+/.test(m[0]) || picked); };
+  // A risky button an act_in_app step put the focus on (this request), which Space or Return would press.
+  let focused = null;
   // Messaging and mail apps (or their web pages, by window title), where Return alone sends.
   const MESSAGING = /\b(whatsapp|telegram|signal|slack|discord|teams|messages|messenger|imessage|mail|gmail|outlook|thunderbird|spark|airmail|mailspring|superhuman|skype|wechat|viber|mattermost|element|zoom|webex|linkedin)\b/i;
   // What an act plan types (type, fill, set) before its step at `upTo`: the exact text a Send would send.
@@ -933,6 +940,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const appName = sameApp && lastRead.app ? lastRead.app : asked;
           const messaging = MESSAGING.test(`${appOf(appName)} ${sameApp ? lastRead.title ?? '' : ''}`);
           let from = 0; // the step after the plan's last card
+          if (focused?.turn !== turn) focused = null;
           for (const [i, s] of mapped.entries()) {
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
             const typed = typedBefore(mapped.slice(from, i)), own = from > 0;
@@ -941,6 +949,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             if (label && isRiskyClick(label)) {
               question = $t`Click "${label}"${where}? It could delete, pay, send or sign out.`;
               review = clickReview(label, appName, typed, own);
+            } else if (s.do === 'key' && focused && !typed && (isSubmitKey(s.key) || /^\s*space(?:bar)?\s*$/i.test(s.key ?? ''))) {
+              question = $t`Click "${focused.label}"${where}? It could delete, pay, send or sign out.`;
+              review = clickReview(focused.label, appName, typed, own);
+            } else if (s.do === 'key' && deletesWith(s.key, !typed && (messaging || FILES_APP.test(appOf(appName))))) {
+              question = $t`Press ${s.key}${where}? It could delete what is selected.`;
+              review = { kind: 'delete', action: $t`Press ${s.key}`, app: appOf(appName), target: s.key, targetKind: 'item', risk: $t('It could delete what is selected.') };
             } else if (s.do === 'key' && isSubmitKey(s.key) && (typed || messaging || (!own && typedEarlier(appOf(appName))))) {
               question = $t`Press ${s.key}${where}? It could send or submit what was typed.`;
               review = { kind: messaging ? 'send' : 'other', action: $t`Press ${s.key}`, app: appOf(appName), target: s.key, targetKind: 'item', text: typed || (own ? '' : typedEarlier(appOf(appName))), textKind: 'message', risk: $t('It could send or submit what was typed.') };
@@ -954,6 +968,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               s.confirmed = true;
               from = i + 1;
             }
+            if (s.do === 'focus') focused = isRiskyClick(s.label ?? '') ? { turn, label: s.label } : null;
+            else if (!['key', 'wait', 'scroll'].includes(s.do)) focused = null;
             delete s.label;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
@@ -1207,10 +1223,13 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     }, {
       name: 'update_job',
-      description: 'Change a scheduled job (ids are in the Scheduled jobs part of the memory section, or from list_jobs). action: pause, resume, run_now (runs it straight away, the schedule stays as it was) or remove (gone for good). due: a new next time (moves the series). repeat: a new repeat, or "none" to make it a one-off.',
+      description: 'Change a scheduled job (ids are in the Scheduled jobs part of the memory section, or from list_jobs). action: pause, resume, run_now (runs it straight away, the schedule stays as it was) or remove (gone for good; it asks them first). due: a new next time (moves the series). repeat: a new repeat, or "none" to make it a one-off.',
       parameters: z.object({ id: z.string().max(12), action: z.enum(['pause', 'resume', 'run_now', 'remove']).optional(), due: z.string().max(40).optional(), repeat: z.string().max(60).optional() }),
-      execute: async ({ id, action, due, repeat }) => {
-        if (!getJob(id)) throw new Error(`No scheduled job with id ${id}. Call list_jobs to see the ids.`);
+      execute: async ({ id, action, due, repeat }, ctx) => {
+        const job = getJob(id);
+        if (!job) throw new Error(`No scheduled job with id ${id}. Call list_jobs to see the ids.`);
+        // Always asked, even with Allow prompts skipped: it's gone for good (pausing isn't).
+        if (action === 'remove' && !(await confirm($t`Remove the routine "${job.title}"?`, ctx, { kind: 'delete', action: $t('Remove a routine'), target: job.title, targetKind: 'item', text: job.brief, textKind: 'content', risk: $t("It won't run any more.") }, true))) throw new Error(`${userName} said no; "${job.title}" stays.`);
         if (action === 'remove') { const j = await removeJob(id); jobs.changed(null); return `Removed the job "${j.title}".`; }
         if (action === 'run_now') { const a = await jobs.run(id); return `Started ${a.id} for "${getJob(id).title}"; it reports back when it's done. The schedule is unchanged.`; }
         const j = await updateJob(id, { ...(action ? { paused: action === 'pause' } : {}), ...(due !== undefined ? { due } : {}), ...(repeat !== undefined ? { repeat } : {}) });

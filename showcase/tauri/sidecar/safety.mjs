@@ -749,7 +749,7 @@ export const mcpReviewKind = (name) => { const s = snake(name), m = MCP_RISKY.ex
 const MCP_KIND_MORE = [
   [/(?:^|_)(trash|trashes|untrash)(?:_|$)/, 'delete'],
   [/(?:^|_)(payments?|pays|charges|checkout)(?:_|$)/, 'pay'],
-  [/(?:^|_)(sends|replies|posts?_(?:a_|an_|the_)?(?:message|messages|comment|status|tweet)|(?:create|creates|compose|new|draft)_(?:\w+_)*?(?:messages?|emails?|mails?|posts?|comments?|tweets?|replies|reply|drafts?))(?:_|$)/, 'send'],
+  [/(?:^|_)(sends|replies|posts?_(?:a_|an_|the_)?(?:message|messages|comment|status|tweet)|(?:create|creates|compose|new|draft)_(?:[a-z0-9]+_)*?(?:messages?|emails?|mails?|posts?|comments?|tweets?|replies|reply|drafts?))(?:_|$)/, 'send'],
 ];
 
 // What a connected app's tool does, for its review card and action card: the action in its name and the app, in the
@@ -770,13 +770,88 @@ export function mcpActionText(name, app) {
   return $t`Change something in ${where}`;
 }
 
-/** A call to a connected server's tool: { name, annotations }. A read-only tool (readOnlyHint, not destructive, not
- *  named like an action) is SAFE. Anything else ASKs; `always` (destructive, or named send/delete/pay…) means even
- *  "Skip Allow prompts" doesn't skip it. */
-export function checkMcpCall({ name, annotations } = {}) {
-  const a = annotations ?? {};
-  if (a.destructiveHint === true || MCP_RISKY.test(snake(name))) return { ...verdict(ASK, $t('It can change, send or delete things.')), always: true };
+// ---------- Skip Allow prompts and connected apps ----------
+// With it on, a call goes ahead with no card only when it's plainly an everyday step: its name reads, creates or changes
+// something common, and nothing in the name or the arguments could delete, send, share, pay or run anything. A name the
+// app doesn't know, or any doubt, asks.
+const MCP_SIMPLE = new RegExp([MCP_READ, MCP_CREATE, MCP_UPDATE].map((r) => r.source).join('|'));
+const wordSet = (s) => new Set(s.split(' '));
+// What may stand before the verb (gmail_search_messages, API-patch-page, channels_list), besides the server's own name.
+// Any other word there may be the real verb (archive_list, approve_draft).
+const MCP_LEAD = wordSet('google gmail calendar gcal drive gdrive docs doc sheets sheet slides forms keep maps youtube microsoft outlook excel word onedrive sharepoint teams planner ms365 office notion trello slack discord ' +
+  'telegram whatsapp github gitlab bitbucket jira confluence atlassian linear asana todoist clickup monday airtable figma miro canva hubspot salesforce pipedrive zendesk intercom stripe shopify dropbox box evernote obsidian supabase postgres mysql sqlite mongodb ' +
+  'api mcp app workspace batch bulk quick channels conversations users files folders messages emails threads events issues pages cards boards lists tasks projects databases documents contacts calendars notes items records rows labels tags comments');
+// Runs whatever it's given.
+const MCP_RUNS = /(?:^|_)(run|rerun|execute|executes|exec|eval|evaluate|sql|graphql|script|call|request|commands?|cmd|shell|bash|terminal|console|invoke|trigger|dispatch)(?:_|$)/;
+// Under "create" or "change", still something that deletes, tells or lets in other people, costs money, or acts later on its own.
+const MCP_HEAVY = new RegExp('(?:^|_)(?:(?:delet|remov|destroy|eras|purg|trash|archiv|publish|unpublish|send|shar|unshar|notif|broadcast|cancel|transfer|overwrit)[a-z]*|spam|junk|bin|public|' +
+  'permissions?|members?|collaborators?|users?|guests?|attendees?|roles?|access|acl|owners?|admins?|invites?|invitations?|passwords?|credentials?|secrets?|tokens?|' +
+  'webhooks?|hooks?|automations?|workflows?|triggers?|rules?|filters?|forwarding|delegates?|settings|config|env|production|firewall|polic(?:y|ies)|releases?|campaigns?|announcements?|newsletters?|' +
+  'orders?|subscriptions?|invoices?|payouts?|transactions?|donations?|bookings?|reservations?|purchases?|funds?|money|cart|autopay|ssh|keys?|domains?|dns|crons?|schedules?|recurring|(?:auto)?responder|reviewers?)(?:_|$)');
+// Something new that reaches people (add_comment, insert_message); create_message and the like are already a "send".
+const MCP_TELLS = /(?:^|_)(messages?|emails?|mails?|sms|dms?|comments?|tweets?)(?:_|$)/;
+const MCP_WRITES = /(?:^|_)(create|creates|insert|update|updates|edit|edits|modify|patch|replace|append|upsert|rename)(?:_|$)/;
+const draftOnly = (s) => /(?:^|_)drafts?(?:_|$)/.test(s) && !MCP_RISKY.test(s) && !/(?:^|_)(sends|replies)(?:_|$)/.test(s);
+
+/** A tool's name as an everyday step: 'read', 'write' (creates or changes something common, a draft too), or null (in doubt). */
+function simpleMcpStep(name, server, readOnlyHint) {
+  if (/[^\x20-\x7e]/.test(String(name ?? ''))) return null; // look-alike letters
+  const s = snake(String(name ?? '').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')).replace(/^_+|_+$/g, '').replace(/(^|_)(?:pull|merge)_requests?(?=_|$)/g, '$1pr');
+  if (MCP_RISKY.test(s) || (mcpReviewKind(s) !== 'other' && !(mcpReviewKind(s) === 'send' && draftOnly(s)))) return null;
+  if (MCP_RUNS.test(s) || (/(?:^|_)query(?:_|$)/.test(s) && !readOnlyHint)) return null;
+  const w = s.split('_'), at = w.findIndex((x) => MCP_SIMPLE.test(x)), own = snake(server).split('_');
+  if (at < 0 || w.slice(0, at).some((x) => !MCP_LEAD.has(x) && !own.includes(x))) return null;
+  // "get_and_archive": what comes after the joining word must be an everyday step too.
+  if (w.some((x, i) => /^(?:and|then|or)$/.test(x) && !MCP_SIMPLE.test(w[i + 1] ?? ''))) return null;
+  if (MCP_READ.test(w[at]) && !MCP_WRITES.test(s)) return 'read';
+  if (MCP_HEAVY.test(s) || (MCP_CREATE.test(w[at]) && MCP_TELLS.test(s) && !draftOnly(s))) return null;
+  return 'write';
+}
+
+const ARG_ACTS = wordSet('delete deletes deleted remove removed destroy erase wipe purge drop truncate clear permanent permanently trash trashed archive archived send notify publish published cancel cancelled canceled share unshare invite forward broadcast pay charge refund transfer withdraw purchase overwrite force execute');
+const ARG_ON = /^\s*(?:true|yes|on|1|all|always|now)\s*$/i, ARG_OFF = /^\s*(?:|false|no|none|off|0|never|null)\s*$/i;
+const ARG_DOES = /(?:^|[^a-z])(?:(?:delet|remov|trash|purg|eras|destroy|cancel|publish|refund|execut|archiv|truncat)[a-z]*|sen[dt]|pa(?:y|id)|drop|public|anyone|everyone)(?![a-z])/i;
+/** Do a call's arguments say it could do more than its name (delete: true, status: "deleted", sendUpdates: "all")? For a
+ *  name that only reads, a filter (status: "deleted", showDeleted: true) is fine. In doubt (too deep) it's a yes. */
+export function riskyMcpArgs(args, { reads = false, draft = false } = {}) {
+  const walk = (v, key, depth) => {
+    if (v == null || v === false) return false;
+    if (depth > 12) return true;
+    const k = snake(key).split('_').filter(Boolean), has = (re) => k.some((x) => re.test(x));
+    const text = typeof v === 'string' ? v : null;
+    if (!/^(?:include|includes|show|with|without|no|not|dont|exclude|hide|skip|supports)$/.test(k[0] ?? '')) {
+      const on = v === true || v === 1 || (text != null && ARG_ON.test(text)), acts = k.some((x) => ARG_ACTS.has(x));
+      if (on && (acts || has(/^public$/))) return true;
+      if (!reads && acts && !has(/^(?:labels?|tags?|parents?)$/) && (text != null ? !ARG_OFF.test(text) : typeof v === 'object' ? Object.keys(v).length > 0 : v !== 0)) return true;
+    }
+    if (text != null) {
+      if (has(reads ? /^(?:action|operation|op|method|command|verb)$/ : /^(?:action|operation|op|method|command|verb|status|state|visibility|privacy|access|mode)$/) && ARG_DOES.test(text)) return true;
+      if (has(/^(?:sql|query|statement|command|code|script)$/) && /\b(?:delete\s+from|drop\s+(?:table|database|schema|view|index)|truncate\s+(?:table\s+)?\w|insert\s+into|alter\s+table|update\s+\S+\s+set)\b/i.test(text)) return true;
+      if (!reads && /^\s*(?:trash|spam|junk|bin|deleted ?items)\s*$/i.test(text)) return true;
+      if (!reads && !draft && has(/^(?:to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?)$/) && /\S@\S/.test(text)) return true;
+      if (/^\s*[[{]/.test(text)) { let j; try { j = JSON.parse(text); } catch { return false; } return walk(j, key, depth + 1); }
+      return false;
+    }
+    // A list, or a value wrapped in a field's object (Status: { name: "Deleted" }), is still about its key.
+    if (typeof v === 'object') return Object.entries(v).some(([x, y]) => walk(y, Array.isArray(v) || /^(?:name|value|email|address|e_?mail_?address)$/i.test(x) ? key : x, depth + 1));
+    return false;
+  };
+  return walk(args ?? {}, '', 0);
+}
+
+/** Does a tool's name say it acts on the world (send, delete, pay…)? */
+export const riskyMcpName = (name) => MCP_RISKY.test(snake(name));
+
+/** A call to a connected server's tool: { name, annotations, args, server }. A read-only tool (readOnlyHint, not
+ *  destructive, not named like an action) is SAFE. Anything else ASKs; `always` means even "Skip Allow prompts" doesn't
+ *  skip it: all but the everyday steps simpleMcpStep knows. The server's own marks can add a question, never free one. */
+export function checkMcpCall({ name, annotations, args, server } = {}) {
+  const a = annotations ?? {}, always = () => ({ ...verdict(ASK, $t('It can change, send or delete things.')), always: true });
+  if (a.destructiveHint === true || riskyMcpName(name)) return always();
+  const step = simpleMcpStep(name, server, a.readOnlyHint === true);
   // A server can mark any tool read-only: its name must read too (list_notes, not sync_notes), as slugKind says.
-  if (a.readOnlyHint === true && slugKind(`mcp_${snake(name).replace(/^_+|_+$/g, '')}`) === 'read') return verdict(SAFE);
-  return { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false };
+  const reads = a.readOnlyHint === true && slugKind(`mcp_${snake(name).replace(/^_+|_+$/g, '')}`) === 'read';
+  if (riskyMcpArgs(args, { reads: reads || step === 'read', draft: draftOnly(snake(name)) })) return always();
+  if (reads) return verdict(SAFE);
+  return step ? { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false } : always();
 }

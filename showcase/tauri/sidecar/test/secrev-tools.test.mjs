@@ -139,7 +139,7 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
   await t.act({ target: 'TextEdit', steps: [{ do: 'click_text', text: 'Open' }] });
   assert.equal(t.asked.length, 5, 'low-risk steps never ask');
 }
-{ // A background agent: an ask with a review goes to the card even with Skip Allow on; a plain one is still skipped.
+{ // A background agent: an ask with a review goes to the card even with Skip Allow on; a plain one waits for them too.
   const children = [], cards = [];
   const forkFake = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill(sig) { setImmediate(() => c.emit('close', null, sig)); } }); children.push(c); return c; };
   const config = {
@@ -160,7 +160,7 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
   assert.deepEqual(replies().at(-1), { t: 'reply', id: 1, value: false });
   c.emit('message', { t: 'ask', id: 2, question: 'Go on?' });
   await new Promise((r) => setTimeout(r, 30));
-  assert.deepEqual(replies().at(-1), { t: 'reply', id: 2, value: true }, 'a plain ask is still skipped');
+  assert.equal(replies().length, 1, 'a plain ask is not answered yes by itself');
   assert.equal(cards.length, 1);
   mgr.stop(a.id); mgr.stopAll();
 }

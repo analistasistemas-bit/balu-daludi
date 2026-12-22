@@ -101,8 +101,8 @@ const until = async (ok, what, ms = 20000) => {
   assert.equal(await tool('answer_agent').execute({ id: a.id, allow: true }), `Allowed; ${a.id} carries on.`);
   assert.deepEqual(replies().at(-1), { t: 'reply', id: 7, value: true });
 
-  // Skip Allow prompts (off by default): a review still goes to its card (security review F7); only a plain yes/no is
-  // answered yes without one.
+  // Skip Allow prompts (off by default): a review still goes to its card (security review F7); a plain yes/no
+  // waits for them too, on its row.
   skip = true;
   c.emit('message', { t: 'ask', id: 8, question: 'Run `rm ~/f.txt`?', review });
   await settle(20);
@@ -113,7 +113,9 @@ const until = async (ok, what, ms = 20000) => {
   assert.deepEqual(replies().at(-1), { t: 'reply', id: 8, value: false });
   c.emit('message', { t: 'ask', id: 80, question: 'Go on?' });
   await settle(20);
-  assert.equal(cards.length, 6, 'skipped: no card for a plain ask');
+  assert.equal(cards.length, 6, 'no card for a plain ask');
+  assert.notEqual(replies().at(-1).id, 80, 'and it is not answered by itself');
+  mgr.answer(a.id, true);
   assert.deepEqual(replies().at(-1), { t: 'reply', id: 80, value: true });
   skip = false;
 
