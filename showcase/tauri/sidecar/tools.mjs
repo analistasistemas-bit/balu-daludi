@@ -18,6 +18,7 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
+import { joinTyped, markTyped, readTyped } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -477,6 +478,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   let mailDraft = null;
   // What sends an e-mail for sure: anything else (a Return on its own, "Send file") leaves its text for the next card.
   const SENT_KEY = /^(?:(?:cmd|command|ctrl|control)\+(?:return|enter)|(?:cmd|command)\+shift\+d|shift\+(?:cmd|command)\+d|alt\+s)$/i;
+  const OPENS_SEND = /(?:^|[^\p{L}])(?:envi[oa]r?|send)(?!\p{L})/iu;
   const SENT_LABEL = /^\s*(?:enviar|send)(?: (?:agora|now|e-?mail|mensagem|message))?\s*$/i;
   const mailItem = (s) => {
     const text = String(s?.text ?? '');
@@ -499,7 +501,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const SENDS = ['message', 'terminal', 'unknown'];
   // What an act plan types (type, fill, set) before its step at `upTo`: the exact text a Send would send.
   const typedBefore = (steps, upTo = steps.length) => steps.slice(0, upTo).filter((s) => ['type', 'fill', 'set'].includes(s?.do) && String(s.text ?? '') !== '').map((s) => String(s.text)).join('\n');
-  // The text typed in a window by an earlier act_in_app call this request, for a Send clicked in a later one.
+  // The text typed in a window by an earlier act_in_app call this request, for a Send clicked in a later one. items: the
+  // same, by field, for a Send in a later request (addEarlier).
   let lastTyped = null;
   const typedEarlier = (app) => (lastTyped && lastTyped.turn === turn && app && lastTyped.app.toLowerCase() === String(app).toLowerCase() ? lastTyped.text : '');
   // Where a click happens, for the card: the app, and its window's title when this request read it (often the chat or
@@ -513,6 +516,26 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
     return { kind: reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX)), action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
   };
+  // What an earlier request typed goes on the card of a Send only as the window has it now; when that can't be told for
+  // sure, the card says so (typedbefore.mjs). Changes the review. draft: an e-mail's items, this request's among them.
+  // own: a card of this plan came before, and showed it. moved: a step before this one may change what the window shows.
+  const thisTurn = (x) => x.turn == null || x.turn === turn;
+  async function addEarlier(review, spec, { app = '', draft = [], own = false, key = false, moved = false } = {}) {
+    if (['delete', 'pay'].includes(review.kind) || (review.kind === 'other' && review.targetKind === 'button')) return; // sends nothing ("Sign out")
+    const old = draft.filter((x) => !thisTurn(x)), rest = draft.filter(thisTurn), a = app.toLowerCase();
+    const near = (x) => !a || a.includes(x.app.toLowerCase()) || x.app.toLowerCase().includes(a);
+    const kept = old.length ? [{ app: mailDraft?.app ?? app, mail: true, items: old }]
+      : own || review.text ? [] : [mailDraft && { ...mailDraft, mail: true }, lastTyped].filter((x) => x && near(x)).map((x) => ({ ...x, items: x.items.filter((y) => !thisTurn(y)) })).filter((x) => x.items.length);
+    if (!kept.length) return;
+    const signal = handsSignal();
+    const got = await readTyped(async (args, ms) => {
+      const r = await runHands(args, { timeout: ms, ...(signal ? { signal } : {}) });
+      return JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+    }, spec, kept, { key, moved });
+    if (signal?.aborted) throw new Error('Stopped by the user.');
+    if (got?.parts) review.text = joinTyped(got.parts, rest);
+    else if ((got || old.length) && !(got?.elsewhere && rest.length)) review.risk = [$t("I couldn't read the text. Check it in the window before approving."), review.risk].filter(Boolean).join(' ');
+  }
   // A key that presses something nobody can name.
   const blindReview = (key, app, text) => ({ kind: 'other', action: $t`Press ${key}`, app, target: key, targetKind: 'item', text, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") });
   // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
@@ -716,9 +739,13 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
-      const askIt = () => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, clickReview(words, planApp(plan), typedSoFar(plan, i, before)), true)
-        .catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
-      if (!s.confirmed && isRiskyClick(words) && !(await askIt())) {
+      const askIt = async () => {
+        const review = clickReview(words, planApp(plan), typedSoFar(plan, i, before));
+        await addEarlier(review, where, { app: planApp(plan) });
+        return confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true);
+      };
+      const asked = () => askIt().catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
+      if (!s.confirmed && isRiskyClick(words) && !(await asked())) {
         throw Object.assign(new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`), { partial: i > 0 });
       }
       const did = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
@@ -735,8 +762,10 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   async function goOn(plan, ctx, before, err) {
     const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
     const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
+    const review = known ? clickReview(c, app, text) : blindReview(s.key, app, text);
+    await addEarlier(review, win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front', { app, key: s.do === 'key' && !known });
     const yes = await confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`,
-      ctx, known ? clickReview(c, app, text) : blindReview(s.key, app, text), true).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
+      ctx, review, true).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
     if (!yes) throw Object.assign(new Error(`${userName} said no, so I didn't ${s.do === 'key' ? `press ${s.key}` : `click "${shortName(c)}"`} (nothing after it ran either).`), { partial: i > 0, done: err.done });
     try {
       const res = await runAct({ ...plan, ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text);
@@ -879,9 +908,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         }
         const res = await runAct({ steps, ...app }, ctx);
         // A Return or Send later in this request sends this text: its card shows it.
-        if (res?.window?.app) lastTyped = { turn, app: res.window.app, text: String(m.text) };
+        if (res?.window?.app) lastTyped = { turn, app: res.window.app, text: String(m.text), items: markTyped(steps.reduce(addMail, []), { turn, win: res.window.id, controls: res.controls }) };
         place ??= await placeOf(t === 'screen' ? 'front' : t, true);
-        if (place.kind === 'email') mailDraft = { turn, app: place.app, win: place.win ?? null, items: steps.reduce(addMail, draftFor(place)) };
+        if (place.kind === 'email') mailDraft = { turn, app: place.app, win: place.win ?? null, items: markTyped(steps.reduce(addMail, draftFor(place)), { turn, win: res?.window?.id ?? place.win, controls: res?.controls }) };
         focused = null;
         if (lastShot) lastShot.used = true;
       }
@@ -1117,6 +1146,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const mail = place.kind === 'email' || (browser && !place.url && ['message', 'unknown'].includes(place.kind) && draftFor(place).length > 0), webMail = mail && browser;
           const had = mail ? draftFor(place) : [];
           let draft = had, free = false, carded = false;
+          let wrote = [], moved = false; // typed since the plan's last card, by field; did a step before change the window?
           if (focused?.turn !== turn || (focused.app && here && focused.app !== here)) focused = null;
           // Return, Space or Cmd+D before anything the plan clicks answers the dialog that's open, if there is one: it's
           // the click on its button. (For one that a step opens, the helper looks, and stops: goOn.)
@@ -1132,7 +1162,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             // Another message started in a later request: the text left in the one before isn't part of it.
             if (mail && draft === had && mailDraft?.turn !== turn && !/mensagem|message/i.test(label ?? '') && isComposeClick(label)) draft = [];
             if (mail) draft = addMail(draft, s);
-            const all = mailText(draft); // of an e-mail, everything typed since its last Send
+            wrote = addMail(wrote, s);
+            const all = mailText(draft.filter(thisTurn)); // of an e-mail, everything typed since its last Send (before this request: addEarlier)
             const words = String(s.text ?? ''), earlier = own ? '' : typedEarlier(appOf(appName)) || (browser || /^front$/i.test(asked) ? typedEarlier(here) : '');
             // Typing onto a button presses it: Space or a line break in the text, right after Tab or in the middle of it.
             const pressed = s.do !== 'type' || kind === 'editor' ? null
@@ -1177,12 +1208,13 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
             if (review) {
               const what = typing ? 'type that' : label ? `click "${shortName(s.do === 'click' ? s : label)}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
+              if (!typing) await addEarlier(review, spec, { app: here, draft, own, key: s.do === 'key', moved });
               if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`);
               // A yes to typed text covers only the typing: a Return or a Send after it still asks, with that text.
               carded = true;
               if (typing) shown = i + 1;
               // A yes to a key covers the dialog that was looked at, not one the steps before it may open: the helper checks that.
-              else { if (s.do !== 'key' || (looked && i === first)) s.confirmed = true; from = i + 1; if (SENT_KEY.test(plainKey(s.key)) || SENT_LABEL.test(label ?? focused?.label ?? '')) draft = []; }
+              else { if (s.do !== 'key' || (looked && i === first)) s.confirmed = true; from = i + 1; wrote = []; if (SENT_KEY.test(plainKey(s.key)) || SENT_LABEL.test(label ?? focused?.label ?? '')) draft = []; }
             } else if (kind === 'email' && breaksIn(s)) free = true;
             if (mail) {
               if (['fill', 'set', 'focus'].includes(s.do)) land = { label: String((s.do === 'fill' ? s.field ?? s.label : s.label) ?? '') };
@@ -1206,6 +1238,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             if (browser && ((s.do === 'key' && /^(?:(?:ctrl|control)\+(?:shift\+)?(?:tab|pageup|pagedown)|(?:cmd|command|ctrl|control|alt)\+(?:\d|t)|(?:cmd|command)\+(?:shift|opt|option|alt)\+(?:\[|\]|\{|\}|left|right))$/i.test(plainKey(s.key)))
               || (label && MESSAGING.test(label) && !(webMail && isComposeClick(label))) || (s.do === 'type' && ADDRESS.test(words.trim())))) kind = 'unknown';
             if (changes(s) || presses(s)) dialog = null;
+            // Opening a menu of ways to send, or clicking in a field, leaves the text as it is.
+            if (changes(s) && !(label && s.do !== 'choose' && (OPENS_SEND.test(label) || FIELD_ROLE.test(s.role ?? '') || mailFieldKind(label) === 'mail'))) moved = true;
             delete s.label; delete s.role; delete s.name; delete s.cut;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
@@ -1236,7 +1270,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
           } catch (err) {
             // Some of it may have been typed: a Send later still shows it all.
-            if (mail && (err?.partial || err?.done?.length)) mailDraft = { turn, app: place.app, win: place.win ?? null, items: mapped.reduce(addMail, draftFor(place)) };
+            if (mail && (err?.partial || err?.done?.length)) mailDraft = { turn, app: place.app, win: place.win ?? null, items: markTyped(mapped.reduce(addMail, draftFor(place)), { turn, win: place.win }) };
             throw err;
           } finally {
             if (lastShot && mapped.some((s) => s.do !== 'wait')) lastShot.used = true;
@@ -1244,9 +1278,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           return finish(res);
           function finish(res) {
             // Only what was typed after the plan's last card: what that card showed has gone (sent, submitted).
-            if (mail && draft !== had) mailDraft = draft.length ? { turn, app: place.app, win: res?.window?.id ?? place.win ?? null, items: draft } : null;
+            if (mail && draft !== had) mailDraft = draft.length ? { turn, app: place.app, win: res?.window?.id ?? place.win ?? null, items: markTyped(draft, { turn, win: res?.window?.id ?? place.win, controls: res?.controls }) } : null;
             const typed = typedBefore(mapped.slice(from));
-            if (typed && res?.window?.app) lastTyped = { turn, app: res.window.app, text: typed };
+            if (typed && res?.window?.app) lastTyped = { turn, app: res.window.app, text: typed, items: markTyped(wrote, { turn, win: res.window.id, controls: res.controls }) };
             else if (from > 0) lastTyped = null;
             // Typing the helper couldn't read back (a field with no value to check, hands/main.swift TYPED_UNCONFIRMED):
             // it may not have landed, so the model looks before saying anything was sent.

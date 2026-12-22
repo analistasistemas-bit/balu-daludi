@@ -39,16 +39,26 @@ await check('the kind of an app goes by its bundle id or program, then its name'
 // ---------- end to end ----------
 const file = path.join(TMP, 'hands.mjs');
 // The window is whatever the scene says; `swap` takes over once the window was read, `failAct` when an act found no
-// window; `focus` is the control with the focus, `extra` one more control, `front` another window in front of it.
+// window; `focus` is the control with the focus, `extra` one more control, `front` another window in front of it. What an
+// act types stays in the fields (typing goes to the message) until a click on Enviar.
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), file = process.env.SCENE + '.json';
 fs.appendFileSync(process.env.SCENE + '.jsonl', JSON.stringify(a) + '\\n');
 let s = JSON.parse(fs.readFileSync(file, 'utf8'));
 if (s.failAct && a[0] === 'act') { const { failAct, ...next } = s; fs.writeFileSync(file, JSON.stringify({ ...next, ...failAct })); console.log(JSON.stringify({ ok: false, error: 'No matching window is open.' })); process.exit(0); }
 const window = { id: s.id ?? 7, app: s.app, title: s.title ?? '', bounds: [0, 0, 800, 600] };
+const vals = process.env.SCENE + '.vals'; let v = {}; try { v = JSON.parse(fs.readFileSync(vals, 'utf8')); } catch {}
+if (a[0] === 'act') {
+  for (const x of JSON.parse(a[1]).steps) {
+    const f = x.do === 'set' ? x.id : /^para/i.test(x.field) ? 1 : /^assunto/i.test(x.field) ? 2 : 3;
+    if (x.do === 'type') v[3] = (v[3] ?? '') + x.text; else if (['fill', 'set'].includes(x.do)) v[f] = x.text; else if (x.text === 'Enviar') v = {};
+  }
+  fs.writeFileSync(vals, JSON.stringify(v));
+}
 const list = [['text field', 'Para'], ['text field', 'Assunto'], ['text area', 'Corpo da mensagem'], ['button', 'Enviar'], ['text field', 'Nome'], ...(s.extra ? [s.extra] : [])]
-  .map(([role, label], i) => ({ role, label, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(s.focus === i + 1 ? { focused: true } : {}) }));
+  .map(([role, label], i) => ({ role, label, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(v[i + 1] ? { value: [...v[i + 1]].slice(0, 80).join('') } : {}), ...(s.focus === i + 1 ? { focused: true } : {}) }));
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list, texts: [] };
+if (a[0] === 'find-text') o = { ok: true, window, matches: list.filter((c) => c.value?.includes(a[2])).map((c) => ({ text: c.value, name: v[c.id], match: 'partial', role: c.role, bounds: c.bounds, window })) };
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
 if (a[0] === 'locate' && a[1] === 'front' && s.front) o = { ok: true, window: { ...window, ...s.front } };
 if (a[0] === 'front') o = { ok: true, app: s.app, title: s.title ?? '', ...(s.bundle ? { bundle: s.bundle } : {}), ...(s.exe ? { exe: s.exe } : {}), ...(s.url ? { url: s.url } : {}) };
@@ -78,7 +88,7 @@ const CASES = [
   ['Send in the next call', GMAIL, 'Google Chrome', [[fill('Corpo', BODY)], [click('Enviar')]], [['send', BODY]]],
   ['Send after several calls', MAIL, 'Mail', [[type('Oi, Ana!\n')], [type('Segue o resumo.\n')], [type('Abraço')], [click('Send')]], [['send', 'Oi, Ana!\n\nSegue o resumo.\n\nAbraço']]],
   ['Send in a later request', GMAIL, '', [[fill('Assunto', 'Resumo')], [fill('Corpo', BODY)], 'turn', [click('Enviar')]], [['send', `Resumo\n${BODY}`]]],
-  ['Command+Return after several requests', MAIL, 'Mail', [[type('Um\n')], 'turn', [type('Dois\n')], 'turn', [key('cmd+return')]], [['send', 'Um\n\nDois\n']]],
+  ['Command+Return after several requests', MAIL, 'Mail', [[type('Um\n')], 'turn', [type('Dois\n')], 'turn', [key('cmd+return')]], [['send', 'Um\nDois\n']]], // as the window has it
   ['Ctrl+Enter in Outlook on Windows', OUTLOOK, 'Outlook', [[type(BODY)], [key('ctrl+enter')]], [['send', BODY]]],
   ['a text written again shows only the last', MAIL, 'Mail', [[fill('Corpo', 'Um\nDois')], [fill('Corpo', BODY)], [click('Enviar')]], [['send', BODY]]],
   ['a new message in a later request', GMAIL, '', [[type('Um\nDois')], 'turn', [click('Escrever'), type(BODY)], [click('Enviar')]], [['send', BODY]]],

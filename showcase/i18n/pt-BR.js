@@ -2038,6 +2038,7 @@ globalThis.JARVIS_PT_BR = {
   "Press {0}": "Apertar {0}",
   "It could send or submit what was typed.": "Isso pode enviar o que foi digitado.",
   "Press {0}{1}? I can't tell what has the focus; it could send, pay or delete.": "Apertar {0}{1}? Não sei o que está em foco; pode enviar, pagar ou apagar.",
+  "I couldn't read the text. Check it in the window before approving.": "Não consegui ler o texto. Confira na janela antes de aprovar.",
   "This name came cut, so I can't see all that it does.": "Este nome veio cortado, então não vejo tudo o que ele faz.",
   "I can't tell what has the focus; it could send, pay or delete.": "Não sei o que está em foco; pode enviar, pagar ou apagar.",
   "Type this in {0}? A line break works like Enter there, so it could be sent or run straight away.": "Digitar isto em {0}? A quebra de linha vale como Enter: pode enviar ou executar na hora.",
