@@ -1,23 +1,28 @@
 /* The guided tour and the "What Balu does" catalog (tour.js), shared by the panel and the big window. It brings its own
-   look from the app's colours (with fallbacks), so it needs no other stylesheet. The rest of the window dims; the lit
-   place stays clear with a ring around it; the card sits beside it. */
+   look from the app's colours (with fallbacks), so it needs no other stylesheet. The rest of the window dims; each lit
+   place stays clear with a ring around it; the card sits beside them. */
 .bt-root {
   --bt-bg: var(--panel, #11151a); --bt-ink: var(--ink, #e6f1f0); --bt-ink-2: var(--ink-2, #b9c9c7); --bt-ink-3: var(--ink-3, #8fa3a1);
   --bt-accent: var(--accent, #00f5c4); --bt-accent-ink: var(--accent-ink, #050505); --bt-line: var(--line-hi, #2e3e4a);
   position: fixed; inset: 0; z-index: 9000; font: 400 12px/1.45 var(--sans, system-ui, sans-serif); color: var(--bt-ink);
 }
 .bt-root[hidden], .bt-root [hidden], .bt-hint[hidden] { display: none !important; }
-/* Catches clicks on the dimmed window: nothing behind the tour is pressed while it's open. */
+/* Catches clicks on the whole window, lit places too: nothing behind the tour is pressed while it's open. */
 .bt-veil { position: fixed; inset: 0; background: transparent; }
 .bt-veil.dim { background: rgba(0, 0, 0, 0.62); }
+/* The dark layer with the lit places cut out of it (tour.js draws them), however many there are. */
+.bt-dim { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.bt-dim > rect { fill: rgba(0, 0, 0, 0.62); }
+.bt-dim mask rect { transition: x 160ms, y 160ms, width 160ms, height 160ms; }
 .bt-hole {
-  position: fixed; pointer-events: none; border-radius: 4px;
-  box-shadow: 0 0 0 2px var(--bt-accent), 0 0 0 200vmax rgba(0, 0, 0, 0.62);
+  position: fixed; pointer-events: none; border-radius: 4px; box-shadow: 0 0 0 2px var(--bt-accent);
   transition: left 160ms, top 160ms, width 160ms, height 160ms;
 }
+/* The lit Expand (or Collapse) button: the one lit place that takes a press, and it goes on to the next step. */
+.bt-hole.press { pointer-events: auto; cursor: pointer; }
 .bt-card {
   position: fixed; box-sizing: border-box; overflow: auto; padding: 12px 14px 10px;
-  background: var(--bt-bg); border: 2px solid var(--bt-accent); border-radius: 4px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  background: var(--bt-bg); border: 2px solid var(--bt-accent); border-radius: 4px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
   display: flex; flex-direction: column; gap: 6px; animation: bt-in 160ms ease-out both;
 }
 @keyframes bt-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -86,5 +91,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bt-card, .bt-hint { animation: none; }
-  .bt-hole { transition: none; }
+  .bt-hole, .bt-dim mask rect { transition: none; }
 }

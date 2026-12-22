@@ -1516,7 +1516,7 @@
       }
       // The tour's messages, kept as the sidecar would: where it is, and closed with the opening card gone.
       const tm = args.msg;
-      if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, step: tm.from, offer: null });
+      if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, step: tm.step, offer: null });
       if (tm?.type === 'tour' && tm.action === 'step') s.tour.step = tm.step;
       if (tm?.type === 'tour' && tm.action === 'close') { Object.assign(s.tour, { active: false, offer: null, resumeStep: tm.reason === 'done' ? null : s.tour.step, step: null, newCount: 0 }); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

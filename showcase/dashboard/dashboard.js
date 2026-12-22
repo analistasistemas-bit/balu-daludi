@@ -1490,7 +1490,7 @@
       window.__sent.push(m);
       console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' || m.type === 'bridge_save' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
       // The tour's messages, kept as the sidecar would (step, and closed with where it was kept to take up again).
-      if (m.type === 'tour' && m.action === 'start') { Object.assign(s.tour, { active: true, step: m.from, offer: null }); push(60); }
+      if (m.type === 'tour' && m.action === 'start') { Object.assign(s.tour, { active: true, step: m.step, offer: null }); push(60); }
       else if (m.type === 'tour' && m.action === 'step') { s.tour = { ...s.tour, step: m.step }; push(60); }
       else if (m.type === 'tour' && m.action === 'close') { s.tour = { ...s.tour, active: false, resumeStep: m.reason === 'done' ? null : s.tour.step, step: null }; push(60); }
       if (m.type === 'dashboard' && m.action === 'open') {

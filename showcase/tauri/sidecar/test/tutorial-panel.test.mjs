@@ -202,7 +202,7 @@ function page(bodyHtml) {
   assert.ok(esc && esc.cap === true, 'Esc is caught in the capture phase');
   tour.startAt(14);
   await tick(5);
-  eq(sent.shift(), { type: 'tour', action: 'start', mode: 'all', from: 14 });
+  eq(sent.shift(), { type: 'tour', action: 'start', mode: 'all', step: 14 });
   eq(pages, ['home'], 'it opens the step\'s page');
   const root = doc.querySelector('.bt-root');
   assert.ok(root && !root.hidden, 'the tour is up');
@@ -241,7 +241,7 @@ function page(bodyHtml) {
   CAT.steps[4] = gone;
   tour.startAt(5); await tick(1200);
   CAT.steps[4] = step(5, 'p2', { page: 'home', target: '#t5' });
-  eq(sent.map((m) => m.step ?? m.from), [5, 6], 'step 5 had nothing to light: on to step 6');
+  eq(sent.map((m) => m.step), [5, 6], 'step 5 had nothing to light: on to step 6');
   assert.equal(tour.step, 6);
   // Try it sends 'try' only, and the opening card's Start / Not now.
   sent.length = 0;
@@ -268,7 +268,7 @@ function page(bodyHtml) {
   assert.match(doc.querySelector('[data-tour="resume"]').textContent, /7 of 23/);
   sent.length = 0;
   doc.querySelector('[data-tour="resume"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', from: 7 });
+  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', step: 7 });
   tour.close('x');
   // The catalog: themes, the Lite line, Off, See in tutorial.
   const offState = { ...stateOf({ resumeStep: null }), actions: false };
@@ -281,7 +281,7 @@ function page(bodyHtml) {
   assert.ok(!files.querySelector('[data-tour^="try"]'), 'off: no Try it');
   sent.length = 0;
   cat.querySelector('[data-tour="see:remind"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', from: 6 }, 'See in tutorial starts at the item\'s step');
+  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', step: 6 }, 'See in tutorial starts at the item\'s step');
   tour.close('x');
   const input = cat.querySelector('input');
   input.value = 'zzz'; input.dispatchEvent(new doc.defaultView.Event('input'));
@@ -292,6 +292,38 @@ function page(bodyHtml) {
   tour.update(stateOf({ newCount: 2 }));
   assert.match(tour.banner().textContent, /New in the tutorial: 2 items/);
   assert.equal((tour.update(stateOf({ newCount: 2, offer: 'update' })), tour.banner()), null, 'not with the opening card');
+}
+
+// "Only what's new": the first step with a new item; a run with nothing to show is never closed as done unseen.
+{
+  const { doc, view } = page('<div id="t5">x</div>');
+  const sent = [], pages = [];
+  let st = stateOf({ offer: 'update', newCount: 1, newItems: ['remind'] });
+  const tour = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage: (p) => pages.push(p), openCatalog: () => pages.push('catalog'), state: () => st });
+  const click = (k) => doc.querySelector(`[data-tour="${k}"]`).dispatchEvent(new doc.defaultView.Event('click'));
+  tour.update(st);
+  click('new'); await tick(5);
+  eq(sent, [{ type: 'tour', action: 'start', mode: 'new', step: 6 }], 'Only what\'s new starts at the step with the new item, as step (main.rs owns from)');
+  assert.equal(tour.pane, 'step');
+  assert.match(doc.querySelector('.bt-count').textContent, /Step 1 of 1/);
+  sent.length = 0; tour.close('done');
+  eq(sent, [{ type: 'tour', action: 'close', reason: 'done' }], 'done after a step was drawn');
+  // New items no step here holds (the sidecar and this content disagree): the whole tour, from its first step.
+  st = stateOf({ offer: 'update', newCount: 1, newItems: ['no-such-item'] });
+  tour.update(stateOf({ offer: null })); tour.update(st);
+  sent.length = 0;
+  click('new'); await tick(5);
+  eq(sent, [{ type: 'tour', action: 'start', mode: 'all', step: 1 }], 'nothing new to show: See all instead');
+  assert.equal(tour.pane, 'step');
+  assert.match(doc.querySelector('.bt-count').textContent, /Step 1 of 23/);
+  eq(pages, [], 'no page instead');
+  tour.close('x');
+  // Told to follow a step this run doesn't have, before drawing anything: closed, marked blank (the sidecar keeps it unseen).
+  const fresh = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage() {}, state: () => st });
+  sent.length = 0;
+  fresh.update(stateOf({ active: true, step: 99, mode: 'new', newItems: ['remind'] }));
+  eq(sent, [{ type: 'tour', action: 'close', reason: 'done', blank: true }]);
+  tour.destroy(); fresh.destroy();
 }
 
 // The real step 14 (Expand) hands over to the big window the same way.
@@ -307,6 +339,89 @@ function page(bodyHtml) {
   doc.querySelector('[data-tour="next"]').dispatchEvent(new doc.defaultView.Event('click'));
   eq(sent, [{ type: 'tour', action: 'step', step: 15 }, { type: 'dashboard', action: 'expand' }], 'real: the hand-over at Expand');
   tour.destroy();
+  box.BALU_TUTORIAL = CAT;
+}
+
+// A press on the lit button that switches windows does what Next does there, once: Expand (the real step 14), and
+// Collapse on a step made up for it. A lit place of any other step takes no press.
+{
+  const press = (doc) => doc.querySelector('.bt-hole').dispatchEvent(new doc.defaultView.Event('click'));
+  for (const [win, id, n, to, action] of [['panel', 'head-expand', 14, 15, 'expand'], ['dashboard', 'collapse', 22, 23, 'collapse']]) {
+    box.BALU_TUTORIAL = win === 'panel' ? REAL : { ...CAT, steps: CAT.steps.map((s) => (s.n === 22 ? { ...s, target: '#collapse' } : s.n === 23 ? { ...s, window: 'panel', target: null } : s)) };
+    const { doc, view } = page(`<button id="${id}">x</button><div id="d21">x</div><button id="nav-memory">x</button>`);
+    const sent = [];
+    const tour = B.create({ win, doc, view, send: (m) => sent.push(m), goPage() {}, state: () => stateOf() });
+    tour.startAt(win === 'panel' ? 11 : 21); await tick(5);
+    assert.ok(!doc.querySelector('.bt-hole').hidden);
+    sent.length = 0; press(doc);
+    eq(sent, [], `${win}: a press on any other lit place does nothing`);
+    assert.ok(!doc.querySelector('.bt-hole').classList.contains('press'));
+    tour.startAt(n); await tick(5);
+    assert.ok(doc.querySelector('.bt-hole').classList.contains('press'), `${win}: the lit ${id} takes a press`);
+    sent.length = 0; press(doc); press(doc);
+    eq(sent, [{ type: 'tour', action: 'step', step: to }, { type: 'dashboard', action }], `${win}: on to step ${to} in the other window, once`);
+    tour.destroy();
+  }
+  box.BALU_TUTORIAL = CAT;
+}
+
+// The page of a step with none of its own is the one its sidebar button opens (step 13 stayed on step 12's page), and
+// a state coming in (one follows every step) draws the card again with the focus on the same button.
+{
+  box.BALU_TUTORIAL = REAL;
+  const { doc, view } = page('<button id="nav-model">x</button><button id="nav-abilities">x</button><button id="head-expand">x</button>');
+  doc.defaultView.HTMLElement.prototype.focus = function () { doc.__focus = this; };
+  Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => (doc.__focus?.isConnected ? doc.__focus : doc.body) });
+  const pages = [];
+  const tour = B.create({ win: 'panel', doc, view, send() {}, goPage: (p) => pages.push(p), state: () => stateOf() });
+  const navs = REAL.steps.filter((s) => s.window === 'panel' && !s.page && /^#nav-/.test(s.target ?? ''));
+  for (const s of navs) {
+    pages.length = 0;
+    tour.startAt(s.n); await tick(5);
+    eq(pages, [s.target.slice(5)], `step ${s.n} opens its button's page`);
+  }
+  tour.startAt(14); await tick(5);
+  for (const k of ['next', 'back']) {
+    doc.querySelector(`[data-tour="${k}"]`).focus();
+    tour.update(stateOf({ active: true, step: 14, mode: 'all' })); await tick(5);
+    assert.equal(doc.activeElement?.dataset?.tour, k, `a new state leaves the focus on ${k}`);
+  }
+  tour.destroy();
+  box.BALU_TUTORIAL = CAT;
+}
+
+// Every real step card, in each window and language, with the state as the sidecar sends it: no "null" or "undefined"
+// in the words (append and replaceChildren write a null child as that text: step 1 showed "nullnull", step 10 "null").
+{
+  box.BALU_TUTORIAL = REAL;
+  const targets = [...new Set(REAL.steps.map((s) => s.target).filter(Boolean))];
+  const body = targets.map((sel) => {
+    const id = sel.match(/^#([\w-]+)$/)?.[1], k = sel.match(/^\[data-k="([\w-]+)"\]$/)?.[1];
+    assert.ok(id || k, `a target this test can draw: ${sel}`);
+    return id ? `<div id="${id}">x</div>` : `<div data-k="${k}">x</div>`;
+  }).join('');
+  const keys = { talk: '⌃⌥', write: '⌥⌘', ask: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S', circle: '⌃⌘' };
+  const bad = (n) => [...n.childNodes].flatMap((c) => (c.nodeType === 3 ? (/\b(null|undefined)\b|nullnull/.test(c.data) ? [c.data] : []) : bad(c)));
+  const seen = new Set();
+  for (const lang of ['pt', 'en']) {
+    for (const win of ['panel', 'dashboard']) {
+      const { doc, view } = page(body);
+      const st = { ...stateOf({ lang, keys, newItems: [], mode: 'all' }, { notLite: true }), lite: false };
+      const tour = B.create({ win, doc, view, send() {}, goPage() {}, state: () => st });
+      tour.update(st);
+      // Each step in the window that owns it (a step of no window stays with the one before it, as in tour.js).
+      for (const s of REAL.steps.filter((x) => (x.n >= Math.min(...REAL.steps.filter((y) => y.window === 'dashboard').map((y) => y.n))) === (win === 'dashboard'))) {
+        tour.startAt(s.n); await tick(5);
+        const card = doc.querySelector('.bt-card.bt-step');
+        if (!card || tour.pane !== 'step' || tour.step !== s.n) continue; // not on this computer (a Mac-only or off step)
+        seen.add(s.n);
+        eq(bad(card), [], `step ${s.n} (${win}, ${lang}): no "null" or "undefined" in the card`);
+        if (s.n === 10) assert.ok(card.querySelector('.bt-say') && !card.querySelector('.bt-try'), 'step 10 has Say and no Try it');
+      }
+      tour.destroy();
+    }
+  }
+  for (const n of [1, 3, 4, 10, 15, 23]) assert.ok(seen.has(n), `step ${n} was drawn`);
   box.BALU_TUTORIAL = CAT;
 }
 

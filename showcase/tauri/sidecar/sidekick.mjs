@@ -3177,12 +3177,13 @@ function tourTry(m) {
   if (VOICE_ON()) speech.prewarm();
   enqueue(text);
 }
-// The tour's messages, from the panel or the big window: start {mode, from}, step {step}, close {reason}, try {item}, catalog.
+// The tour's messages, from the panel or the big window: start {mode, step}, step {step}, close {reason, blank?},
+// try {item}, catalog. m.from is the sending window (main.rs), never a step.
 function onTour(m) {
   const action = String(m.action ?? ''), t = tourCfg();
   if (action === 'start') {
     tourMode = m.mode === 'new' ? 'new' : 'all';
-    const from = Number.isInteger(m.from) && m.from > 0 && m.from < 1000 ? m.from : 1;
+    const from = Number.isInteger(m.step) && m.step > 0 && m.step < 1000 ? m.step : 1;
     tourArmed = null; tourOffer = null; clearTimeout(tourTimer); tourTimer = null;
     t.step = from; saveConfig();
     logLine('tour', { action, mode: tourMode, from });
@@ -3193,7 +3194,10 @@ function onTour(m) {
     logLine('tour', { action, step: m.step });
   } else if (action === 'close') {
     const reason = TOUR_CLOSE.has(m.reason) ? m.reason : 'x';
+    // Done before any step was drawn (blank): nothing was seen, so no seenRev and nothing to go back to.
+    const blank = reason === 'done' && m.blank === true;
     if (reason === 'later') { t.later++; tourOffer = null; }
+    else if (blank) { tourOffer = null; t.step = null; }
     else if (reason !== 'collapse') {
       // Done, skipped, not now, X or Esc: seen (no more offers or "new"); only done forgets the step to go back to.
       t.seenRev = Math.max(t.seenRev, TOUR_REV()); t.welcome = false; tourOffer = null;
@@ -3202,7 +3206,7 @@ function onTour(m) {
     if (TOUR_HINT.has(reason) && !t.hintShown) tourHint = true;
     if (reason !== 'collapse') tourMode = 'all';
     saveConfig();
-    logLine('tour', { action, reason, step: t.step, later: t.later });
+    logLine('tour', { action, reason, step: t.step, later: t.later, ...(blank ? { blank } : {}) });
     tourSetActive(false);
   } else if (action === 'try') tourTry(m);
   else if (action === 'catalog') { logLine('tour', { action }); openPanel('catalog'); }

@@ -10,6 +10,8 @@ import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import { LANG } from './windowlang.mjs';
 
+LANG.JARVIS_I18N.set('en'); // the titles below are the English ones, whatever language this runs in (npm test sets it too)
+
 const SHOW = new URL('../../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, SHOW), 'utf8');
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));

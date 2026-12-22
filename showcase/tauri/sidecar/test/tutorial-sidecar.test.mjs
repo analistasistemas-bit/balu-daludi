@@ -1,10 +1,13 @@
 // The guided tour, sidecar side: the real sidekick.mjs spawned with a temp home (test/scriptedmodel.mjs) and driven
 // over stdin like the shell and the panel. When the tour opens by itself (a fresh install's welcome after the setup
 // guide, an update's offer in place of What's new, only while idle), what Skip, See later and Esc keep, the tray item,
-// Try it (a scripted local model, no network) and the shell's tour_active. Run: npm test
+// Try it (a scripted local model, no network) and the shell's tour_active; and the panel's own engine (panel/tour.js,
+// on a linkedom page) driven against it, as on the app. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
+import { parseHTML } from 'linkedom';
 import { APP_FOLDER } from '../identity.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 
@@ -22,20 +25,49 @@ const isActive = (on) => (m) => m.type === 'tour_active' && m.on === on;
 const dataDir = (s) => path.join(s.home, 'data', APP_FOLDER, 'Data');
 const settings = (s) => JSON.parse(fs.readFileSync(path.join(dataDir(s), 'settings.json'), 'utf8'));
 const logs = (s) => { const d = path.join(dataDir(s), 'logs'); return fs.existsSync(d) ? fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join('') : ''; };
-async function until(pred, what, ms = 10000) {
+async function until(pred, what, ms = 40000) { // a busy machine can take 10 s just to start the sidecar
   for (const end = Date.now() + ms; Date.now() < end; await settle(50)) { try { if (pred()) return; } catch {} }
   assert.fail(`timed out: ${what}`);
 }
 const state = (s, pred, what, from) => s.next((m) => isState(m) && pred(m.msg.state), what, from).then((m) => m.msg.state);
 // The panel opened (as the shell does on panel_show): its states come from now on.
 async function openPanel(s, from = s.out.length) { s.send({ type: 'panel_open', from: 'panel' }); return state(s, () => true, 'a panel state', from); }
-const tour = (s, m) => s.send({ type: 'tour', from: 'panel', ...m });
+// As main.rs sends it: `from` is the sending window's kind, over anything the page put there.
+const tour = (s, m) => s.send({ type: 'tour', ...m, from: 'panel' });
 // What the sidecar should count as new for someone coming from rev 1, by tour.js's own rule, on this computer.
 function expectedNew(st) {
   const c = st.tour.conds, p = st.tour.platform;
   const ok = (w) => (String(w).startsWith('!') ? !c[w.slice(1)] : !!c[w]);
   return T.items.filter((i) => (i.rev ?? 1) > 1 && (i.when ?? []).every(ok) && (!i.platforms?.length || i.platforms.includes(p))
     && (c.bridge || !((i.when ?? []).includes('bridge') || /^(bridge|openbot)/i.test(String(i.theme ?? ''))))).map((i) => i.id);
+}
+// The steps of "Only what's new" here: those that show and hold a new item, in order.
+function expectedNewSteps(st, ids) {
+  const c = st.tour.conds, ok = (w) => (String(w).startsWith('!') ? !c[w.slice(1)] : !!c[w]);
+  return T.steps.filter((x) => (x.when ?? []).every(ok) && (!x.platforms?.length || x.platforms.includes(st.tour.platform)) && (x.items ?? []).some((id) => ids.includes(id)))
+    .map((x) => x.n).sort((a, b) => a - b);
+}
+// The panel's engine (panel/tour.js with the real tutorial.js) on a page with every place a panel step lights, wired
+// as the shell does: each state from `from` on goes to its update(), and what it sends goes on as main.rs sends it.
+const tourJs = fs.readFileSync(new URL('../../../panel/tour.js', import.meta.url), 'utf8');
+function panelEngine(s, from) {
+  const box = { BALU_TUTORIAL: T, navigator: { onLine: true }, setTimeout, clearTimeout };
+  box.globalThis = box;
+  vm.runInNewContext(tourJs, box);
+  const places = T.steps.map((x) => x.target).filter(Boolean).map((q) => (q.startsWith('#') ? `<div id="${q.slice(1)}">x</div>` : `<div data-k="${q.match(/"(.+)"/)[1]}">x</div>`));
+  const w = parseHTML(`<!doctype html><html><body>${places.join('')}</body></html>`);
+  w.window.HTMLElement.prototype.getBoundingClientRect = function () { return { left: 10, top: 10, right: 60, bottom: 30, width: 50, height: 20 }; };
+  w.window.HTMLElement.prototype.focus = function () {};
+  const view = { innerWidth: 420, innerHeight: 560, addEventListener() {}, removeEventListener() {}, requestAnimationFrame: (f) => setTimeout(f, 0) };
+  const pages = [];
+  let at = from, last = null;
+  const engine = box.BaluTour.create({ win: 'panel', doc: w.document, view, state: () => last, goPage: (p) => pages.push(p), openCatalog: () => pages.push('catalog'), handoff() {},
+    send: (m) => tour(s, JSON.parse(JSON.stringify(m))) });
+  const pump = () => { for (; at < s.out.length; at++) if (isState(s.out[at])) engine.update(last = s.out[at].msg.state); };
+  pump();
+  const timer = setInterval(pump, 5);
+  const click = (k) => w.document.querySelector(`[data-tour="${k}"]`).dispatchEvent(new w.window.Event('click'));
+  return { engine, doc: w.document, pages, click, stop: () => { clearInterval(timer); engine.destroy(); } };
 }
 
 const model = await scriptedModel();
@@ -106,7 +138,7 @@ try {
     assert.equal(offered(s), 1, 'offered once');
     // Only what's new, a step on, then Esc in the middle.
     let from = s.out.length;
-    tour(s, { action: 'start', mode: 'new', from: 2 });
+    tour(s, { action: 'start', mode: 'new', step: 2 });
     await s.next(isActive(true), 'tour_active on to the shell', from);
     const on = await state(s, (x) => x.tour.active, 'active in the state', from);
     assert.equal(on.tour.offer, null);
@@ -124,14 +156,14 @@ try {
     assert.equal(off.tour.newCount, 0, 'seen: nothing new any more');
     await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.step === 5, 'Esc marks it seen and keeps the step');
     // Collapse (the big window closing mid-tour) keeps the step; done forgets it.
-    tour(s, { action: 'start', mode: 'all', from: 5 });
+    tour(s, { action: 'start', mode: 'all', step: 5 });
     await s.next(isActive(true), 'on again');
     from = s.out.length;
     tour(s, { action: 'close', reason: 'collapse' });
     await s.next(isActive(false), 'collapse ends it', from);
     await settle(400);
     assert.equal(settings(s).tour.step, 5, 'collapse keeps the step');
-    tour(s, { action: 'start', mode: 'all', from: 5 }); await s.next(isActive(true), 'on again');
+    tour(s, { action: 'start', mode: 'all', step: 5 }); await s.next(isActive(true), 'on again');
     from = s.out.length;
     tour(s, { action: 'close', reason: 'done' });
     const fin = await state(s, (x) => !x.tour.active, 'done', from);
@@ -148,6 +180,81 @@ try {
     s.send({ type: 'ui_ready' });
     await settle(3500);
     assert.equal(offered(s), 0, 'no offer once seen');
+    s.child.kill();
+  }
+
+  // ---------- Only what's new from the update offer, the panel's engine against the sidecar ----------
+  // Set up before, no tour in the settings (coming from 1.1.0), or rev 1 seen. The offer's Only what's new opens the
+  // first step with a new item, the sidecar keeps that step (not step 1), and only the end of the run counts as seen.
+  for (const seenRev of [null, 1]) {
+    const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.1.0', ...(seenRev ? { tour: { seenRev } } : {}) }, env: UPDATED, prefix: 'jarvis-tour-' });
+    s.send({ type: 'ui_ready' });
+    await until(() => offered(s) === 1, 'the update offer');
+    const from = s.out.length;
+    const st = await openPanel(s, from);
+    assert.equal(st.tour.offer, 'update');
+    const want = expectedNewSteps(st, expectedNew(st));
+    assert.ok(want.length > 0 && want[0] > 1, `steps with something new (${want})`);
+    const fresh = expectedNew(st).map((id) => T.items.find((i) => i.id === id));
+    for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((n) => T.steps.find((x) => x.n === n).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
+    const p = panelEngine(s, from);
+    try {
+      assert.ok(p.doc.querySelector('[data-tour="new"]'), 'the offer has Only what\'s new');
+      p.click('new');
+      await until(() => settings(s).tour.step === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);
+      await settle(600);
+      const on = s.out.filter(isState).at(-1).msg.state.tour;
+      assert.ok(on.active && on.mode === 'new' && on.step === want[0], `still open, on step ${want[0]}: ${JSON.stringify({ active: on.active, step: on.step, mode: on.mode })}`);
+      assert.equal(p.engine.pane, 'step', 'a step is up');
+      assert.equal(p.engine.step, want[0]);
+      assert.equal(p.doc.querySelector('.bt-count').textContent, `Step 1 of ${want.length}`);
+      assert.equal(p.doc.querySelector('.bt-title').textContent, T.steps.find((x) => x.n === want[0]).title.en);
+      assert.equal(settings(s).tour.seenRev, seenRev ?? 0, 'not seen yet');
+      assert.ok(!/ tour \{"action":"close"/.test(logs(s)), 'nothing closed it');
+      // Next through the new steps (the big window's are handed over), then the end: seen.
+      for (const n of want.slice(1)) { p.engine.next(); await until(() => settings(s).tour.step === n, `on to step ${n}`); }
+      p.engine.next();
+      await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.step === null, 'the end of the run is seen');
+      assert.deepEqual(p.pages.filter((x) => x === 'catalog'), [], 'no What Balu does page instead');
+    } finally { p.stop(); s.child.kill(); }
+  }
+
+  // ---------- taken up again at the step it was left on, not at step 1 ----------
+  for (const at of [6, 10]) {
+    const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.2.0', tour: { seenRev: T.REV, step: at, later: 0, hintShown: true } }, env: UPDATED, prefix: 'jarvis-tour-' });
+    s.send({ type: 'ui_ready' });
+    const from = s.out.length;
+    const st = await openPanel(s, from);
+    assert.equal(st.tour.resumeStep, at, 'kept from last time');
+    const p = panelEngine(s, from);
+    try {
+      p.engine.begin('all');
+      assert.equal(p.engine.pane, 'resume', 'it asks: go on, or from the start');
+      p.click('resume');
+      const shown = T.steps.find((x) => x.n >= at && (x.when ?? []).every((w) => (w.startsWith('!') ? !st.tour.conds[w.slice(1)] : st.tour.conds[w])) && (!x.platforms?.length || x.platforms.includes(st.tour.platform)));
+      await state(s, (x) => x.tour.active && x.tour.step === shown.n, `on at step ${shown.n}`, from);
+      await settle(400);
+      assert.equal(settings(s).tour.step, shown.n, 'and the sidecar keeps it');
+      assert.equal(p.engine.step, shown.n);
+      assert.equal(p.doc.querySelector('.bt-title').textContent, shown.title.en);
+    } finally { p.stop(); s.child.kill(); }
+  }
+
+  // ---------- a run that ends before any step was drawn (blank) is not seen ----------
+  {
+    const s = await sidecar({ settings: { seenVersion: '1.1.0' }, env: UPDATED, prefix: 'jarvis-tour-' });
+    await until(() => offered(s) === 1, 'the update offer');
+    await openPanel(s);
+    tour(s, { action: 'start', mode: 'new', step: 3 });
+    await s.next(isActive(true), 'started');
+    const from = s.out.length;
+    tour(s, { action: 'close', reason: 'done', blank: true });
+    const off = await state(s, (x) => !x.tour.active, 'closed', from);
+    assert.equal(off.tour.offer, null);
+    assert.ok(off.tour.newCount > 0, 'what\'s new is still new');
+    await until(() => / tour \{"action":"close","reason":"done".*"blank":true/.test(logs(s)), 'logged as blank');
+    assert.equal(settings(s).tour.seenRev, 0, 'not seen');
+    assert.equal(settings(s).tour.step, null, 'nothing to go back to');
     s.child.kill();
   }
 

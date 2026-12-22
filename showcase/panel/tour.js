@@ -13,8 +13,10 @@
 // state.tour (from the sidecar): { active, step, resumeStep, offer: null|'welcome'|'update', newCount, lang: 'en'|'pt',
 // conds: {snap, circle, hotkeys, wake, hands, notLite, bridge, gameMode, notch, updater, live, claude}, keys: {talk: '⌃⌥', …},
 // platform: 'mac'|'windows'|'linux', hint }. Optional: mode ('all'|'new'), newItems (item ids), seenRev.
-// Everything goes back as send({ type: 'tour', action, … }): start {mode, from}, step {step}, close {reason}, try {item},
-// catalog. The tour never clicks, approves, switches anything on or runs an action: Try it only sends 'try'.
+// Everything goes back as send({ type: 'tour', action, … }): start {mode, step}, step {step}, close {reason, blank?},
+// try {item}, catalog. Never a field called `from`: main.rs puts the sending window's kind there over anything of ours.
+// blank: a run that ended before any step was drawn (the sidecar then doesn't count it as seen).
+// The tour never clicks, approves, switches anything on or runs an action: Try it only sends 'try'.
 (() => {
   'use strict';
   const G = globalThis;
@@ -156,7 +158,9 @@
     const openCatalog = opts.openCatalog ?? (() => send({ type: 'tour', action: 'catalog' }));
     let st = null, seen = { active: false, step: null }, first = true;
     let open = false, away = false, cur = null, mode = 'all', dir = 1, pane = null, offerDone = null, hintShown = false, token = 0, lastFocus = null;
-    let root = null, veil = null, hole = null, card = null, hintBox = null, hintTimer = 0, cq = '';
+    let drawn = false; // a step was drawn in this window since the run started here or was taken up from the sidecar
+    let quiet = 0;     // until when a mouse press is swallowed: the second one of a double click that handed the tour over
+    let root = null, veil = null, dim = null, hole = null, card = null, hintBox = null, hintTimer = 0, cq = '';
 
     const getState = () => st ?? opts.state?.() ?? null;
     const ctx = () => ctxOf(getState(), opts.lang?.());
@@ -164,8 +168,10 @@
     const run = () => runSteps(CAT(), ctx(), mode);
     const T = (k, ...a) => t(k, ctx().lang, ...a);
 
+    // Children without the empty ones: append and replaceChildren would write null as the text "null".
+    const kids = (...a) => a.flat(Infinity).filter((c) => c != null && c !== false);
     // A small element builder (no innerHTML: every word is text).
-    const h = (tag, props = {}, ...kids) => {
+    const h = (tag, props = {}, ...parts) => {
       const n = D.createElement(tag);
       for (const [k, v] of Object.entries(props)) {
         if (v == null || v === false) continue;
@@ -173,7 +179,13 @@
         else if (k === 'className' || k === 'textContent' || k === 'type' || k === 'disabled' || k === 'value' || k === 'id') n[k] = v;
         else n.setAttribute(k, v === true ? '' : String(v));
       }
-      n.append(...kids.flat().filter((c) => c != null && c !== false));
+      n.append(...kids(parts));
+      return n;
+    };
+    const svg = (tag, props, ...parts) => {
+      const n = D.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(props)) n.setAttribute(k, v);
+      n.append(...parts);
       return n;
     };
     const button = (label, on, { kind = '', disabled = false, k, aria } = {}) => h('button', { type: 'button', className: `bt-btn${kind ? ` ${kind}` : ''}`, disabled, 'data-tour': k, 'aria-label': aria, textContent: label, on: { click: on } });
@@ -181,9 +193,14 @@
     function ensure() {
       if (root || !D?.body) return !!root;
       veil = h('div', { className: 'bt-veil' });
-      hole = h('div', { className: 'bt-hole', 'aria-hidden': 'true' });
+      dim = svg('svg', { class: 'bt-dim', 'aria-hidden': 'true' },
+        svg('mask', { id: `bt-lit-${win}` }, svg('rect', { width: '100%', height: '100%', fill: '#fff' })),
+        svg('rect', { width: '100%', height: '100%', mask: `url(#bt-lit-${win})` }));
+      hole = h('div', { className: 'bt-hole', 'aria-hidden': 'true', on: { click: () => { const nx = pressNext(); if (nx) go(nx.n, { d: 1 }); } } });
       card = h('div', { className: 'bt-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `bt-title-${win}` });
-      root = h('div', { className: `bt-root bt-${win}`, hidden: true }, veil, hole, card);
+      root = h('div', { className: `bt-root bt-${win}`, hidden: true }, veil, dim, hole, card);
+      // A press on the dimmed window leaves the focus on the card's button, so Enter goes on working.
+      root.addEventListener('mousedown', (e) => { if (!card.contains(e.target)) e.preventDefault(); });
       D.body.append(root);
       return true;
     }
@@ -204,7 +221,6 @@
     function offerCard(kind) {
       pane = kind === 'resume' ? 'resume' : 'offer';
       showRoot(); if (!root) return;
-      hole.hidden = true; veil.classList.add('dim');
       const tr = tour(), c = ctx(), list = run();
       let text, buttons;
       if (kind === 'resume') {
@@ -226,10 +242,10 @@
       }
       card.className = 'bt-card bt-offer';
       card.setAttribute('lang', c.lang === 'pt' ? 'pt-BR' : 'en');
-      card.replaceChildren(
+      card.replaceChildren(...kids(
         h('button', { type: 'button', className: 'bt-x', 'aria-label': T('closeTour'), 'data-tour': 'x', textContent: '×', on: { click: () => { if (kind !== 'resume') offerDone = tr.offer; close('x'); } } }),
         h('p', { className: 'bt-title', id: `bt-title-${win}`, textContent: text }),
-        h('div', { className: 'bt-foot' }, buttons));
+        h('div', { className: 'bt-foot' }, buttons)));
       place(); focusFirst();
     }
 
@@ -243,7 +259,7 @@
       const skipTo = skipPartTarget(list, step.n), last = i === list.length - 1;
       card.className = 'bt-card bt-step';
       card.setAttribute('lang', c.lang === 'pt' ? 'pt-BR' : 'en');
-      card.replaceChildren(
+      card.replaceChildren(...kids(
         h('button', { type: 'button', className: 'bt-x', 'aria-label': T('closeTour'), 'data-tour': 'x', textContent: '×', on: { click: () => close('x') } }),
         h('p', { className: 'bt-count', textContent: T('stepOf', x, y) }),
         h('p', { className: 'bt-title', id: `bt-title-${win}`, textContent: words.title }),
@@ -259,7 +275,7 @@
           h('span', { className: 'bt-moves' },
             i > 0 ? button(T('back'), () => go(list[i - 1].n, { d: -1 }), { k: 'back' }) : null,
             last ? (step.n === Math.max(...(CAT()?.steps ?? []).map((s) => s.n)) ? button(T('openCatalog'), () => { close('done'); openCatalog(); }, { k: 'catalog' }) : null) : null,
-            button(last ? T('close') : T('next'), () => (last ? close('done') : go(list[i + 1].n, { d: 1 })), { kind: 'primary', k: 'next' }))));
+            button(last ? T('close') : T('next'), () => (last ? close('done') : go(list[i + 1].n, { d: 1 })), { kind: 'primary', k: 'next' })))));
     }
 
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -272,20 +288,69 @@
         return r && (r.width > 0 || r.height > 0) ? n : null;
       } catch { return null; } // a selector the content got wrong
     }
+    // ---- what a step lights
+    // The page a step is about: its own, or the one its sidebar button opens. Neither: the page that's open stays.
+    const pageOf = (step) => step.page ?? /^#nav-([\w-]+)$/.exec(step.target ?? '')?.[1] ?? null;
+    // On the step whose lit place is the button that switches windows (Expand, Collapse), with the next step in the
+    // other one: that step. A press on the lit button then does what Next does.
+    const SWITCH = win === 'panel' ? '#head-expand' : '#collapse';
+    function pressNext() {
+      if (pane !== 'step') return null;
+      const list = run(), i = list.findIndex((s) => s.n === cur), nx = list[i + 1];
+      return i >= 0 && nx && list[i].target === SWITCH && ownerOf(list, i + 1) !== win ? nx : null;
+    }
+    // An option's whole row (its name, its description and its control) for the control a step points at, as the windows
+    // build it (ROW); or, for a control with no row of its own, the block around it while it holds no other control: up
+    // to its group, or up to the words that name or describe it. Never a page. Anything else is lit as it is.
+    const ROW = '.setting, .list > li, .app-row, .ask-lock, .bridge-target, fieldset.keep, .field:not(.px)';
+    const OPTION = 'select, input, textarea, [role="radiogroup"], [role="switch"]', PRESSABLE = 'button, a[href], select, input, textarea';
+    const PAGE = '.pane, .body, .center, main, body';
+    function rowOf(node) {
+      const n = node.closest('[role="radiogroup"]') ?? node, tallest = (V.innerHeight || 600) * 0.6;
+      const isRow = (a) => !a.matches(PAGE) && a.getBoundingClientRect().height <= tallest;
+      const row = n.closest(ROW);
+      if (row && isRow(row)) return [row];
+      const words = ['aria-labelledby', 'aria-describedby'].flatMap((k) => (n.getAttribute(k) ?? '').split(/\s+/)).filter(Boolean).map((id) => D.getElementById(id)).filter((w) => w && !n.contains(w));
+      const option = n.matches(OPTION);
+      let out = n;
+      if (option || words.length) {
+        for (let a = n.parentElement; a && isRow(a) && ![...a.querySelectorAll(PRESSABLE)].some((x) => !n.contains(x)); a = a.parentElement) {
+          if (option || words.some((w) => a.contains(w))) out = a;
+          if (a.matches('.group, .reveal, section, fieldset') || (!option && out === a)) break;
+        }
+      }
+      // Its name on a line above it, in a group of several (the panel's .sub).
+      const name = out === n && option ? (n.closest('.px.field') ?? n).previousElementSibling : null;
+      return name?.matches('.sub') ? [name, n.closest('.px.field') ?? n] : [out];
+    }
+    // Every place a step lights, its target's first: the target's row and those of `also` that are on screen.
+    function litOf(step) {
+      const out = [];
+      for (const sel of step ? [step.target, ...(step.also ?? [])] : []) {
+        const n = findTarget(sel), nodes = n && rowOf(n);
+        if (nodes && !out.some((x) => x.nodes[0] === nodes[0])) out.push({ n, nodes });
+      }
+      return out;
+    }
+    // All of them into view, the target's last: if they don't fit together, it's the one that shows.
+    function reveal(lit) {
+      for (const n of lit.flatMap((x) => x.nodes).reverse()) { try { n.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* fine where it is */ } }
+    }
     async function showStep(step) {
       const my = ++token;
       pane = 'step'; open = true; away = false;
       try {
-        if (step.page) await opts.goPage?.(step.page);
+        const page = pageOf(step);
+        if (page) await opts.goPage?.(page);
         let target = null;
         if (step.target) {
           for (let k = 0; k < 12 && !target; k++) { target = findTarget(step.target); if (!target) await wait(k < 4 ? 16 : 50); if (my !== token) return; }
           if (!target) return skipMissing(step);
-          try { target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* fine where it is */ }
+          reveal(litOf(step));
         }
         if (my !== token) return;
         showRoot(); if (!root) return;
-        stepCard(step); place(); focusFirst();
+        stepCard(step); drawn = true; place(); focusFirst();
       } catch { if (my === token) skipMissing(step); }
     }
     // A step whose place isn't on screen: on to the next one the way they were going; at the end, the tour is done.
@@ -306,7 +371,7 @@
       if (report) send({ type: 'tour', action: 'step', step: step.n });
       if (ownerOf(list, i) !== win) {
         token++; away = true; pane = null; hideRoot();
-        if (!follow) handoff(step);
+        if (!follow) { quiet = Date.now() + 700; handoff(step); }
         return;
       }
       showStep(step);
@@ -314,10 +379,15 @@
 
     function startAt(n = 1, m = 'all') {
       mode = m === 'new' ? 'new' : 'all';
-      const list = run();
+      let list = run();
+      // Nothing new shows here (the sidecar's list and this content disagree): the whole tour instead, never a run that
+      // ends before it starts and counts as seen.
+      if (!list.length && mode === 'new') { mode = 'all'; list = run(); n = list[0]?.n ?? n; }
       const step = findStep(list, n) ?? list.find((s) => s.n > n) ?? list[0];
-      if (!step) { send({ type: 'tour', action: 'start', mode, from: n }); close('done'); if (mode === 'new') openCatalog(); return; }
-      send({ type: 'tour', action: 'start', mode, from: step.n });
+      // No steps at all (no content): the page of everything, with nothing started or closed.
+      if (!step) { drop(); openCatalog(); return; }
+      drawn = false;
+      send({ type: 'tour', action: 'start', mode, step: step.n });
       go(step.n, { report: false, d: 1 });
     }
     function begin(m = 'all') {
@@ -331,11 +401,12 @@
     function close(reason = 'x') {
       token++; open = false; away = false; pane = null; cur = null;
       hideRoot();
-      send({ type: 'tour', action: 'close', reason });
+      send({ type: 'tour', action: 'close', reason, ...(reason === 'done' && !drawn ? { blank: true } : {}) });
+      drawn = false;
       if (HINT_REASONS.has(reason)) showHint();
     }
     // Closed from the other side (the sidecar, or the big window collapsed): nothing to send back.
-    function drop() { token++; open = false; away = false; pane = null; cur = null; hideRoot(); }
+    function drop() { token++; open = false; away = false; pane = null; cur = null; drawn = false; hideRoot(); }
 
     function showHint() {
       hintShown = true;
@@ -349,38 +420,137 @@
       clearTimeout(hintTimer); hintTimer = setTimeout(() => { if (hintBox) hintBox.hidden = true; }, 12000);
     }
 
-    // ---- where the card goes: next to the lit place, never over it, inside the window
+    // ---- where the card goes: next to the lit places, never over one, whole inside the window
+    // The card is always drawn at its full height (no scrolling inside it): it moves, or grows wider to be shorter,
+    // instead. In order: beside the lit places (below, above, right, left); for a big lit area (a whole page) with no
+    // room around it, inside it, in a corner clear of its first part (what the step talks about first); else any spot
+    // of the window clear of them all, or, with no such spot, clear of the step's own target and over as little of the
+    // others as can be. Only a window too small for the card at all can make it overlap the target or scroll.
+    const edges = (q) => ({ ...q, width: Math.max(0, q.right - q.left), height: Math.max(0, q.bottom - q.top) });
+    const box = (n) => { const q = n?.getBoundingClientRect?.(); return q && edges({ left: q.left, top: q.top, right: q.right, bottom: q.bottom }); };
+    const grow = (q, p) => edges({ left: q.left - p, top: q.top - p, right: q.right + p, bottom: q.bottom + p });
+    const around = (qs) => edges({ left: Math.min(...qs.map((q) => q.left)), top: Math.min(...qs.map((q) => q.top)), right: Math.max(...qs.map((q) => q.right)), bottom: Math.max(...qs.map((q) => q.bottom)) });
+    const both = (a, b) => edges({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+    const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    // The part of a place that shows: what the scrolling boxes around it leave of it.
+    function shown(n) {
+      let q = box(n);
+      for (let a = n.parentElement; a && a !== D.body; a = a.parentElement) {
+        const o = V.getComputedStyle?.(a);
+        if (o && /auto|scroll|hidden|clip/.test(`${o.overflowX} ${o.overflowY}`)) q = both(q, box(a));
+      }
+      return q;
+    }
+    // A small control's line (a switch and its words): its ancestors while they stay one line high and not the whole window.
+    function lineOf(target, vw) {
+      const t = box(target); let out = t;
+      if (!t || t.height > 60) return t;
+      for (let a = target.parentElement; a && a !== D.body; a = a.parentElement) {
+        const q = box(a);
+        if (!q || q.height > Math.max(t.height * 2, t.height + 24) || q.width > vw - 16) break;
+        out = around([out, q]);
+      }
+      return out;
+    }
+    // The first part of a big lit area with a size of its own (a page's first group).
+    function firstPart(target) {
+      const t = box(target);
+      for (const c of target.children ?? []) { const q = box(c); if (q && q.width > 0 && q.height > 0 && q.height < t.height - 8) return q; }
+      return null;
+    }
+    // The dark layer with a clear place for each of these boxes, and a ring around each (none: all dark).
+    function light(rects) {
+      veil.classList.toggle('dim', !rects.length);
+      dim.toggleAttribute('hidden', !rects.length);
+      const cuts = dim.firstElementChild, rings = () => [...root.querySelectorAll('.bt-hole')];
+      while (cuts.children.length < rects.length + 1) cuts.append(svg('rect', { rx: 4, fill: '#000' }));
+      while (cuts.children.length > rects.length + 1) cuts.lastElementChild.remove();
+      while (rings().length < rects.length) card.before(h('div', { className: 'bt-hole', 'aria-hidden': 'true' }));
+      rings().slice(Math.max(1, rects.length)).forEach((x) => x.remove());
+      rects.forEach((q, i) => {
+        const at = { x: q.left, y: q.top, width: q.width, height: q.height };
+        for (const [k, v] of Object.entries(at)) cuts.children[i + 1].setAttribute(k, v);
+        Object.assign(rings()[i].style, { left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${q.height}px` });
+      });
+      hole.hidden = !rects.length;
+      hole.classList.toggle('press', !!pressNext());
+    }
+    let resized = false;
     function place() {
       if (!root || root.hidden || !card) return;
       const vw = V.innerWidth || 400, vh = V.innerHeight || 600, m = 8, gap = 10;
-      const w = Math.min(320, vw - m * 2);
-      card.style.width = `${w}px`; card.style.maxHeight = `${vh - m * 2}px`;
-      const step = pane === 'step' ? findStep(run(), cur) : null;
-      const target = step?.target ? findTarget(step.target) : null;
-      const center = () => { card.style.left = `${Math.round((vw - w) / 2)}px`; card.style.top = `${Math.round(Math.max(m, (vh - (card.offsetHeight || 160)) / 2))}px`; };
-      if (!target) { hole.hidden = true; veil.classList.add('dim'); return center(); }
-      veil.classList.remove('dim');
-      const r0 = target.getBoundingClientRect(), p = 4;
-      const r = { left: Math.max(0, r0.left - p), top: Math.max(0, r0.top - p), right: Math.min(vw, r0.right + p), bottom: Math.min(vh, r0.bottom + p) };
-      Object.assign(hole.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${Math.max(0, r.right - r.left)}px`, height: `${Math.max(0, r.bottom - r.top)}px` });
-      hole.hidden = false;
-      const ch = card.offsetHeight || 180;
+      const lit = litOf(pane === 'step' ? findStep(run(), cur) : null), target = lit[0]?.n ?? null;
       const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-      const below = vh - r.bottom - gap - m, above = r.top - gap - m, right = vw - r.right - gap - m, left = r.left - gap - m;
-      let x, y;
-      if (below >= ch) { y = r.bottom + gap; x = clamp(r.left, m, vw - w - m); }
-      else if (above >= ch) { y = r.top - gap - ch; x = clamp(r.left, m, vw - w - m); }
-      else if (right >= w) { x = r.right + gap; y = clamp(r.top, m, vh - ch - m); }
-      else if (left >= w) { x = r.left - gap - w; y = clamp(r.top, m, vh - ch - m); }
-      else {
-        // No side holds it whole (a small panel): the roomier of above and below, the card scrolling inside.
-        const room = Math.max(below, above, 96);
-        card.style.maxHeight = `${room}px`;
-        const hh = Math.min(ch, room);
-        y = below >= above ? r.bottom + gap : r.top - gap - hh;
-        x = clamp(r.left, m, vw - w - m);
+      // The card's whole height at a width (measured with nothing capping it).
+      const full = Math.max(160, vw - m * 2), heights = new Map();
+      const tall = (w) => {
+        if (!heights.has(w)) { card.style.width = `${w}px`; card.style.maxHeight = 'none'; heights.set(w, card.offsetHeight || 180); }
+        return heights.get(w);
+      };
+      const widths = [...new Set([320, 400, 480].map((x) => Math.min(x, full)))], slim = [280, 240].filter((w) => w < widths[0]);
+      const put = (x, y, w) => {
+        card.style.width = `${w}px`; card.style.maxHeight = `${vh - m * 2}px`;
+        card.style.left = `${Math.round(clamp(x, m, vw - w - m))}px`; card.style.top = `${Math.round(clamp(y, m, vh - tall(w) - m))}px`;
+      };
+      const center = () => { const w = widths.find((x) => tall(x) <= vh - m * 2) ?? widths.at(-1); put((vw - w) / 2, (vh - tall(w)) / 2, w); };
+      if (!target) { light([]); return center(); }
+      const win0 = { left: 0, top: 0, right: vw, bottom: vh };
+      const see = () => lit.map((x) => { const q = both(around(x.nodes.map(shown)), win0); return q.width > 0 && q.height > 0 ? q : null; });
+      // The window changed size, or the page scrolled it out of sight: back into view before the card is placed.
+      const r0 = around(lit[0].nodes.map(box));
+      let seen0 = see();
+      if (resized || !seen0[0] || r0.top < 0 || r0.left < 0 || r0.bottom > vh || r0.right > vw) { resized = false; reveal(lit); seen0 = see(); }
+      const raw = [seen0[0] ?? both(box(target), win0), ...seen0.slice(1).filter(Boolean)];
+      // A little air around each, less between neighbours: their rings meet instead of crossing.
+      let p = 4;
+      raw.forEach((a, i) => raw.slice(i + 1).forEach((b) => {
+        const dx = Math.max(a.left, b.left) - Math.min(a.right, b.right), dy = Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom);
+        if (Math.max(dx, dy) >= 0) p = Math.min(p, Math.max(0, (Math.max(dx, dy) - 2) / 2));
+      }));
+      const rects = raw.map((q) => both(grow(q, p), win0)), r = rects[0];
+      light(rects);
+      // What the card keeps clear of: the lit places and, for a small control, the rest of its line.
+      const main = around([r, grow(lineOf(target, vw) ?? r, 4)]), keep = [main, ...rects.slice(1)];
+      const at = (x, y, w) => ({ left: x, top: y, right: x + w, bottom: y + tall(w) });
+      // A spot that holds the whole card inside the window, clear of the lit places.
+      const fits = (x, y, w) => x >= m && y >= m && x + w <= vw - m + 0.5 && y + tall(w) <= vh - m + 0.5;
+      const clear = (list) => list.find(([x, y, w]) => fits(x, y, w) && !keep.some((q) => meets(at(x, y, w), q)));
+      const sides = (w, c) => {
+        const h0 = tall(w), x0 = clamp(c.left, m, vw - w - m), y0 = clamp(c.top, m, vh - h0 - m);
+        return [[x0, c.bottom + gap, w], [x0, c.top - gap - h0, w], [c.right + gap, y0, w], [c.left - gap - w, y0, w]];
+      };
+      // Beside them all together, else beside the target: the usual width first, then wider (so shorter) above or below,
+      // then narrower to the right or left.
+      const beside = (c) => clear(sides(widths[0], c)) ?? clear(widths.slice(1).flatMap((w) => sides(w, c).slice(0, 2))) ?? clear(slim.flatMap((w) => sides(w, c).slice(2)));
+      let spot = beside(around(keep)) ?? (keep.length > 1 ? beside(main) : null);
+      // A big lit area: inside it, at its bottom (or top) corner, clear of its first part.
+      const part = spot ? null : firstPart(target);
+      if (!spot && part) {
+        const out = [grow(part, 4), ...keep.slice(1)];
+        spot = widths.flatMap((w) => {
+          const x0 = clamp(r.right - w - m, m, vw - w - m);
+          return [[x0, r.bottom - m - tall(w), w], [x0, r.top + m, w]];
+        }).find((s) => fits(...s) && !out.some((q) => meets(at(...s), q)));
       }
-      card.style.left = `${Math.round(x)}px`; card.style.top = `${Math.round(Math.max(m, y))}px`;
+      // Anywhere in the window clear of the target, over the least of the others (none, if there's such a spot), the
+      // nearest to the target.
+      if (!spot) {
+        const cx = (main.left + main.right) / 2, cy = (main.top + main.bottom) / 2;
+        let best = Infinity;
+        for (const w of [...widths, ...slim]) {
+          for (let y = m; y + tall(w) <= vh - m; y += 8) for (let x = m; x + w <= vw - m; x += 8) {
+            const c = at(x, y, w);
+            if (meets(c, main)) continue;
+            const over = keep.slice(1).reduce((sum, q) => { const o = both(c, q); return sum + o.width * o.height; }, 0);
+            const d = over * 1e4 + Math.hypot(x + w / 2 - cx, y + tall(w) / 2 - cy);
+            if (d < best) { best = d; spot = [x, y, w]; }
+          }
+          if (best < 1e4) break;
+        }
+      }
+      // A window too small for the card beside anything: below or above the lit place, whichever is roomier.
+      if (!spot) { const w = widths.at(-1); spot = [r.left, vh - r.bottom >= r.top ? r.bottom + gap : r.top - gap - tall(w), w]; }
+      put(...spot);
     }
     let placeQueued = false;
     const queuePlace = () => {
@@ -405,8 +575,12 @@
         }
       }
     }
+    // The second press of a double click on Next or on the lit Expand lands on what was under the card: not a press on it.
+    const onClick = (e) => { if (Date.now() < quiet && e.detail > 0) { e.preventDefault(); e.stopPropagation(); } };
+    const onResize = () => { resized = true; queuePlace(); };
     V.addEventListener?.('keydown', onKey, true);
-    V.addEventListener?.('resize', queuePlace);
+    V.addEventListener?.('click', onClick, true);
+    V.addEventListener?.('resize', onResize);
     V.addEventListener?.('scroll', queuePlace, true);
 
     // ---- the sidecar's state
@@ -424,8 +598,12 @@
       if (!tr.offer) offerDone = null;
       if (tr.offer && !tr.active && !open && pane !== 'resume' && offerDone !== tr.offer && win === 'panel') offerCard(tr.offer === 'update' ? 'update' : 'welcome');
       if (tr.hint && !hintShown) showHint();
-      // Same step: drawn again in the current language and with the current keys.
-      if (pane === 'step' && open && !away && cur != null && root && !root.hidden) { const s = findStep(run(), cur); if (s) { stepCard(s); queuePlace(); } }
+      // Same step: drawn again in the current language and with the current keys, the focus on the same button.
+      if (pane === 'step' && open && !away && cur != null && root && !root.hidden) { const s = findStep(run(), cur); if (s) {
+        const had = card.contains(D.activeElement) ? D.activeElement.dataset?.tour : null;
+        stepCard(s); queuePlace();
+        if (had) { const b = card.querySelector(`[data-tour="${had}"]:not([disabled])`); if (b) b.focus(); else focusFirst(); }
+      } }
       else if ((pane === 'offer' || pane === 'resume') && root && !root.hidden) queuePlace();
     }
 
@@ -452,11 +630,11 @@
         list.replaceChildren(...(groups.length ? groups : [h('p', { className: 'bt-empty', textContent: T('noResults') })]));
       }
       fillList();
-      wrap.append(
+      wrap.append(...kids(
         h('h2', { className: 'bt-cat-title', textContent: T('catalogTitle') }),
         c.conds.notLite ? null : h('p', { className: 'bt-lite', textContent: T('lite') }),
         h('div', { className: 'bt-find-row' }, input),
-        list);
+        list));
       return wrap;
     }
     function itemRow(it, c, steps) {
@@ -491,7 +669,7 @@
       get open() { return open && !away; },
       get step() { return cur; },
       get pane() { return pane; },
-      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('resize', queuePlace); V.removeEventListener?.('scroll', queuePlace, true); root?.remove(); hintBox?.remove(); },
+      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('click', onClick, true); V.removeEventListener?.('resize', onResize); V.removeEventListener?.('scroll', queuePlace, true); root?.remove(); hintBox?.remove(); },
     };
   }
 
