@@ -525,9 +525,11 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .live:has(.wait-first) .live-box.log { min-height: 86px; }
 .live:has(.wait-first) > :is(.live-head, .live-foot, #box-now) { flex: none; }
 .live:has(.wait-first) > #box-now { max-height: 92px; overflow: auto; }
-/* In a short window the card takes the room of the log, of Now and of the line under Stop everything; the log's sooner, with others waiting. */
-@media (max-height: 820px) { .live:has(.wait-mini) .live-box.log { display: none; } }
-@media (max-height: 700px) { .live:has(.wait-first) :is(#box-now, .live-box.log, .stop-why) { display: none; } }
+/* The message shows at least 6 lines: in a short window the card takes the room of the log and, with others waiting, of Now;
+   in a shorter one, of Now and the small lines too (the number of requests stays in the title). */
+@media (max-height: 920px) { .live:has(.wait-first) .live-box.log, .live:has(.wait-mini) > #box-now { display: none; } }
+@media (max-height: 700px) { .live:has(.wait-first) :is(#box-now, .stop-why), .live:has(.wait-mini) :is(.wait-more, .balu-review-hint) { display: none; }
+  .live-box.wait > .wait-rest { min-height: 40px; margin-top: 6px; } }
 .live-box h3 { display: flex; align-items: center; gap: 8px; }
 .live-box h3 .count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--warn); color: var(--bg); font: 700 11.5px/1.4 var(--sans); text-align: center; letter-spacing: 0; }
 .live .balu-review { width: 100%; padding: 12px 12px 10px; box-shadow: none; font-size: 12.5px; }

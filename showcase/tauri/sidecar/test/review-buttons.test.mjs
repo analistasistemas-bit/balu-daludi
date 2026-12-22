@@ -1,5 +1,5 @@
 // Approve and Don't, whole and clickable on every review card, whatever its size: on the big window's Live column (its
-// standard size and its smallest, one request and two) and on the card beside the mascot. Only the details scroll.
+// standard size and its smallest, one request and more, with at least 6 lines of the message in view) and on the card beside the mascot. Only the details scroll.
 // In a real Chrome, on the real pages, with test cards. Pictures: BALU_SHOTS=<folder>.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -13,6 +13,7 @@ const long = Array.from({ length: 60 }, (_, i) => `line ${i + 1}: check the sale
 const CARDS = {
   short: { kind: 'other', action: 'Create an event', app: 'Calendar', target: 'Lunch', text: 'Friday' },
   send: { kind: 'send', action: 'Send an email in Gmail', app: 'Gmail', target: 'ana@example.com', targetKind: 'recipient', text: long },
+  mail: { kind: 'send', action: 'Send an email in gmail', app: 'gmail', target: 'ana@example.com', targetKind: 'recipient', text: `subject: The week\n\nbody: ${long}`, risk: 'It can change, send or delete things in this app.' },
   delete: { kind: 'delete', action: 'Run a command', app: 'Terminal', target: '~/Documents/old-report.pdf', targetKind: 'file', text: `${long}\nrm ~/Documents/old-report.pdf`, textKind: 'command', risk: 'This command deletes files.' },
   huge: { kind: 'delete', action: 'Delete the items of a very long list. '.repeat(20), app: 'Google Drive', target: 'a-long-file-name-'.repeat(30), targetKind: 'file', text: long, risk: 'This deletes many files at once. '.repeat(20) },
 };
@@ -49,6 +50,12 @@ const buttons = (page, card) => page.$eval(card, (el) => {
   rows.scrollTop = 0;
   return bad;
 });
+/** Lines of the message in view, whole, before a scroll or See all. */
+const lines = (page, card) => page.$eval(card, (el) => {
+  const pre = el.querySelector('.balu-review-text'), rows = el.querySelector('.balu-review-rows'), css = getComputedStyle(pre);
+  const r = document.createRange(); r.selectNodeContents(pre);
+  return Math.floor((rows.getBoundingClientRect().bottom - r.getBoundingClientRect().top + 1) / parseFloat(css.lineHeight));
+});
 const click = async (page, card, k) => { // a person's click: at the place, whatever is there
   const r = await page.$eval(`${card} [data-answer="${k}"]`, (b) => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; });
   await page.mouse.click(...r);
@@ -70,7 +77,7 @@ const open = async (url, size, lang) => {
 };
 
 // ---------- the Live column ----------
-for (const lang of ['pt', 'en']) for (const [width, height] of [[1200, 760], [960, 620]]) {
+for (const lang of ['pt', 'en']) for (const [width, height] of [[1200, 760], [1200, 921], [960, 620]]) {
   const page = await open(`${new URL('../../../dashboard/index.html', import.meta.url).href}?lang=${lang}&page=home`, { width, height }, lang);
   await page.waitForFunction(() => window.__dashboard && document.querySelector('#box-wait h3'));
   const at = `${lang} ${width}x${height}`, feed = (items) => page.evaluate((i) => window.__dashboard({ kind: 'reviews', items: i }), items);
@@ -80,13 +87,14 @@ for (const lang of ['pt', 'en']) for (const [width, height] of [[1200, 760], [96
     window.__dashboard({ kind: 'now', text: 'Reading the notes list, then the long one about the summer trip' });
     window.__dashboard({ kind: 'log', items: Array.from({ length: 9 }, (_, i) => ({ id: i, t: Date.now(), action: `Open file ${i}`, app: 'Finder', result: 'ok' })) });
   });
-  for (const k of [...Object.keys(CARDS), 'tooBig']) for (const many of [1, 2, 6]) {
+  for (const k of [...Object.keys(CARDS), 'tooBig']) for (const many of [1, 2, 4, 6]) {
     await feed([]);
     await feed(Array.from({ length: many }, (_, i) => item(i ? 'send' : k)));
     await page.waitForSelector('.wait-first .balu-review-buttons');
     await page.waitForTimeout(60);
     const bad = await buttons(page, '.wait-first');
     if (!(await page.$eval('#stop', (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }))) bad.push('Stop everything is cut');
+    if ((k === 'send' || k === 'mail') && many < 6) { const seen = await lines(page, '.wait-first'); if (process.env.BALU_LINES) console.log(at, k, many, seen); if (!(seen >= 6)) bad.push(`only ${seen} lines of the message in view`); }
     if (many === 2 && !(await page.$eval('.wait-mini', (e) => { const r = e.getBoundingClientRect(), q = document.querySelector('.wait-rest').getBoundingClientRect(); return r.bottom <= q.bottom + 1; }))) bad.push('the second request is cut');
     await note(page, `live ${at} ${k} ${many}`, bad);
   }
