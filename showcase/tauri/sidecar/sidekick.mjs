@@ -68,6 +68,8 @@ import { aboutJarvis } from './about.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
+import { CONNECT_MS, createAttempts } from './attempts.mjs';
+import { connectionApp } from './appnames.mjs';
 import { COMPOSIO, COMPOSIO_URL, KEY_HEADER, composioApp, createConnections, describeCall } from './composio.mjs';
 import { APPS_TOOL, APP_CONTENT_TOOLS, CONNECTION_TOOLS, KEPT_OFF, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
@@ -850,7 +852,14 @@ const agents = createAgents({
 tools.push(...agents.tools);
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Jarvis. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
-const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
+// Each try is given about a minute on screen (attempts.mjs; tests shorten it).
+const mcp = createMcp({
+  secrets, log: (kind, data) => logLine(kind, data),
+  manager: createAttempts({
+    load: async () => new (await import('@kenkaiiii/ggcoder/mcp')).MCPClientManager(), late: (name) => mcp.setEnabled(name, true), changed: () => panel(),
+    limit: (process.env.JARVIS_DATA_DIR && Number(process.env.BALU_CONNECT_MS)) || CONNECT_MS,
+  }),
+});
 // The dashboard's Connections page: the user's own Composio account (composio.mjs). Tests point it at a fake server.
 const connections = createConnections({
   mcp, config: () => config, save: () => saveConfig(), emit: (msg) => feed(msg), openUrl: (u) => openUrl(u), log: (kind, data) => logLine(kind, data),
@@ -3337,7 +3346,7 @@ function panelState() {
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
     jobs: listJobs().map(jobRow),
     // What went wrong in plain words; the raw error is for Copy details (mcp:details below).
-    connections: mcp.status().map((x) => ({ ...x, error: x.state === 'error' ? explain('connection', x.error).text : null })),
+    connections: mcp.status().map((x) => ({ ...x, app: connectionApp(x), error: x.state === 'error' ? explain('connection', x.error).text : null })),
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${whenShown(c.due)}${c.repeat ? $t` · repeats ${repeatShown(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),

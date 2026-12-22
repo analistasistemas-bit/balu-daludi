@@ -299,6 +299,11 @@ button { font: inherit; color: inherit; }
 .col-day { margin-top: 7px; font-size: 11px; color: var(--ink-3); text-transform: capitalize; white-space: nowrap; }
 .col-date { font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .col.is-today .col-day, .col.is-today .col-date { color: var(--accent); }
+/* A narrow chart: one letter per day, so no two days touch; in the narrowest, the date of every other day (today's stays). */
+.chart-card { container: chart / inline-size; }
+.col-rest { text-transform: none; }
+@container chart (max-width: 480px) { .col-rest { display: none; } }
+@container chart (max-width: 290px) { .col:nth-child(odd) .col-date { visibility: hidden; } }
 .chart-empty {
   position: absolute; top: 90px; left: calc(50% + 12px); transform: translate(-50%, -50%); width: max-content; max-width: 80%; margin: 0; text-wrap: balance;
   padding: 8px 16px; border-radius: 10px; background: var(--card); text-align: center; color: var(--ink-3); font-size: 14px;

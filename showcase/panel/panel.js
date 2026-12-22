@@ -976,7 +976,7 @@
   // Apps and services I use through their MCP servers. They're added by asking me (I find the server, ask before
   // connecting, and take any key in the chat input); here they're switched off, signed in to or removed. One tried
   // again (ui.conn) stays in view: its row gets shorter meanwhile, which can move the pages.
-  const CONN_STATE = { connected: (x) => $n(x.toolCount, 'Connected · {0} tool', 'Connected · {0} tools'), 'needs-login': () => $t('Needs sign-in'), 'needs-key': (x) => $t`Needs a key${x.key ? ` (${x.key})` : ''}`,
+  const CONN_STATE = { connected: (x) => $n(x.toolCount, 'Connected · {0} tool', 'Connected · {0} tools'), 'needs-login': () => $t('Needs sign-in'), 'needs-key': (x) => $t`Needs a key${x.app ? ` (${x.app})` : ''}`,
     error: (x) => x.error ?? $t('Not connected yet'), off: () => $t('Off§connection'), connecting: () => $t('Connecting…'), idle: () => $t('Not connected yet') };
   function connectionsTab() {
     const list = state.connections ?? [];
