@@ -398,9 +398,10 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   assert.equal(page.document.activeElement?.id, 'key-del-no', 'Cancel focused');
   $('#key-del-yes').dispatchEvent(ev('click'));
   assert.deepEqual(sent('composio_key_remove'), [{ type: 'composio_key_remove' }], 'removed on Delete');
+  assert.equal($('#conn-note').textContent, 'Saving…');
+  await tick(200);
   assert.ok($('#key-input') && !$('#key-mask'), 'back to pasting a key');
   assert.equal(page.document.activeElement?.id, 'key-input');
-  await tick(200);
   nowhere();
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Connections page');
 }
@@ -527,7 +528,7 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
 {
   assert.match(js, /const realClick = \(e\) => e\.isTrusted === true && e\.detail > 0;/, "the review card's guard");
   assert.equal([...js.matchAll(/type: 'flow_approve'/g)].length - [...js.slice(js.indexOf('  function preview(')).matchAll(/type: 'flow_approve'/g)].length, 1, 'approve is sent in one place');
-  assert.match(js, /send\(\{ type: 'flow_approve', id: f\.id, via: 'click' \}\);/);
+  assert.match(js, /flowSave\(f, \{ type: 'flow_approve', id: f\.id, via: 'click' \}/);
   assert.match(js, /clickOnly\(key, \(\) => approveFlow\(f\)\)/, 'and only through the click guard');
   for (const t of ['flows_get', 'flow_plan', 'flow_approve', 'flow_pause', 'flow_resume', 'flow_run', 'flow_edit', 'flow_delete']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
   const { page, $, $$, ev, sent } = open('?page=flows&reviews=0');
@@ -659,6 +660,8 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   card('f1').querySelector('.flow-del').dispatchEvent(ev('click'));
   card('f1').querySelector('.flow-del-yes').dispatchEvent(ev('click'));
   assert.deepEqual(sent('flow_delete'), [{ type: 'flow_delete', id: 'f1' }], 'deleted after the confirm');
+  assert.equal($('#flow-note').textContent, 'Saving…');
+  await tick(200);
   assert.ok(!card('f1'));
   assert.equal($('#flow-note').textContent, 'Flow deleted.');
 

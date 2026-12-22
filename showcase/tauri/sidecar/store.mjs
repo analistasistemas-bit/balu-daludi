@@ -34,7 +34,7 @@ export function writeJson(file, data, { backup = false } = {}) {
   };
   const next = (chains.get(file) ?? Promise.resolve()).then(run, run);
   chains.set(file, next.catch(() => {}));
-  return next.catch((e) => console.error(`[store] write ${path.basename(file)} failed`, e));
+  return next.then(() => true, (e) => { console.error(`[store] write ${path.basename(file)} failed`, e); return false; });
 }
 
 /** Resolves once every write queued so far has landed (or failed), so quitting never cuts one off. */

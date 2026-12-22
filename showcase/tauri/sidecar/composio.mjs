@@ -272,7 +272,11 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
         return refresh();
       });
     },
-    composio_key_remove: () => work(async () => { await mcp.remove(COMPOSIO); masked = null; seen.clear(); log('composio_key', { removed: true }); return null; }),
+    composio_key_remove: () => work(async () => {
+      await mcp.remove(COMPOSIO, { sure: true }).catch(() => {});
+      if (hasKey()) { log('composio_key', { removed: false }); return $t("I couldn't remove the key. Try again in a moment."); }
+      masked = null; seen.clear(); log('composio_key', { removed: true }); return null;
+    }),
     connection_toggle: async (m) => {
       const id = appId(m.app);
       if (!id) return send();

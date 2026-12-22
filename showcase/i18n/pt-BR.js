@@ -1977,6 +1977,8 @@ globalThis.JARVIS_PT_BR = {
   "The address can't have ? or # in it.": "O endereço não pode ter ? nem #.",
   "The address can't contain the key.": "O endereço não pode conter a chave.",
   "That key doesn't look right. Paste it again.": "Essa chave não parece certa. Cole de novo.",
+  "I couldn't save the change. Try again in a moment.": "Não consegui salvar a mudança. Tente de novo daqui a pouco.",
+  "Balu didn't answer, so this may not have been saved. Try again.": "O Balu não respondeu, então isso pode não ter sido salvo. Tente de novo.",
   "I couldn't save the key. Try again in a moment.": "Não consegui salvar a chave. Tente de novo daqui a pouco.",
   "Save an address and a key first.": "Salve um endereço e uma chave primeiro.",
   "Turn it on with a click.": "Ligue com um clique.",

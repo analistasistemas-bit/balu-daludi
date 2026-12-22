@@ -513,12 +513,20 @@
   // the app is connected or something fails. Never before a Connect, nor while the window can't be seen.
   const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
   const APP_STATES = { connected: $k('Connected'), not_connected: $k('Not connected'), off: $k('Off§connection'), error: $k('Error§connection') };
-  let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '', connAt = null, keyDel = false; // keyDel: Remove asks first
+  let conns = null, moreOpen = false, keyWait = null, refreshing = false, connNote = '', connAt = null, keyDel = false; // keyDel: Remove asks first
   const SIGN_EVERY = 20e3, SIGN_FOR = 5 * 60e3, SIGN_GAP = 5e3;
   let signing = new Set(), signTimer = 0, signUntil = 0, signAsked = 0; // the apps whose sign-in is open in the browser
   // connAt: where the last click was ('key', 'apps', an app's id, or null for none), so its answer shows there.
   const connSay = (at) => (connAt === at ? told('conn', connNote, conns?.error) : null);
-  const connTell = (at, note = '') => { connAt = at; connNote = note; if (conns) conns.error = null; };
+  const connTell = (at, note = '') => { connAt = at; connNote = note; keyWait = null; if (conns) conns.error = null; };
+  // Saving or removing the key: "Saving…" until the key is there or gone, or an error comes; no answer in KEY_MS is one
+  // too (long: checking a key goes to Composio). A late answer still counts.
+  const NO_ANSWER = $k("Balu didn't answer, so this may not have been saved. Try again."), KEY_MS = 90e3;
+  const keyBusy = () => !!keyWait && !keyWait.late;
+  function waitKey(set, note) {
+    const w = keyWait = { set, note, late: false };
+    setTimeout(() => { if (keyWait !== w) return; w.late = true; connNote = ''; if (conns) conns.error = $t(NO_ANSWER); redraw('connections'); if (page === 'connections') showTold(); }, KEY_MS);
+  }
   // Only ever bullets and the last 4 characters, whatever comes in.
   const maskOf = (m) => `••••••••${String(m ?? '').replace(/[•*·\s]/g, '').slice(-4)}`;
   function connectionsPage(sec) {
@@ -538,7 +546,7 @@
         keyDel ? bridgeAsk('key-del', $t('Delete the key for {0}?', 'Composio'), $t('Delete§history'), () => { keyDel = false; redraw('connections'); $('key-remove')?.focus(); }, removeKey) : el('div', { className: 'key-row' },
           el('code', { className: 'key-mask', id: 'key-mask', textContent: maskOf(conns.key.masked), 'aria-label': $t('Saved key, ending in {0}', maskOf(conns.key.masked).slice(-4)) }),
           el('span', { className: 'key-where' }, icon(ICONS.lock), el('span', { textContent: $t("Kept only in your Mac's Keychain.") })),
-          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { keyDel = true; connTell('key'); redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))), connSay('key'));
+          el('button', { className: 'btn ghost key-remove', id: 'key-remove', type: 'button', on: { click: () => { if (keyBusy()) return; keyDel = true; connTell('key'); redraw('connections'); $('key-del-no')?.focus(); } } }, icon(ICONS.trash), el('span', { textContent: $t('Remove§key') }))), connSay('key'));
     }
     const input = el('input', { className: 'key-input', id: 'key-input', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: $t('Paste your key here'), 'aria-describedby': 'key-steps' });
     return el('section', { className: 'card conn-key', id: 'conn-key', 'aria-labelledby': 'key-title' }, head,
@@ -548,8 +556,8 @@
         el('li', { textContent: $t("Paste it below and click Save. It stays only in your Mac's Keychain.") })),
       el('form', { className: 'key-form', id: 'key-form', autocomplete: 'off', on: { submit: saveKey } },
         el('label', { className: 'sr-only', for: 'key-input', textContent: $t('Composio key') }), input,
-        el('button', { className: 'btn primary', id: 'key-save', type: 'submit', disabled: keySaving },
-          el('span', { textContent: keySaving ? $t('Saving…') : $t('Save') }))), connSay('key'));
+        el('button', { className: 'btn primary', id: 'key-save', type: 'submit', disabled: keyBusy() },
+          el('span', { textContent: keyBusy() ? $t('Saving…') : $t('Save') }))), connSay('key'));
   }
   // The key goes to the sidecar once and the field is emptied at once: it isn't kept here or shown anywhere.
   function saveKey(e) {
@@ -560,17 +568,16 @@
     input.value = '';
     if (!key) { input.focus(); return; }
     send({ type: 'composio_key_set', key });
-    keySaving = true; connTell('key');
+    connTell('key'); waitKey(true, $k('Key saved.'));
     const b = $('key-save');
     if (b) { b.disabled = true; b.replaceChildren(el('span', { textContent: $t('Saving…') })); }
   }
   function removeKey() {
     send({ type: 'composio_key_remove' });
     keyDel = false;
-    if (conns) conns.key = { set: false, masked: null };
-    connTell('key', $k('Key removed.'));
+    connTell('key', $k('Saving…')); waitKey(false, $k('Key removed.'));
     redraw('connections');
-    $('key-input')?.focus();
+    $('key-remove')?.focus();
     showTold();
   }
   function askCard() {
@@ -641,8 +648,9 @@
   function gotConnections(m) {
     const failed = !!m.error && m.error !== conns?.error;
     conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
-    const saved = keySaving && !m.busy;
-    if (saved) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
+    const w = keyWait, done = !!w && !m.busy && conns.key.set === w.set, answered = done || (!!w && !m.busy && !!conns.error);
+    if (answered) { keyWait = null; connNote = done ? w.note : ''; } else if (w?.late && !m.busy) conns.error = $t(NO_ANSWER);
+    const left = done && !w.set && document.activeElement?.id === 'key-remove';
     if (!m.busy) { refreshing = false; signingLeft((id) => !m.error && conns.key.set && ['not_connected', 'error'].includes(conns.apps.find((a) => a?.id === id)?.state)); }
     if (!conns.key.set) keyDel = false;
     if (connAt && !['key', 'apps'].includes(connAt)) {
@@ -651,7 +659,8 @@
       if (conns.error || !app || app.state === 'connected') connNote = ''; // signed in: its chip says so
     }
     redraw('connections');
-    if (saved || failed) showTold();
+    if (left) $('key-input')?.focus();
+    if (answered || failed) showTold();
   }
 
   // ---------------------------------------------------------------- OpenBot team (hidden)
@@ -870,7 +879,19 @@
   let flowText = '', flowWhen = '', planning = false, flowNote = '', flowAt = null, flowGone = 0, flowEdit = null, flowAsk = null;
   // flowAt: where the last click was (a flow's id, 'gone' for one just deleted, null for New flow), so its answer shows there.
   const flowSay = (at) => (flowAt === at ? told('flow', flowNote, flowsError) : null);
-  const flowTell = (at, note = '') => { flowAt = at; flowNote = note; flowsError = null; };
+  const flowTell = (at, note = '') => { flowAt = at; flowNote = note; flowsError = null; flowWait = null; };
+  // A click that changes a flow: "Saving…" until the flow comes back changed (`ok`; undefined: it's gone), then `note`.
+  // An error, or no answer in `ms`, says so instead; a late answer still counts.
+  let flowWait = null;
+  const flowSaving = (f) => flowWait?.id === f.id && !flowWait.late;
+  function flowSave(f, msg, note, ok, ms = 10e3) {
+    send(msg);
+    flowTell(f.id, $k('Saving…'));
+    const w = flowWait = { id: f.id, at: flows.findIndex((x) => x.id === f.id), note, ok, late: false };
+    setTimeout(() => { if (flowWait !== w) return; w.late = true; flowNote = ''; flowsError = $t(NO_ANSWER); redraw('flows'); if (page === 'flows') showTold(); }, ms);
+    redraw('flows');
+    showTold();
+  }
   // The review card's own guard (review-card.js): only a real click (mouse, touchpad, pen). One made by the keyboard
   // (Enter, Space) has detail 0 and one made by a script isn't trusted; and none in the first moment after it shows.
   const ARM_MS = 450;
@@ -970,8 +991,8 @@
       b.push(el('button', { className: 'btn primary flow-approve', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(key, () => approveFlow(f)) }, icon(ICONS.check), el('span', { textContent: $t('Approve and turn on') })));
     } else {
       b.push(el('button', { className: 'btn primary flow-run', id: `fb-run-${f.id}`, type: 'button', disabled: running, on: { click: () => { flowAsk = { id: f.id, kind: 'run' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') })));
-      if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => { send({ type: 'flow_pause', id: f.id }); flowTell(f.id, $k('Flow paused. It runs again only after you resume it.')); redraw('flows'); focusIn(f.id, '.flow-run'); showTold(); } } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
-      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => { send({ type: 'flow_resume', id: f.id, via: 'click' }); flowTell(f.id, $k('Flow resumed.')); redraw('flows'); showTold(); }) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
+      if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => flowSave(f, { type: 'flow_pause', id: f.id }, $k('Flow paused. It runs again only after you resume it.'), (g) => g?.state === 'paused') } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
+      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => flowSave(f, { type: 'flow_resume', id: f.id, via: 'click' }, $k('Flow resumed.'), (g) => g?.state === 'active')) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
     }
     b.push(el('button', { className: 'btn ghost flow-edit', id: `fb-edit-${f.id}`, type: 'button', on: { click: () => startEdit(f) } }, icon(ICONS.edit), el('span', { textContent: $t('Edit') })),
       el('button', { className: 'btn ghost flow-del', id: `fb-del-${f.id}`, type: 'button', on: { click: () => { flowAsk = { id: f.id, kind: 'delete' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') })));
@@ -1000,10 +1021,7 @@
   }
   const focusIn = (id, sel) => $('flow-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
   function approveFlow(f) {
-    send({ type: 'flow_approve', id: f.id, via: 'click' });
-    flowTell(f.id, whenOf(f) ? $k('Flow on. It runs on its schedule.') : $k('Flow on. Run it whenever you like.'));
-    redraw('flows');
-    showTold();
+    flowSave(f, { type: 'flow_approve', id: f.id, via: 'click' }, whenOf(f) ? $k('Flow on. It runs on its schedule.') : $k('Flow on. Run it whenever you like.'), (g) => g?.state === 'active');
   }
   function runFlow(f) {
     send({ type: 'flow_run', id: f.id, via: 'click' });
@@ -1013,14 +1031,9 @@
     showTold();
   }
   function deleteFlow(f) {
-    send({ type: 'flow_delete', id: f.id });
-    const i = flows.findIndex((x) => x.id === f.id);
-    flows = flows.filter((x) => x.id !== f.id);
-    flowAsk = null; flowGone = i; flowTell('gone', $k('Flow deleted.'));
-    redraw('flows');
-    const next = flows[Math.min(i, flows.length - 1)];
-    if (next) focusIn(next.id, 'button:not([tabindex="-1"])'); else $('flow-text')?.focus();
-    showTold();
+    flowAsk = null;
+    flowSave(f, { type: 'flow_delete', id: f.id }, $k('Flow deleted.'), (g) => !g);
+    focusIn(f.id, '.flow-del');
   }
   // Edit: title, steps (add, remove, reword) and the schedule, in place. Saving sends only what changed; an approved
   // flow goes back to draft and needs your click again.
@@ -1031,7 +1044,7 @@
     $('fe-title')?.focus();
   }
   function editForm(f) {
-    const E = flowEdit, max = flowsMaxSteps;
+    const E = flowEdit, max = flowsMaxSteps, inert = flowSaving(f); // while it saves, what's written stays as it was sent
     const title = el('input', { className: 'key-input', id: 'fe-title', type: 'text', value: E.title, autocomplete: 'off', on: { input: () => { E.title = title.value; } } });
     const when = el('input', { className: 'key-input', id: 'fe-when', type: 'text', value: E.when, autocomplete: 'off', placeholder: $t('For example: every Monday at 8'), on: { input: () => { E.when = when.value; } } });
     const steps = E.steps.map((s, i) => {
@@ -1042,12 +1055,12 @@
     });
     return el('form', { className: 'flow-editor', id: 'flow-edit', autocomplete: 'off', 'aria-label': $t('Edit "{0}"', String(f.title ?? '')),
       on: { submit: (e) => { e.preventDefault(); saveEdit(f); }, keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancelEdit(f); } } } },
-      el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'fe-title', textContent: $t('Title') }), title),
-      el('fieldset', { className: 'field fe-steps' }, el('legend', { className: 'field-label', textContent: $t('Steps') }),
+      el('div', { className: 'field', inert }, el('label', { className: 'field-label', for: 'fe-title', textContent: $t('Title') }), title),
+      el('fieldset', { className: 'field fe-steps', inert }, el('legend', { className: 'field-label', textContent: $t('Steps') }),
         el('ol', { className: 'fe-list' }, steps),
         el('button', { className: 'btn ghost fe-add', id: 'fe-add', type: 'button', disabled: E.steps.length >= max, on: { click: () => { E.steps.push({ id: null, text: '' }); redraw('flows'); $(`fe-step-${E.steps.length - 1}`)?.focus(); } } },
           icon(ICONS.plus), el('span', { textContent: $t('Add a step') }))),
-      el('div', { className: 'field' }, el('label', { className: 'field-label', for: 'fe-when', textContent: $t('When (optional)') }), when),
+      el('div', { className: 'field', inert }, el('label', { className: 'field-label', for: 'fe-when', textContent: $t('When (optional)') }), when),
       f.state === 'draft' ? null : el('p', { className: 'card-hint', id: 'fe-back', textContent: $t('Saving turns it back into a draft. It needs your click again.') }),
       el('div', { className: 'hist-ask-buttons' },
         el('button', { className: 'btn ghost', id: 'fe-cancel', type: 'button', textContent: $t('Cancel'), on: { click: () => cancelEdit(f) } }),
@@ -1055,6 +1068,7 @@
   }
   function cancelEdit(f) { flowEdit = null; redraw('flows'); focusIn(f.id, '.flow-edit'); }
   function saveEdit(f) {
+    if (flowSaving(f)) return;
     const E = flowEdit, steps = E.steps.map((s) => ({ ...(s.id != null ? { id: s.id } : {}), text: s.text.trim() })).filter((s) => s.text);
     if (!steps.length) { $('fe-step-0')?.focus(); return; }
     const before = stepsOf(f).map((s) => ({ ...(s.id != null ? { id: s.id } : {}), text: s.text })), title = E.title.trim(), when = E.when.trim();
@@ -1062,11 +1076,13 @@
     if (title && title !== String(f.title ?? '')) msg.title = title;
     if (JSON.stringify(steps) !== JSON.stringify(before)) msg.steps = steps.slice(0, flowsMaxSteps);
     if (when !== whenOf(f)) msg.schedule = when || null;
-    flowEdit = null;
-    if (Object.keys(msg).length > 2) { send(msg); flowTell(f.id, f.state === 'draft' ? $k('Changes saved.') : $k('Changes saved. The flow is a draft again: approve it with a click.')); }
-    redraw('flows');
-    focusIn(f.id, '.flow-edit');
-    showTold();
+    if (Object.keys(msg).length === 2) { flowEdit = null; redraw('flows'); focusIn(f.id, '.flow-edit'); return; }
+    // The form stays, with what was written, until it's saved. A new time goes to Claude first ('plan', up to 2 minutes).
+    const texts = (list) => JSON.stringify(list.map((s) => s.text.slice(0, 500)));
+    let read = !msg.schedule;
+    flowSave(f, msg, f.state === 'draft' ? $k('Changes saved.') : $k('Changes saved. The flow is a draft again: approve it with a click.'),
+      (g) => (flowsBusy === 'plan' ? !(read = true) : read) && g?.state === 'draft' && (msg.schedule !== null || !whenOf(g)) && (!msg.title || g.title === msg.title.slice(0, 80)) && (!msg.steps || texts(stepsOf(g)) === texts(msg.steps)), msg.schedule ? 150e3 : undefined);
+    $('fe-save')?.focus();
   }
   function gotFlows(m) {
     const ran = flowsBusy, failed = !!m.error && String(m.error) !== flowsError;
@@ -1081,11 +1097,23 @@
       if (!flowsError) { flowText = ''; flowWhen = ''; flowNote = $k('The plan is ready below. Check it and turn it on with a click.'); }
     }
     if (flowsError || (ran === flowAt && flowsBusy !== ran && flowAt)) flowNote = ''; // it failed, or the run is over: the card says how it went
+    const w = flowWait, done = !!w && !flowsError && w.ok(flowById(w.id)), had = document.activeElement;
+    if (done) {
+      flowNote = w.note;
+      if (!flowById(w.id)) { flowAt = 'gone'; flowGone = w.at; }
+      if (flowEdit?.id === w.id) flowEdit = null;
+    } else if (w?.late && !flowsError) flowsError = $t(NO_ANSWER);
+    if (done || m.error) flowWait = null;
     if (flowAt && flowAt !== 'gone' && !flowById(flowAt)) { flowAt = null; flowNote = ''; }
     if (flowEdit && !flowById(flowEdit.id)) flowEdit = null;
     if (flowAsk) { const f = flowById(flowAsk.id); if (!f || (flowAsk.kind === 'run' && f.state === 'draft')) flowAsk = null; }
     redraw('flows');
-    if (planned || failed) showTold();
+    // The button that was clicked went away with the answer: the focus goes to the flow, or to the next one.
+    if (done && page === 'flows' && had !== document.body && document.activeElement === document.body) {
+      const f = flowById(w.id) ?? flows[Math.min(w.at, flows.length - 1)];
+      if (f) focusIn(f.id, f.id !== w.id ? 'button:not([tabindex="-1"])' : f.state === 'draft' ? '.flow-edit' : '.flow-run'); else $('flow-text')?.focus();
+    }
+    if (planned || failed || done) showTold();
   }
 
   // ---------------------------------------------------------------- Files

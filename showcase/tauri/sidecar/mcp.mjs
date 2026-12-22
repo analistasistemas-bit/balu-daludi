@@ -105,12 +105,13 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return connect(name, entry);
   }
 
-  async function remove(name) {
+  // sure: a secret the store couldn't delete is an error, and the server stays (otherwise it goes anyway).
+  async function remove(name, { sure = false } = {}) {
     const j = read(), e = j.mcpServers[name];
     if (!e) return false;
+    for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(e[field] ?? {})) if (isSecretMark(v)) await secrets.delete(secretName(name, `${field}:${k}`)).catch((err) => { if (sure) throw err; });
     if (mgr) await mgr.disconnect(name).catch(() => {});
     live.delete(name);
-    for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(e[field] ?? {})) if (isSecretMark(v)) await secrets.delete(secretName(name, `${field}:${k}`)).catch(() => {});
     delete j.mcpServers[name];
     await write(j);
     return true;

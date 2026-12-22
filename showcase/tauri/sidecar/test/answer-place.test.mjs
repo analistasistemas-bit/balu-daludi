@@ -11,6 +11,7 @@ const wrong = [];
 const APPS = ['Gmail', 'Google Calendar', 'Google Drive', 'Google Docs', 'Google Sheets', 'YouTube', 'GitHub', 'Slack', 'Notion', 'Trello', 'Outlook'];
 const app = (name, i) => ({ id: name.toLowerCase().replace(' ', ''), name, featured: i < 7, on: false, state: 'not_connected' });
 const conns = (o = {}) => ({ type: 'connections', key: { set: true, masked: '••••wxyz' }, apps: APPS.map(app), askBeforeChange: true, busy: false, error: null, ...o });
+const SAVING = /^(Salvando|Saving)…$/;
 const flow = (i, o = {}) => ({ id: `f${i}`, title: `Flow ${i}`, state: 'active', schedule: { label: 'Mon 8:00' }, approvedAt: 1, steps: Array.from({ length: 4 }, (_, n) => ({ id: `s${n}`, text: `Step ${n + 1} of the flow, with a sentence long enough`, change: n === 3 })), ...o });
 
 await Promise.all(['pt', 'en'].flatMap((lang) => [[1200, 760], [960, 620]].map(async ([width, height]) => {
@@ -55,6 +56,8 @@ await Promise.all(['pt', 'en'].flatMap((lang) => [[1200, 760], [960, 620]].map(a
     }
     await click('#key-remove');
     await click('#key-del-yes');
+    await check('removing the key', '#conn-key', SAVING);
+    await give(conns({ key: { set: false } }));
     await check('key removed', '#conn-key', /^(Chave removida|Key removed)\.$/, 'chave');
     for (const [set, want] of [[false, /^Not a good key\.$/], [true, /^(Chave salva|Key saved)\.$/]]) {
       await give(conns({ key: { set: false } }));
@@ -73,8 +76,8 @@ await Promise.all(['pt', 'en'].flatMap((lang) => [[1200, 760], [960, 620]].map(a
     const card = `[data-id="f${i}"]`;
     const step = async (what, sel, want, after, shot) => {
       if (sel) await click(`${card} ${sel}`);
-      await check(`${what} ${i}`, card, want, shot);
-      if (after) { await give(all(after)); await check(`${what} ${i}, answered`, card, want); }
+      await check(`${what} ${i}`, card, after ? SAVING : want);
+      if (after) { await give(all(after)); await check(`${what} ${i}, answered`, card, want, shot); }
     };
     await step('Approve', '.flow-approve', /Fluxo ativo|Flow on/, { state: 'active' }, i === 6 && 'aprovar');
     await step('Pause', '.flow-pause', /pausado|paused/, { state: 'paused' });
@@ -90,7 +93,9 @@ await Promise.all(['pt', 'en'].flatMap((lang) => [[1200, 760], [960, 620]].map(a
     await step('Save', '#fe-save', /rascunho|draft again/, { state: 'draft', title: 'Another title' });
     await click(`${card} .flow-del`);
     await click(`${card} .flow-del-yes`);
-    await check(`Delete ${i}`, '#flow-list', /^(Fluxo apagado|Flow deleted)\.$/, i === 6 && 'apagar');
+    await check(`Delete ${i}`, card, SAVING);
+    await give({ type: 'flows', max: 20, flows: all().flows.filter((f) => f.id !== `f${i}`) });
+    await check(`Delete ${i}, answered`, '#flow-list', /^(Fluxo apagado|Flow deleted)\.$/, i === 6 && 'apagar');
 const at = await page.evaluate(() => [...document.querySelectorAll('#flow-list > li')].findIndex((l) => l.querySelector('#flow-note')));
     if (at !== i) wrong.push(`${where}, Delete ${i}: said at place ${at}`);
     await page.close();

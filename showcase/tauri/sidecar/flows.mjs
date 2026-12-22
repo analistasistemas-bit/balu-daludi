@@ -39,6 +39,7 @@ const BUSY_PLAN = $k('Balu is already planning a flow. Wait for it to finish.');
 const NOT_ON = $k('Approve the flow with a click before running it.');
 const RUNNING = $k('This flow is already running.');
 const NO_STEPS = $k('A flow needs at least one step.');
+const NOT_SAVED = $k("I couldn't save the change. Try again in a moment.");
 const GONE = $k("That flow isn't there anymore.");
 
 const PLAN_SYSTEM = `You plan a "flow" for a desktop assistant: a short task of a few steps it will do later for the user, now or on a schedule. Reply with ONLY one JSON object, no other words and no code fences:
@@ -123,6 +124,15 @@ export function createFlows({
     return data;
   };
   const save = () => writeJson(file, load(), { backup: true });
+  // The person's change to a flow: one that didn't reach the disk is taken back, and the page says so.
+  const keep = async (f, change) => {
+    const all = load().flows, i = all.indexOf(f), { title, steps, schedule, estimate, state, approvedAt } = structuredClone(f);
+    change();
+    if (await save()) return;
+    Object.assign(f, { title, steps, schedule, estimate, state, approvedAt });
+    if (!all.includes(f)) all.splice(i, 0, f);
+    throw fail(NOT_SAVED);
+  };
   const find = (id) => load().flows.find((f) => f.id === String(id ?? ''));
   const newId = (prefix, taken) => { for (;;) { const id = `${prefix}${randomBytes(3).toString('hex')}`; if (!taken.has(id)) return id; } };
   const talkOpts = (o) => ({
@@ -244,21 +254,22 @@ export function createFlows({
   async function approve(f) {
     if (f.state !== 'draft') return;
     const t = now();
-    if (f.schedule?.due != null && f.schedule.due <= t) {
-      if (!f.schedule.repeat) throw fail(PAST);
-      f.schedule.due = nextOccurrence(parseRepeat(f.schedule.repeat).rule, f.schedule.from ?? f.schedule.due, t);
-    }
-    f.state = 'active'; f.approvedAt = t;
-    await save();
+    const past = f.schedule?.due != null && f.schedule.due <= t;
+    if (past && !f.schedule.repeat) throw fail(PAST);
+    await keep(f, () => {
+      if (past) f.schedule.due = nextOccurrence(parseRepeat(f.schedule.repeat).rule, f.schedule.from ?? f.schedule.due, t);
+      f.state = 'active'; f.approvedAt = t;
+    });
     log('flow_approved', { id: f.id, scheduled: !!f.schedule });
   }
   async function resume(f) {
     if (f.state !== 'paused') return;
     const t = now();
-    // Resumed after a while: carry on from the next time still to come, not with the ones that went by.
-    if (f.schedule?.repeat && f.schedule.due != null && f.schedule.due <= t) f.schedule.due = nextOccurrence(parseRepeat(f.schedule.repeat).rule, f.schedule.from ?? f.schedule.due, t);
-    f.state = 'active';
-    await save();
+    await keep(f, () => {
+      // Resumed after a while: carry on from the next time still to come, not with the ones that went by.
+      if (f.schedule?.repeat && f.schedule.due != null && f.schedule.due <= t) f.schedule.due = nextOccurrence(parseRepeat(f.schedule.repeat).rule, f.schedule.from ?? f.schedule.due, t);
+      f.state = 'active';
+    });
   }
   async function edit(f, { title, steps, schedule: when }) {
     const next = { title: f.title, steps: f.steps, schedule: f.schedule };
@@ -288,15 +299,13 @@ export function createFlows({
     const g = find(f.id);
     if (!g) throw fail(GONE);
     stopRun(g.id);
-    Object.assign(g, next, { state: 'draft', approvedAt: null, estimate: estimateOf(next.steps) });
-    await save();
+    await keep(g, () => { Object.assign(g, next, { state: 'draft', approvedAt: null, estimate: estimateOf(next.steps) }); });
     log('flow_edited', { id: g.id, steps: g.steps.length });
   }
   async function remove(f) {
     stopRun(f.id);
     const all = load().flows, i = all.indexOf(f);
-    if (i >= 0) all.splice(i, 1);
-    await save();
+    if (i >= 0) await keep(f, () => { all.splice(i, 1); });
   }
 
   const TYPES = new Set(['flows_get', 'flow_plan', 'flow_approve', 'flow_pause', 'flow_resume', 'flow_run', 'flow_edit', 'flow_delete']);
@@ -310,7 +319,7 @@ export function createFlows({
     const f = find(m.id);
     if (!f) { lastError = fail(GONE); return send(); }
     try {
-      if (m.type === 'flow_approve') { if (clicked(m, 'approve')) await approve(f); } else if (m.type === 'flow_resume') { if (clicked(m, 'resume')) await resume(f); } else if (m.type === 'flow_pause') { if (f.state === 'active') { f.state = 'paused'; await save(); } } else if (m.type === 'flow_run') { if (clicked(m, 'run')) start(f.id, 'click'); } else if (m.type === 'flow_edit') await edit(f, m);
+      if (m.type === 'flow_approve') { if (clicked(m, 'approve')) await approve(f); } else if (m.type === 'flow_resume') { if (clicked(m, 'resume')) await resume(f); } else if (m.type === 'flow_pause') { if (f.state === 'active') await keep(f, () => { f.state = 'paused'; }); } else if (m.type === 'flow_run') { if (clicked(m, 'run')) start(f.id, 'click'); } else if (m.type === 'flow_edit') await edit(f, m);
       else if (m.type === 'flow_delete') await remove(f);
     } catch (e) { lastError = asError(e); }
     schedule();
