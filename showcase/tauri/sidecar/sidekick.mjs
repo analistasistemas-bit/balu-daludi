@@ -530,29 +530,46 @@ const signedIn = new Map();
 const oauthOn = new Map(), keyOn = new Map(), storedKeys = new Set();
 // The credential checks all run at once. { cached: true } (a request's own check) reuses the last run when it started
 // under 2 s ago; every other caller (sign-in, saving a key, a server) always runs it fresh.
-let authRun = null, authAt = 0;
+// Runs can end out of order: each collects its own result and writes it all at once, never over a newer run's.
+// Whoever waited for an older run goes on once the newest is done (ensureModel, right after, saves the provider and
+// model it finds), or after AUTH_WAIT_MS with the newest result there is, so a stuck check holds nobody for good.
+const AUTH_WAIT_MS = 5000;
+let authRun = null, authAt = 0, authNo = 0, authSet = 0; // the newest run's number, and the one written
 function refreshAuth({ cached = false } = {}) {
   if (cached && authRun && Date.now() - authAt < 2000) return authRun;
   authAt = Date.now();
-  authRun = refreshAuthNow();
+  authRun = settleAuth(++authNo, refreshAuthNow());
   return authRun;
 }
+async function settleAuth(no, check) {
+  const write = await check;
+  if (no > authSet) { authSet = no; write(); }
+  if (no === authNo) return;
+  const late = new Promise((r) => { setTimeout(r, AUTH_WAIT_MS, true).unref(); });
+  for (let seen = no; seen < authNo;) {
+    seen = authNo;
+    if (await Promise.race([authRun.then(() => false, () => false), late])) return;
+  }
+}
+// → what writes this run's results, all together.
 async function refreshAuthNow() {
-  const set = (map, k) => (ok) => { map.set(k, ok); };
-  const jobs = [];
-  for (const p of MENU_PROVIDERS) jobs.push(auth.hasProviderAuth(p).catch(() => false).then(set(signedIn, p)));
+  const found = [], jobs = [];
+  const job = (check, write) => jobs.push(check.catch(() => false).then((ok) => { found.push(() => write(ok)); }));
+  const stored = (k) => job(auth.hasCredentials(k), (ok) => { if (ok) storedKeys.add(k); else storedKeys.delete(k); });
+  for (const p of MENU_PROVIDERS) job(auth.hasProviderAuth(p), (ok) => signedIn.set(p, ok));
   for (const p of Object.keys(OAUTH)) {
     const check = p === 'anthropic' ? auth.hasClaudeCodeLogin() : auth.hasCredentials(dualAuthProvider(p)?.oauthKey ?? p);
     // Claude Code said it isn't signed in (claudeLogin.stale): its marker in auth.json doesn't count as a sign-in.
-    jobs.push(check.catch(() => false).then((ok) => oauthOn.set(p, ok && !(p === 'anthropic' && claudeLogin.stale))));
+    job(check, (ok) => oauthOn.set(p, ok && !(p === 'anthropic' && claudeLogin.stale)));
   }
   for (const meta of AUTH_PROVIDERS.filter((x) => x.methods?.includes('apikey'))) {
     const kinds = keyKinds(meta);
-    for (const [id] of kinds) jobs.push((kinds.length > 1 ? auth.hasCredentials(id) : auth.hasApiKey(id)).catch(() => false).then(set(keyOn, id)));
-    for (const k of apiKeyStorageKeys(meta.value)) jobs.push(auth.hasCredentials(k).catch(() => false).then((ok) => { if (ok) storedKeys.add(k); else storedKeys.delete(k); }));
+    for (const [id] of kinds) job(kinds.length > 1 ? auth.hasCredentials(id) : auth.hasApiKey(id), (ok) => keyOn.set(id, ok));
+    for (const k of apiKeyStorageKeys(meta.value)) stored(k);
   }
-  for (const k of servers().map((x) => `local:${x.id}`)) jobs.push(auth.hasCredentials(k).catch(() => false).then((ok) => { if (ok) storedKeys.add(k); else storedKeys.delete(k); }));
+  for (const x of servers()) stored(`local:${x.id}`);
   await Promise.all(jobs);
+  return () => { for (const w of found) w(); };
 }
 // The local servers: Ollama, LM Studio and the ones the user added. Their models are found when they're connected:
 // those that can see and use tools. local.windows: the context Ollama really serves each model with, measured once
