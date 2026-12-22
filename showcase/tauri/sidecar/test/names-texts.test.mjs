@@ -15,10 +15,13 @@ for (const [en, pt] of Object.entries(dict)) assert.doesNotMatch(`${en} ${JSON.s
 const browser = await chrome();
 if (!browser) process.exit(0);
 const shot = (page, name) => (process.env.BALU_SHOTS ? page.screenshot({ path: path.join(process.env.BALU_SHOTS, `${name}.png`) }) : null);
-/** What a page shows (no tooltip in it), and whether an element's text is whole: in its own box and in the window. */
+/** What a page shows (no tooltip in it). */
 const seen = (page) => page.evaluate(() => document.body.innerText);
-const whole = (page, sel) => page.evaluate((s) => {
-  const n = document.querySelector(s), r = document.createRange();
+/** Whether the element of sel that says text shows it whole: in its own box and in the window. Found and measured in one
+ *  go, because the page may draw it again in between; not there yet, it is looked for again. */
+const whole = async (page, sel, text) => (await page.waitForFunction(([s, t]) => {
+  const n = [...document.querySelectorAll(s)].find((x) => !x.children.length && x.textContent === t), r = document.createRange();
+  if (!n) return null;
   r.selectNodeContents(n);
   n.scrollIntoView({ block: 'nearest' });
   for (let e = n; e; e = e.parentElement) {
@@ -26,8 +29,8 @@ const whole = (page, sel) => page.evaluate((s) => {
     if (e !== n && getComputedStyle(e).overflow === 'visible') continue;
     if (!b.width || b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) return `cut by ${e.id || e.className || e.tagName}`;
   }
-  return true;
-}, sel);
+  return 'whole';
+}, [sel, text])).jsonValue();
 const W = {
   en: { main: 'Main folder', docs: 'Original documents', sums: 'Summaries', holds: 'Holds the other folders and the rules', change: 'Change', cancel: 'Cancel', area: 'Ask about an area',
     areaTip: 'Select a piece of the screen and ask about it.', signs: { ask: 'You asked', did: 'I did it', bad: 'It did not work', no: 'Declined' },
@@ -81,22 +84,17 @@ try {
     assert.ok(locs.root[1].startsWith(w.holds) && /_context.*wiki/.test(locs.context[1]), `${lang}: the technical names are in the tooltips`);
 
     // ---------- the four sentences, whole at 560x560 and 960x620 (and shorter) ----------
-    const said = async (page, sel, text, where) => {
-      assert.equal(await page.locator(sel).first().innerText(), text, where);
-      assert.equal(await whole(page, sel), true, where);
-    };
+    const said = async (page, sel, text, where) => assert.equal(await whole(page, sel, text), 'whole', where);
     await p.click('#nav-abilities');
     await p.locator('#pane-abilities [role="tab"]', { hasText: lang === 'en' ? 'Connections' : 'Conexões' }).click();
     for (const height of [560, 440]) {
       await p.setViewportSize({ width: 560, height });
-      await p.evaluate((t) => { [...document.querySelectorAll('#pane-abilities *')].find((n) => !n.children.length && n.textContent === t).id = 'said'; }, w.apps);
-      await said(p, '#said', w.apps, `${lang}: Connections in the panel, ${height}`);
+      await said(p, '#pane-abilities *', w.apps, `${lang}: Connections in the panel, ${height}`);
       await shot(p, `panel-connections-${lang}-560x${height}`);
     }
     await p.click('#nav-speaking');
     await p.evaluate(() => window.__panel({ kind: 'state', state: { ...window.sample, voiceMode: 'live' } }));
-    await p.waitForFunction((t) => [...document.querySelectorAll('#pane-speaking .why')].some((n) => n.textContent === t && (n.id = 'voice-said')), w.voice);
-    await said(p, '#voice-said', w.voice, `${lang}: the Live voice`);
+    await said(p, '#pane-speaking .why', w.voice, `${lang}: the Live voice`);
     await shot(p, `panel-live-${lang}-560x440`);
 
     // ---------- the big window ----------
@@ -107,8 +105,7 @@ try {
       await d.waitForSelector('.app-row');
       await d.evaluate(() => document.fonts.ready);
       await said(d, '#live-sub', w.live, `${lang}: Live, ${height}`);
-      await d.evaluate((t) => { [...document.querySelectorAll('#center *')].find((n) => !n.children.length && n.textContent === t).id = 'said'; }, w.bridge);
-      await said(d, '#said', w.bridge, `${lang}: Connections, ${height}`);
+      await said(d, '#center *', w.bridge, `${lang}: Connections, ${height}`);
       const text = (await seen(d)).toLowerCase();
       assert.ok(text.includes(w.now.toLowerCase()), `${lang}: ${w.now}`);
       assert.doesNotMatch(text, SYMBOL);
