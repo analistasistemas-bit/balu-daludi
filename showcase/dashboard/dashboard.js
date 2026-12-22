@@ -19,6 +19,8 @@
   // Pause or resume listening: the panel's switch and the pause shortcut (sidekick.mjs setMicPaused, saved and broadcast).
   const MIC_PAUSE = { type: 'mic_pause_toggle', via: 'dashboard' };
 
+  // Children without the empty ones: append and replaceChildren would write null as the text "null".
+  const filled = (...kids) => kids.flat().filter((c) => c != null && c !== false);
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -27,7 +29,7 @@
       else if (k.startsWith('aria-') || k === 'role' || k === 'for' || k.startsWith('data-')) n.setAttribute(k, String(v));
       else n[k] = v;
     }
-    n.append(...kids.flat().filter((c) => c != null && c !== false));
+    n.append(...filled(...kids));
     return n;
   };
   // Line icons, drawn in the text's colour.
@@ -509,14 +511,14 @@
   const maskOf = (m) => `••••••••${String(m ?? '').replace(/[•*·\s]/g, '').slice(-4)}`;
   function connectionsPage(sec) {
     const hasKey = !!conns?.key?.set;
-    sec.append(
+    sec.append(...filled(
       el('p', { className: 'conn-privacy', id: 'conn-privacy' }, icon(ICONS.info), el('span', { textContent: $t("On Gemini's free plan, Google may use what you say.") })),
       el('p', { className: 'form-error', id: 'conn-error', role: 'alert', hidden: !conns?.error, textContent: conns?.error ? String(conns.error) : '' }),
       conns ? keyCard(hasKey) : el('p', { className: 'hist-note', textContent: $t('Loading…') }),
       askCard(),
       conns ? appsCard(hasKey) : null,
       bridge ? bridgeCard() : null,
-      el('p', { className: 'conn-note', id: 'conn-note', role: 'status', textContent: connNote ? $t(connNote) : '' }));
+      el('p', { className: 'conn-note', id: 'conn-note', role: 'status', textContent: connNote ? $t(connNote) : '' })));
   }
   function keyCard(hasKey) {
     const head = el('h2', { className: 'card-title', id: 'key-title' }, icon(ICONS.key), el('span', { textContent: $t('Your Composio key') }));

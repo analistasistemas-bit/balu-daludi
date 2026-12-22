@@ -125,7 +125,8 @@
   // ---------------------------------------------------------------- shared bits
   let state = null, cur = -1;
   const led = (mode = 'on') => el('i', { className: `led ${mode}`, ariaHidden: 'true' });
-  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+  // Empty children are left out: append would write null or false as text.
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
   const okMark = (label) => el('span', { className: 'status' }, led(), label);
   // An error row: the line as the app worded it and, when it has more to tell than fits (copy), a link that puts
   // the full error on the clipboard to send with a report. The link says how copying went.
