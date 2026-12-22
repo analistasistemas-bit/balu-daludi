@@ -109,29 +109,88 @@ export function riskyKind(label) {
 // ---------- where typed text lands ----------
 // Messaging and mail apps (or their web pages, by window title or address), where Return alone sends.
 export const MESSAGING = /\b(whatsapp|telegram|signal|slack|discord|teams|messages|mensagens|messenger|imessage|e?mail|webmail|hotmail|inbox|gmail|outlook|thunderbird|spark|airmail|mailspring|mimestream|fastmail|superhuman|skype|wechat|viber|mattermost|element|zoom|webex|linkedin|instagram|beeper|google chat|chat\.google)\b/i;
-// Terminals, where Return runs what was typed, by app name; and the words that say so in another app's window title.
+// Terminals, where Return runs what was typed, by app name; and the words that say so in an unknown app's window title.
 const TERMINAL_APP = /\b(terminal|windowsterminal|openconsole|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|konsole|gnome-terminal|powershell|pwsh|cmd|command prompt|prompt de comando|git bash|mintty|xterm|tabby|tilix|terminator|ptyxis|kgx|putty)\b/i;
 const TERMINAL_TITLE = /\b(terminal|zsh|bash|powershell|pwsh|command prompt|prompt de comando|cmd\.exe|cloud ?shell)\b/i;
-// Where a line break is only a new line, whatever the file is called; a code editor's title can still say terminal.
+// Where a line break is only a new line, whatever the file is called.
 const TEXT_EDITOR = /^\s*(?:textedit|editor de texto|text editor|gnome-text-editor|gedit|kate|mousepad|notes|notas|notepad|bloco de notas|(?:microsoft )?(?:word|onenote)|wordpad|pages|stickies|sticky notes|libreoffice.*|soffice.*|obsidian|bear|notion|evernote|typora|ulysses|scrivener)\s*$/i;
 const CODE_EDITOR = /^\s*(?:visual studio|vs ?code|code|vscodium|codium|cursor|windsurf|zed|sublime|xcode|intellij|pycharm|webstorm|phpstorm|goland|rider|clion|rubymine|datagrip|android studio|textmate|nova|bbedit|coteditor|notepad\+\+|macvim|gvim|emacs)(?![\p{L}\d])/iu;
+// Sheets, slides, calendars and the like: what the file or the list is called never makes them a chat.
+const OFFICE_APP = /^\s*(?:(?:microsoft )?(?:excel|powerpoint|project|visio)|numbers|keynote|calend[aá]rio|calendar|lembretes|reminders|preview|pr[eé]-visualiza[cç][aã]o)\s*$/iu;
 const BROWSER_APP = /\b(browser|safari|chrome|chromium|edge|firefox|arc|brave|opera|vivaldi|orion|zen)\b/i;
 export const isBrowserApp = (app) => BROWSER_APP.test(String(app ?? ''));
+// E-mail apps, where a line break in the text is only a new line (Send, or Command+Return, sends): by the bundle id
+// (Mac) or program name (Windows) when it's known, else by the exact name. A chat's bundle id wins over any name.
+const MAIL_APP = /^\s*(?:mail|apple mail|(?:microsoft )?outlook|(?:mozilla )?thunderbird|spark(?: mail| desktop)?|airmail(?: \d)?|mailspring|mimestream|fastmail|superhuman)\s*$/i;
+const MAIL_ID = /^(?:com\.apple\.mail|com\.microsoft\.outlook|org\.mozilla\.(?:thunderbird|thunderbird-daily|thunderbirdbeta)|com\.readdle\.(?:smartemail-mac|sparkdesktop)|it\.bloop\.airmail\d?|com\.mailspring\.mailspring|com\.mimestream\.mimestream|com\.fastmail\.mac\.fastmail|com\.superhuman\.electron|outlook|olk|hxoutlook|thunderbird|spark|spark desktop|mailspring|fastmail|superhuman)$/i;
+const CHAT_ID = /^(?:com\.apple\.(?:mobilesms|ichat)|net\.whatsapp\..*|desktop\.whatsapp|whatsapp.*|ru\.keepcoder\.telegram|org\.telegram\..*|com\.tdesktop\.telegram|com\.tinyspeck\..*|com\.hnc\.discord.*|com\.microsoft\.teams\d?|ms-teams|us\.zoom\..*|org\.whispersystems\..*|com\.facebook\.archon.*|com\.skype\..*|mattermost\..*|im\.riot\..*)$/i;
+// Web e-mail, by the exact host and the start of the path; its chat pages (Google Chat inside Gmail) aren't e-mail.
+const MAIL_SITES = { 'mail.google.com': /^\/mail(?:\/|$)/, 'outlook.live.com': /^\/mail(?:\/|$)/, 'outlook.office.com': /^\/mail(?:\/|$)/, 'outlook.office365.com': /^\/mail(?:\/|$)/, 'outlook.cloud.microsoft': /^\/mail(?:\/|$)/, 'mail.yahoo.com': /^\//, 'mail.proton.me': /^\//, 'app.fastmail.com': /^\/mail(?:\/|$)/, 'mail.superhuman.com': /^\//, 'www.icloud.com': /^\/mail(?:\/|$)/ };
+const CHAT_PART = /[/#?&=](?:chat|dm|rooms?|spaces?)(?=[/#?&=]|$)/i;
+// Google Docs, Sheets, Slides and Forms: a document, whatever it is called.
+const DOC_SITES = /^(?:docs|sheets|slides|forms|drive)\.google\.com$/;
+// Parts of any other address that name a chat, an inbox or a terminal: a whole word of the host, a whole step of the path.
+const CHAT_HOST = /^(?:chat|webchat|messaging|zulip|rocketchat)$/i, CHAT_STEP = /^(?:chat|messages?|messaging|mensagens|messenger|direct|dm|inbox|webmail|e?-?mail)$/i;
+const SHELL_WORD = /^(?:terminal|webterminal|shell|webshell|cloud-?shell|ttyd|wetty)$/i;
+// Chats and web mail that live at anybody's own address: only there does the page's own name (a whole part of the
+// title, "geral | Mattermost") add a question.
+const OWN_SITE = /^(?:mattermost|rocket\.chat|zulip|element|webmail|roundcube(?: webmail)?|terminal|zsh|bash|cloud ?shell(?: editor)?)$/i;
+const TITLE_SHELL = /^(?:terminal|zsh|-?zsh|bash|powershell|pwsh|command prompt|prompt de comando|cmd\.exe|cloud ?shell(?: editor)?)$/i;
+const titleParts = (title) => String(title ?? '').split(/\s+[—–-]\s+|\s*[|·•]\s*|:\s+/).map((x) => x.replace(/^\(\d+\)\s*|\s*\[\d+\]$/g, '').trim());
 // The characters that act as keys when text is typed key by key: line breaks (\n, \r, vertical tab, form feed, NEL, line
 // and paragraph separators, the keypad's Enter \x03) and the other control codes; all but Tab.
 export const TYPED_KEYS = /[\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]/;
-/** Where text typed in an app goes: 'message', 'terminal', 'editor' (text or code), 'page' (a browser's), 'other', or
- *  'unknown' (no app, or a browser whose page nothing names). title: the window's title, with the page's address if any. */
-export function placeKind(app, title = '') {
-  const a = String(app ?? '').trim(), t = String(title ?? '').trim();
-  if (TERMINAL_APP.test(a)) return 'terminal';
-  if (TEXT_EDITOR.test(a)) return 'editor';
-  if (CODE_EDITOR.test(a)) return TERMINAL_TITLE.test(t) ? 'terminal' : 'editor';
-  if (MESSAGING.test(a) || MESSAGING.test(t)) return 'message';
-  if (TERMINAL_TITLE.test(t)) return 'terminal';
-  if (!a || (isBrowserApp(a) && !t)) return 'unknown';
-  return isBrowserApp(a) ? 'page' : 'other';
+/** What a page is, by its address alone: 'email' (web e-mail), 'message', 'terminal', 'page', or 'unknown' (an address
+ *  that can't be read, or one that only looks like a chat or an e-mail's: mail.google.com.example.com). */
+export function siteKind(address, title = '') {
+  let u;
+  const text = String(address ?? '').trim();
+  try { u = new URL(/^[\w.-]+:\d+(?:[/?#]|$)/.test(text) ? `http://${text}` : text); } catch { return 'unknown'; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return 'unknown';
+  const host = u.host.toLowerCase().replace(/\.$/, '');
+  if (Object.hasOwn(MAIL_SITES, host) && u.protocol === 'https:' && MAIL_SITES[host].test(u.pathname)) return CHAT_PART.test(u.pathname + u.search + u.hash) ? 'message' : 'email';
+  if (DOC_SITES.test(host)) return 'page';
+  if (MESSAGING.test(host)) return 'message';
+  const words = host.split(/[.:-]/), steps = u.pathname.split('/').filter(Boolean);
+  if (words.some((w) => CHAT_HOST.test(w)) || steps.some((x) => CHAT_STEP.test(x))) return 'message';
+  if (words.some((w) => SHELL_WORD.test(w)) || steps.some((x) => SHELL_WORD.test(x))) return 'terminal';
+  return titleParts(title).some((x) => OWN_SITE.test(x)) ? 'unknown' : 'page';
 }
+/** Where text typed in an app goes: 'message', 'email' (a line break is a new line there; Send still sends), 'terminal',
+ *  'editor' (text or code), 'page' (a browser's), 'other', or 'unknown' (no app, or a browser whose page nothing names).
+ *  id: the app's bundle id or program name; url: the page's address, when the helper read one. With them the title has
+ *  no say; it only adds a question about an app or a page that nothing else names. */
+export function placeKind(app, title = '', { id = '', url = '' } = {}) {
+  const a = String(app ?? '').replace(/\p{Cf}/gu, '').trim(), t = String(title ?? '').trim(), i = String(id ?? '').trim();
+  if (CHAT_ID.test(i)) return 'message';
+  if (TERMINAL_APP.test(a) || TERMINAL_APP.test(i)) return 'terminal';
+  if (TEXT_EDITOR.test(a)) return 'editor';
+  // A terminal opened as one of the editor's own tabs is the first part of the title; a project's name never is.
+  if (CODE_EDITOR.test(a)) return TITLE_SHELL.test(titleParts(t)[0]) ? 'terminal' : 'editor';
+  if (i ? MAIL_ID.test(i) : MAIL_APP.test(a)) return 'email';
+  if (MESSAGING.test(a)) return 'message';
+  if (isBrowserApp(a)) {
+    if (url) return siteKind(url, t);
+    if (MESSAGING.test(t)) return 'message';
+    if (titleParts(t).some((x) => TITLE_SHELL.test(x))) return 'terminal';
+    return t ? 'page' : 'unknown';
+  }
+  if (OFFICE_APP.test(a)) return 'other';
+  if (MESSAGING.test(t)) return 'message';
+  if (TERMINAL_TITLE.test(t)) return 'terminal';
+  return a ? 'other' : 'unknown';
+}
+export const isCodeEditor = (app) => CODE_EDITOR.test(String(app ?? ''));
+// The terminal inside a code editor, by the name of the control that has the focus ("Terminal 1, zsh").
+export const isShellField = (label) => /^\s*(?:(?:terminal|entrada do terminal|terminal input)(?![-\w.])|(?:zsh|bash|pwsh|powershell)(?![-\w.]))/i.test(String(label ?? ''));
+// In an e-mail: its own fields, by name; the box of a chat that shares the window (Google Chat in Gmail: "History is
+// on", "Message Ana"), where Return sends; and the search box.
+const MAIL_FIELD = /^\s*(?:(?:message|e-?mail) body|body|corpo(?: d[aeo] (?:mensagem|e-?mail))?|texto d[aeo] (?:mensagem|e-?mail)|message text(?: area)?|to|para|assunto|subject|b?cc|cco|recipients|(?:to|cc|bcc) recipients|destinat[aá]rios?|add a subject|adicionar um assunto)(?![\p{L}])/iu;
+const CHAT_BOX = /(?:^|[^\p{L}])(?:chat|bate-?papo|conversa|conversation|history is o(?:n|ff)|hist[oó]rico (?:est[aá] )?(?:des)?ativado|historial|historique|coment[aá]r(?:io)?|comment)(?![\p{L}])|^\s*(?:send a |type a |type a new |new )?message(?: to)?\s+(?!body|text|content)\S|^\s*(?:type|write|send) (?:a |an |your )?(?:new |direct )?message|^\s*(?:digite|escreva|enviar|envie) (?:uma |a |sua )?(?:nova )?mensagem|^\s*mensagem (?:para|a|de texto para) /iu;
+const SEARCH_BOX = /(?:^|[^\p{L}])(?:search|pesquisar?|buscar?|procurar)(?![\p{L}])/iu;
+export const mailFieldKind = (label) => { const l = String(label ?? ''); return MAIL_FIELD.test(l) ? 'mail' : CHAT_BOX.test(l) ? 'chat' : SEARCH_BOX.test(l) ? 'search' : ''; };
+// Buttons that open a message to write, in web e-mail and e-mail apps.
+export const isComposeClick = (label) => /^\s*(?:escrever|redigir|compose|nov[oa] (?:e-?mail|mensagem)|new (?:e-?mail|mail|message)|responder(?: a todos)?|reply(?: all)?|encaminhar|forward)\s*$/i.test(String(label ?? ''));
 
 // ---------- the review card (an Allow with the details: what, where, on what, the exact text) ----------
 // Which card a risky step gets: send, delete, pay, or other (sign out, cancel, reset, run, connect…). Works on a

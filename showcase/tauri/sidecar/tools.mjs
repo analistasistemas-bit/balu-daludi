@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, computerName, isBrowserApp, isRiskyClick, isYes, makeReview, placeKind, reviewKind, riskyKind, splitCommand } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, computerName, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isShellField, isYes, mailFieldKind, makeReview, placeKind, reviewKind, riskyKind, splitCommand } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -403,33 +403,86 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     if (!c || (!name && !FIELD_ROLE.test(c.role ?? ''))) return;
     focused = !FIELD_ROLE.test(c.role ?? '') && isRiskyClick(name) ? { turn, app, label: name } : null;
   }
-  // Where an act plan types: { app, title, kind } (placeKind: message, terminal, editor, page, other, or unknown when it
-  // can't be told). look: ask the helper too, for the front app, a browser's page or a name nothing here knows; a window
-  // read before may show another tab by now, so both titles count.
-  async function placeOf(asked, look) {
+  // Where an act plan types: { app, title, kind, win, controls } (placeKind: message, email, terminal, editor, page,
+  // other, or unknown when it can't be told). It goes by the app and, in a browser, the page's address; the title only
+  // counts where neither says anything. look: ask the helper too, for the window the plan will type in as it is now
+  // (a window read before may show another app's or tab's content by now). fields: also what its controls are, for an
+  // e-mail (a chat can share its window) and a code editor (its terminal).
+  async function placeOf(asked, look, fields = false) {
     const generic = /^(?:front|(?:web |my )?browser)$/i.test(asked), read = lastRead?.turn === turn ? lastRead : null;
     const same = read && (asked === 'front' || (read.app ?? '').toLowerCase().includes(asked.toLowerCase()) || /^browser$/i.test(asked));
-    let app = same ? read.app ?? '' : generic ? '' : asked, title = same ? read.title ?? '' : '', words = title;
+    // A chat, a terminal or a text editor asked for by its name is known already.
+    const known = (x) => ['message', 'terminal'].includes(placeKind(x)) || (!generic && placeKind(x) === 'editor' && !isCodeEditor(x));
+    let app = same ? read.app ?? '' : generic ? '' : asked, title = same ? read.title ?? '' : '', words = title, id = '', url = '', win = null;
     const browser = () => isBrowserApp(app) || (!app && generic && asked !== 'front');
-    // A chat, a terminal or a text editor is known by its name; for the rest (a code editor too) the title has a say.
-    const settled = ['message', 'terminal'].includes(placeKind(app)) || placeKind(app, 'terminal') === 'editor';
-    if (look && (generic || !settled)) {
-      const [w, f] = await Promise.all([hands('locate', same ? `window:${read.win}` : asked === 'front' ? 'front' : `app:${asked}`), hands('front')].map((x) => x.catch(() => null)));
-      const win = w?.window;
-      if (win?.app && (!app || placeKind(app, 'x') === 'other')) app = win.app;
+    if (look && !known(app)) {
+      const spec = same ? `window:${read.win}` : asked === 'front' ? 'front' : `app:${asked}`;
+      const at = (...args) => hands(...args).catch(() => null);
+      let [w, f] = await Promise.all([at('locate', spec), at('front')]);
+      win = w?.window ?? null;
       if (!win && !same) return { app, title, kind: 'unknown' };
+      if (win?.app) app = win.app;
       title = win?.title || title;
       words = `${words} ${win?.title ?? ''}`;
       if (f?.app && f.app === app) {
-        let url = '';
-        try { const u = new URL(f.url); url = u.host + u.pathname; } catch { /* no address */ }
-        // Another window of the same app may be the one in front: its words can add a question, never settle one.
-        const more = `${f.title ?? ''} ${url}`;
-        if (!same || ['message', 'terminal'].includes(placeKind(app, more))) words += ` ${more}`;
-      }
+        id = f.bundle ?? f.exe ?? '';
+        // The address is the front window's: another window of the browser has one nobody read.
+        const front = !browser() || !win || spec === 'front' ? win : (await at('locate', 'front'))?.window;
+        if (browser() && win && front?.id === win.id) {
+          url = f.url ?? '';
+          if (!url) { const again = await at('front'); if (again?.app === app) url = again.url ?? ''; }
+          title = f.title || title;
+          if (url) words = title;
+        }
+        // Its words can add a question about a page with no address, never settle one.
+        if (!url) words += ` ${f.title ?? ''} ${f.url ?? ''}`;
+      } else if (f?.app && asked === 'front' && !same) return { app, title, kind: 'unknown' }; // another app came to the front meanwhile
+      if (same && !win && placeKind(app, words, { id, url }) === 'email') return { app, title, kind: 'unknown' };
     }
-    return { app, title, kind: placeKind(app || (browser() ? 'browser' : ''), words) };
+    let kind = placeKind(app || (browser() ? 'browser' : ''), words, { id, url }), controls = null;
+    if (look && fields && (kind === 'email' || (kind === 'editor' && isCodeEditor(app)))) {
+      const c = await hands('ui', win ? `window:${win.id}` : `app:${app}`, 'controls').catch(() => null);
+      controls = Array.isArray(c?.controls) && (!c.window?.app || c.window.app === app) ? c.controls : null;
+      if (kind === 'editor' && isShellField(controls?.find((x) => x.focused)?.label)) kind = 'terminal';
+    }
+    return { app, title, kind, win: win?.id ?? null, url, controls };
   }
+  // Does this line break in an e-mail need a yes? Only one typed in the e-mail's own text is just a new line. land: where
+  // typing lands ({ label } of the field, or odd: nobody knows). A chat box in the same window (Google Chat in Gmail),
+  // a search, a Tab before the line break (it can move to Send) or any other key code in the text asks.
+  function mailBreakAsks(s, place, land) {
+    const text = String((s.do === 'choose' ? s.option : s.text) ?? '');
+    if (s.do === 'choose' || /[\u0000-\u0008\u000e-\u001f\u007f]|\t+ |\t[\s\S]*[\n\v\f\r\u0085\u2028\u2029]/.test(text)) return true;
+    if (s.do === 'type' && land.odd) return true;
+    const field = mailFieldKind(s.do === 'fill' ? s.field ?? s.label : s.do === 'set' ? s.label : land.label);
+    if (field) return field !== 'mail';
+    if (!place.controls) return true;
+    return place.controls.some((c) => FIELD_ROLE.test(c.role ?? '') && mailFieldKind(c.label) === 'chat');
+  }
+  // Where typing lands before a plan's first step: the control with the focus, when it says so.
+  function mailFocus(place) {
+    const c = (place.controls ?? []).find((x) => x.focused);
+    if (!c) return { label: '' };
+    const field = FIELD_ROLE.test(c.role ?? '');
+    if (/button|link|check|radio|menu|tab\b|switch/i.test(c.role ?? '') || (field && !String(c.label ?? '').trim() && isBrowserApp(place.app))) return { odd: true };
+    return { label: c.label ?? '' };
+  }
+  // The text typed in an e-mail since its last Send, over every call and request: the card of a Send shows all of it.
+  // items: { field, text } in the order typed; a field filled again has only its last text.
+  let mailDraft = null;
+  // What sends an e-mail for sure: anything else (a Return on its own, "Send file") leaves its text for the next card.
+  const SENT_KEY = /^(?:(?:cmd|command|ctrl|control)\+(?:return|enter)|(?:cmd|command)\+shift\+d|shift\+(?:cmd|command)\+d|alt\+s)$/i;
+  const SENT_LABEL = /^\s*(?:enviar|send)(?: (?:agora|now|e-?mail|mensagem|message))?\s*$/i;
+  const mailItem = (s) => {
+    const text = String(s?.text ?? '');
+    if (!['type', 'fill', 'set'].includes(s?.do) || text === '') return null;
+    const field = s.do === 'type' ? '' : String(s.do === 'fill' ? s.field ?? s.label ?? '' : s.label ?? s.id ?? '').trim().toLowerCase();
+    return mailFieldKind(field) === 'search' ? null : { field, text };
+  };
+  const addMail = (items, s) => { const x = mailItem(s); return x ? [...items.filter((y) => !x.field || y.field !== x.field), x] : items; };
+  const mailText = (items) => items.map((x) => x.text).join('\n');
+  // A desktop e-mail app has a window for each message: in a later request only the same one goes on with its text.
+  const draftFor = (place) => (mailDraft && place.app && mailDraft.app === place.app && (mailDraft.turn === turn || isBrowserApp(place.app) || mailDraft.win === place.win) ? mailDraft.items : []);
   // Text the helper types is typed key by key, so a line break in it is Return: in a chat, an email or a terminal it
   // sends or runs what came before it. (Tab then Space there presses the button next to the text.)
   const BREAKS = new RegExp(`${TYPED_KEYS.source}|\\t+ `);
@@ -788,16 +841,20 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         const steps = src.text != null ? [{ do: 'fill', field: src.text, text: m.text }]
           : src.id != null ? [{ do: 'click', id: m.at.live }, { do: 'type', text: m.text }]
             : [{ do: 'click_at', x: m.at.rect[0] + m.at.rect[2] / 2, y: m.at.rect[1] + m.at.rect[3] / 2, global: true }, { do: 'type', text: m.text }];
+        let place = null;
         if (steps.some(breaksIn)) {
-          const place = await placeOf(t === 'screen' ? 'front' : t, true);
-          if (SENDS.includes(place.kind)) {
-            const { question, review } = breaksCard(place, m.text);
+          place = await placeOf(t === 'screen' ? 'front' : t, true, true);
+          const doubt = place.kind === 'email' && steps.some((x) => breaksIn(x) && mailBreakAsks(x, place, { odd: src.text == null }));
+          if (doubt || SENDS.includes(place.kind)) {
+            const { question, review } = breaksCard(doubt ? { ...place, kind: 'message' } : place, m.text);
             if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't type that.`);
           }
         }
         const res = await runAct({ steps, ...app }, ctx);
         // A Return or Send later in this request sends this text: its card shows it.
         if (res?.window?.app) lastTyped = { turn, app: res.window.app, text: String(m.text) };
+        place ??= await placeOf(t === 'screen' ? 'front' : t, true);
+        if (place.kind === 'email') mailDraft = { turn, app: place.app, win: place.win ?? null, items: steps.reduce(addMail, draftFor(place)) };
         focused = null;
         if (lastShot) lastShot.used = true;
       }
@@ -1019,17 +1076,30 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // nothing here can name. Skip Allow prompts never skips these.
           const appName = sameApp && lastRead.app ? lastRead.app : asked;
           const press = (x) => x.do === 'key' && (isSubmitKey(x.key) || isSpaceKey(x.key));
-          const place = await placeOf(asked, mapped.some((x) => press(x) || breaksIn(x) || (x.do === 'key' && DELETE_KEY.test(plainKey(x.key).toLowerCase()))));
+          const writes = (x) => ['type', 'fill', 'set'].includes(x.do) && String(x.text ?? '') !== '';
+          // An e-mail's text is kept from the first word, so its place is looked up for any typing where one may be.
+          const mailMaybe = (mapped.some(writes) || (mailDraft && mapped.some((x) => isRiskyClick(x.do === 'click_text' ? x.text : x.label) || x.do === 'click_at')))
+            && (/^front$/i.test(asked) || ['email', 'unknown'].includes(placeKind(appOf(asked) || asked)) || isBrowserApp(appOf(asked) || asked));
+          const place = await placeOf(asked, mailMaybe || mapped.some((x) => press(x) || breaksIn(x) || (x.do === 'key' && DELETE_KEY.test(plainKey(x.key).toLowerCase()))), mapped.some(breaksIn));
           const here = place.app || appOf(appName), browser = isBrowserApp(here) || /^(?:web |my )?browser$/i.test(asked);
-          const messaging = place.kind === 'message' || MESSAGING.test(`${appOf(appName)} ${sameApp ? lastRead.title ?? '' : ''}`);
+          const messaging = ['message', 'email'].includes(place.kind) || MESSAGING.test(isBrowserApp(here) ? '' : appOf(appName));
           let from = 0; // the step after the plan's last card
           let shown = 0; // the step after the last one whose text a card showed
           let kind = place.kind; // a browser's page changes when the plan switches tabs
+          // A web e-mail whose address couldn't be read this time still shows the text typed in it before.
+          const mail = place.kind === 'email' || (browser && !place.url && ['message', 'unknown'].includes(place.kind) && draftFor(place).length > 0), webMail = mail && browser;
+          const had = mail ? draftFor(place) : [];
+          let draft = had, free = false, carded = false;
           if (focused?.turn !== turn || (focused.app && here && focused.app !== here)) focused = null;
+          let land = !mail ? {} : focused && !focused.label && !(place.controls ?? []).some((x) => x.focused) ? { odd: true } : mailFocus(place);
           for (const [i, s] of mapped.entries()) {
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
             const typed = typedBefore(mapped.slice(from, i)), own = from > 0;
             const where = appName === 'front' ? '' : $t` in ${appName}`;
+            // Another message started in a later request: the text left in the one before isn't part of it.
+            if (mail && draft === had && mailDraft?.turn !== turn && !/mensagem|message/i.test(label ?? '') && isComposeClick(label)) draft = [];
+            if (mail) draft = addMail(draft, s);
+            const all = mailText(draft); // of an e-mail, everything typed since its last Send
             const words = String(s.text ?? ''), earlier = own ? '' : typedEarlier(appOf(appName)) || (browser || /^front$/i.test(asked) ? typedEarlier(here) : '');
             // Typing onto a button presses it: Space or a line break in the text, right after Tab or in the middle of it.
             const pressed = s.do !== 'type' || kind === 'editor' ? null
@@ -1038,36 +1108,49 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             let question = null, review = null, typing = false;
             if (label && isRiskyClick(label)) {
               question = $t`Click "${label}"${where}? It could delete, pay, send or sign out.`;
-              review = clickReview(label, appName, typed, own);
-            } else if (breaksIn(s) && SENDS.includes(kind)) {
+              review = clickReview(label, appName, all || typed, own);
+            } else if (breaksIn(s) && (SENDS.includes(kind) || (kind === 'email' && mailBreakAsks(s, place, land)))) {
               typing = true;
-              ({ question, review } = breaksCard({ ...place, kind }, s.do === 'choose' ? s.option : typedBefore(mapped.slice(Math.max(from, shown), i + 1))));
+              ({ question, review } = breaksCard({ ...place, kind: kind === 'email' ? 'message' : kind }, s.do === 'choose' ? s.option : typedBefore(mapped.slice(Math.max(from, shown), i + 1))));
             } else if (focused?.label && (pressed || (press(s) && (!typed || isSpaceKey(s.key))))) {
               question = $t`Click "${focused.label}"${where}? It could delete, pay, send or sign out.`;
-              review = clickReview(focused.label, appName, pressed ? typedBefore(mapped.slice(from, i + 1)) : typed, own);
+              review = clickReview(focused.label, appName, all ? all : pressed ? typedBefore(mapped.slice(from, i + 1)) : typed, own);
               typing = !!pressed;
             } else if (pressed || (focused && press(s) && (isSpaceKey(s.key) || !(typed || messaging || earlier)))) {
               const key = pressed ? (pressed === ' ' ? 'space' : 'return') : s.key;
               question = $t`Press ${key}${where}? I can't tell what has the focus; it could send, pay or delete.`;
-              review = { kind: 'other', action: $t`Press ${key}`, app: here, target: key, targetKind: 'item', text: (pressed ? typedBefore(mapped.slice(from, i + 1)) : typed) || earlier, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") };
+              review = { kind: 'other', action: $t`Press ${key}`, app: here, target: key, targetKind: 'item', text: all || (pressed ? typedBefore(mapped.slice(from, i + 1)) : typed) || earlier, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") };
               typing = !!pressed;
             } else if (s.do === 'key' && deletesWith(s.key, !typed && (messaging || FILES_APP.test(appOf(appName)) || (browser && !earlier)))) {
               question = $t`Press ${s.key}${where}? It could delete what is selected.`;
               review = { kind: 'delete', action: $t`Press ${s.key}`, app: here, target: s.key, targetKind: 'item', risk: $t('It could delete what is selected.') };
             } else if (s.do === 'key' && isSubmitKey(s.key) && (typed || messaging || kind === 'terminal' || earlier)) {
               question = $t`Press ${s.key}${where}? It could send or submit what was typed.`;
-              review = { kind: messaging ? 'send' : 'other', action: $t`Press ${s.key}`, app: here, target: s.key, targetKind: 'item', text: typed || earlier, textKind: 'message', risk: $t('It could send or submit what was typed.') };
+              review = { kind: messaging ? 'send' : 'other', action: $t`Press ${s.key}`, app: here, target: s.key, targetKind: 'item', text: all || typed || earlier, textKind: 'message', risk: $t('It could send or submit what was typed.') };
             } else if (s.do === 'click_at') {
               question = $t`Click a spot on the screen${where}? I can't tell what is there; it could send, pay or delete.`;
-              review = { kind: 'other', action: $t('Click a spot on the screen'), app: here, text: typed || earlier, textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
+              review = { kind: 'other', action: $t('Click a spot on the screen'), app: here, text: all || typed || earlier, textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
             }
             if (review) {
               const what = typing ? 'type that' : label ? `click "${label}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
               if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`);
               // A yes to typed text covers only the typing: a Return or a Send after it still asks, with that text.
+              carded = true;
               if (typing) shown = i + 1;
-              else { s.confirmed = true; from = i + 1; }
+              else { s.confirmed = true; from = i + 1; if (SENT_KEY.test(plainKey(s.key)) || SENT_LABEL.test(label ?? focused?.label ?? '')) draft = []; }
+            } else if (kind === 'email' && breaksIn(s)) free = true;
+            if (mail) {
+              if (['fill', 'set', 'focus'].includes(s.do)) land = { label: String((s.do === 'fill' ? s.field ?? s.label : s.label) ?? '') };
+              // Tab goes on from the subject to the text; from anywhere else it may stop on Send.
+              else if (s.do === 'key' && TAB_KEY.test(plainKey(s.key))) land = /^\s*(?:assunto|subject)/i.test(land.label ?? '') && !/\+/.test(s.key) ? { label: 'body' } : { odd: true };
+              else if (s.do === 'type' && words.includes('\t')) land = { odd: true };
+              else if (label && s.do !== 'choose') land = isComposeClick(label) ? { label: '' } : mailFieldKind(label) ? { label } : webMail ? { odd: true } : { label: '' };
+              else if (s.do === 'click_at') land = { odd: true };
+              // A web page left by a shortcut (another tab, the page before), or another app.
+              if (s.do === 'key' && (/^(?:cmd|command|alt)\+(?:shift\+)?tab$/i.test(plainKey(s.key)) || (webMail && /^(?:(?:cmd|command|ctrl|control)\+(?:shift\+)?[lnrtw\d[\]]|alt\+(?:left|right))$/i.test(plainKey(s.key))))) kind = 'unknown';
             }
+            // The terminal inside a code editor, opened by this plan.
+            if (kind === 'editor' && isCodeEditor(here) && ((label && isShellField(label)) || (s.do === 'key' && /^(?:ctrl|control)\+(?:shift\+)?[`'"]$/i.test(plainKey(s.key))))) kind = 'terminal';
             if (s.do === 'focus') {
               const name = String(s.label ?? '').trim();
               focused = FIELD_ROLE.test(s.role ?? '') || (name && !isRiskyClick(name)) ? null : { turn, app: here, label: name || null };
@@ -1075,10 +1158,19 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             else if (!['key', 'wait', 'scroll'].includes(s.do)) focused = null;
             // Another tab, or an address typed: the page's title says nothing about where the next text lands.
             if (browser && ((s.do === 'key' && /^(?:(?:ctrl|control)\+(?:shift\+)?(?:tab|pageup|pagedown)|(?:cmd|command|ctrl|control|alt)\+(?:\d|t)|(?:cmd|command)\+(?:shift|opt|option|alt)\+(?:\[|\]|\{|\}|left|right))$/i.test(plainKey(s.key)))
-              || (label && MESSAGING.test(label)) || (s.do === 'type' && ADDRESS.test(words.trim())))) kind = 'unknown';
+              || (label && MESSAGING.test(label) && !(webMail && isComposeClick(label))) || (s.do === 'type' && ADDRESS.test(words.trim())))) kind = 'unknown';
             delete s.label; delete s.role;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
+          // Line breaks typed with no question belong in the place that was looked at: after a card (its answer can take
+          // minutes) or in another window than planned, look again before typing.
+          const stillThere = async () => {
+            if (!mapped.some((s) => breaksIn(s))) return;
+            const now = await placeOf(asked, true, true);
+            if (free ? now.kind !== 'email' || now.app !== place.app || mailBreakAsks({ do: 'type', text: '\n' }, now, { label: '' }) : !SENDS.includes(place.kind) && (SENDS.includes(now.kind) || now.kind === 'email')) throw beforeRunning('The window in front changed before the typing, so nothing was typed. Call read_window again and check where the text goes.');
+          };
+          if (free && carded) await stillThere();
+          if (free && !plan.window && place.win != null) { delete plan.app; plan.window = place.win; }
           const act = () => runAct(plan, ctx);
           let res;
           try {
@@ -1086,19 +1178,26 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             catch (err) {
               if (err?.partial) throw err; // steps of it already ran: running it again would repeat them
               // The app isn't open yet: open it (the same check as the open tool) and go on, instead of a round trip.
-              if (plan.app && /No matching window/.test(String(err?.message ?? err)) && await launchApp(plan.app, hands)) { res = await act(); return finish(res); }
+              if (plan.app && /No matching window/.test(String(err?.message ?? err)) && await launchApp(plan.app, hands)) { await stillThere(); res = await act(); return finish(res); }
               // The window read earlier closed (a date picker or popup): use the app's front window instead.
               if (!plan.window || !/No matching window/.test(String(err?.message ?? err))) throw err;
               delete plan.window;
-              if (asked !== 'front' && lastRead?.app) plan.app = lastRead.app;
+              if (asked !== 'front') plan.app = sameApp && lastRead?.app ? lastRead.app : asked;
+              lastRead = null;
+              await stillThere();
               res = await act();
             }
+          } catch (err) {
+            // Some of it may have been typed: a Send later still shows it all.
+            if (mail && (err?.partial || err?.done?.length)) mailDraft = { turn, app: place.app, win: place.win ?? null, items: mapped.reduce(addMail, draftFor(place)) };
+            throw err;
           } finally {
             if (lastShot && mapped.some((s) => s.do !== 'wait')) lastShot.used = true;
           }
           return finish(res);
           function finish(res) {
             // Only what was typed after the plan's last card: what that card showed has gone (sent, submitted).
+            if (mail && draft !== had) mailDraft = draft.length ? { turn, app: place.app, win: res?.window?.id ?? place.win ?? null, items: draft } : null;
             const typed = typedBefore(mapped.slice(from));
             if (typed && res?.window?.app) lastTyped = { turn, app: res.window.app, text: typed };
             else if (from > 0) lastTyped = null;

@@ -103,7 +103,7 @@ const CASES = [
   ['typed in a chat', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO)]], [['send', TWO]]],
   ['typed in a chat named by the model', { app: 'WhatsApp', title: 'Ana' }, 'WhatsApp', [[type(TWO)]], [['send', TWO]]],
   ['filled in a chat', { app: 'Slack', title: '' }, 'Slack', [[fill(TWO)]], [['send', TWO]]],
-  ['set in an email', { app: 'Mail', title: 'Nova mensagem' }, 'Mail', ['read', [{ do: 'set', id: 1, text: TWO }]], [['send', TWO]]],
+  ['set in an email', { app: 'Mail', title: 'Nova mensagem' }, 'Mail', ['read', [{ do: 'set', id: 1, text: TWO }]], []],
   ...[['\\r', '\r'], ['\\u2028', '\u2028'], ['\\u2029', '\u2029'], ['the keypad Enter', '\u0003']].map(([n, c]) => [`${n} in a chat`, { app: 'WhatsApp', title: 'Ana' }, '', [[type(`oi${c}`)]], [['send', `oi${c}`]]]),
   ['text split in two steps shows it all', { app: 'Telegram', title: 'Ana' }, 'Telegram', [[type('Oi'), type('\n')]], [['send', 'Oi\n\n']]],
   ['a Return after it asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', TWO]]],
