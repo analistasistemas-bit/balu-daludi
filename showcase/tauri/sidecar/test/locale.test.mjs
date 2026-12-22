@@ -28,8 +28,18 @@ for (const [lang, system, want] of [['en', 'pt_BR.UTF-8', /^Tue, Feb 5, 3:30\sPM
 }
 killAll();
 for (const h of homes) fs.rmSync(h, { recursive: true, force: true });
-// What the model reads too (it reads English): no date is written the computer's way.
-for (const f of ['sidekick.mjs', 'agentrun.mjs']) is(f, fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').match(/toLocale(Date|Time)?String\((undefined|\))/)?.[0] ?? '', '');
+// No page, and nothing the sidecar writes (what the model reads too: English), leaves the language of a date or a number
+// to the computer: every toLocale…String and Intl.… says it. Only resolvedOptions() may ask the computer for its own.
+const NO_LANGUAGE = /\.toLocale(?:Date|Time)?String\(\s*(?:\)|undefined|null|void|\[\s*\]|\{)|\bIntl\.[A-Z]\w+\((?!\)\.resolvedOptions\(\))\s*(?:\)|undefined|null|void|\[\s*\]|\{)/g;
+for (const [code, bad] of [['d.toLocaleDateString()', 1], ["d.toLocaleTimeString([], { hour: 'numeric' })", 1], ['n.toLocaleString(undefined, {})', 1], ['new Intl.DateTimeFormat().format(d)', 1], ["new Intl.NumberFormat({ style: 'unit' })", 1], ['d.toLocaleString(loc())', 0], ['Intl.DateTimeFormat().resolvedOptions().timeZone', 0]]) assert.equal((code.match(NO_LANGUAGE) ?? []).length, bad, code);
+const app = new URL('../../../', import.meta.url);
+let read = 0;
+for (const dir of ['.', 'dashboard', 'i18n', 'jarvis', 'onboarding', 'panel', 'tauri/sidecar', 'tauri/sidecar/beats']) for (const f of fs.readdirSync(new URL(dir, app))) {
+  if (!/\.(?:js|mjs|html)$/.test(f)) continue;
+  read++;
+  fs.readFileSync(new URL(`${dir}/${f}`, app), 'utf8').split('\n').forEach((l, i) => { for (const m of l.match(NO_LANGUAGE) ?? []) wrong.push(`${dir}/${f}:${i + 1} leaves the language to the computer: ${m}`); });
+}
+assert.ok(read > 80, `every source is read (${read})`);
 
 const browser = await chrome();
 if (browser) {
