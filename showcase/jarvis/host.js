@@ -105,6 +105,31 @@
     if (e.key === 'Enter' && !e.isComposing && !(lines && e.shiftKey)) { e.preventDefault(); finishAsk(text); }
     else if (e.key === 'Escape') { e.preventDefault(); finishAsk(null); }
   };
+  // ---------- a key that says yes ----------
+  // A question may come up while they type (here, or in another app), and a letter meant for that must never say yes.
+  // Y and S do only when the question has been in view for YES_SEEN_MS without a break, with no other key for
+  // YES_QUIET_MS before and after it: the yes waits, and any key, or the question going, drops it. Enter and Space the
+  // same, on a button picked with Tab or an arrow once it was in view. In doubt nothing is answered: it stays open.
+  const YES_SEEN_MS = 1500, YES_QUIET_MS = 700;
+  const PICKS = new Set(['Tab', 'ArrowLeft', 'ArrowRight', 'Shift']); // moving between the buttons isn't typing
+  let keyAt = -Infinity, typedAt = -Infinity, quietKey = false, quietTyping = false; // quiet*: before the key being handled
+  let yes = null; // the one waiting: { t, code, up }
+  const dropYes = () => { if (yes) clearTimeout(yes.t); yes = null; };
+  const inView = (q) => !!q.since && q.h.shown() && performance.now() - q.since >= YES_SEEN_MS;
+  const yesSoon = (e) => {
+    const mine = ask;
+    yes = { code: e.code, up: false, t: setTimeout(() => { const up = yes?.up; yes = null; if (up && ask === mine && inView(mine)) finishAsk('yes'); }, YES_QUIET_MS) };
+  };
+  addEventListener('keydown', (e) => {
+    const now = performance.now();
+    dropYes();
+    quietKey = now - keyAt >= YES_QUIET_MS; quietTyping = now - typedAt >= YES_QUIET_MS;
+    keyAt = now;
+    if (PICKS.has(e.key)) return;
+    typedAt = now;
+    if (ask?.sel >= 0 && e.key !== 'Enter' && e.key !== ' ') { ask.sel = -1; ask.h.select(-1); } // typing: not that button after all
+  }, true);
+  addEventListener('keyup', (e) => { if (yes?.code === e.code) yes.up = true; }, true); // still held down: not a yes
   // via 'click': a mouse click on a review card's Approve, the only yes a review takes (sidekick.mjs onAnswer), sent
   // back with the card's nonce.
   const finishAsk = (text, via) => {
@@ -112,6 +137,7 @@
     const { id, h, label, nonce, quiet } = ask;
     const ask0 = ask;
     ask = null;
+    dropYes(); clearInterval(ask0.watch);
     if (label != null) field.setAttribute('aria-label', label);
     field.blur(); field.value = '';
     if (!quiet) typing(false); // never asked for: this would take the keyboard from the app they're in
@@ -142,16 +168,18 @@
     const question = m.prompt || m.placeholder || '';
     // A yes/no: Allow answers yes, any other button no. The field only takes keys then (Y, N, Tab, arrows, Enter).
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
-    // A notice (listening is paused) whose bubble goes any other way (replaced, hidden) closes too, as a no.
-    // clickOnly (that notice): no key says yes, only a click on its first button. quiet (it came late, they may be
-    // typing in another app by now): it never asks for the keyboard, so it has none to give back either.
+    // A notice (listening is paused, Live's two questions) whose bubble goes any other way (replaced, hidden) closes
+    // too, as a no. clickOnly (listening is paused): no key says yes, only a click on its first button. quiet (it came
+    // late, they may be typing in another app by now): it never asks for the keyboard, so it has none to give back.
     const clickOnly = !!m.clickOnly, quiet = !!m.quiet;
     const onGone = m.notice ? () => { if (h && ask?.h === h) finishAsk(null); } : undefined;
     let h = null;
     h = capR() && choices && !m.mask
       ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null), onGone, clickOnly)
       : a.prompt({ placeholder: question, mask: m.mask, onPress: quiet ? undefined : focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null), onGone });
-    ask = { id: m.id, h, choices, sel: -1, label: null, clickOnly, quiet };
+    ask = { id: m.id, h, choices, sel: -1, label: null, clickOnly, quiet, since: 0 };
+    // Since when it's been in view (0: it isn't), for the keys that say yes.
+    if (choices) { const q = ask; q.watch = setInterval(() => { q.since = h.shown() ? q.since || performance.now() : 0; }, 50); }
     if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', clickOnly ? question : $t`${question} Press Y to allow or N to decline.`); }
     if (!quiet) focusField();
   };
@@ -175,19 +203,21 @@
       e.preventDefault();
       const n = ask.choices.length, key = e.key.toLowerCase();
       if (key === 'n' || key === 'escape') finishAsk(null);
-      else if (ask.clickOnly) return;
-      else if (key === 'y' || key === 's') finishAsk('yes'); // S for sim
+      else if (ask.clickOnly || !inView(ask)) return;
+      else if (key === 'y' || key === 's') { if (quietKey && !e.repeat && !e.shiftKey) yesSoon(e); } // S for sim
       else if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
+        if (!quietTyping) return;
         const back = key === 'arrowleft' || (key === 'tab' && e.shiftKey);
         ask.sel = ask.sel < 0 ? (back ? n - 1 : 0) : (ask.sel + (back ? n - 1 : 1)) % n;
         ask.h.select(ask.sel);
-      } else if ((key === 'enter' || key === ' ') && ask.sel >= 0) finishAsk(ask.sel === 0 ? 'yes' : null);
+      } else if ((key === 'enter' || key === ' ') && ask.sel > 0) finishAsk(null);
+      else if ((key === 'enter' || key === ' ') && ask.sel === 0 && quietTyping && !e.repeat && !e.shiftKey) yesSoon(e);
       return;
     }
     setTimeout(syncField, 0); // arrows, Home and End move the caret without an input event
     askKey(e, field.value);
   });
-  field.addEventListener('blur', () => ask?.h.focus(false));
+  field.addEventListener('blur', () => { dropYes(); ask?.h.focus(false); }); // typing elsewhere now: those keys aren't seen here
 
   // ---------- the review card (review-card.js): a risky step's details before it happens ----------
   // Send, delete, pay and the other steps that need a yes show what exactly will happen, where, on what and the exact

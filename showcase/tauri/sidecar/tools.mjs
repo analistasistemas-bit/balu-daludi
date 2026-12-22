@@ -242,8 +242,9 @@ export const guardFetch = async (url) => { const v = await checkFetch(url); retu
 
 // Tools run in parallel, but the overlay shows one yes/no at a time: a second one replaced the first and answered it
 // no, so the model retried and asked again. Yes/no questions wait their turn; one cancelled while waiting never shows.
-// notice: true (listening is paused): never holds the others up. It shows once none is up or waiting, and closes
-// unanswered (null) as soon as one comes, before that one shows. onShow: it's on screen; onCovered: closed that way.
+// notice: true (listening is paused, Live's two questions): never holds the others up. It shows once none is up or
+// waiting, and closes unanswered (null) as soon as one comes, before that one shows. onShow: it's on screen; onCovered:
+// closed that way.
 export function oneYesNoAtATime(ask) {
   let last = Promise.resolve(), open = 0, up = null; // open: yes/no questions up or waiting; up: the notice's { ctl, shown, onCovered }
   const notice = async ({ onShow, onCovered, ...opts }, signal) => {

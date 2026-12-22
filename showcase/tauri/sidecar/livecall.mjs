@@ -25,11 +25,12 @@ export const SWITCH_TO_CLASSIC = $k('Switch to Classic'); // shown with $t; the 
 export const LIVE_SCREEN_NOTICE = $k("In Live calls, when I look at your screen, screenshots and window text go to Google Gemini. On Gemini's free plan, Google may use this data.");
 /**
  * The one-time card before the first Live call (createLiveCall's notice): true once seen() or after Continue, which
- * markSeen() keeps; Not now (or no answer) is false and the call doesn't open, so it shows again next time.
+ * markSeen() keeps; Not now (or no answer) is false and the call doesn't open, so it shows again next time. A notice
+ * (tools.mjs oneYesNoAtATime): a card, a new request or its bubble going closes it as a no; so does signal.
  */
-export const liveScreenNotice = ({ ask, seen, markSeen }) => async () => {
+export const liveScreenNotice = ({ ask, seen, markSeen }) => async (signal) => {
   if (seen()) return true;
-  const yes = await ask({ placeholder: $t(LIVE_SCREEN_NOTICE), choices: [$t('Continue'), $t('Not now')] });
+  const yes = await ask({ placeholder: $t(LIVE_SCREEN_NOTICE), choices: [$t('Continue'), $t('Not now')], notice: true }, signal);
   if (yes !== 'yes') return false; // only Continue: Not now, no answer or a card that can't be seen is a no
   markSeen();
   return true;
@@ -77,11 +78,12 @@ const frameLevel = (data) => {
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
  * enough (MIN_LEARN_CHARS), and never when the app quits. onSaid(who, text): each finished turn of the call as it's
  * kept ('user': his words, 'jarvis': hers), once, for the dashboard's conversation and the History (local only).
- * notice: awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a line aloud
- * (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
+ * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a
+ * line aloud (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
  */
 export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
-  let brain = null, call = 0, capturing = false, opening = false, noticing = false;
+  let brain = null, call = 0, capturing = false, opening = false;
+  let noticing = null, offer = null; // the questions up (AbortControllers): the first call's, and Switch to Classic
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
   let active = 0, idleTimer = null;
   const stirred = () => { active = now(); };
@@ -245,6 +247,8 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   function hangUp(why = 'tap') {
     if (opening) { dropOpening(); return true; }
+    // Paused, asleep, stopped or switched to Classic with the first call's question up: it closes, as a no.
+    if (noticing) { noticing.abort(); noticing = null; pending = []; }
     if (!brain) return false;
     const b = brain;
     brain = null; call++;
@@ -267,8 +271,10 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
   async function fail(reason, message) {
     if (brain) { hangUp(reason); log('live_error', { reason, message: String(message ?? '').slice(0, 200) }); }
     if (reason === 'quota') { try { speak(liveErrorText(reason)); } catch (err) { console.error('[live] speak', err?.message); } }
-    const yes = await ask({ placeholder: liveErrorText(reason), choices: [$t(SWITCH_TO_CLASSIC), $t('Not now')] });
-    if (yes) toClassic();
+    const me = offer = new AbortController();
+    const yes = await ask({ placeholder: liveErrorText(reason), choices: [$t(SWITCH_TO_CLASSIC), $t('Not now')], notice: true }, me.signal);
+    if (offer === me) offer = null;
+    if (yes === 'yes') toClassic(); // only its button: closed, covered or typed over is a no
   }
 
   return {
@@ -280,10 +286,12 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       if (brain) return hangUp('tap');
       if (opening) return hangUp('tap');
       if (noticing) return; // the first call's card is up: its answer opens the call or not
+      offer?.abort(); // a new call: the last one's Switch to Classic, ignored, goes
       if (notice) {
-        noticing = true;
+        const asked = noticing = new AbortController();
         let go = false;
-        try { go = await notice(); } finally { noticing = false; }
+        try { go = await notice(asked.signal); } finally { if (noticing === asked) noticing = null; }
+        if (asked.signal.aborted) return; // hung up while it was asked
         if (!go) { pending = []; return; } // Not now: no call, and a crop waiting for it is dropped
       }
       const me = ++call;

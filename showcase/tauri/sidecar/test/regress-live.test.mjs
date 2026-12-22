@@ -376,7 +376,7 @@ const callSetup = ({ makeBrain, answer = null, tools = [], holdMs } = {}) => {
 };
 
 { // The brain can't be made at all (the key lookup throws): the card offers Classic and the overlay shows closed.
-  const { call, uis, asks, switched } = callSetup({ answer: true, makeBrain: async () => { throw new Error('ENOTFOUND generativelanguage.googleapis.com'); } });
+  const { call, uis, asks, switched } = callSetup({ answer: 'yes', makeBrain: async () => { throw new Error('ENOTFOUND generativelanguage.googleapis.com'); } });
   await call.toggle();
   await until(() => asks.length === 1);
   assert.equal(asks[0].placeholder, liveErrorText('network'));

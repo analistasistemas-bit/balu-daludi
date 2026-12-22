@@ -771,6 +771,12 @@
     textEl.textContent = ''; choicesEl.hidden = true; choicesEl.textContent = '';
     if (st.open) refit();
   };
+  // Other words take a notice's place (a prompt with onGone): it goes, unanswered, and the reply so far comes back.
+  const cover = () => {
+    if (!st.prompt?.onGone) return;
+    choicesEl.hidden = true; choicesEl.textContent = ''; st.text = st.reply ?? ''; st.reply = null;
+    dropPrompt();
+  };
   const closing = () => !st.open || el.classList.contains('closing') || !!st.retractT;
   const linger = () => {
     // Long enough to read it: about a third of a second a word, between 3 and 14 seconds.
@@ -820,6 +826,7 @@
     tool(words) { if (closing() || st.lingerAt) fresh(); st.lingerAt = 0; setMode('tool', words || $t('Working')); show(); },
     text(chunk) {
       if (closing()) fresh();
+      cover();
       st.lingerAt = 0;
       if (!st.text) chunk = String(chunk).replace(/^\s+/, '');
       st.text += chunk; st.heard = ''; st.tokAt = performance.now();
@@ -838,13 +845,14 @@
     fail(message) {
       if (st.mode === 'listen' && st.open) return;
       if (closing()) fresh();
+      cover();
       st.text = String(message ?? $t('Something went wrong.')); st.speech = null;
       setMode('error', $t('Couldn’t finish')); render(); show(); linger(); announce(st.text);
     },
     // A line on its own (a reminder, a greeting): out, said, back in.
-    say(text) { if (R.notch._busy?.() && st.text) return; st.text = ''; this.text(text); this.done(); },
+    say(text) { if (R.notch._busy?.() && st.text) return; cover(); st.text = ''; this.text(text); this.done(); },
     // The reply moved to the research card: the capsule stops showing it.
-    reset() { st.text = ''; st.heard = ''; render(); },
+    reset() { cover(); st.text = ''; st.heard = ''; render(); },
     // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Y, N, Tab, Enter.
     // clickOnly: the first button takes only a real click (one made by the keyboard has detail 0), and no key is offered.
     prompt(question, choices, onChoose, onGone, clickOnly = false) {
@@ -859,6 +867,8 @@
       choices.forEach((c, i) => {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = c;
+        // It never holds the keyboard: Enter or Space on it would be a yes without the host's checks (host.js yesSoon).
+        b.tabIndex = -1; b.addEventListener('mousedown', (e) => e.preventDefault());
         b.addEventListener('click', (e) => { e.stopPropagation(); if (clickOnly && i === 0 && !e.detail) return; onChoose(i); });
         choicesEl.appendChild(b);
       });
@@ -875,6 +885,8 @@
           st.text = st.reply ?? ''; st.reply = null; render();
           if (R.notch._busy?.()) R.notch.think(); else if (!st.text) close(); else { setMode('done', ''); linger(); }
         },
+        // The question itself is on screen: not other words in its place, nor folded away.
+        shown: () => st.prompt === me && !closing() && !st.folded && st.text === String(question ?? ''),
         set() {}, focus() {},
       };
     },

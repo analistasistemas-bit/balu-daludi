@@ -4028,7 +4028,7 @@ let keysBefore = null;
 async function onGuide(m) {
   if (m.type === 'ob_hello') { onboarding = true; await refreshAuth(); await voiceKeysLoaded; obState(); }
   // The guide closed: the intro's drawn tour plays, then the guided tour's welcome (armed at ob_done) once I'm idle.
-  else if (m.type === 'ob_closed') { onboarding = false; endIntro(); stopShowcase(); if (tourPending) setTimeout(() => playTour().finally(() => tourSoon()), 800); else tourSoon(); }
+  else if (m.type === 'ob_closed') { onboarding = false; askQueued?.closeNotice(); endIntro(); stopShowcase(); if (tourPending) setTimeout(() => playTour().finally(() => tourSoon()), 800); else tourSoon(); }
   else if (m.type === 'ob_showcase') playShowcase();
   else if (m.type === 'ob_showcase_warm') warmShowcase();
   else if (m.type === 'ob_showcase_stop') stopShowcase();

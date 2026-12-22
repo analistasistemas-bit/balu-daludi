@@ -160,6 +160,7 @@ if (browser) {
     const focus = () => page.evaluate(() => document.activeElement?.tagName);
     return { page, sent, typing, host, click, focus, answers: () => sent.filter((m) => m.type === 'answer').map((m) => [m.id, m.text]), close: async () => { clearInterval(pump); await page.close(); } };
   }
+  const SEEN = 2500, QUIET = 1100; // Y says yes once a question has been up for a while, with no key around it (host.js yesSoon)
   const q = (id, more = {}) => ({ kind: 'ask', id, placeholder: 'Listening is paused.', choices: ['Resume', 'Not now'], notice: true, ...more });
   const only = async (name, f) => { const o = await overlay(); try { await f(o); console.log(`ok   ${name}`); } catch (e) { failed.push(name); console.error(`FAIL ${name}\n     ${String(e.stack).split('\n').slice(0, 5).join('\n     ')}`); } await o.close(); };
 
@@ -177,7 +178,7 @@ if (browser) {
     for (const k of ['s', 'Enter', 'y']) await o.page.keyboard.press(k);
     await settle(200);
     assert.deepEqual(o.answers(), [['n1', null]], 'one no, and keys after it do nothing');
-    await o.host(q('n2')); await settle(200); await o.page.keyboard.press('y'); await settle(200);
+    await o.host(q('n2')); await settle(SEEN); await o.page.keyboard.press('y'); await settle(QUIET);
     assert.deepEqual(o.answers(), [['n1', null], ['n2', 'yes']], 'the next one answers for itself');
   });
   for (const capsule of [false, true]) await only(`overlay: a card in the notice's place gets no answer of its (${capsule ? 'capsule' : 'bubble'})`, async (o) => {
@@ -289,7 +290,7 @@ if (browser) {
       await o.host(q('n1', LATE)); await settle(700); await go(o); await settle(300);
       assert.deepEqual(o.answers(), way === 'the app' ? [] : [['n1', way === 'Resume' ? 'yes' : null]]);
       assert.deepEqual(o.typing, []);
-      await o.host(q('n2', { notice: undefined })); await settle(200); await o.page.keyboard.press('y'); await settle(200);
+      await o.host(q('n2', { notice: undefined })); await settle(SEEN); await o.page.keyboard.press('y'); await settle(QUIET);
       assert.deepEqual(o.answers().at(-1), ['n2', 'yes'], 'any other question still takes Y');
       assert.deepEqual(o.typing, [true, false], 'and the keyboard');
     });

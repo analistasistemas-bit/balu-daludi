@@ -1040,6 +1040,8 @@
           },
           focus(on) { bb.input.focused = on; bb.input.caretAt = now; return this; },
           close() { if (b === bb) close(bb); },
+          // The question and its buttons are on screen.
+          shown: () => b === bb && !bb.closing && visible() && !!bb.input.choices?.rects.length,
           get closed() { return h.closed; },
         };
       },
