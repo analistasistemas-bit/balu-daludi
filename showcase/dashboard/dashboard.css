@@ -282,7 +282,7 @@ button { font: inherit; color: inherit; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
 .key.is-voice .swatch, .seg.is-voice { background: var(--accent); }
 .key.is-text .swatch, .seg.is-text { background: #1d6f66; }
-.chart { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; margin-top: 10px; }
+.chart { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; margin-top: 16px; }
 .chart-axis { height: 180px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .chart-axis span { height: 0; line-height: 0; }
 .chart-cols {
@@ -292,7 +292,8 @@ button { font: inherit; color: inherit; }
 }
 .col { display: grid; grid-row: 1 / span 3; grid-template-rows: subgrid; justify-items: center; min-width: 0; }
 .col-plot { position: relative; width: 100%; height: 180px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-.bar { width: min(26px, 72%); display: flex; flex-direction: column-reverse; border-radius: 5px 5px 0 0; overflow: hidden; }
+/* Its height is the scale's: the number above it takes nothing from it (at the top it goes above the chart). */
+.bar { flex: none; width: min(26px, 72%); display: flex; flex-direction: column-reverse; border-radius: 5px 5px 0 0; overflow: hidden; }
 .seg { flex: 0 1 0; min-height: 0; }
 .seg.is-text { box-shadow: inset 0 1px 0 rgba(0, 245, 196, 0.35); }
 .col-n { font-size: 11px; color: var(--ink-3); margin-bottom: 3px; font-variant-numeric: tabular-nums; }

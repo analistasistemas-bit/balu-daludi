@@ -448,7 +448,7 @@
       const bar = el('span', { className: 'bar' }, el('span', { className: 'seg is-voice' }), el('span', { className: 'seg is-text' }));
       bar.setAttribute('style', `height: ${pct(v + x)}`);
       bar.children[0].setAttribute('style', `flex-grow: ${v}`); bar.children[1].setAttribute('style', `flex-grow: ${x}`);
-      return el('li', { className: `col${d.date === today ? ' is-today' : ''}`, 'data-date': d.date, title: $t('{0}: {1} by voice, {2} typed', label, v, x) },
+      return el('li', { className: `col${d.date === today ? ' is-today' : ''}`, 'data-date': d.date, title: x === 1 ? $t('{0}: {1} by voice, {2} typed§one', label, v, x) : $t('{0}: {1} by voice, {2} typed', label, v, x) },
         el('span', { className: 'col-plot' }, v + x ? el('span', { className: 'col-n', textContent: String(v + x) }) : null, bar),
         el('span', { className: 'col-day' }, day.slice(0, 1), el('span', { className: 'col-rest', textContent: day.slice(1) })), // a narrow chart keeps the letter (dashboard.css)
         el('span', { className: 'col-date', textContent: String(date.getDate()) }));

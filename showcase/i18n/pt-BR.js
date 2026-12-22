@@ -1828,6 +1828,7 @@ globalThis.JARVIS_PT_BR = {
   "Good evening, {0}": "Boa noite, {0}",
   "Counted on this computer, from your History. Nothing is sent anywhere.": "Contado neste computador, a partir do seu Histórico. Nada é enviado para fora.",
   "{0}: {1} by voice, {2} typed": "{0}: {1} por voz, {2} digitadas",
+  "{0}: {1} by voice, {2} typed§one": "{0}: {1} por voz, {2} digitada",
   "Last 14 days": "Últimos 14 dias",
   "Text": "Texto",
   "Your messages each day, by voice and typed.": "Suas mensagens por dia, por voz e digitadas.",
