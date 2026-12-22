@@ -125,6 +125,10 @@ eq(find('screenshot', ctx()), ['area'], 'English synonyms in English');
 eq(find('equipe'), [], 'the bridge item is not found without the bridge');
 eq(find('equipe', ctx({ lang: 'pt' }, { bridge: true })), ['team']);
 eq(find('xyzzy'), []);
+// Hyphens don't count either, on either side.
+const words = (q, ...synonyms) => B.search([item('mail', 'talk', L('Inbox', 'Caixa de entrada'), { synonyms: { en: synonyms, pt: synonyms } })], q, 'pt').length === 1;
+for (const [q, w] of [['email', 'e-mail'], ['e-mail', 'email'], ['E‑Mail', 'e-mail'], ['e mail', 'e-mail'], ['passo-a-passo', 'passo a passo'], ['codigo fonte', 'código-fonte'], ['sessao', 'sessão']]) assert.ok(words(q, w), `"${q}" finds "${w}"`);
+assert.ok(!words('email', 'mail'), 'and still not another word');
 
 // Off and Try it.
 const files = CAT.items.find((i) => i.id === 'files');
@@ -159,6 +163,7 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   const pc = real({}, { lang: 'pt' }), q = (s, c = pc) => ids(B.search(B.visibleItems(REAL, c), s, c.lang, c));
   assert.ok(q('lembrete').includes('reminders') && q('LEMBRETE').includes('reminders') && q('area').includes('snap-area'), 'real: no case, no accent');
   assert.ok(q('print').includes('snap-area') && q('screenshot', real()).includes('snap-area'), 'real: synonyms in both languages');
+  for (const c of [pc, real()]) { eq(q('email', c), [...q('e-mail', c)], 'real: with the hyphen or without'); assert.ok(q('email', c).includes('composio'), `real: "email" finds the apps in ${c.lang}`); }
   eq(q('xyzzyq'), [], 'real: nothing found');
 }
 
@@ -392,6 +397,63 @@ const EXPAND = { type: 'dashboard', action: 'expand' }, COLLAPSE = { type: 'dash
   assert.match(m.tour.banner().textContent, /New in the tutorial: 2 items/);
   m.tour.update(stateOf({ newCount: 2, offer: 'update' }));
   assert.equal(m.tour.banner(), null, 'not with the opening card');
+  m.tour.destroy();
+}
+
+// The real catalog: Skills goes to its step; Skip Allow prompts, off, only says so, where another item says where to turn it on.
+{
+  box.BALU_TUTORIAL = REAL;
+  for (const lang of ['en', 'pt']) {
+    const m = mount({ html: '<div data-k="learnskills">x</div>', st: { ...stateOf({ lang }), ...GENERAL, actions: false, skipAllow: false } }), cat = m.tour.catalog(), off = (id) => cat.querySelector(`[data-item="${id}"] .bt-off`)?.textContent;
+    assert.equal(off('skip-allow'), REAL.ui.offPlain[lang]);
+    assert.equal(off('files-commands'), B.t('off', lang, REAL.items.find((i) => i.id === 'files-commands').off.where[lang]));
+    m.fire(cat.querySelector('[data-tour="see:skills"]')); await m.on('geral-aprender');
+    m.tour.destroy();
+  }
+  box.BALU_TUTORIAL = CAT;
+}
+
+// Nothing on the page changes while a step is up: the first card of every run says so, and a press on what is lit, with
+// the mouse, a key or a screen reader, is stopped and answered in the card, by a live region that was there before.
+{
+  const m = mount(), ev = (type, more) => Object.assign(new m.doc.defaultView.Event(type, { bubbles: true, cancelable: true }), more);
+  const intro = () => m.$('.bt-intro')?.textContent ?? null, noted = () => m.$('.bt-line').classList.contains('noted'), live = m.doc.querySelectorAll('[aria-live]'), says = (x, why) => until(() => region.textContent === x, why);
+  m.tour.begin(); await m.on('ask');
+  const region = m.$('.bt-card [aria-live="polite"]');
+  assert.equal(live.length, 0, 'made with the card'); assert.equal(region.textContent, '');
+  assert.equal(intro(), REAL.ui.onlyShowing.en, 'the first card'); assert.equal(m.$('.bt-say').textContent, 'Say: “What is 15% of 230?”', 'with its example');
+  m.tour.update(stateOf({ active: true, stepId: 'ask', lang: 'pt' })); assert.equal(intro(), REAL.ui.onlyShowing.pt, 'drawn again, still');
+  m.tour.update(stateOf({ active: true, stepId: 'ask' }));
+  m.press('next'); await m.on('quiet'); assert.equal(intro(), null, 'not on the others');
+  m.sent.length = 0;
+  // With the mouse: on the lit place (10,10 to 60,30), and beside it.
+  m.fire = (n, more) => n.dispatchEvent(ev('click', more));
+  m.fire(m.$('.bt-veil'), { clientX: 300, clientY: 300 }); assert.ok(!noted(), 'a press beside it says nothing');
+  for (let i = 0; i < 2; i++) {
+    m.fire(m.$('.bt-veil'), { clientX: 20, clientY: 20 });
+    assert.ok(noted() && region.textContent === '', 'the card says it at once; the region is emptied, so the same words are read again');
+    await says(REAL.ui.litPress.en, 'the region says it');
+  }
+  assert.equal(m.$('.bt-note').textContent, REAL.ui.litPress.en); assert.equal(m.$('.bt-note').getAttribute('aria-hidden'), 'true', 'read once');
+  m.tour.update(stateOf({ active: true, stepId: 'quiet' })); assert.ok(noted() && m.$('.bt-card [aria-live]') === region && region.textContent, 'a state that comes takes nothing away');
+  m.press('back'); await m.on('ask'); assert.ok(!noted() && region.textContent === '', 'gone with the step');
+  // With the focus on the option, by any way: the key goes nowhere. On another place of the page: nowhere, and nothing said.
+  const key = (k, more) => { const e = { key: k, target: m.doc.activeElement, preventDefault() { this.stopped = true; }, stopPropagation() {}, stopImmediatePropagation() {}, ...more }; for (const l of m.listeners) if (l.type === 'keydown') l.f(e); return !!e.stopped; };
+  for (const k of ['Enter', ' ', 'ArrowDown']) { m.$('#ask').focus(); assert.ok(key(k) && noted(), `"${k}" on the lit option`); m.press('next'); await m.on('quiet'); m.press('back'); await m.on('ask'); }
+  m.$('#ask').focus(); assert.ok(key('a') && !noted(), 'nor any other key'); assert.ok(!key('q', { metaKey: true }), 'the system\'s own go on');
+  m.$('#facts').getBoundingClientRect = () => ({ left: 200, top: 200, right: 210, bottom: 210, width: 10, height: 10 });
+  m.$('#facts').focus(); assert.ok(key('Enter') && !noted(), 'an option that is not lit');
+  m.btn('next').focus(); assert.ok(!key('Enter'), 'the card\'s buttons work');
+  // A press that a screen reader sends straight to the option.
+  const e = ev('click', { detail: 0 }); Object.defineProperty(e, 'target', { value: m.$('#ask') });
+  for (const l of m.listeners) if (l.type === 'click') l.f(e);
+  assert.ok(e.defaultPrevented && noted(), 'stopped, and answered');
+  eq(m.sent.filter((x) => x.action !== 'step'), [], 'nothing went out');
+  // Every run: closed and taken up again, from the start, or from the icon menu (the sidecar says so).
+  m.tour.close('x'); m.tour.startAt('remind'); await m.on('remind'); assert.ok(intro(), 'taken up again');
+  m.press('back'); await m.on('facts'); assert.equal(intro(), null);
+  m.tour.close('x'); m.tour.update(stateOf()); m.tour.update(stateOf({ active: true, stepId: 'quiet' })); await m.on('quiet'); assert.ok(intro(), 'from the sidecar');
+  m.tour.update(stateOf({ active: true, stepId: 'facts' })); await m.on('facts'); assert.equal(intro(), null, 'moved on from elsewhere: the same run');
   m.tour.destroy();
 }
 

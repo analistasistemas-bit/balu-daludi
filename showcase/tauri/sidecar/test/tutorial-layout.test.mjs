@@ -7,7 +7,10 @@
 //   - the option (its name, its description and its control) is in view, ringed, lit and clear of the card, everything
 //     else is dark (read from the pixels), and the card's title is the option's name on the screen, letter by letter;
 //   - the page open is the menu's, and the thin ring in the sidebar is on it; the counter says x of the options there are;
-//   - Skip, Back and Next stay where they were; Next has the focus; real presses on the lit option change nothing.
+//   - the ring touches no other words, and an option's controls are on one line;
+//   - Skip, Back and Next stay where they were; Next has the focus; real presses on the lit option, with the mouse or
+//     with Enter, Space and the arrows, change nothing: the card says so, whole, with nothing moved, each time, to a
+//     screen reader too, and no longer on the next step. The first card, and no other, says it before.
 // Then: the index, the total changing under a step, closing (nothing left behind on the page), and the big window's column.
 // It needs Google Chrome and playwright-core (not a dependency of the app): without either it prints SKIP and passes,
 // or fails with BALU_REQUIRE_CHROME=1 (a release check, where a skip would hide that nothing was checked).
@@ -35,7 +38,7 @@ try { ({ chromium } = createRequire(import.meta.url)('playwright-core')); } catc
 // makes it shorter) and the big window (default and smallest).
 const rs = (file, name) => Number(readFileSync(path.join(showcase, 'tauri/src-tauri/src', file), 'utf8').match(new RegExp(`const ${name}: f64 = ([\\d.]+);`))[1]);
 const PANEL = { width: rs('main.rs', 'PANEL_W'), height: rs('main.rs', 'PANEL_H') };
-const LOW = { ...PANEL, height: 440 };
+const LOW = { ...PANEL, height: 440 }, WIDE = { width: rs('dashboard.rs', 'MIN_W'), height: rs('dashboard.rs', 'MIN_H') };
 const BIG = [{ width: rs('dashboard.rs', 'DEFAULT_W'), height: rs('dashboard.rs', 'DEFAULT_H') }, { width: rs('dashboard.rs', 'MIN_W'), height: rs('dashboard.rs', 'MIN_H') }];
 const T = (() => { const g = {}; new Function('globalThis', readFileSync(path.join(showcase, 'i18n/tutorial.js'), 'utf8'))(g); return g.BALU_TUTORIAL; })();
 
@@ -57,6 +60,14 @@ function inPage() {
   };
   const firstText = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) if (t.data.trim()) return t.data.trim(); return ''; };
   const pane = document.querySelector('#pane-general');
+  // What the card's live region said, each time; the region is the one of the first card.
+  window.__said = [];
+  let live = null;
+  const listen = () => {
+    if (live) return;
+    live = document.querySelector('.bt-card [aria-live="polite"]');
+    if (live) new MutationObserver(() => { if (live.textContent) window.__said.push(live.textContent); }).observe(live, { childList: true, characterData: true, subtree: true });
+  };
   const options = () => {
     const at = [...pane.querySelectorAll(PRESS)].filter(shown).map((b) => b.closest('[role="radiogroup"]')?.closest('.group') ?? b.closest('.setting') ?? b);
     return [...new Set(at)];
@@ -69,12 +80,16 @@ function inPage() {
     const view = plain(pane.closest('.body')), rings = [...document.querySelectorAll('.bt-hole:not([hidden])')];
     const scroller = [...document.querySelectorAll('.pane')].find((x) => shown(x));
     const nav = [...document.querySelectorAll('.navi')].filter(shown);
+    listen();
     const b = (k) => { const n = card.querySelector(`[data-tour="${k}"]`); return n && { ...plain(n), text: n.textContent, off: n.disabled }; };
     return {
       card: plain(card), view, win: { width: innerWidth, height: innerHeight },
       cut: [card, ...card.querySelectorAll('p, button, b, span')].filter((n) => n.scrollHeight > n.clientHeight + 1 && n.clientHeight || n.scrollWidth > n.clientWidth + 1 && n.clientWidth).map((n) => n.className || n.tagName),
       menu: card.querySelector('.bt-count b')?.textContent, count: card.querySelector('.bt-count span')?.textContent, title: card.querySelector('.bt-title').textContent, words: card.innerText,
       buttons: { skip: b('skippart'), back: b('back'), next: b('next') }, focus: document.activeElement?.dataset?.tour ?? null,
+      note: ((n) => n && { ...plain(n), text: n.textContent, on: n.checkVisibility({ visibilityProperty: true, opacityProperty: true }) })(card.querySelector('.bt-note')),
+      under: ((n) => n && n.checkVisibility({ opacityProperty: true }))(card.querySelector('.bt-line > :not(.bt-note)')), intro: card.querySelector('.bt-intro')?.textContent ?? null,
+      live: live?.isConnected && live === document.querySelector('.bt-card [aria-live]') ? live.textContent : 'no live region', others: words(pane).filter((q) => !words(o ?? card).some((x) => x.left === q.left && x.top === q.top)),
       name: o && firstText(o), text: o ? words(o) : [], controls: o ? controls(o).map(plain) : [],
       dark: [...all.filter((x) => x !== o), ...nav.filter((x) => x.getAttribute('aria-current') !== 'page'), ...document.querySelectorAll('#title')].filter(shown).flatMap((n) => words(n).slice(0, 1)),
       rings: rings.filter((r) => !r.classList.contains('thin')).map(plain), thin: rings.filter((r) => r.classList.contains('thin')).map(plain),
@@ -82,6 +97,7 @@ function inPage() {
       scroll: scroller && { top: scroller.scrollTop, room: scroller.classList.contains('bt-room') || !!scroller.style.getPropertyValue('--bt-room') },
     };
   };
+  window.__focusOn = (i) => controls(options()[i])[0].focus();
   window.__cursorAt = ({ x, y }) => getComputedStyle(document.elementFromPoint(x, y) ?? document.body).cursor;
 }
 
@@ -117,6 +133,7 @@ const within = (a, b, by = 0.5) => a.left >= b.left - by && a.top >= b.top - by 
 const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 const say = (q) => `${Math.round(q.left)},${Math.round(q.top)} to ${Math.round(q.right)},${Math.round(q.bottom)}`;
+const grown = (q, by) => ({ left: q.left - by, top: q.top - by, right: q.right + by, bottom: q.bottom + by });
 const mid = (q) => ({ x: (q.left + q.right) / 2, y: (q.top + q.bottom) / 2 });
 
 // The card: whole, at the bottom of its column (side: the space on each side; most: its widest), nothing in it cut.
@@ -132,7 +149,7 @@ function docked(c, { side, most }) {
 const PANEL_COLUMN = { side: 8, most: Infinity };
 
 // Everything wrong with step i of the options on the page. held: where the buttons were, by name.
-async function wrong(page, lang, i, total, held, sent, step) {
+async function wrong(page, lang, i, total, held, sent, step, { keys, quick }) {
   const c = await page.evaluate((x) => window.__look(x), i), out = docked(c, PANEL_COLUMN);
   if (!c.name) return [...out, 'no option there'];
   if (c.title !== c.name) out.push(`the title is "${c.title}", the option on the screen is "${c.name}"`);
@@ -144,6 +161,11 @@ async function wrong(page, lang, i, total, held, sent, step) {
     if (meets(q, c.card)) out.push(`the card is over "${q.text}"`);
   }
   if (c.rings.some((r) => meets(r, c.card))) out.push('the card is over the ring');
+  // The ring is 2.5 px wide, outside its box: with a little air around it, no other option's words.
+  for (const q of c.others) if (c.rings.some((r) => meets(grown(r, 4), q))) out.push(`the ring touches "${q.text}"`);
+  if (c.controls.some((q) => !near(mid(q).y, mid(c.controls[0]).y))) out.push('its controls are on more than one line');
+  if (c.intro !== (i ? null : T.ui.onlyShowing[lang])) out.push(`the card says "${c.intro}" about changing nothing`);
+  if (c.note?.on || c.live) out.push('says the option was pressed, and it was not');
   // Lit and dark, from the pixels. A dark word under the card or scrolled away can't be seen.
   const dark = c.dark.filter((q) => !meets(q, c.card) && !c.rings.some((r) => meets(r, q)) && within(q, { left: 0, top: q.left > c.view.left ? c.view.top : 0, right: c.win.width, bottom: c.win.height }));
   if (dark.length < 5) out.push(`only ${dark.length} dark places to compare with`);
@@ -168,16 +190,27 @@ async function wrong(page, lang, i, total, held, sent, step) {
     if (!within(q, c.card)) out.push(`${k} is out of the card`);
   }
   if (buttons.back.off !== (i === 0)) out.push(`Back is ${buttons.back.off ? 'off' : 'on'}`);
-  // Real presses on the lit option: its name and each control. Nothing goes out, nothing moves.
+  // Real presses on the lit option: its name and each control, then the keys with the focus on it. Nothing goes out,
+  // nothing moves; the card says why, in the room it had, and says it again each time.
   if (step && sent.at(-1)?.stepId !== step.id && sent.at(-1)?.menu !== step.menu) out.push(`told ${JSON.stringify(sent.at(-1))}, not ${step.id}`);
-  const before = sent.length;
-  for (const q of [c.text[0], ...c.controls].map(mid)) {
-    if (await page.evaluate((x) => window.__cursorAt(x), q) === 'pointer') out.push('the lit option looks pressable');
-    await page.mouse.click(q.x, q.y);
+  const before = sent.length, said = () => page.evaluate(() => window.__said.length);
+  const presses = [c.text[0], ...(quick ? [] : c.controls)].map((q) => [`a press on "${q.text ?? 'its control'}"`, async () => {
+    if (await page.evaluate((x) => window.__cursorAt(x), mid(q)) === 'pointer') out.push('the lit option looks pressable');
+    await page.mouse.click(mid(q).x, mid(q).y);
+  }]);
+  if (keys) for (const k of ['Enter', 'Space', 'ArrowRight']) presses.push([k, async () => { await page.evaluate((x) => window.__focusOn(x), i); await page.keyboard.press(k); }]);
+  for (const [what, press] of presses) {
+    const n = await said();
+    await press();
+    try { await page.waitForFunction((x) => window.__said.length > x, n, { timeout: 5000 }); } catch { out.push(`${what}: nothing said to a screen reader`); }
+    const a = await page.evaluate((x) => window.__look(x), i);
+    if (a.live !== T.ui.litPress[lang] || !a.note.on || a.note.text !== T.ui.litPress[lang] || a.under) out.push(`${what}: the card doesn't say why nothing changed`);
+    if (!within(a.note, a.card) || Object.values(a.buttons).some((q) => q && meets(q, a.note)) || a.cut.length) out.push(`${what}: its words are cut or under a button`);
+    if ([[a.card, c.card], [a.rings[0], c.rings[0]], ...['skip', 'back', 'next'].map((k) => [a.buttons[k], buttons[k]])].some(([p, q]) => q && !['left', 'top', 'right', 'bottom'].every((k) => near(p[k], q[k], 0.1)))) out.push(`${what} moved something`);
+    if (sent.length > before) { out.push(`${what} sent ${JSON.stringify(sent.slice(before))}`); break; }
+    if (a.count !== c.count || a.title !== c.title || a.nav[0]?.page !== nav?.page || (a.focus !== 'next') !== /^\w+$/.test(what)) out.push(`${what} changed something`);
   }
-  const after = await page.evaluate((x) => window.__look(x), i);
-  if (sent.length > before) out.push(`a press on the lit option sent ${JSON.stringify(sent.slice(before))}`);
-  if (after.count !== c.count || after.nav[0]?.page !== nav?.page || after.focus !== 'next') out.push('a press on the lit option changed something');
+  if (keys) await page.focus('.bt-card [data-tour="next"]');
   return out;
 }
 
@@ -228,7 +261,7 @@ async function general(lang, size, n) {
   return o;
 }
 // Every step of General in one state, checked, on with the mouse or with Enter; then Finish.
-async function walk(lang, size, n, { enter = false, name = null } = {}) {
+async function walk(lang, size, n, { enter = false, name = null, keys = false, quick = false } = {}) {
   const label = `${size.width}x${size.height} ${lang}, ${n} options`, { page, sent } = await general(lang, size, n);
   const names = await page.evaluate(() => window.__names()), held = {};
   if (names.length !== n) bad.push(`${label}: ${names.length} options on the page: ${names.join(', ')}`);
@@ -239,7 +272,7 @@ async function walk(lang, size, n, { enter = false, name = null } = {}) {
     const title = await page.textContent('.bt-step .bt-title'), step = steps.find((s) => s.title[lang] === title);
     if (name) { const f = path.join(shots, `${name}-${String(i + 1).padStart(2, '0')}.png`); await page.screenshot({ path: f }); chmodSync(f, 0o664); shot++; }
     at.push(step?.id);
-    const p = await wrong(page, lang, i, names.length, held, sent, step);
+    const p = await wrong(page, lang, i, names.length, held, sent, step, { keys, quick });
     if (p.length) bad.push(`${label}, step ${i + 1} (${step?.id}): ${p.join('; ')}`);
     if (enter) await page.keyboard.press('Enter'); else await click(page, 'next');
   }
@@ -305,6 +338,9 @@ async function big(lang, size) {
     if (!within(c.option, c.ring) || !within(c.option, c.view) || meets(c.option, c.card)) p.push(`${sel} (${say(c.option)}) isn't in the ring (${say(c.ring)}), clear of the card (${say(c.card)})`);
     if (!c.thin || !within(c.nav, c.thin)) p.push('no thin ring on the open page in the menu');
     if (p.length) bad.push(`${label}, ${sel}: ${p.join('; ')}`);
+    // A press on it, as in the panel.
+    await page.mouse.click(mid(c.option).x, mid(c.option).y);
+    try { await page.waitForFunction((x) => document.querySelector('.bt-card [aria-live]').textContent === x && document.querySelector('.bt-line.noted .bt-note'), T.ui.litPress[lang], { timeout: 5000 }); } catch { bad.push(`${label}, ${sel}: a press on it says nothing`); }
     if (!i) await click(page, 'next');
   }
   await page.close();
@@ -313,9 +349,11 @@ async function big(lang, size) {
 try {
   // The two languages at the same time, each in its own pages.
   await Promise.all(['pt', 'en'].map(async (lang) => {
-    // What each state adds is drawn at the panel's own size; the low screen, where there's the least room, has them all.
-    for (const [n] of CASES) await walk(lang, PANEL, n, { enter: lang === 'en', name: shots && n === 17 ? lang : null });
-    await walk(lang, LOW, 17);
+    // What each state adds is drawn at the panel's own size; the low screen, where there's the least room, has them all
+    // and, with Allow off, the longest text; and the size of the big window at its smallest.
+    for (const [n] of CASES) await walk(lang, PANEL, n, { enter: lang === 'en', name: shots && n === 17 ? lang : null, keys: n === 17 });
+    for (const n of [14, 17]) await walk(lang, LOW, n, { quick: true });
+    await walk(lang, WIDE, 17, { quick: true });
     await around(lang);
     for (const size of BIG) await big(lang, size);
   }));

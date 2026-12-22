@@ -15,6 +15,7 @@ const SHOWCASE = path.resolve(SIDECAR, '../..');
 const read = (rel) => fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
 
 await import('../../../i18n/pt-BR.js');
+await import('../../../i18n/i18n.js');
 await import('../../../i18n/tutorial.js');
 const T = globalThis.BALU_TUTORIAL;
 // The tour's own word list (panel/tour.js reads only these ui keys): each must be in ui, in both languages.
@@ -111,6 +112,11 @@ function sources() {
   // The names on the screens, [English, Portuguese]: the app's own words that its windows, the icon menu and the cards use.
   const shown = [panelHtml, panelJs, dashHtml, dashJs, sk, read('jarvis/review-card.js')].join('\n');
   const names = Object.entries(globalThis.JARVIS_PT_BR).filter(([en, pt]) => /^\p{Lu}[^{]*[^.!{]$/u.test(en) && typeof pt === 'string' && shown.includes(en)).map(([en, pt]) => [en.replace(/§.*$/, ''), pt]);
+  // The languages' buttons, called the same in both; a text may name another one in each ("in English", "em Português (Brasil)").
+  const langs = Object.values(globalThis.JARVIS_I18N?.LANGS ?? {});
+  assert.ok(langs.length > 1, 'the names of the languages are found (JARVIS_I18N.LANGS)');
+  const half = (n) => langs.some((l) => l.startsWith(`${n} (`)); // "Português", another list's: here it would be half a button's name
+  names.splice(0, names.length, ...names.filter((n) => !n.some(half)), ...langs.flatMap((a) => langs.map((b) => [a, b])));
 
   // Where a step's target must be found.
   const win = {
@@ -128,23 +134,31 @@ const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/
 
 // Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, file sizes and the places
 // that hold a page. Anything else there is taken for an option, a page or a button, and must be written as it is shown.
-const PLAIN = new Set(('I|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
-  + 'Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Português|English|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+const PLAIN = new Set(('I|X|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
+  + 'Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Menu bar icon|Ícone na barra de menus').split('|'));
 const plainNames = [...PLAIN].sort((a, b) => b.length - a.length);
 // Problems with the names a text gives: { en, pt }; what to say to me (“…”) names nothing. path: its first word is a name too ("General > Help").
-function badNames(o, names, path) {
+// A capital in the middle of a sentence always starts a name. At the start of one it may be any word, so there: a
+// Portuguese sentence (verbs) starts with an infinitive only to name a button ("Parar encerra a troca") and, in a step
+// (starts), a name of the screen must be in the other language too and a short "Label:" is a choice, called as it is shown.
+const NOT_LABEL = /^(Example|Exemplo|Say|Diga|In this menu|Neste menu)$|^(It|The|Vem|Está|O|A) /, NOT_NAME = /^(What|Save|Depois)$/;
+const INFINITIVE = /^(?!Qualquer |Enter )\p{L}+[aei]r /u;
+function badNames(o, names, { path = false, starts = false, verbs = starts } = {}) {
   const out = [];
   if (names.some(([en, pt]) => en === o.en && pt === o.pt)) return out;
   for (const [lang, me, other] of [['en', 0, 1], ['pt', 1, 0]]) {
     const text = o[lang].replace(/\{key:\w+\}/g, '⌘').replace(/“[^”]*”/g, '“”'), there = o[lang === 'en' ? 'pt' : 'en'].toLowerCase();
-    const starts = new RegExp(`${path ? '^|' : ''}(?<=[\\p{L}\\p{N}⌘,;:)] ["“(]?|> |["“(])(?=\\p{Lu})`, 'gu');
+    const middle = /(?<=[\p{L}\p{N}⌘,;)] ["“(]?|> |["“(])(?=\p{Lu})/gu, start = /(?<=^|[.!?:] )(?=\p{Lu})/gu;
     let end = 0;
-    for (const { index } of text.matchAll(starts)) {
+    for (const { index, first } of [...[...text.matchAll(middle)].map((m) => ({ index: m.index, first: path && !m.index })), ...[...text.matchAll(start)].map((m) => ({ index: m.index, first: !path }))].sort((a, b) => a.index - b.index)) {
       if (index < end) continue;
       const rest = text.slice(index), at = (n) => rest.startsWith(n) && !/^[\p{L}\p{N}]/u.test(rest.slice(n.length));
       const plain = plainNames.find(at) ?? '', name = names.map((n) => n[me]).filter(at).sort((a, b) => b.length - a.length)[0] ?? '';
+      const label = starts && rest.match(/^([^\s.!?:,]+(?: [^\s.!?:,]+){0,3}):/)?.[1];
       end = index + Math.max(plain.length, name.length, 1);
-      if (!plain && !name) out.push(`${lang}: "${rest.slice(0, 30)}" is not a name on the screen`);
+      const must = !first || (label && !NOT_LABEL.test(label)) || (verbs && lang === 'pt' && INFINITIVE.test(rest));
+      if (!plain && !name) { if (must) out.push(`${lang}: "${rest.slice(0, 30)}" is not a name on the screen`); }
+      else if (first && (!starts || NOT_NAME.test(name))) continue;
       else if (name.length > plain.length && !names.some((n) => n[me] === name && there.includes(n[other].toLowerCase()))) out.push(`${lang}: "${name}" is called something else in the other language`);
     }
   }
@@ -224,7 +238,7 @@ function check(T, src) {
     for (const c of it.when ?? ['?']) if (!conds.has(c)) bad(`${w}: unknown condition ${c}`);
     if (it.off !== null) {
       if (!it.off?.flag || !src.flags.has(it.off.flag)) bad(`${w}: off.flag ${it.off?.flag} is not a config switch in sidekick.mjs`);
-      bi(it.off?.where, `${w} off.where`);
+      if (it.off?.where !== null) bi(it.off?.where, `${w} off.where`); // null: only told that it's off
     }
     if (typeof it.tryIt !== 'boolean') bad(`${w}: tryIt must be true or false`);
     if (it.tryIt && !TRY_OK.includes(it.id)) bad(`${w}: tryIt is only allowed on ${TRY_OK.join(', ')}`);
@@ -318,22 +332,22 @@ function check(T, src) {
   // Options, pages and buttons are called by their exact names on the screen, in both languages; an item about an option
   // of the tour has its name in the title or in where it is.
   const names = [...src.names, ...['tourTitle', 'catalogTitle'].map((k) => [T.ui?.[k]?.en, T.ui?.[k]?.pt])].filter((n) => n[0] && n[1]);
-  const named = (o, w, path) => { if (o?.en && o.pt) for (const p of badNames(o, names, path)) bad(`${w}, ${p}`); };
+  const named = (o, w, how) => { if (o?.en && o.pt) for (const p of badNames(o, names, how)) bad(`${w}, ${p}`); };
   for (const it of itemById.values()) {
     const w = `item ${it.id}`, opts = (T.steps ?? []).filter((s) => s.items?.includes(it.id));
-    named(it.title, `${w} title`); named(it.text, `${w} text`); named(it.where, `${w} where`, it.where?.en?.includes(' > ')); named(it.off?.where, `${w} off.where`, true);
+    named(it.title, `${w} title`); named(it.text, `${w} text`, { verbs: true }); named(it.where, `${w} where`, { path: it.where?.en?.includes(' > ') }); named(it.off?.where, `${w} off.where`, { path: true });
     for (const lang of ['en', 'pt']) if (opts.length && !opts.some((s) => `${it.title?.[lang]} ${it.where?.[lang]} ${it.text?.[lang]}`.includes(s.title?.[lang]))) bad(`${w}: doesn't name its option in ${lang} (${opts.map((s) => s.title?.[lang]).join(', ')})`);
   }
   for (const st of stepById.values()) {
     const w = `step ${st.id}`;
     if (!names.some((n) => n[0] === st.title?.en && n[1] === st.title?.pt)) bad(`${w}: title "${st.title?.en}" / "${st.title?.pt}" is not a name on the screen`);
-    for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).map((v, i) => [`variant ${i}`, v.text])]) named(o, `${w} ${k}`);
+    for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).map((v, i) => [`variant ${i}`, v.text])]) named(o, `${w} ${k}`, { starts: true });
   }
 
   // ui strings
   for (const k of TOUR_UI) if (!T.ui?.[k]) bad(`missing ui string ${k}`);
   for (const k of Object.keys(T.ui ?? {})) if (!TOUR_UI.includes(k)) bad(`ui ${k} is never read`);
-  for (const [k, o] of Object.entries(T.ui ?? {})) bi(o, `ui ${k}`, { short: true });
+  for (const [k, o] of Object.entries(T.ui ?? {})) { bi(o, `ui ${k}`, { short: true }); named(o, `ui ${k}`); }
   return out;
 }
 
@@ -409,6 +423,15 @@ broken((t) => { item(t, 'mascot').text.en = 'Size can be Standard, Small or Curs
 broken((t) => { item(t, 'pause-listening').text.pt = 'Clique em Pausar para eu parar de ouvir.'; }, /^item pause-listening text, en: "Pause listening" is called something else/, 'another button in Portuguese');
 broken((t) => { item(t, 'game-mode').where.pt = 'Ajustes > Modo jogo'; }, /^item game-mode where, pt: "Ajustes" is called something else/, 'the wrong page');
 broken((t) => { stepOf(t, 'geral-sons').title.pt = 'Sons'; }, /^step geral-sons: title "Sound effects" \/ "Sons" is not a name/, 'a step with another title');
+// A name told inside a text, in the middle of a sentence or at its start, in any wording of a step.
+broken((t) => { const v = stepOf(t, 'geral-sincronizar').variants[0].text; v.pt = v.pt.replace('Sincronizar mesmo assim', 'Sincronizar assim mesmo'); }, /^step geral-sincronizar variant 0, pt: "Sincronizar assim mesmo diz.*" is not a name/, 'a button called another way in Portuguese only');
+broken((t) => { const v = stepOf(t, 'geral-sincronizar').variants[0].text; v.en = v.en.replace('Sync anyway', 'Sync regardless'); }, /^step geral-sincronizar variant 0, pt: "Sincronizar mesmo assim" is called something else/, 'a button called another way in English only');
+broken((t) => { const v = stepOf(t, 'geral-sincronizar').variants[0].text; v.en = v.en.replace('Sync anyway', 'Sync regardless'); v.pt = v.pt.replace('Sincronizar mesmo assim', 'Sincronizar assim mesmo'); }, /variant 0, pt: "Sincronizar assim mesmo/, 'a button made up in both');
+for (const lang of ['en', 'pt']) broken((t) => { const x = stepOf(t, 'geral-idioma').text; x[lang] = x[lang].replace('Português (Brasil)', 'Português'); }, new RegExp(`^step geral-idioma text, ${lang}: "Português o.*" is not a name`), `half a name in ${lang}`);
+broken((t) => { stepOf(t, 'geral-idioma').example.en = 'Example: in Português, this tour switches too.'; }, /^step geral-idioma example, en: "Português, .*" is not a name/, 'half a name in an example');
+broken((t) => { const v = stepOf(t, 'geral-onde-apareco').variants[0].text; v.pt = v.pt.replace('Cápsula:', 'Bolha:'); v.en = v.en.replace('Capsule:', 'Bubble:'); }, /variant 0, pt: "Bolha: .*" is not a name/, 'a choice made up in both');
+broken((t) => { const x = stepOf(t, 'geral-sons'); x.example = { en: 'Click Mute all.', pt: 'Clique em Silenciar tudo.' }; }, /^step geral-sons example, en: "Mute all\." is not a name/, 'a button that is nowhere');
+broken((t) => { t.ui.tryNoClaude.pt = 'Conecte o Claude em Modelos de IA.'; }, /^ui tryNoClaude, pt: "Modelos de IA\." is not a name/, 'a page called another way in the words of the card');
 broken((t) => { item(t, 'quit').platforms = ['amiga']; }, /item quit: platforms must be/, 'an unknown platform');
 
 console.log(`tutorial coverage tests: passed (${T.items.length} items, ${T.steps.length} steps in ${T.menus.length} menu${T.menus.length > 1 ? 's' : ''}; ${src.pages.size} panel pages, ${src.dash.size} dashboard areas, ${src.tray.size} menu items, ${src.tools.size} tools)`);

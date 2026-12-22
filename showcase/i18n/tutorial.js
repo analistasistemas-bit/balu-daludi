@@ -29,7 +29,8 @@
 //   notchReal the screen has a real notch (state.notchReal)
 //   mac       the computer is a Mac
 // platforms: a subset of ['mac', 'windows', 'linux'] (panel state.os 'mac' | 'win' | 'linux').
-// off: { flag, where } names the config switch (truthy = on). When it's off, show ui.off with `where`, and no Try it.
+// off: { flag, where } names the config switch (truthy = on). When it's off, show ui.off with `where` (null: ui.offPlain,
+//   for a switch the tour doesn't suggest turning on), and no Try it.
 //
 // Key placeholders, replaced with the person's real keys from keys() in sidekick.mjs (never the defaults):
 //   {key:talk} {key:write} {key:snap} {key:list} {key:pause} {key:highlight} {key:summon}
@@ -396,10 +397,10 @@
 
     // 7. Skills and apps (panel)
     item({
-      id: 'skills', theme: 'abilities',
+      id: 'skills', theme: 'abilities', step: 'geral-aprender',
       title: T('Skills', 'Habilidades'),
-      text: T('Skills are step-by-step tasks I learn after something works. See or remove them in Skills, and turn learning on or off in General.',
-        'Habilidades são passo a passos que eu aprendo depois que algo dá certo. Veja ou remova em Habilidades, e ligue ou desligue o aprendizado em Geral.'),
+      text: T('Skills are step-by-step tasks I learn after something works. See or remove them in Skills, and turn Learn skills on or off in General.',
+        'Habilidades são passo a passos que eu aprendo depois que algo dá certo. Veja ou remova em Habilidades, e ligue ou desligue Aprender habilidades em Geral.'),
       where: T('Abilities > Skills', 'Recursos > Habilidades'),
       say: T('Remember how to do this.', 'Lembra como fazer isso.'),
       synonyms: { en: ['skill', 'how-to', 'learn', 'recipe'], pt: ['habilidade', 'passo a passo', 'aprender', 'receita'] },
@@ -571,7 +572,7 @@
         'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique.'),
       where: T('General, with Allow file edits and commands on', 'Geral, com Permitir arquivos e comandos ligado'),
       synonyms: { en: ['allow', 'permission', 'skip', 'ask'], pt: ['permitir', 'permissão', 'pular', 'perguntar'] },
-      off: { flag: 'skipAllow', where: T('General', 'Geral') },
+      off: { flag: 'skipAllow', where: null }, // told, never suggested
     }),
 
     // 10. Look and preferences
@@ -604,8 +605,8 @@
     item({
       id: 'app-language', theme: 'looks', step: 'geral-idioma',
       title: T('App language', 'Idioma do app'),
-      text: T('Switch the app between Português and English.',
-        'Troque o app entre Português e English.'),
+      text: T('Switch the app between Português (Brasil) and English.',
+        'Troque o app entre Português (Brasil) e English.'),
       where: T('General > App language', 'Geral > Idioma do app'),
       synonyms: { en: ['language', 'portuguese', 'english', 'translate'], pt: ['idioma', 'português', 'inglês', 'língua'] },
     }),
@@ -765,9 +766,9 @@
       id: 'geral-idioma', menu: 'geral', rev: 2, target: '[data-k="applang:pt-BR"]',
       title: T('App language', 'Idioma do app'),
       open: T('In this menu: what I may do, and when I start.', 'Neste menu: o que eu posso fazer e quando eu começo.'),
-      text: T('The language of my texts, my voice and my answers. To change it, pick Português or English: the whole app switches right away.',
-        'É a língua dos meus textos, da minha voz e das minhas respostas. Para mudar, escolha Português ou English: o app inteiro troca na hora.'),
-      example: T('Example: in Português, this tour switches to Portuguese too.',
+      text: T('The language of my texts, my voice and my answers. To change it, pick Português (Brasil) or English: the whole app switches right away.',
+        'É a língua dos meus textos, da minha voz e das minhas respostas. Para mudar, escolha Português (Brasil) ou English: o app inteiro troca na hora.'),
+      example: T('Example: in Português (Brasil), this tour switches to Portuguese too.',
         'Exemplo: em English, este tutorial também passa para o inglês.'),
       items: ['app-language'],
     }),
@@ -787,8 +788,8 @@
       example: T('Example: pick Capsule if I get in the way near the mouse.',
         'Exemplo: escolha Cápsula se eu atrapalho perto do mouse.'),
       variants: [
-        { when: ['notchReal'], text: T('Pick where on the screen I show my answers. Beside the cursor: near the mouse. Capsule: in a strip that drops from the notch, the camera cutout. Notch: inside it, widening sideways.',
-            'Escolha o lugar da tela onde eu mostro as respostas. Ao lado do cursor: perto do mouse. Cápsula: em uma faixa que desce do notch, o recorte da câmera. Notch: dentro dele, abrindo para os lados.') },
+        { when: ['notchReal'], text: T('Pick where on the screen I show my answers. Beside the cursor: near the mouse. Capsule: in a strip that drops from the notch, the camera cutout. Notch: inside it, widening sideways. It comes set to Beside the cursor.',
+            'Escolha o lugar da tela onde eu mostro as respostas. Ao lado do cursor: perto do mouse. Cápsula: em uma faixa que desce do notch, o recorte da câmera. Notch: dentro dele, abrindo para os lados. Vem em Ao lado do cursor.') },
       ],
       items: ['where-appear'],
     }),
@@ -818,8 +819,8 @@
     step({
       id: 'geral-pular-pedidos', menu: 'geral', rev: 2, target: '[data-k="skipallow"]', when: ['actions'],
       title: T('Skip Allow prompts', 'Pular pedidos de permissão'),
-      text: T('I do simple steps without asking. Sending, paying and deleting still need your click. Blocked steps stay blocked. It comes off, and I check with you when you turn it on. If in doubt, leave it that way.',
-        'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique. O que é bloqueado continua bloqueado. Vem desligada, e eu confirmo com você ao ligar. Na dúvida, deixe assim.'),
+      text: T('I do simple steps without asking. Sending, paying and deleting still need your click. What I always refuse stays refused. It comes off, and I check with you when you turn it on. If in doubt, leave it that way.',
+        'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique. O que eu sempre recuso continua recusado. Vem desligada, e eu confirmo com você ao ligar. Na dúvida, deixe assim.'),
       example: T('Example: turn it on if you already know me well and want fewer questions.',
         'Exemplo: ligue se você já me conhece bem e quer menos perguntas.'),
       items: ['skip-allow'],
@@ -831,6 +832,7 @@
         'Depois de uma tarefa longa que deu certo, eu guardo o passo a passo para repetir melhor na próxima vez. Vem ligada. O que eu aprendo fica em Recursos, na aba Habilidades, e lá você pode ver ou remover.'),
       example: T('Example: I learn how you put together the weekly report.',
         'Exemplo: aprendo como você monta o relatório da semana.'),
+      items: ['skills'],
     }),
     step({
       id: 'geral-iniciar-sessao', menu: 'geral', rev: 2, target: '[data-k="login"]', when: ['login'],
@@ -844,14 +846,14 @@
     step({
       id: 'geral-sincronizar', menu: 'geral', rev: 2, target: '[data-k="syncrow"]', when: ['sync'],
       title: T('Sync memory', 'Sincronizar memória'),
-      text: T('Takes your reminders and what I remember to another computer of yours. It comes not set up. The Set up button asks for a folder both computers use, such as iCloud Drive, and a passphrase. Everything there is protected by it.',
-        'Leva seus lembretes e o que eu lembro para outro computador seu. Vem sem configurar. O botão Configurar pede uma pasta que os dois usam, como a do iCloud Drive, e uma senha. Tudo vai protegido por ela.'),
+      text: T('Takes your reminders and what I remember to another computer of yours. It comes not set up. The Set up button asks for a folder both computers use, such as iCloud Drive, and a passphrase you make up, the same on both computers. Everything there is protected by it.',
+        'Leva seus lembretes e o que eu lembro para outro computador seu. Vem sem configurar. O botão Configurar pede uma pasta que os dois usam, como a do iCloud Drive, e uma senha que você inventa, a mesma nos dois computadores. Tudo vai protegido por ela.'),
       example: T('Example: a reminder made at work shows up at home.', 'Exemplo: o lembrete criado no trabalho aparece em casa.'),
       variants: [
         { when: ['syncPaused'], text: T('The exchange with the other computer stopped because a lot would disappear at once. Sync anyway says how many reminders and memories leave every computer, and asks first. Stop ends it and keeps everything here.',
-            'A troca com o outro computador parou porque muita coisa sumiria de uma vez. Sincronizar assim mesmo diz quantos lembretes e memórias saem de todos os computadores e pergunta antes. Parar encerra a troca e mantém tudo aqui.') },
-        { when: ['syncOn'], text: T('Your reminders and what I remember already go to another computer through the folder shown here. The Stop button ends it: your reminders and memories stay here, and only the folder passphrase leaves this computer.',
-            'Seus lembretes e o que eu lembro já vão para outro computador pela pasta que aparece aqui. O botão Parar encerra a troca: seus lembretes e memórias continuam aqui, e só a senha da pasta sai deste computador.') },
+            'A troca com o outro computador parou porque muita coisa sumiria de uma vez. Sincronizar mesmo assim diz quantos lembretes e memórias saem de todos os computadores e pergunta antes. Parar encerra a troca e mantém tudo aqui.') },
+        { when: ['syncOn'], text: T('Your reminders and what I remember already go to another computer through the folder shown here. The Stop button ends it: your reminders and memories stay here, and only the folder passphrase is erased from this computer.',
+            'Seus lembretes e o que eu lembro já vão para outro computador pela pasta que aparece aqui. O botão Parar encerra a troca: seus lembretes e memórias continuam aqui, e só a senha da pasta é apagada deste computador.') },
       ],
       items: ['sync-memory'],
     }),
@@ -876,16 +878,16 @@
     step({
       id: 'geral-ajuda-catalogo', menu: 'geral', rev: 2, target: '[data-k="catalog"]',
       title: T('What Balu does', 'O que o Balu faz'),
-      text: T('Opens a list of everything you can ask me, with search. Each item says where it is and what to say. Good for finding ideas and clearing up doubts after the tour.',
-        'Abre uma lista de tudo o que você pode me pedir, com busca. Cada item diz onde fica e o que dizer. Serve para descobrir ideias e tirar dúvidas depois do tutorial.'),
+      text: T('Opens a list of everything you can ask me, with search. Each item says where it is and, when you can ask by voice, what to say. Good for finding ideas and clearing up doubts after the tour.',
+        'Abre uma lista de tudo o que você pode me pedir, com busca. Cada item diz onde fica e, quando dá para pedir por voz, o que dizer. Serve para descobrir ideias e tirar dúvidas depois do tutorial.'),
       example: T('Example: search “email” to see what I can do with it.',
         'Exemplo: procure “e-mail” para ver o que eu faço com ele.'),
     }),
     step({
       id: 'geral-ajuda-atualizacao', menu: 'geral', rev: 2, target: '[data-k="update"]', when: ['updateIdle'],
       title: T('Check for updates', 'Buscar atualização'),
-      text: T('Looks online for a new version of the app. If there is one, a button shows up at the top of this panel so you can install it when you want. Nothing installs by itself.',
-        'Procura na internet uma versão nova do app. Se houver, aparece um botão no topo deste painel para instalar quando você quiser. Nada é instalado sozinho.'),
+      text: T('Looks online for a new version of the app. If there is one, the button at the top offers the new version, for you to install when you want. Nothing installs by itself.',
+        'Procura na internet uma versão nova do app. Se houver, o botão do topo passa a oferecer a versão nova, para você instalar quando quiser. Nada é instalado sozinho.'),
       example: T('Example: want to know if there is something new? Check here.',
         'Exemplo: quer saber se já saiu novidade? Procure por aqui.'),
       items: ['update-click'],
@@ -965,6 +967,7 @@
     tryNoModel: T('Connect an AI model in Model to try this.', 'Conecte um modelo de IA em Modelo para experimentar.'),
     tryOffline: T("There's no internet right now, so this can't be tried.", 'Sem internet agora, então não dá para experimentar.'),
     off: T("It's off. Turn it on in {0}.", 'Está desligado. Ligue em {0}.'),
+    offPlain: T("It's off.", 'Está desligado.'),
     lite: T('With Lite mode on, some things are turned off.', 'Com o Modo leve, algumas coisas ficam desligadas.'),
     noHotkeysKeys: T('Set the keys in your system settings (see Shortcuts).', 'Configure as teclas nas preferências do sistema (veja Atalhos).'),
     whereLabel: T('Where', 'Onde fica'),
@@ -973,6 +976,9 @@
     tourTitle: T('Guided tour', 'Tutorial guiado'),
     newItems: T('New in the tutorial: {0} items', 'Novo no tutorial: {0} itens'),
     // Read by panel/tour.js too (its UI_KEYS).
+    onlyShowing: T("I'm only showing you around. To change an option, close with the X, then pick up where you left off.",
+      'Aqui eu só mostro. Para mudar uma opção, feche no X e depois continue de onde parou.'),
+    litPress: T('Nothing changes during the tour. Close with the X to use this option.', 'Durante o tutorial nada muda. Feche no X para usar esta opção.'),
     closeTour: T('Close the tutorial', 'Fechar o tutorial'),
     updated: T('Balu was updated. Want to see what it can do in the guided tour?',
       'O Balu foi atualizado. Quer ver o que ele faz no tutorial guiado?'),

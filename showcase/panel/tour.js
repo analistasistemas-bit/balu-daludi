@@ -17,7 +17,8 @@
 // Everything goes back as send({ type: 'tour', action, … }): start {mode, stepId}, step {stepId}, seen {menu},
 // close {reason, blank?}, try {item}, catalog. Never a field called `from`: main.rs puts the sending window's kind there
 // over anything of ours. blank: a run that ended before any step was drawn (the sidecar then doesn't count it as seen).
-// The tour never clicks, approves, switches anything on or runs an action: Try it only sends 'try'.
+// The tour never clicks, approves, switches anything on or runs an action: Try it only sends 'try'. And nothing on the page
+// can be changed while a step is up: a press on what is lit only shows ui.litPress in the card (the first card says so too).
 (() => {
   'use strict';
   const G = globalThis;
@@ -28,8 +29,8 @@
   // missing there shows its English, or the key's own name, so a gap is plain to see. UI_KEYS lists every key this file
   // and the panel ask for (test/tutorial-panel.test.mjs checks each one exists with en and pt).
   const UI_KEYS = ['start', 'notNow', 'skipPart', 'next', 'nextMenu', 'back', 'finish', 'close', 'closeTour', 'stepOf', 'resume', 'restart',
-    'menus', 'menuSteps', 'seen', 'seeAll', 'onlyNew', 'skip', 'later', 'hint', 'welcome', 'updated', 'searchPlaceholder', 'searchLabel', 'noResults', 'seeInTour',
-    'openCatalog', 'tryIt', 'tryNoModel', 'tryNoClaude', 'tryOffline', 'off', 'lite', 'noHotkeysKeys', 'keys', 'whereLabel', 'sayLabel',
+    'menus', 'menuSteps', 'seen', 'seeAll', 'onlyNew', 'skip', 'later', 'hint', 'welcome', 'updated', 'onlyShowing', 'litPress', 'searchPlaceholder', 'searchLabel', 'noResults', 'seeInTour',
+    'openCatalog', 'tryIt', 'tryNoModel', 'tryNoClaude', 'tryOffline', 'off', 'offPlain', 'lite', 'noHotkeysKeys', 'keys', 'whereLabel', 'sayLabel',
     'catalogTitle', 'tourTitle', 'newItems'];
   const normLang = (l) => (/^pt/i.test(String(l ?? '')) ? 'pt' : l === 'en' ? 'en' : null);
   const pick = (v, lang) => (v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? v[lang] ?? v.en ?? v.pt ?? '' : String(v));
@@ -130,15 +131,17 @@
   const quoted = (s) => (/^["“'«]/.test(s) ? s : `“${s}”`);
 
   // ---------------------------------------------------------------- search
-  const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  // Every word of the query in the title, the text or a synonym, in the current language; accents and case don't count.
+  const HYPHEN = /[-\u2010\u2011]/g;
+  const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(HYPHEN, '').toLowerCase();
+  // Every word of the query in the title, the text or a synonym, in the current language; accents, case and hyphens don't
+  // count ("email" finds "e-mail", "passo-a-passo" finds "passo a passo").
   function search(items, q, lang, ctx = null) {
-    const words = norm(q).split(/\s+/).filter(Boolean);
+    const words = String(q ?? '').split(/\s+/).filter((w) => norm(w));
     if (!words.length) return items;
     return items.filter((i) => {
       const x = ctx ? itemText(i, ctx) : { title: pick(i.title, lang), text: pick(i.text, lang) };
       const hay = norm([x.title, x.text, ...(i.synonyms?.[lang] ?? [])].join(' \u0001 '));
-      return words.every((w) => hay.includes(w));
+      return words.every((w) => hay.includes(norm(w)) || w.split(HYPHEN).every((part) => hay.includes(norm(part))));
     });
   }
   // An item's feature switched off: its off.flag is off in the state (allowActions is state.actions).
@@ -169,10 +172,12 @@
     let st = null, seen = { active: false, stepId: null }, first = true;
     let open = false, away = false, cur = null, mode = 'all', dir = 1, pane = null, offerDone = null, hintShown = false, token = 0, lastFocus = null;
     let drawn = false; // a step was drawn in this window since the run started here or was taken up from the sidecar
+    let intro = null;  // the step whose card says that nothing changes here: the first one shown in this run
+    let noted = false; // the lit place was pressed on this step: its card says so in its .bt-line
     let quiet = 0;     // until when a mouse press is swallowed: the second one of a double click that handed the tour over
     const through = new Set(); // menus gone through here, before the sidecar says so
     let room = null;   // the scrolling box with room made at its end for the lit place to rise over the card
-    let root = null, veil = null, dim = null, hole = null, card = null, hintBox = null, hintTimer = 0, cq = '';
+    let root = null, veil = null, dim = null, hole = null, card = null, live = null, liveTimer = 0, hintBox = null, hintTimer = 0, cq = '';
 
     const getState = () => st ?? opts.state?.() ?? null;
     const ctx = () => ctxOf(getState(), opts.lang?.());
@@ -210,10 +215,13 @@
         svg('mask', { id: `bt-lit-${win}` }, svg('rect', { width: '100%', height: '100%', fill: '#fff' })),
         svg('rect', { width: '100%', height: '100%', mask: `url(#bt-lit-${win})` }));
       hole = h('div', { className: 'bt-hole', 'aria-hidden': 'true', on: { click: () => { const nx = pressNext(); if (nx) go(nx.id); } } });
-      card = h('div', { className: 'bt-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `bt-title-${win}` });
+      // What a screen reader is told: always in the card, never drawn again with it, so it is there before its words.
+      live = h('div', { className: 'bt-live', role: 'status', 'aria-live': 'polite' });
+      card = h('div', { className: 'bt-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `bt-title-${win}` }, live);
       root = h('div', { className: `bt-root bt-${win}`, hidden: true }, veil, dim, hole, card);
       // A press on the dimmed window leaves the focus on the card's button, so Enter goes on working.
       root.addEventListener('mousedown', (e) => { if (!card.contains(e.target)) e.preventDefault(); });
+      root.addEventListener('click', (e) => { if (!card.contains(e.target) && onLit(e)) note(); });
       D.body.append(root);
       return true;
     }
@@ -224,20 +232,23 @@
     }
     function hideRoot() {
       if (!root) return;
-      root.hidden = true; card.replaceChildren(); clearRoom();
+      root.hidden = true; fillCard(); clearRoom();
       if (lastFocus?.isConnected && typeof lastFocus.focus === 'function') { try { lastFocus.focus(); } catch { /* gone */ } }
       lastFocus = null;
     }
     const focusFirst = () => { const b = card?.querySelector('.bt-btn.primary') ?? card?.querySelector('button'); try { b?.focus(); } catch { /* not focusable */ } };
 
     // ---- the card: its words, drawn again in place whenever the state changes
+    function fillCard(...parts) { for (const n of [...card.childNodes]) if (n !== live) n.remove(); card.append(...kids(parts)); }
+    // Said again when it is the same words: the region is emptied first.
+    function tell(text) { clearTimeout(liveTimer); if (live) live.textContent = ''; if (text) liveTimer = setTimeout(() => { live.textContent = text; }, 80); }
     function draw(kind, name, ...parts) {
       pane = kind;
       showRoot(); if (!root) return;
       const { lang } = ctx();
       card.className = `bt-card bt-${name}`;
       card.setAttribute('lang', lang === 'pt' ? 'pt-BR' : 'en');
-      card.replaceChildren(...kids(parts));
+      fillCard(parts);
     }
     const closeX = (on) => h('button', { type: 'button', className: 'bt-x', 'aria-label': T('closeTour'), 'data-tour': 'x', textContent: '×', on: { click: on } });
     const title = (text) => h('p', { className: 'bt-title', id: `bt-title-${win}`, textContent: text });
@@ -295,6 +306,7 @@
       const tryItem = items.find((it) => it.tryIt && !isOff(it, c));
       const why = tryItem ? tryBlock(tryItem, c) : null;
       const skipTo = nextMenu(list, step.id), last = i === list.length - 1;
+      const say = words.example ? h('p', { className: 'bt-say', textContent: words.example }) : null;
       draw('step', 'step',
         h('div', { className: 'bt-count' },
           h('b', { textContent: menuName(step.menu) }), h('span', { textContent: T('stepOf', x, y) }),
@@ -303,7 +315,12 @@
         title(words.title),
         x === 1 && words.open ? h('p', { className: 'bt-open', textContent: words.open }) : null,
         words.text ? h('p', { className: 'bt-text', textContent: words.text }) : null,
-        words.example ? h('p', { className: 'bt-say', textContent: words.example }) : null,
+        say && intro === step.id ? say : null,
+        // The example (on the first card, that nothing changes here) and, in the same place, what a press on the lit option
+        // says: the taller of the two makes the room, so nothing moves. The live region reads it out.
+        h('div', { className: `bt-line${noted ? ' noted' : ''}` },
+          intro === step.id ? h('p', { className: 'bt-intro', textContent: T('onlyShowing') }) : say,
+          pressNext() ? null : h('p', { className: 'bt-note', 'aria-hidden': 'true', textContent: T('litPress') })),
         tryItem ? h('div', { className: 'bt-try' },
           button(T('tryIt'), () => send({ type: 'tour', action: 'try', item: tryItem.id }), { disabled: !!why, k: 'try' }),
           why ? h('p', { className: 'bt-why', textContent: why }) : null) : null,
@@ -380,6 +397,18 @@
       }
       return out;
     }
+    // ---- a press on what is lit, by any way: the option never gets it, and the card says why
+    const inLit = (n) => pane === 'step' && litOf(findStep(run(), cur)).some((x) => x.nodes.some((y) => y.contains(n)));
+    const onLit = (e) => pane === 'step' && !pressNext() && [...root.querySelectorAll('.bt-hole:not(.thin):not([hidden])')].map(box)
+      .some((q) => e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom);
+    function note() {
+      const line = card.querySelector('.bt-line'), old = line?.querySelector('.bt-note');
+      if (!old) return;
+      noted = true; line.classList.add('noted');
+      const again = old.cloneNode(true); // a new one, so a press again fades it in again
+      again.classList.add('now'); old.replaceWith(again);
+      tell(T('litPress'));
+    }
     async function showStep(step) {
       const my = ++token;
       pane = 'step'; open = true; away = false;
@@ -389,6 +418,7 @@
         let target = null;
         for (let k = 0; k < 12 && !target; k++) { target = findTarget(step.target); if (!target) await wait(k < 4 ? 16 : 50); if (my !== token) return; }
         if (!target) return skipMissing(step);
+        intro ??= step.id;
         stepCard(step); if (!root) return;
         drawn = true; place(); focusFirst(); markSeen(step);
       } catch { if (my === token) skipMissing(step); }
@@ -404,10 +434,10 @@
     function go(id, { report = true, d = 1, follow = false } = {}) {
       const list = run(), step = nearest(CAT(), list, id, d) ?? list[0];
       if (!step) return close('done');
-      cur = step.id; dir = d; open = true;
+      cur = step.id; dir = d; open = true; noted = false; tell('');
       if (report) send({ type: 'tour', action: 'step', stepId: step.id });
       if (step.window !== win) {
-        token++; away = true; pane = null; hideRoot();
+        token++; away = true; pane = null; intro ??= ''; hideRoot();
         if (!follow) { quiet = Date.now() + 700; handoff(step); }
         return;
       }
@@ -423,7 +453,7 @@
       // No steps at all (no content): the page of everything, with nothing started or closed.
       if (!list.length) { drop(); openCatalog(); return; }
       const step = nearest(CAT(), list, id) ?? list[0];
-      drawn = false;
+      drawn = false; intro = null;
       send({ type: 'tour', action: 'start', mode, stepId: step.id });
       go(step.id, { report: false });
     }
@@ -459,10 +489,10 @@
     // ---- where the card goes: always at the bottom of the page's column, whole, never over the sidebar or the top. The
     // page scrolls the lit place up over it, with room made at its end (tour.css) so the last option can rise too.
     const COLUMN = win === 'panel' ? { sel: '.body', side: 8, most: Infinity } : { sel: '.center', side: 36, most: 588 };
-    const EDGE = 8, AIR = 5;
+    const EDGE = 8, AIR = 5, CLOSE = 1; // CLOSE: over and under a lone button or link, which has its own room; lines of links are near
     const edges = (q) => ({ ...q, width: Math.max(0, q.right - q.left), height: Math.max(0, q.bottom - q.top) });
     const box = (n) => { const q = n?.getBoundingClientRect?.(); return q && edges({ left: q.left, top: q.top, right: q.right, bottom: q.bottom }); };
-    const grow = (q, p) => edges({ left: q.left - p, top: q.top - p, right: q.right + p, bottom: q.bottom + p });
+    const grow = (q, p, v = p) => edges({ left: q.left - p, top: q.top - v, right: q.right + p, bottom: q.bottom + v });
     const around = (qs) => edges({ left: Math.min(...qs.map((q) => q.left)), top: Math.min(...qs.map((q) => q.top)), right: Math.max(...qs.map((q) => q.right)), bottom: Math.max(...qs.map((q) => q.bottom)) });
     const both = (a, b) => edges({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
@@ -521,7 +551,7 @@
       for (const n of [named ? nav : null, room ? null : lit[0].n]) { try { n?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* fine where it is */ } }
       // A lit place taller than the room over the card is lit down to it, never under it.
       const over = room ? { ...whole, bottom: top - AIR } : whole;
-      light(lit.map((x) => both(grow(around(x.nodes.map(box)), AIR), over)), named ? both(grow(box(nav), 2), whole) : null);
+      light(lit.map((x) => both(grow(around(x.nodes.map(box)), AIR, x.nodes[0].matches(PRESSABLE) ? CLOSE : AIR), over)), named ? both(grow(box(nav), 2), whole) : null);
     }
     let placeQueued = false;
     const queuePlace = () => {
@@ -529,7 +559,8 @@
       (V.requestAnimationFrame ?? ((f) => setTimeout(f, 16)))(() => { placeQueued = false; place(); });
     };
 
-    // ---- keys: Esc closes the tour only (never the window, never "stop everything"); Tab stays in the card
+    // ---- keys: Esc closes the tour only (never the window, never "stop everything"); Tab stays in the card; the rest work
+    // only there
     function onKey(e) {
       const up = root && !root.hidden && pane;
       if (!up) return;
@@ -544,10 +575,22 @@
         if (at < 0 || (e.shiftKey && at === 0) || (!e.shiftKey && at === all.length - 1)) {
           e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus();
         }
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        // The focus got out of the card, onto the page (a screen reader can take it there): no key works anything there.
+        const on = D.activeElement;
+        if (!on || on === D.body || root.contains(on) || hintBox?.contains(on)) return;
+        e.preventDefault(); e.stopPropagation();
+        if (/^(Enter| |Arrow\w+)$/.test(e.key) && inLit(on)) { const nx = pressNext(); if (nx) go(nx.id); else note(); }
       }
     }
     // The second press of a double click on Next or on the lit Expand lands on what was under the card: not a press on it.
-    const onClick = (e) => { if (Date.now() < quiet && e.detail > 0) { e.preventDefault(); e.stopPropagation(); } };
+    // And a press that reaches the lit option without the mouse (a screen reader's) is one on the lit place too.
+    const onClick = (e) => {
+      const lit = root && !root.hidden && !root.contains(e.target) && !pressNext() && inLit(e.target);
+      if (!lit && !(Date.now() < quiet && e.detail > 0)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (lit) note();
+    };
     V.addEventListener?.('keydown', onKey, true);
     V.addEventListener?.('click', onClick, true);
     V.addEventListener?.('resize', queuePlace);
@@ -562,6 +605,7 @@
       // Opened or moved on from elsewhere (the other window, a restart, a language change): follow it.
       if (tr.active && tr.stepId != null && (wasFirst || !seen.active || tr.stepId !== seen.stepId) && tr.stepId !== cur) {
         offerDone = tr.offer ?? offerDone;
+        if (wasFirst || !seen.active) intro = null;
         go(tr.stepId, { report: false, follow: true });
       } else if (!tr.active && seen.active && (open || away)) drop();
       seen = { active: !!tr.active, stepId: tr.stepId ?? null };
@@ -619,7 +663,7 @@
         x.text ? h('p', { className: 'bt-item-text', textContent: x.text }) : null,
         x.where ? h('p', { className: 'bt-item-where', textContent: `${T('whereLabel')}: ${x.where}` }) : null,
         x.say ? h('p', { className: 'bt-say', textContent: T('sayLabel', quoted(x.say)) }) : null,
-        off ? h('p', { className: 'bt-off', textContent: T('off', pick(it.off.where, c.lang)) }) : null,
+        off ? h('p', { className: 'bt-off', textContent: it.off.where ? T('off', pick(it.off.where, c.lang)) : T('offPlain') }) : null,
         step || (it.tryIt && !off) ? h('div', { className: 'bt-item-btns' },
           step ? button(T('seeInTour'), () => startAt(step.id), { k: `see:${it.id}` }) : null,
           it.tryIt && !off ? button(T('tryIt'), () => send({ type: 'tour', action: 'try', item: it.id }), { disabled: !!why, k: `try:${it.id}` }) : null) : null,

@@ -47,6 +47,19 @@
 .bt-open { color: var(--bt-ink-3); }
 .bt-text, .bt-card .bt-say { font-size: 13px; line-height: 1.38; }
 .bt-say { color: var(--bt-accent); font-style: italic; }
+/* One line of words (the example or, on the first card of a run, that nothing changes here) and, in its place, those for
+   a press on the lit option: both always take their room, so nothing moves. */
+.bt-line { display: grid; }
+.bt-line > * { grid-area: 1 / 1; }
+.bt-note { visibility: hidden; align-self: start; font-size: 13px; line-height: 1.38; font-weight: 600; color: var(--danger, #ffb4a8); }
+.bt-note.now { animation: bt-in 160ms ease-out both; }
+.bt-line.noted .bt-note { visibility: visible; }
+.bt-line.noted > :not(.bt-note) { opacity: 0; }
+.bt-line:has(.bt-intro) { padding-top: 6px; border-top: 1px solid var(--line, #24303a); }
+.bt-intro { font-size: 13px; line-height: 1.38; color: var(--bt-ink); }
+/* A window too low for all of the first card: what the option is and that nothing changes here come first. */
+@media (max-height: 500px) { .bt-card:has(.bt-intro) :is(.bt-open, .bt-say) { display: none; } }
+.bt-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bt-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bt-why { font-size: 11px; color: var(--danger, #ffb4a8); }
 .bt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
@@ -118,6 +131,6 @@
 .bt-empty { color: var(--ink-3, #8fa3a1); }
 
 @media (prefers-reduced-motion: reduce) {
-  .bt-card, .bt-hint { animation: none; }
+  .bt-card, .bt-hint, .bt-note.now { animation: none; }
   .bt-hole, .bt-dim mask rect { transition: none; }
 }
