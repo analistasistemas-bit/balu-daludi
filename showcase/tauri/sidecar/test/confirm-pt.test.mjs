@@ -2,7 +2,7 @@
 // the word list (safety.mjs and the macOS helper) catch the same labels.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { dialogAsks, dialogKey, isRiskyClick, isRiskyControl, isYes, NAME_MAX, reviewKind, RISKY_CLICK, riskyKind, EMPTY_TRASH, TO_TRASH } from '../safety.mjs';
+import { dialogAsks, dialogKey, isRiskyClick, isRiskyControl, isYes, makeReview, NAME_MAX, reviewKind, RISKY_CLICK, riskyKind, EMPTY_TRASH, TO_TRASH, UNSEEN } from '../safety.mjs';
 import { $t, I18N } from '../i18n.mjs';
 
 const cases = (s) => [s, s.toUpperCase(), s.normalize('NFD')];
@@ -66,7 +66,8 @@ assert.equal(pattern, RISKY_CLICK.source, 'RISKY in hands/main.swift is RISKY_CL
 const mac = new RegExp(pattern, 'iu');
 for (const [l] of [...RISKY, ...ENGLISH]) for (const t of cases(l)) assert.ok(mac.test(t.normalize('NFC')), `macOS helper: "${t}" is risky`);
 for (const l of SAFE) for (const t of cases(l)) assert.ok(!mac.test(t.normalize('NFC')), `macOS helper: "${t}" isn't`);
-assert.match(swift, /func risky\([^{]*\{\s*if label\.utf16\.count > NAME_MAX \{ return true \}\s*let s = label\.precomposedStringWithCanonicalMapping/, 'the helper composes accents too');
+assert.match(swift, /func risky\([^{]*\{\s*if label\.utf16\.count > NAME_MAX \{ return true \}[\s\S]{0,200}?return \["", " "\]\.contains \{ gap in\s*let s = label\.replacingOccurrences\(of: UNSEEN, with: gap, options: \.regularExpression\)\.precomposedStringWithCanonicalMapping/, 'the helper composes accents too, and reads past what nobody sees');
+assert.equal(/let UNSEEN = #"(.*)"#/.exec(swift)?.[1], UNSEEN.source, 'the same unseen characters');
 
 // A yes with a catch isn't one, and leaving an account or a group is asked about however it's named.
 for (const t of ['sim, mas só o primeiro', 'ok, deixa pra lá', 'sim, depois', 'ok, esquece', 'sim, menos o último', 'yes but only one', 'sure, later', 'ok hold on', 'ok forget it']) assert.ok(!isYes(t), t);
@@ -159,7 +160,32 @@ NEW.push([['Empty', 'Empty…', ' Empty '], 'delete']);
 // Bills and transfers, campaigns and replies, "new" before any of them; and what only begins like a name that pays nothing.
 NEW.push([['Agendar boleto', 'Agendar o boleto', 'Programar boletos', 'Reagendar boleto', 'Agendar TED', 'Agendar uma TED', 'Programar TEDs', 'Reagendar a TED', 'Agendar DOC', 'Programar um DOC', 'Reagendar DOCs', 'Agendar saque', 'Programar saques', 'Reagendar o saque', 'Agendar novo Pix', 'Agendar uma nova transferência', 'Programar novos pagamentos', 'Agendar novo boleto', 'Agendar nova TED', 'Schedule withdrawal', 'Schedule a withdrawal', 'Reschedule withdrawals', 'Schedule bill', 'Schedule bills', 'Schedule bill payment', 'Schedule a new bill payment', 'Reschedule the bill', 'Schedule new transfer', 'Schedule a new payment', 'Resgatar o meu cupom', 'Resgatar cupom e pagar', 'Resgatar cupom de R$ 20', 'Resgatar cupons', 'Resgatar cupom agora', 'Atualizar plano de aula por R$ 10', 'Atualizar plano de aula e pagar', 'Atualizar plano de aulas', 'Alterar plano de aula premium', 'Atualizar plano de treino', 'Mudar plano de leitura', 'Aceitar proposta de horário e pagar', 'Aceitar proposta de horário por R$ 50', 'Aceitar proposta de crédito', 'Aceitar propostas de horário', 'Aceitar proposta de horários', 'Alterar plano de fundo premium', 'Alterar plano de fundo da mesa por R$ 5', 'Alterar plano de fundos', 'Trocar plano de saúde', 'Resgatar código e pagar', 'Resgatar pontos por R$ 10', 'Resgatar os pontos agora', 'Atualizar plano de estudos e pagar', 'Atualizar plano de projeto por R$ 10', 'Alterar assinatura de e-mail premium', 'Alterar assinatura do plano', 'Alterar assinatura de e-mail por R$ 10', 'Alterar plano de fundo da área de trabalho e pagar'], 'pay']);
 NEW.push([['Agendar campanha', 'Agendar a campanha', 'Programar campanhas', 'Reagendar campanha', 'Agendar resposta', 'Programar uma resposta', 'Reagendar respostas', 'Agendar SMS', 'Programar SMS', 'Reagendar o SMS', 'Agendar newsletter', 'Programar a newsletter', 'Reagendar newsletter', 'Agendar stories', 'Agendar story', 'Programar um story', 'Reagendar stories', 'Agendar reels', 'Programar reel', 'Reagendar reels', 'Schedule reply', 'Schedule replies', 'Schedule SMS', 'Schedule newsletter', 'Schedule the newsletter', 'Schedule campaign', 'Schedule your campaigns', 'Reschedule reply', 'Reschedule SMS', 'Reschedule newsletter', 'Reschedule the campaign', 'Agendar novo post', 'Agendar um novo post', 'Agendar novos posts', 'Agendar uma nova mensagem', 'Agendar nova mensagem', 'Programar novo envio', 'Programar nova publicação', 'Agendar novo e-mail', 'Reagendar nova campanha', 'Schedule new post', 'Schedule a new post', 'Schedule new message', 'Schedule new email', 'Reschedule new campaign', 'Agendar novo post…', 'Post comment', 'Post a comment', 'Post your comment', 'Post comment…', 'Post reply', 'Post a reply', 'Post the reply', 'Schedule for later', 'Schedule for later…', 'Reschedule for later'], 'send']);
-const DIRECT = ['Abrir Lixo', 'Reverter', 'Revert', 'Bet history', 'Bet nowhere', 'Cash', 'Fechar sem salvar senha', 'Sair do modo de edição sem salvar', 'Dobrar', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
+// A TED or a DOC (bank transfers) is paid like a Pix; a DOC that is a file isn't.
+NEW.push([['Fazer TED', 'Fazer um TED', 'Fazer uma TED', 'Fazer a TED…', 'Fazer meu TED', 'Fazer DOC', 'Fazer um DOC', 'Efetuar TED', 'Realizar uma TED', 'Confirmar TED', 'Confirmar o DOC', 'Finalizar TED', 'Concluir a TED', 'Cancelar TED', 'Cancelar todos os TEDs', 'Transferir via TED', 'Transferir por DOC', 'Pagar via TED', 'Make a wire transfer', 'Wire transfer', 'Confirm wire transfer'], 'pay']);
+// New ones, sending one, and more than one; a document, a receipt or a Pix key is still only sent.
+NEW.push([['Fazer novo Pix', 'Fazer um novo Pix', 'Fazer nova TED', 'Efetuar uma nova transferência', 'Efetuar nova transferencia', 'Realizar novo pagamento', 'Confirmar novo DOC', 'Autorizar novo pagamento', 'Mandar Pix', 'Mandar um Pix', 'Mandar TED', 'Mandar um DOC', 'Mandar uma transferência', 'Mandar novo Pix…', 'Enviar Pix', 'Enviar um Pix', 'Enviar o Pix', 'Enviar TED', 'Enviar DOC', 'Enviar transferência', 'Enviar uma nova transferência', 'Send wire', 'Send a wire', 'Send transfer', 'Send transfers', 'Send payment', 'Send a new payment', 'Send a wire transfer', 'Make a wire', 'Make wire transfers', 'Make payments', 'Make a new transfer', 'Make bank transfers', 'Confirm wire'], 'pay']);
+NEW.push([['Enviar documento', 'Enviar um documento', 'Send file', 'Send wireframe'], 'send']);
+// The whole money family: every verb with every object, whatever small words sit between them.
+{
+  const pt = ['', 'o ', 'a ', 'um ', 'uma ', 'novo ', 'nova ', 'um novo ', 'uma nova ', 'este ', 'meu ', 'todos os meus ', 'outra '];
+  const en = ['', 'the ', 'a ', 'new ', 'a new ', 'this ', 'my ', 'all my new '];
+  const cross = (verbs, middles, objects, kind = 'pay') => NEW.push([verbs.flatMap((v) => middles.flatMap((m) => objects.map((o) => `${v} ${m}${o}`))), kind]);
+  const base = ['Fazer', 'Efetuar', 'Realizar', 'Confirmar', 'Finalizar', 'Concluir', 'Cancelar', 'Autorizar', 'Aprovar', 'Liberar'];
+  cross([...base, 'Processar', 'Submeter', 'Executar', 'Iniciar', 'Repetir', 'Aceitar'], pt, ['Pix', 'TED', 'TEDs', 'transferência', 'transferências', 'transferencia', 'pagamento', 'pagamentos', 'saque', 'saques']);
+  cross([...base, 'Enviar', 'Mandar'], pt, ['DOC', 'DOCs']);
+  cross(['Enviar', 'Mandar'], pt, ['Pix', 'TED', 'transferência', 'pagamento']);
+  cross(['Autorizar', 'Aprovar', 'Liberar', 'Confirmar'], pt, ['boleto', 'boletos', 'débito', 'debito', 'débitos', 'débito automático']);
+  cross(['Contratar', 'Confirmar', 'Aceitar', 'Solicitar'], pt, ['empréstimo', 'emprestimo', 'empréstimos']);
+  cross(['Fazer', 'Confirmar'], pt, ['depósito', 'deposito', 'depósitos']);
+  cross(['Confirm', 'Complete', 'Finish', 'Finalize', 'Finalise', 'Authorize', 'Authorise', 'Approve', 'Release', 'Submit', 'Process', 'Start', 'Repeat', 'Accept', 'Initiate', 'Schedule', 'Reschedule', 'Make', 'Cancel'], en,
+    ['payment', 'payments', 'transfer', 'wire', 'wires', 'wire…', 'wire transfer', 'wire transfers', 'bank transfer', 'withdrawal', 'withdrawals']);
+  cross(['Send'], en, ['payment', 'payments', 'transfer', 'wire', 'wire transfer']);
+  cross(['Make', 'Confirm'], en, ['deposit', 'deposits']);
+  cross(['Approve', 'Confirm', 'Authorize', 'Authorise'], en, ['bill', 'bills']);
+}
+const DIRECT = ['Mandar boleto', 'Mandar saque', 'Iniciar gravação', 'Repetir música', 'Executar comando', 'Aceitar convite', 'Aceitar tudo', 'Aprovar', 'Liberar espaço', 'Liberar acesso', 'Processar imagem', 'Processar DOC', 'Executar DOC', 'Aprovar documento', 'Autorizar documentos', 'Ver Pix', 'Copiar chave Pix', 'Histórico de saques', 'Confirmar depositário', 'Start timer', 'Repeat', 'Release notes', 'Wireframe', 'Start wireframe', 'Start wire drawing', 'Accept payment methods', 'Approve billing address', 'Mandar mensagem', 'Mandar documento', 'Mandar chave Pix', 'Make transferable', 'Fazer novo documento', 'Fazer nova pasta',
+  'Fazer documento', 'Fazer um documento', 'Fazer download', 'Fazer o download', 'Abrir DOC', 'Baixar DOC', 'Exportar DOC', 'Exportar como DOC', 'Fechar DOC', 'Emitir boleto', 'TED', 'DOC', 'DOCX', 'Ver TED', 'Docs', 'Google Docs', 'Confirmar documento', 'Finalizar documentos', 'Cancelar download',
+  'Abrir Lixo', 'Reverter', 'Revert', 'Bet history', 'Bet nowhere', 'Cash', 'Fechar sem salvar senha', 'Sair do modo de edição sem salvar', 'Dobrar', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
   `Mover “${long}” para Documentos`, `Move "${long}" to Documents`,
   'Find and Replace', 'Localizar e substituir', 'Replace all', 'Replace with…', 'Substituir tudo', 'Histórico', 'History', 'Limpar', 'Clear', 'Clear search', 'Subscribers', 'Subscriptions', 'Assinatura', 'Contratos', 'Leave', 'Leave a comment', 'Group',
   'Empty folder', 'Empty chat', 'Empty binder', 'Empty state', 'The Bin is empty', 'Trash is empty', 'Lixeira vazia', 'A Lixeira está vazia', 'Limpar filtros', 'Limpar formatação', 'Limpar busca', 'Limpar pasta', 'Clear filters', 'Clear formatting', 'Clear binding',
@@ -188,6 +214,7 @@ for (const [labels, kind] of NEW) for (const l of labels) for (const t of [...ca
   assert.equal(reviewKind(riskyKind(t)), kind, `the card of "${t}"`);
   if ([...l].length !== 80) assert.equal(reviewKind(t), kind, `the kind of "${t}"`);
 }
+for (const l of ['Enviar comprovante do Pix', 'Enviar chave Pix', 'Enviar boleto', 'Enviar o boleto', 'Enviar saque', 'Enviar débito', 'Enviar um empréstimo', 'Enviar novo depósito', 'Send withdrawal', 'Send a deposit', 'Send bill']) for (const t of cases(l)) assert.ok(isRiskyClick(t) && reviewKind(riskyKind(t)) === 'send', `"${t}" is sent, not paid`);
 for (const l of DIRECT) for (const t of [...cases(l), l.toLowerCase()]) assert.ok(!isRiskyClick(t) && !mac.test(t.normalize('NFC')), `"${t}" doesn't ask`);
 // The whole label, though the helper cuts it at 80 characters: a longer one that starts the same isn't it.
 for (const l of ['Não salvar', "Don't save", 'Don’t save', 'Fechar sem salvar', 'Close without saving']) for (const x of [' senha neste site, para nenhuma das contas da família', ', and keep asking me every time']) for (const t of cases(cut(l + x.repeat(4)))) {
@@ -218,6 +245,33 @@ for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], 
   // As long as a name that is still read may be, then far longer: that one isn't read, it asks.
   for (const [n, asks] of [[NAME_MAX - 20, false], [100_000, true]]) for (const x of [`Não${' '.repeat(n)}salvo`, `Don't save${' .'.repeat(n / 2)}x`, `${' '.repeat(n)}bet no`]) { assert.equal(isRiskyClick(x), asks); riskyKind(x); reviewKind(x); }
   assert.ok(process.cpuUsage().user - t < 1e6, 'a run of spaces');
+}
+// ---------- characters nobody sees ----------
+{
+  const HIDDEN = ['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF', '\u00AD', '\u200E', '\u200F', '\u202A', '\u202E', '\u2066', '\u2069'];
+  // In a word's middle, between the words, and in both places.
+  for (const [labels, kind] of NEW) for (const [i, l] of labels.entries()) {
+    const h = HIDDEN[i % HIDDEN.length], at = l.search(/\p{L}{2}/u) + 1, t = l.slice(0, at) + h + l.slice(at);
+    assert.ok(isRiskyClick(t) && isRiskyClick(`${h}${t}${h}`), `${JSON.stringify(l)} with U+${h.codePointAt(0).toString(16)} asks`);
+    assert.equal(riskyKind(t), riskyKind(l), JSON.stringify(l));
+    assert.equal(reviewKind(riskyKind(t)), kind, `${JSON.stringify(l)} with U+${h.codePointAt(0).toString(16)}`);
+  }
+  for (const h of HIDDEN) for (const t of [`Pa${h}gar`, `Fazer${h}Pix`, `Fazer ${h}T${h}ED`, `Fa${h}zer uma transfere${h}\u0302ncia`]) {
+    assert.ok(isRiskyClick(t), JSON.stringify(t));
+    assert.equal(reviewKind(riskyKind(t)), 'pay', JSON.stringify(t));
+  }
+  assert.ok(isRiskyControl({ label: 'Pa\u200Bgar', role: 'button' }));
+  // Ordinary names, some with an emoji joined by U+200D, don't.
+  for (const l of ['Sal\u00ADvar', '\u200EAbrir\u200E', 'Fa\u200Bzer download', 'Baixar\u200BDOC', '👩\u200D💻 Programação', '👨\u200D👩\u200D👧 Família', '🏳️\u200D🌈 Perfil', '👩🏽\u200D🚀 Abrir', '❤️\u200D🔥']) {
+    assert.ok(!isRiskyClick(l), JSON.stringify(l));
+    assert.equal(reviewKind(l), 'other', JSON.stringify(l));
+  }
+  assert.ok(isRiskyClick('👩\u200D💻 Pagar'));
+  // The card shows the name without them (an emoji stays whole); the message keeps every character.
+  const card = (name) => makeReview({ kind: 'pay', action: `Click "${name}"`, target: name, targetKind: 'button', text: 'a\u200Bb' });
+  for (const h of HIDDEN) { const r = card(`Fa${h}zer Pix${h}`); assert.deepEqual([r.action, r.target, r.text], ['Click "Fazer Pix"', 'Fazer Pix', 'a\u200Bb']); }
+  for (const e of ['👩\u200D💻 Pagar', '👨\u200D👩\u200D👧', '🏳️\u200D🌈 Pagar', '👩🏽\u200D🚀 Pagar', '❤️\u200D🔥']) assert.equal(card(e).target, e);
+  assert.equal(makeReview({ target: 'a\u200Bb.txt', targetKind: 'file' }).target, 'a\u200Bb.txt', 'a file keeps its own name');
 }
 // ---------- the whole name, and the keys that answer a dialog ----------
 {
