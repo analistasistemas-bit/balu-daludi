@@ -1712,6 +1712,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   chatReview = null;
   if (turnWords && !retrying && !answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
+  askQueued?.closeNotice(); // an ignored notice goes with a new request
   saidPending = true; clearTimeout(saidCap); stir(); heard();
   holdWake(true);
   if (!intro && !text.startsWith('(')) activity.asked(text);
@@ -1965,6 +1966,7 @@ async function teachClassic(text, byVoice, answered = false) {
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   if (!answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; stoppedTurn = false; stir(); heard(); menu(); sendNow();
+  askQueued?.closeNotice();
   const ctl = controller = new AbortController();
   const hush = VOICE_ON() && tts().id === 'gemini';
   const voice = VOICE_ON() && !liveCall.open ? speech.start() : (speech.stop(), null);
@@ -2030,6 +2032,20 @@ async function agentReview({ agent, question, review }, signal) {
   if (answer === REVIEW_TIMED_OUT) return { timedOut: true };
   return answer === 'yes';
 }
+// A question open now, or a card waiting its turn; but: 'notice' or 'bar' (Type to ask) questions don't count.
+const asking = (but) => reviewQ.length > 0 || [...pending.values()].some((r) => !r[but]);
+// Waits until none is and no request is running or queued, and for a while more, so what's said next doesn't take the
+// reply's place. → false once still() says it's no longer needed. JARVIS_PAUSED_AFTER_MS: tests only.
+const AFTER_ASK_MS = 5000;
+async function askedOver(but, still) {
+  const ms = Number(process.env.JARVIS_PAUSED_AFTER_MS) || AFTER_ASK_MS;
+  for (let since = Date.now(); Date.now() - since < ms;) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (!still()) return false;
+    if (asking(but) || busy || queued) since = Date.now();
+  }
+  return true;
+}
 function showAsk(opts, signal) {
   const id = opts.askId ?? `a${++askSeq}`;
   if (opts.askId) { const { askId: _, ...rest } = opts; opts = rest; }
@@ -2060,7 +2076,7 @@ function showAsk(opts, signal) {
       logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
       reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
       done(yes ? 'yes' : null);
-    }, { review: true, again: () => to(shown) }) : done);
+    }, { review: true, again: () => to(shown) }) : Object.assign(done, { notice: !!opts.notice, bar: !!opts.bar }));
     if (review) {
       timer = setTimeout(() => {
         if (!pending.has(id)) return;
@@ -2343,6 +2359,8 @@ function onHands(m) {
 // Paused, and they tried to talk anyway (the talk keys, the wake word, a Live tap: the Mac helper's voice_paused_press,
 // or what Windows and Linux, whose helpers have no pause, still send and is dropped): told once per pause, spoken (when
 // replies are spoken) and in a bubble, how to resume, with a Resume button. Later tries are only logged, as before.
+// With a question or a review card open it waits for its answer and the reply (askedOver). One a card then covers
+// (oneYesNoAtATime) doesn't count as told: the next try tells again.
 let pausedTold = false, pausedCard = null; // said in this pause; its bubble, closed when listening resumes another way
 const pausedText = () => {
   const k = HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null;
@@ -2355,18 +2373,20 @@ const pausedPressMs = () => Number(process.env.JARVIS_PAUSED_PRESS_MS) || PAUSED
 let pauseGen = 0; // bumped on every pause and resume: a press waits out only its own pause
 async function pausedNotice(via) {
   if (pausedTold || !config.micPaused || onboarding) return;
+  const gen = pauseGen, still = () => gen === pauseGen && config.micPaused && !onboarding;
   if (via === 'press') {
-    const gen = pauseGen;
     await new Promise((r) => setTimeout(r, pausedPressMs()));
-    if (gen !== pauseGen || pausedTold || !config.micPaused || onboarding) return;
+    if (pausedTold || !still()) return;
   }
-  pausedTold = true;
+  pausedTold = true; // from here on, waiting included: one per pause
+  const waited = asking('notice'); // then only shown: spoken, it could cut off a reply still being read out
+  if (waited && !(await askedOver('notice', still))) { if (gen === pauseGen) pausedTold = false; return; }
   const text = pausedText(), card = (pausedCard = new AbortController());
   logLine('paused_notice', { via });
   try {
-    const v = VOICE_ON() ? speech.start() : null;
-    if (v) { v.say(text); v.end(); }
-    const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')] }, card.signal);
+    const onShow = () => { const v = VOICE_ON() && !waited ? speech.start() : null; if (v) { v.say(text); v.end(); } };
+    const onCovered = () => { if (gen === pauseGen) pausedTold = false; };
+    const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')], notice: true, onShow, onCovered }, card.signal);
     if (pausedCard === card) pausedCard = null; // answered: nothing left to close
     if (answer === 'yes' && config.micPaused) setMicPaused(false, 'notice');
   } catch (e) { console.error('paused notice', e); } finally { if (pausedCard === card) pausedCard = null; }
@@ -3433,9 +3453,11 @@ function micSilent(m) {
   logLine('mic_silent', { mode, mic, tried });
   const hungUp = mode === 'live' && liveCall.hangUp('mic_silent');
   const told = micSilentTold.get(mic);
-  if (told !== undefined && Date.now() - told < MIC_SILENT_AGAIN_MS) { if (hungUp) say(micSilentText(mic), 'concerned'); return; } // a call never ends unexplained
+  // The overlay drops a line said while a question is open: it waits for that (unless words were heard meanwhile).
+  const tell = async (line) => { if (onboarding || !asking('bar') || await askedOver('bar', () => hungUp || micSilentTold.has(mic))) line(micSilentText(mic), 'concerned'); };
+  if (told !== undefined && Date.now() - told < MIC_SILENT_AGAIN_MS) { if (hungUp) tell(say); return; } // a call never ends unexplained
   micSilentTold.set(mic, Date.now());
-  speakLine(micSilentText(mic), 'concerned');
+  tell(speakLine);
 }
 function onVoice(m) {
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); if (voiceBusy) heard(); }

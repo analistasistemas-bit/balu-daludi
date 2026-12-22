@@ -543,8 +543,8 @@
     item({
       id: 'paused-notice', theme: 'safety', rev: 2,
       title: T('Listening is paused notice', 'Aviso de escuta pausada'),
-      text: T('While listening is paused, using the talk keys, the wake word or Live makes me say so once, aloud and in the bubble. Press {key:pause} or click Resume to turn listening back on.',
-        'Com a escuta pausada, ao usar as teclas de falar, a palavra de ativação ou o Ao vivo, eu aviso uma vez, em voz e no balão. Aperte {key:pause} ou clique em Retomar para ligar a escuta de novo.'),
+      text: T('While listening is paused, using the talk keys, the wake word or Live makes me say so once, aloud and in the bubble, or only in the bubble after an open card. Press {key:pause} or click Resume to turn listening back on.',
+        'Com a escuta pausada, ao usar as teclas de falar, a palavra de ativação ou o Ao vivo, eu aviso uma vez, em voz e no balão, ou só no balão depois de um cartão aberto. Aperte {key:pause} ou clique em Retomar para ligar a escuta de novo.'),
       where: T('Big window > Resume listening', 'Janela grande > Retomar a escuta'),
       synonyms: { en: ['paused', 'resume', 'not listening', 'notice'], pt: ['pausado', 'retomar', 'não ouve', 'aviso'] },
     }),

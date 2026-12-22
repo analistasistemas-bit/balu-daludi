@@ -413,16 +413,18 @@
     refit();
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
   };
+  // The prompt goes without an answer: whoever asked is told (onGone).
+  const dropPrompt = () => { const p = st.prompt; st.prompt = null; p?.onGone?.(); };
   const close = () => {
     if (!st.open || st.retractT) return;
     // A card out: it slides back up into the pill first, then the pill goes into the notch.
     if (drop() && shape === 'full' && !reduced()) {
-      st.prompt = null; st.lingerAt = 0; hot(false);
+      dropPrompt(); st.lingerAt = 0; hot(false);
       st.retractT = setTimeout(() => { st.retractT = 0; close(); }, 320);
       apply('compact');
       return;
     }
-    st.open = false; st.prompt = null; st.lingerAt = 0;
+    st.open = false; dropPrompt(); st.lingerAt = 0;
     pour('in');
     hot(false); el.classList.remove('hov');
     el.classList.add('closing');
@@ -765,7 +767,7 @@
   // ---------- API ----------
   // A new turn starts clean: anything left from the last one (a reply still lingering, or one folding away) goes.
   const fresh = () => {
-    st.text = ''; st.heard = ''; st.prompt = null; st.folded = false; st.lingerAt = 0; st.speech = null; st.minW = 0; st.statusW = null; st.follow = true;
+    st.text = ''; st.heard = ''; dropPrompt(); st.folded = false; st.lingerAt = 0; st.speech = null; st.minW = 0; st.statusW = null; st.follow = true;
     textEl.textContent = ''; choicesEl.hidden = true; choicesEl.textContent = '';
     if (st.open) refit();
   };
@@ -843,10 +845,10 @@
     say(text) { if (R.notch._busy?.() && st.text) return; st.text = ''; this.text(text); this.done(); },
     // The reply moved to the research card: the capsule stops showing it.
     reset() { st.text = ''; st.heard = ''; render(); },
-    // Allow / Don't allow. onChoose(i): the first answers yes. The host's hidden field still takes Y, N, Tab, Enter.
-    prompt(question, choices, onChoose) {
+    // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Y, N, Tab, Enter.
+    prompt(question, choices, onChoose, onGone) {
       if (closing()) fresh();
-      const me = { onChoose };
+      const me = { onChoose, onGone };
       st.prompt = me; st.lingerAt = 0; st.folded = false;
       st.reply = st.text; // the reply so far comes back once it's answered
       st.text = String(question ?? '');

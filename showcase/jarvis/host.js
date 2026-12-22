@@ -142,9 +142,12 @@
     const question = m.prompt || m.placeholder || '';
     // A yes/no: Allow answers yes, any other button no. The field only takes keys then (Y, N, Tab, arrows, Enter).
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
-    const h = capR() && choices && !m.mask
-      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null))
-      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null) });
+    // A notice (listening is paused) whose bubble goes any other way (replaced, hidden) closes too, as a no.
+    const onGone = m.notice ? () => { if (h && ask?.h === h) finishAsk(null); } : undefined;
+    let h = null;
+    h = capR() && choices && !m.mask
+      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null), onGone)
+      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null), onGone });
     ask = { id: m.id, h, choices, sel: -1, label: null };
     if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', $t`${question} Press Y to allow or N to decline.`); }
     focusField();

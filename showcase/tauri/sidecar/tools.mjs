@@ -242,19 +242,40 @@ export const guardFetch = async (url) => { const v = await checkFetch(url); retu
 
 // Tools run in parallel, but the overlay shows one yes/no at a time: a second one replaced the first and answered it
 // no, so the model retried and asked again. Yes/no questions wait their turn; one cancelled while waiting never shows.
+// notice: true (listening is paused): never holds the others up. It shows once none is up or waiting, and closes
+// unanswered (null) as soon as one comes, before that one shows. onShow: it's on screen; onCovered: closed that way.
 export function oneYesNoAtATime(ask) {
-  let last = Promise.resolve();
-  return (opts, signal) => {
+  let last = Promise.resolve(), open = 0, up = null; // open: yes/no questions up or waiting; up: the notice's { ctl, shown, onCovered }
+  const notice = async ({ onShow, onCovered, ...opts }, signal) => {
+    up?.ctl.abort(); // a new one closes the old one
+    const me = up = { ctl: new AbortController(), shown: false, onCovered };
+    const off = signal ? AbortSignal.any([signal, me.ctl.signal]) : me.ctl.signal;
+    try {
+      while (open && !off.aborted) await last;
+      if (off.aborted) return null;
+      me.shown = true;
+      const answer = ask(opts, off);
+      onShow?.();
+      return await answer;
+    } finally { if (up === me) up = null; }
+  };
+  const closeNotice = () => { if (!up?.shown) return null; const n = up; up = null; n.ctl.abort(); return n; };
+  const queued = (opts, signal) => {
     if (!opts?.choices) return ask(opts, signal);
+    if (opts.notice) return notice(opts, signal);
+    open++;
+    closeNotice()?.onCovered?.();
     const prev = last;
     const mine = new Promise((resolve) => {
       const gone = () => resolve(null);
       signal?.addEventListener('abort', gone, { once: true });
       prev.then(() => { signal?.removeEventListener('abort', gone); if (!signal?.aborted) resolve(ask(opts, signal)); });
     });
-    last = prev.then(() => mine).then(() => {}, () => {});
+    const done = () => { open--; };
+    last = prev.then(() => mine).then(done, done);
     return mine;
   };
+  return Object.assign(queued, { closeNotice });
 }
 
 export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, handsSignal = () => undefined }) {

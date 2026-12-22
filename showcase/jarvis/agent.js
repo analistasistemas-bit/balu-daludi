@@ -460,6 +460,7 @@
       dying.push(bb);
       if (b === bb) b = null;
       k.S('poof');
+      bb.onGone?.();
     };
 
     const tipPoint = () => ({ x: m.x + Math.sign((b?.x.x ?? m.x) + (b?.w.x ?? 0) / 2 - m.x) * k.R * 0.25, y: b?.below ? m.y + k.R * 0.95 : m.y - k.R * 1.02 });
@@ -1021,6 +1022,7 @@
         // choices: buttons instead of typing; onChoose(i) when one is clicked. Nothing is highlighted at first.
         if (opts.choices?.length) bb.input.choices = { labels: opts.choices.map(String), sel: -1, hover: -1, down: -1, rects: [], onChoose: opts.onChoose };
         bb.wait = 0;
+        bb.onGone = opts.onGone; // called as the bubble closes, whatever closed it
         return {
           // The keyboard's highlighted button (-1: none).
           select(i) { const ch = bb.input.choices; if (ch && ch.sel !== i) { ch.sel = i; k.S('tick'); } return this; },
