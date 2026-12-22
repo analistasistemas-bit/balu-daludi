@@ -41,10 +41,14 @@ export const whereOf = (e) => (e.url ? e.url : [e.command, ...(e.args ?? [])].jo
 // manager: gg's MCPClientManager (a fake in tests). secrets: { get, set, delete } from secrets.mjs.
 export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, paths = importPaths(), log = () => {} } = {}) {
   const live = new Map(); // name → { ok, tools, error, requiresAuth, needsKey }
+  const tries = new Map(); // name → its newest connect(): each app is waited for on its own, never with the others
   let mgr = manager, started = null;
   const getManager = async () => (mgr ??= await loadManager());
   const read = () => { const j = readJson(file, { backup: true }); return j && typeof j.mcpServers === 'object' && j.mcpServers ? j : { mcpServers: {} }; };
   const write = (j) => writeJson(file, j, { backup: true });
+  // One change to the file after the other: two apps switched together would undo each other's.
+  let edits = Promise.resolve();
+  const edit = (fn) => (edits = edits.catch(() => {}).then(async () => { const j = read(), done = fn(j.mcpServers); await write(j); return done; }));
   const secretName = (server, key) => `mcp-${createHash('sha256').update(`${server}\0${key}`).digest('hex').slice(0, 16)}`;
 
   // The entry with its kept secrets filled in; `missing` names the ones the store doesn't have.
@@ -59,7 +63,12 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     }
     return { cfg, missing };
   }
-  async function connect(name, entry) {
+  function connect(name, entry) {
+    const p = link(name, entry);
+    tries.set(name, p);
+    return p;
+  }
+  async function link(name, entry) {
     const m = await getManager();
     if (live.has(name)) await m.disconnect(name).catch(() => {});
     if (entry.enabled === false) { live.delete(name); return null; }
@@ -77,6 +86,17 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
       await Promise.all(servers.map(([n, e]) => connect(n, e).catch((err) => live.set(n, { ok: false, tools: [], error: String(err?.message ?? err) }))));
     })();
     return started;
+  }
+  /** Connects one now (the first time, with every other enabled one, not waited for). */
+  function connectNow(name, entry) {
+    const first = !started;
+    ready();
+    return first ? tries.get(name) : connect(name, entry);
+  }
+  /** Waits for this one's connection, when it's still being made. */
+  async function settled(name) {
+    ready();
+    await tries.get(name)?.catch(() => {});
   }
 
   /** Checks a new server works (and lists its tools) without keeping it: { ok, toolCount, error, requiresAuth }. */
@@ -98,35 +118,29 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     for (const [k, val] of Object.entries(secretHeaders)) { await secrets.set(secretName(name, `headers:${k}`), String(val)); h[k] = SECRET_MARK; }
     if (Object.keys(e).length) entry.env = e;
     if (Object.keys(h).length) entry.headers = h;
-    const j = read();
-    j.mcpServers[name] = entry;
-    await write(j);
-    await ready();
-    return connect(name, entry);
+    await edit((all) => { all[name] = entry; });
+    return connectNow(name, entry);
   }
 
   // sure: a secret the store couldn't delete is an error, and the server stays (otherwise it goes anyway).
   async function remove(name, { sure = false } = {}) {
-    const j = read(), e = j.mcpServers[name];
+    const e = read().mcpServers[name];
     if (!e) return false;
     for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(e[field] ?? {})) if (isSecretMark(v)) await secrets.delete(secretName(name, `${field}:${k}`)).catch((err) => { if (sure) throw err; });
     if (mgr) await mgr.disconnect(name).catch(() => {});
-    live.delete(name);
-    delete j.mcpServers[name];
-    await write(j);
+    live.delete(name); tries.delete(name);
+    await edit((all) => { delete all[name]; });
     return true;
   }
 
   async function setEnabled(name, on) {
-    const j = read(), e = j.mcpServers[name];
-    if (!e) return null;
-    e.enabled = !!on;
+    if (!read().mcpServers[name]) return null;
     const was = live.get(name);
     if (on && was && !was.ok) was.trying = true; // Try again: "Connecting…" until it answers
-    await write(j);
-    if (!on) { if (mgr) await mgr.disconnect(name).catch(() => {}); live.delete(name); return null; }
-    await ready();
-    return connect(name, e).finally(() => { if (was) was.trying = false; });
+    const e = await edit((all) => { if (all[name]) all[name].enabled = !!on; return all[name]; });
+    if (!e) return null; // removed meanwhile
+    if (!on) { if (mgr) await mgr.disconnect(name).catch(() => {}); live.delete(name); tries.delete(name); return null; }
+    return connectNow(name, e).finally(() => { if (was) was.trying = false; });
   }
 
   /** OAuth sign-in for a remote server: the browser opens at onUrl; then it's connected again. */
@@ -156,7 +170,7 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
 
   /** A server's tools: [{ name, description, schema, annotations }], optionally only those matching query. */
   async function tools(server, query = '') {
-    await ready();
+    await settled(server);
     const l = live.get(server);
     if (!read().mcpServers[server]) throw new Error(`No connection called ${server}.`);
     if (!l?.ok) throw new Error(`${server} isn't connected${l?.error ? `: ${l.error}` : ''}.`);
@@ -166,7 +180,7 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   }
   /** The live tool to call, or an Error saying what's wrong. */
   async function tool(server, name) {
-    await ready();
+    await settled(server);
     const l = live.get(server);
     if (!l?.ok) throw new Error(`${server} isn't connected${l?.error ? `: ${l.error}` : ''}.`);
     const t = l.tools.find((x) => x.name === `${PREFIX(server)}${name}` || x.name === name);
