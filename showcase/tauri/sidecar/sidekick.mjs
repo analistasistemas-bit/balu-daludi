@@ -1125,11 +1125,11 @@ function withLive(msgs) {
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const tzOffset = () => { const m = -new Date().getTimezoneOffset(), a = Math.abs(m); return `UTC${m >= 0 ? '+' : '-'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
-// Seconds shown only when they matter (a reminder set for :45).
-const fmtWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(new Date(ms).getSeconds() ? { second: '2-digit' } : {}) });
+// What the model reads is in English, whatever the computer's language. Seconds shown only when they matter (a reminder set for :45).
+const fmtWhen = (ms) => new Date(ms).toLocaleString('en-US', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(new Date(ms).getSeconds() ? { second: '2-digit' } : {}) });
 // The same moment as the person reads it: in the app's language.
 const whenShown = (ms) => new Date(ms).toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(new Date(ms).getSeconds() ? { second: '2-digit' } : {}) });
-const stampNow = () => `${new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })} ${TZ}`;
+const stampNow = () => `${new Date().toLocaleString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })} ${TZ}`;
 // Ticked off today (on the list, from the menu or by Sidekick); cleared at midnight.
 function doneTodayText() {
   const L = listItems();
@@ -2827,7 +2827,7 @@ const distractionList = () => config.distractions ?? DEFAULT_DISTRACTIONS;
 function focusLine() {
   if (!focusBlock) return '';
   const left = Math.max(0, Math.round((focusBlock.until - Date.now()) / 60_000));
-  return `- Focus block running${focusBlock.task ? ` (on: ${focusBlock.task})` : ''}: ${left} min left, until ${new Date(focusBlock.until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}; drifted ${focusBlock.drifts} time${focusBlock.drifts === 1 ? '' : 's'} so far. Help them stay on it.\n`;
+  return `- Focus block running${focusBlock.task ? ` (on: ${focusBlock.task})` : ''}: ${left} min left, until ${new Date(focusBlock.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}; drifted ${focusBlock.drifts} time${focusBlock.drifts === 1 ? '' : 's'} so far. Help them stay on it.\n`;
 }
 function startFocus(minutes, task) {
   focusBlock = startBlock(minutes, task);

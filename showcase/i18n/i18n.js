@@ -49,8 +49,8 @@
     LANGS, DEFAULT, known, english,
     get lang() { return lang; },
     set(l) { lang = known(l); if (G.document) G.document.documentElement.lang = lang; return lang; },
-    // For toLocaleDateString and friends: the app's language, or the system's own way of writing dates in English.
-    get locale() { return lang === 'en' ? undefined : lang; },
+    // For toLocaleDateString and friends: the app's language, never the computer's.
+    get locale() { return lang === 'en' ? 'en-US' : lang; },
     page,
     // The panel and the setup guide draw again from the start in the other language (they hold no state of their own: the
     // sidecar sends it again). keep: what to come back to ({ tab: 'general' }).

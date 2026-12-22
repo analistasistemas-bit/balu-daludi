@@ -1288,7 +1288,7 @@
     sfx('page'); touch(0.6 + rows.length * 0.1);
   }
   // Whole numbers with thousands separators, a couple of decimals for small ones, M and B for the very big.
-  const num = (v, digits) => v.toLocaleString(JARVIS_I18N.locale ?? 'en-US', { maximumFractionDigits: digits });
+  const num = (v, digits) => v.toLocaleString(JARVIS_I18N.locale, { maximumFractionDigits: digits });
   const fmtValue = (v) => (Math.abs(v) >= 1e9 ? $t`${num(v / 1e9, 2)}B` : Math.abs(v) >= 1e6 ? $t`${num(v / 1e6, 2)}M` : num(v, Math.abs(v) < 100 ? 2 : 1));
   async function drawBars(m) {
     const bars = m.bars, unit = m.unit ? ` ${m.unit}` : '', top = Math.max(...bars.map((q) => q.value)) || 1, LH = 15, BH = 12;

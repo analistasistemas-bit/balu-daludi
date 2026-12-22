@@ -193,10 +193,11 @@
     'drama-3': $t('The most expressive: whispers, laughs and real excitement. It talks slower, with pauses between sentences.'),
     's2.1-pro': $t('A natural, quicker pace. Feelings only come through lightly.'),
   };
+  const cents = (usd) => usd.toLocaleString(JARVIS_I18N.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // A spoken reply is about 200 characters (1 to 3 short sentences), so 100 replies are about 20,000. The offer's
   // last day is shown in Pacific time, as Fish states it (it ends Dec 1, 00:00 PT).
   const price = (c) => {
-    const per100 = (perM) => `$${(perM * 0.02).toFixed(2)}`;
+    const per100 = (perM) => $t`$${cents(perM * 0.02)}`;
     const promo = c.promo && Date.now() < Date.parse(c.promo.until)
       ? $t` (${per100(c.promo.perM)} until ${new Date(Date.parse(c.promo.until) - 1).toLocaleDateString(JARVIS_I18N.locale, { day: 'numeric', month: 'short', timeZone: 'America/Los_Angeles' })})` : '';
     return $t`$${c.perM} per million characters: about ${per100(c.perM)} per 100 replies${promo}. Billed to your Fish Audio account.`;
@@ -207,7 +208,7 @@
     'gemini-3.8-flash-lite-tts': $t('The quick, cheaper one: good for everyday replies.'),
     'gemini-3.8-flash-tts': $t("Google's best voice quality, with more feeling in it."),
   };
-  const geminiPrice = (c) => $t`About $${(c.per10s * 120).toFixed(2)} per 100 replies, billed to your Google AI Studio account (it has a free tier).`;
+  const geminiPrice = (c) => $t`About $${cents(c.per10s * 120)} per 100 replies, billed to your Google AI Studio account (it has a free tier).`;
   const where = () => (state?.os === 'mac' ? $t('your Keychain') : state?.os === 'win' ? $t('Windows, encrypted for your account') : state?.os === 'linux' ? $t('your keyring') : $t('this computer'));
 
   // ---------------------------------------------------------------- header
