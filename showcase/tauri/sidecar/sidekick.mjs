@@ -279,6 +279,8 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
   I18N.set(appLangOf(config));
   // A look that's gone (the old blob or the anime girl) is Balu now; an older look someone picked stays theirs.
+  // Skip Allow prompts goes off with Allow file edits (setAllow): one 1.1.0 saved on, with Allow off, never comes back on by itself.
+  if (!config.allowActions) config.skipAllow = false;
   if (!lookOf(config.look)) config.look = DEFAULT_LOOK;
   // Before voices were per look: the one picked becomes the current look's.
   for (const [one, each] of [['geminiVoice', 'geminiVoices'], ['studioVoice', 'studioVoices']]) {
@@ -3104,6 +3106,13 @@ function onSecondBrain(m) {
   }
 }
 // ---------- the guided tour ----------
+// Allow file edits and commands, from the panel or the setup guide. Off takes Skip Allow prompts off with it, so
+// turning it on again never brings that back unasked.
+function setAllow(on) {
+  config.allowActions = on;
+  if (!on) config.skipAllow = false;
+  agents.setAllow(on); saveConfig(); menu();
+}
 // The panel and the big window draw it (panel/tour.js) from the words in i18n/tutorial.js; this side keeps where it is,
 // decides when it opens by itself, and runs Try it. Nothing here calls a model or the network to show it.
 // Opens by itself: a fresh install right after the setup guide (the welcome), and after an update that brings a newer
@@ -3713,10 +3722,13 @@ async function onMenu(id, via) {
   }
   else if (id === 'notch_off' || id === 'notch_drop' || (id === 'notch_spread' && notchScreen)) { config.notch = id.slice(6); saveConfig(); notchUi(); voiceConfig(); menu(); }
   else if (id === 'actions') {
-    config.allowActions = !config.allowActions; agents.setAllow(config.allowActions); saveConfig(); menu(); // live section picks this up
+    setAllow(!config.allowActions); // live section picks this up
     say(config.allowActions ? $t('File edits and commands are on. I promise to be careful.') : $t('File edits and commands are off. Hands to myself!'), config.allowActions ? 'determined' : 'happy');
-  } else if (id === 'skipallow') {
-    config.skipAllow = !config.skipAllow; saveConfig(); menu();
+  } else if (id === 'skipallow' || id === 'skipallow:on') {
+    // On only as skipallow:on, the panel's yes to its question, and only with Allow on; the plain one turns it off.
+    const on = id === 'skipallow:on';
+    if (on === !!config.skipAllow || (on && !config.allowActions)) return panel();
+    config.skipAllow = on; saveConfig(); menu();
     say(config.skipAllow ? $t("I'll skip routine Allow prompts. Sending, paying, deleting and other risky steps still ask. Turn it off any time on the General page.") : $t("I'll ask before risky steps again."), config.skipAllow ? 'determined' : 'happy');
   } else if (id === 'update') checkUpdates(true);
   else if (id === 'install_update') installUpdate();
@@ -4003,7 +4015,7 @@ async function onGuide(m) {
   else if (m.type === 'ob_login_cancel') cancelLogin(typeof m.id === 'string' ? m.id : undefined);
   else if (m.type === 'ob_apikey') apiKeyLogin(m.provider, String(m.key ?? '')).catch((e) => { const p = problem('key', e, { store: KEY_STORE }); ob({ kind: 'login', provider: m.provider, phase: 'error', error: p.text, ...linked(p) }); });
   else if (m.type === 'ob_files') ob({ kind: 'files', status: await filesStatus(!!m.request) });
-  else if (m.type === 'set_actions') { config.allowActions = !!m.on; agents.setAllow(config.allowActions); saveConfig(); menu(); obState(); }
+  else if (m.type === 'set_actions') { setAllow(!!m.on); obState(); }
   else if (m.type === 'set_login') setLogin(!!m.on);
   else if (m.type === 'ob_brain') obBrain(m);
   else if (m.type === 'ob_lite') { config.lite = !!m.on; saveConfig(); agentStale = true; menu(); obState(); }
@@ -4053,7 +4065,7 @@ function pageMayAsk(m) {
   if (page && SHELL_ONLY.has(m.type)) why = 'shell_only';
   else if (m.type === 'ob_hello' && m.from !== 'onboarding') why = 'window';
   else if (m.type === 'set_actions' && m.from !== 'onboarding') why = 'window';
-  else if (m.type === 'menu' && page && (m.id === 'actions' || m.id === 'skipallow') && m.from !== 'panel') why = 'window';
+  else if (m.type === 'menu' && page && /^(actions|skipallow)(:|$)/.test(m.id) && m.from !== 'panel') why = 'window';
   if (why) logLine('page_ignored', { type, from: fromOf(m), why });
   return !why;
 }

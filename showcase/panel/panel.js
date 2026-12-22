@@ -18,7 +18,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, conn: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' } };
+  const ui = { key: null, conn: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' }, skip: false };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -1011,17 +1011,30 @@
     if (a && a.key !== ui.sync.done) { ui.sync.done = a.key; act(`syncdrop:${a.key}`); }
     return was;
   }
+  // A question under its row, k its buttons' names (kno, kyes). The second click of a double click is never a yes: the
+  // question may have changed under it.
+  const askBox = (k, text, [no, onNo], [yes, onYes]) => el('div', { className: 'askbox', role: 'group', 'aria-labelledby': `${k}-ask` },
+    el('p', { id: `${k}-ask` }, text),
+    el('span', { className: 'row-btns' }, btn(no, onNo, { k: `${k}no` }), link(yes, (e) => (e.detail > 1 ? render(`${k}no`) : onYes()), { k: `${k}yes`, danger: true })));
   function syncQuestion(a) {
     const no = () => { syncNo(); render('syncallow'); };
-    // The second click of a double click is never a yes: the question may have changed under it.
-    const yes = (e) => { if (e.detail > 1) return render('syncno'); ui.sync.done = a.key; act(`syncallow:${a.key}`); render('syncrow'); };
+    const yes = () => { ui.sync.done = a.key; act(`syncallow:${a.key}`); render('syncrow'); };
     const what = !a.memories ? $n(a.reminders, '{0} reminder will be removed from all your synced computers.', '{0} reminders will be removed from all your synced computers.')
       : !a.reminders ? $n(a.memories, '{0} memory will be removed from all your synced computers.', '{0} memories will be removed from all your synced computers.')
         : $t`${$n(a.reminders, '{0} reminder', '{0} reminders')} and ${$n(a.memories, '{0} memory', '{0} memories')} will be removed from all your synced computers.`;
-    return el('div', { className: 'askbox', role: 'group', 'aria-labelledby': 'sync-ask' },
-      el('p', { id: 'sync-ask' }, what, ' ', $t('This cannot be undone.')),
-      el('span', { className: 'row-btns' }, btn($t('Cancel'), no, { k: 'syncno' }), link($t('Remove and sync'), yes, { k: 'syncyes', danger: true })));
+    return askBox('sync', `${what} ${$t('This cannot be undone.')}`, [$t('Cancel'), no], [$t('Remove and sync'), yes]);
   }
+  // Skip Allow prompts asks before it goes on, under its row; off is direct. No: Not now, Esc, another page, closing the
+  // panel, or the switch going on or away by itself.
+  const skipAsked = () => ui.skip && !!state?.actions && !state.skipAllow;
+  function skipNo() { const was = skipAsked(); ui.skip = false; return was; }
+  function skipFlip() {
+    if (state.skipAllow) return act('skipallow');
+    ui.skip = true; render('skipno');
+    document.querySelector('.askbox').scrollIntoView({ block: 'nearest' });
+  }
+  const skipQuestion = () => askBox('skip', $t('Turn on? I will stop asking on simple steps.'), [$t('Not now'), () => { skipNo(); render('skipallow'); }],
+    [$t('Turn on'), () => { skipNo(); act('skipallow:on'); render('skipallow'); }]);
   // What I may do, and when I start.
   function generalPage() {
     const syncAsk = syncAsked();
@@ -1036,7 +1049,8 @@
             { off: $t('Everything beside your cursor, as usual.'), spread: $t('Everything in the notch, widening sideways.'), drop: state.notchReal ? $t('Everything in a capsule that drops from the notch.') : $t('Everything in a capsule at the top of the screen.') })) : null,
         state.gameMode != null ? toggle($t('Game mode'), $t('In a fullscreen game, I move to a panel at the edge of the screen.'), state.gameMode, () => act('gamemode'), 'gamemode') : null,
         toggle($t('Allow file edits and commands'), $t('Change files and run commands'), state.actions, () => act('actions'), 'actions'),
-        state.actions ? toggle($t('Skip Allow prompts'), $t('I do simple steps without asking. Sending, paying and deleting still need your click.'), state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        state.actions ? toggle($t('Skip Allow prompts'), $t('I do simple steps without asking. Sending, paying and deleting still need your click.'), state.skipAllow, skipFlip, 'skipallow') : null,
+        skipAsked() ? skipQuestion() : null,
         state.learnSkills != null ? toggle($t('Learn skills'), $t('After a long task that worked, I keep the how-to for next time.'), state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle($t('Open at login'), null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },
@@ -1292,7 +1306,7 @@
     if (!PANES[name]) name = name === 'settings' ? 'model' : 'home';
     const changed = name !== tab;
     if (!changed && !focus) return;
-    syncNo(); tab = name;
+    syncNo(); skipNo(); tab = name;
     disarm(); ui.key = null; ui.conn = null; ui.rec = null;
     for (const t of Object.keys(PANES)) {
       if (t === name) navi(t)?.setAttribute('aria-current', 'page'); else navi(t)?.removeAttribute('aria-current');
@@ -1332,7 +1346,7 @@
   // Radio groups: arrows move the choice, like the setup guide's.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && tipFor) { e.preventDefault(); hideTip(); return; }
-    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (syncNo()) render('syncallow'); else if (disarm()) render(was ?? undefined); else hide(); return; }
+    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (syncNo()) render('syncallow'); else if (skipNo()) render('skipallow'); else if (disarm()) render(was ?? undefined); else hide(); return; }
     const tl = e.target.closest?.('[role="tablist"]');
     if (tl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
@@ -1373,7 +1387,7 @@
     render(null, true);
   };
   window.__panelShut = () => {
-    disarm(); syncNo(); ui.key = null; unarmQuit();
+    disarm(); syncNo(); skipNo(); ui.key = null; unarmQuit();
     body.classList.remove('opening');
     if (REDUCED.matches) { body.classList.add('shut'); return; }
     body.classList.add('shutting');
@@ -1396,6 +1410,7 @@
       if (!state.sync?.paused) ui.sync.asked = false;
       const ask = syncAsked();
       if (!ask && state.sync?.ask) syncNo();
+      if (!skipAsked()) ui.skip = false;
       // The question comes up with Cancel focused; gone by itself, its focus goes to the row.
       const fresh = ask && ask.key !== asked?.key;
       render(fresh ? 'syncno' : asked && !ask && document.activeElement?.closest('.askbox') ? 'syncrow' : null, first);
@@ -1491,7 +1506,9 @@
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control+Option+M', keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'),
+      // ?allow: file edits and commands on (?allow=skip: Skip Allow prompts too).
+      actions: q.has('allow'), skipAllow: q.get('allow') === 'skip', login: { on: true },
       // ?updates=on: the header's update button and "updates when you click" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
@@ -1555,6 +1572,8 @@
       if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, step: tm.step, offer: null });
       if (tm?.type === 'tour' && tm.action === 'step') s.tour.step = tm.step;
       if (tm?.type === 'tour' && tm.action === 'close') { Object.assign(s.tour, { active: false, offer: null, resumeStep: tm.reason === 'done' ? null : s.tour.step, step: null, newCount: 0 }); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'actions') { s.actions = !s.actions; s.skipAllow &&= s.actions; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (/^skipallow(:on)?$/.test(id)) { s.skipAllow = id === 'skipallow:on'; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'hybrid') { s.hybrid.on = !s.hybrid.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'backups') { s.fallbacks.on = !s.fallbacks.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

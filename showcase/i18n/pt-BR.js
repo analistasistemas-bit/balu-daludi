@@ -874,6 +874,8 @@ globalThis.JARVIS_PT_BR = {
   "Not listening: no wake word, talk keys or auto-listen.": "Sem ouvir: nada de palavra de ativação, teclas de falar ou escuta automática.",
   "Not made": "Não criada",
   "Not now": "Agora não",
+  "Turn on": "Ligar",
+  "Turn on? I will stop asking on simple steps.": "Ligar? Vou parar de perguntar nos passos simples.",
   "Not out yet": "Ainda não lançado",
   "Not quite: it's {0}.": "Quase: é {0}.",
   "Not signed in": "Sem login",
