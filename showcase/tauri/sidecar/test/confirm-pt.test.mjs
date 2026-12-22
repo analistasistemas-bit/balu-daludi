@@ -2,7 +2,7 @@
 // the word list (safety.mjs and the macOS helper) catch the same labels.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { isRiskyClick, isYes, RISKY_CLICK, riskyKind } from '../safety.mjs';
+import { isRiskyClick, isYes, reviewKind, RISKY_CLICK, riskyKind, TO_TRASH } from '../safety.mjs';
 import { $t, I18N } from '../i18n.mjs';
 
 const cases = (s) => [s, s.toUpperCase(), s.normalize('NFD')];
@@ -72,4 +72,49 @@ assert.match(swift, /func risky\([^{]*\{\s*let s = label\.precomposedStringWithC
 for (const t of ['sim, mas só o primeiro', 'ok, deixa pra lá', 'sim, depois', 'ok, esquece', 'sim, menos o último', 'yes but only one', 'sure, later', 'ok hold on', 'ok forget it']) assert.ok(!isYes(t), t);
 for (const l of ['Sair do Google', 'Sair do grupo', 'SAIR DO WHATSAPP']) assert.ok(isRiskyClick(l), l);
 for (const l of ['Sair da tela cheia', 'Sair do modo de edição', 'Sair da apresentação']) assert.ok(!isRiskyClick(l), l);
+
+// ---------- moving to the Trash, clearing, subscribing, replacing ----------
+// Both copies, as each side runs them: the label's accents composed, in any letter case. [labels, the card's kind]
+const cut = (s) => [...s].slice(0, 80).join(''); // the helper gives the first 80 characters of a label
+const long = `${'relatório final '.repeat(15)}.pdf`; // about the longest name a file can have
+const NEW = [
+  [['Mover para o Lixo', 'Mover para a Lixeira', 'Mover para Lixeira', 'Mover pro Lixo', 'Mover à Lixeira', 'Mover para o Lixo…', '  Mover  para  o\u00a0Lixo ', 'Mover para o meu Lixo', 'Mover para a sua Lixeira', 'Mover para a pasta Lixeira', 'Mover para “Lixeira”', 'Mover para Itens Excluídos',
+    'Mover 3 itens para o Lixo', 'Mover “foto.png” para o Lixo', 'Mover da Entrada para o Lixo', 'Colocar no Lixo', 'Colocar na Lixeira', 'Colocar 2 fotos no Lixo', 'Jogar no Lixo', 'Enviar para a Lixeira',
+    'Move to Trash', 'Move to the Trash', 'Move to Bin', 'Move to the Bin', 'Move to Recycle Bin', 'Move to the Recycle Bin', 'Move to your Trash', 'Move to my Bin', 'Move "foto.png" to Trash', 'Move 3 items to Trash', 'Move 3 Items to the Bin…', 'Move from Inbox to Trash', 'Move to Deleted Items', 'Put in Trash', 'Send to Trash',
+    `Mover “${long}” para o Lixo`, `Move "${long}" to Trash`, `Move “${'x'.repeat(255)}” to Bin`,
+    cut(`Mover “${long}” para o Lixo`), cut(`Move "${long}" to Trash`), // cut before its last words: in doubt, ask
+    'Limpar histórico', 'Limpar historico', 'Limpar o histórico', 'Limpar todo o histórico', 'Limpar histórico de navegação', 'Clear history', 'Clear the history', 'Clear browsing history', 'Clear History…', 'Clear all', 'Clear All'], 'delete'],
+  [['Assinar', 'Assinar agora', 'Subscribe', 'Subscribe now', 'Contratar', 'Contratar plano'], 'pay'],
+  [['Leave group', 'Leave the group', 'Leave this group', 'Substituir', 'Replace', ' Substituir ', '\u00a0 Replace\n'], 'other'],
+];
+const DIRECT = ['Abrir Lixo', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
+  `Mover “${long}” para Documentos`, `Move "${long}" to Documents`,
+  'Find and Replace', 'Localizar e substituir', 'Replace all', 'Replace with…', 'Substituir tudo', 'Histórico', 'History', 'Limpar', 'Clear', 'Clear search', 'Subscribers', 'Subscriptions', 'Assinatura', 'Contratos', 'Leave', 'Leave a comment', 'Group',
+  'Confirmar', 'OK', 'Salvar', 'Abrir', 'Arquivar', 'Compartilhar', 'Responder', 'Encaminhar', 'Aceitar', 'Confirm', 'Save', 'Open', 'Archive', 'Share', 'Reply', 'Forward', 'Accept'];
+for (const [labels, kind] of NEW) for (const l of labels) for (const t of [...cases(l), l.toLowerCase()]) {
+  assert.ok(isRiskyClick(t), `"${t}" asks first`);
+  assert.ok(mac.test(t.normalize('NFC')), `macOS helper: "${t}" is risky`);
+  assert.equal(reviewKind(riskyKind(t)), kind, `the card of "${t}"`);
+  if ([...l].length !== 80) assert.equal(reviewKind(t), kind, `the kind of "${t}"`);
+}
+for (const l of DIRECT) for (const t of [...cases(l), l.toLowerCase()]) assert.ok(!isRiskyClick(t) && !mac.test(t.normalize('NFC')), `"${t}" doesn't ask`);
+assert.equal(reviewKind('Replace'), 'other');
+assert.equal(reviewKind('clear'), 'other', 'the clear command deletes nothing');
+
+// A label made to be slow is judged at once: many starts, many "to", long runs of spaces.
+for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], ['move to the my "', ''], [' ', 'replace'], ['clear all the ', ''], ['x', ' to Trash'], ['limpar o ', ''], ['move to' + ' '.repeat(393), '']]) {
+  const label = `move ${x.repeat(Math.ceil(100_000 / x.length))}${end}`, t = process.cpuUsage().user;
+  isRiskyClick(label); riskyKind(label); reviewKind(label);
+  const ms = (process.cpuUsage().user - t) / 1000;
+  assert.ok(ms < 1000, `${JSON.stringify(x.slice(0, 20))} repeated: ${ms} ms`);
+}
+{
+  const spaces = `${'move to '.repeat(60)}${' '.repeat(100_000)}`, t = process.cpuUsage().user;
+  isRiskyClick(spaces); reviewKind(spaces);
+  assert.ok(process.cpuUsage().user - t < 1e6, 'a run of spaces');
+}
+// Only what the Mac's engine (ICU) reads too: no named groups, no flags inside, no set operations, no lookbehind without a limit.
+assert.doesNotMatch(pattern, /\\(?:k<|p\{(?!L\}))|\(\?<(?![=!])|\(\?[a-z-]+[:)]|--|&&/);
+for (const [, b] of pattern.matchAll(/\(\?<[=!]([^)]*)\)/g)) assert.doesNotMatch(b, /[*+]|\{\d+,\}/, `limited lookbehind: ${b}`);
+assert.ok(RISKY_CLICK.source.includes(TO_TRASH), 'the card knows the same "move to Trash" words');
 console.log('confirm-pt: ok');

@@ -19,6 +19,7 @@ const hands = fakeHands(TMP);
 process.env.JARVIS_HANDS = hands.file;
 const { startFakeMcp } = await import('./fakemcpserver.mjs');
 const { createMcpTools } = await import('../mcp.mjs');
+const { createConnections } = await import('../composio.mjs');
 const { checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes } = await import('../safety.mjs');
 const { createAgents } = await import('../agents.mjs');
 const { createTools } = await import('../tools.mjs');
@@ -44,6 +45,12 @@ const SIMPLE = [
   ['slack', 'slack_list_channels', { types: 'public_channel' }], ['slack', 'slack_get_channel_history', { channel_id: 'C1' }], ['slack', 'slack_get_users', {}], ['slack', 'slack_add_reaction', { reaction: 'thumbsup' }], ['slack', 'channels_list', {}],
   ['github', 'get_pull_request', { number: 1 }], ['github', 'create_pull_request', { title: 'Fix', draft: false }], ['github', 'list_issues', { state: 'closed' }], ['github', 'create_issue', { title: 'Bug', labels: ['bug'] }], ['github', 'search_code', { q: 'x' }], ['github', 'create_branch', { branch: 'a' }],
   ['todoist', 'todoist_create_task', { content: 'Send the invoice' }], ['linear', 'list_my_issues', {}], ['linear', 'update_issue', { id: '1', state: 'In Progress' }], ['acme', 'acme_list_items', {}], ['files', 'create_directory', { path: '/tmp/x' }],
+  // folders: reading the deleted items, and moving anywhere else
+  ['outlook', 'list_messages', { folder: 'Itens Excluídos' }], ['outlook', 'list_messages', { folderId: 'deleteditems' }], ['gmail', 'search_emails', { query: 'x', folder: 'Lixeira' }], ['gmail', 'read_email', { mailbox: 'Lixo' }, RO], ['outlook', 'move_mail_item', { id: '1', destinationId: 'archive' }], ['drive', 'move_file', { id: '1', folder: 'Documentos' }], ['docs', 'append_text', { id: '1', text: 'jogar isto na lixeira' }],
+  // ads: reading them, and a change that leaves them clearly paused or a draft; words that only hold "ad"
+  ['ads', 'get_ad', { id: '1' }], ['ads', 'list_campaigns', { status: 'ACTIVE' }], ['ads', 'get_ads_report', {}], ['ads', 'get_campaign_insights', { status: 'ACTIVE' }], ['meta', 'create_ads_report', { level: 'ad' }], ['meta', 'read_ad_insights', {}, RO],
+  ['meta', 'create_ad', { name: 'x', status: 'PAUSED' }], ['meta', 'create-ad', { ad: { name: 'x', status: 'paused' } }], ['meta', 'createAdSet', { name: 'x', status: 'DRAFT' }], ['meta', 'update_ad', { id: '1', status: 'pausado' }], ['meta', 'create_ads', { ads: [{ status: 'PAUSED' }, { status: 'DRAFT' }] }], ['meta', 'create_ad', { data: { name: 'x', status: 'PAUSED' } }], ['meta', 'create_ad', { paused: true }],
+  ['acme', 'add_note', { title: 'x' }], ['acme', 'upload_photo', { path: 'a' }], ['acme', 'update_address', { street: 'x' }], ['acme', 'update_heading', { text: 'x' }], ['acme', 'create_download_folder', { name: 'x' }], ['acme', 'create_ad_hoc_note', { text: 'x' }], ['acme', 'update_task', { status: 'active' }],
   ['db', 'read_query', { query: 'select 1' }, RO], ['notion', 'query_database', { id: '1' }, RO],
 ];
 // Risky or unknown: always asks, [tool, args, annotations].
@@ -69,6 +76,14 @@ const ASKS = [
   ['update_file', { id: '1', delete: true }], ['update_file', { id: '1', trashed: true }], ['update_page', { archived: true }], ['update_page', { in_trash: true }], ['update_item', { status: 'deleted' }], ['update_event', { status: 'cancelled' }], ['update_record', { action: 'delete' }], ['update_record', { method: 'DELETE' }],
   ['modify_email', { addLabelIds: ['TRASH'] }], ['modify_email', { addLabelIds: ['SPAM'] }], ['create_draft', { body: 'x', send: true }], ['create_draft', { body: 'x', send_now: 'true' }], ['create_event', { summary: 'x', attendees: [{ email: 'ana@example.com' }] }], ['create_event', { summary: 'x', sendUpdates: 'all' }],
   ['update_event', { sendNotifications: true }], ['create_task', { notify: true }], ['create_task', { notify_users: ['ana'] }], ['create_page', { publish: true }], ['update_page', { status: 'published' }], ['update_file', { permanent: 1 }], ['update_file', { visibility: 'public' }], ['create_page', { public: true }],
+  // moved to the deleted items, in Portuguese too
+  ...['Trash', 'Lixeira', 'lixeira ', 'LIXO', 'Lixo', 'Itens Excluídos', 'Itens Excluidos', 'Itens Exclui\u0301dos', 'Itens Eliminados', 'Deleted Items', 'deleteditems', '[Gmail]/Lixeira', '[Gmail]/Trash', 'INBOX.Lixo'].map((f) => ['move_email', { messageId: '1', folder: f }]),
+  ['update_message', { id: '1', destination: { name: 'Lixeira' } }], ['move_mail_item', { id: '1', destinationId: 'deleteditems' }], ['modify_email', { addLabelIds: '["Lixeira"]' }], ['moveFile', { id: '1', parents: ['Lixo'] }],
+  // ads, ad sets and campaigns cost money unless they are clearly paused or a draft
+  ...['create_ad', 'create-ad', 'createAd', 'CreateAdSet', 'update_ad', 'update_adset', 'update_ad_set', 'update_ad_group', 'updateAdGroup', 'create_ads', 'meta_ads_create_ad', 'edit_ad', 'create_campaign', 'update_campaign', 'updateCampaign', 'create_anuncio'].flatMap((n) => [[n, { name: 'x', status: 'ACTIVE' }], [n, { name: 'x' }]]),
+  ...[{ status: 'ENABLED' }, { status: 'ativo' }, { situacao: 'ativo' }, { is_active: true }, { isActive: 'true' }, { status: 'WHATEVER' }, { status: null }, { status: '' }, { status: 3 }, { status: ['PAUSED'] }, { status: 'NOT_PAUSED' }, { status: 'PAUSED', is_active: true }, { paused: false }, { campaign: { status: 'PAUSED' }, ad: { status: 'ACTIVE' } }, { campaign: { status: 'PAUSED' }, ad: { name: 'x' } },
+    { ads: [{ status: 'PAUSED' }, { status: 'ACTIVE' }] }, { ads: [{ status: 'PAUSED' }, { name: 'x' }] }, { ads: [] }, { previous_status: 'PAUSED' }, { image: { status: 'DRAFT' } }, { ad: '{"status":"ACTIVE"}' }].map((a) => ['create_ad', a]),
+  ['get_or_create_ad', { name: 'x' }], ['create_ad_and_report', { name: 'x' }], ['create_ad', { status: 'ACTIVE' }, RO],
   ['batch_update_sheet', { requests: [{ deleteSheet: { sheetId: 1 } }] }], ['batch_update_sheet', { requests: '[{"deleteSheet":{"sheetId":1}}]' }], ['create_file', { cc: 'ana@example.com' }], ['update_item', { a: { b: { c: { delete: 'yes' } } } }],
   ['list_files', { delete: true }], ['list_files', { delete: true }, RO], ['get_rows', { action: 'purge' }, RO], ['read_query', { query: 'DELETE FROM users' }, RO], ['read_query', { query: 'select 1; drop table users' }, RO],
 ];
@@ -90,6 +105,30 @@ await check(`case 3: ${ASKS.length} risky or unknown steps ask`, async () => {
   const bad = [];
   for (const [tool, args = {}, annotations] of ASKS) { const r = await use({ tool, args, annotations }); if (r.asked.length !== 1 || !r.asked[0].review || r.ran) bad.push(`${tool} ${JSON.stringify(args)}${annotations ? ` ${JSON.stringify(annotations)}` : ''}`); }
   assert.equal(bad.length, 0, `${bad.length} of ${ASKS.length} ran with no card:\n  ${bad.join('\n  ')}`);
+});
+await check('ads: what changes on an ads server asks too, whatever the tool is called', async () => {
+  for (const server of ['meta-ads', 'google_ads', 'GoogleAds', 'facebookads']) assert.equal((await use({ server, tool: 'update_budget', args: { id: '1', amount: 500 } })).asked.length, 1, server);
+  assert.equal((await use({ server: 'meta-ads', tool: 'get_insights' })).asked.length, 0);
+});
+await check('Composio: the deleted items and ads ask, reading them does not', async () => {
+  const gate = createConnections({ mcp: { has: () => true, status: () => [] }, config: () => ({}), save: async () => {}, emit: () => {}, openUrl: () => {} }).gate;
+  const run = async (tool, args, skip = true) => {
+    const mcp = fakeMcp(), asked = [];
+    const T = Object.fromEntries(createMcpTools({ mcp, ask: async (o) => { asked.push(o); return null; }, isYes, checkCall: checkMcpCall, skipAllow: () => skip, gate }).map((t) => [t.name, t]));
+    await T.use_connection.execute({ server: 'composio', tool, args: JSON.stringify(args) }).catch((e) => { if (!/said no/.test(e.message)) throw e; });
+    return [asked.length, mcp.ran.length];
+  };
+  const batch = (tool_slug, args) => ['COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug, arguments: args }] }];
+  for (const skip of [true, false]) {
+    for (const [t, a] of [['OUTLOOK_MOVE_MESSAGE', { destination_id: 'deleteditems' }], ['OUTLOOK_MOVE_MESSAGE', { folder: 'Itens Excluídos' }], ['GMAIL_ADD_LABEL_TO_EMAIL', { add_label_ids: ['Lixeira'] }], ['METAADS_CREATE_AD', { status: 'ACTIVE' }], ['METAADS_UPDATE_CAMPAIGN', { name: 'x' }], ['GOOGLEADS_CREATE_CAMPAIGN', { status: 'ENABLED' }]]) {
+      assert.deepEqual(await run(t, a, skip), [1, 0], `${t} ${skip}`);
+      assert.deepEqual(await run(...batch(t, a), skip), [1, 0], `${t} in a batch ${skip}`);
+    }
+    for (const [t, a] of [['OUTLOOK_LIST_MESSAGES', { folder: 'Itens Excluídos' }], ['GMAIL_FETCH_EMAILS', { label_ids: ['TRASH'] }], ['METAADS_GET_INSIGHTS', { status: 'ACTIVE' }]]) {
+      assert.deepEqual(await run(t, a, skip), [0, 1], `${t} ${skip}`);
+      assert.deepEqual(await run(...batch(t, a), skip), [0, 1], `${t} in a batch ${skip}`);
+    }
+  }
 });
 await check('a very long tool name is judged at once', async () => {
   const t = Date.now();

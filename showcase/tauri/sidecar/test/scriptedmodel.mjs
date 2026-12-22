@@ -50,14 +50,15 @@ export async function scriptedModel() {
         let body = {};
         try { body = JSON.parse(raw); } catch {}
         const msgs = body.messages ?? [], last = msgs[msgs.length - 1] ?? {};
-        if (last.role === 'tool') { results.push({ id: last.tool_call_id, content: text(last.content) }); return reply(res, body, { content: 'Done.' }); }
+        const call = (marker) => { const c = calls.get(marker); used.add(marker); return reply(res, body, { tool_calls: [{ id: `call_${marker}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] }); };
+        if (last.role === 'tool') {
+          results.push({ id: last.tool_call_id, content: text(last.content) });
+          const next = `${String(last.tool_call_id).slice('call_'.length)}>`; // "c1>": the call right after c1's result
+          return calls.has(next) && !used.has(next) ? call(next) : reply(res, body, { content: 'Done.' });
+        }
         const said = text(last.content);
         const marker = [...calls.keys()].find((k) => !used.has(k) && said.includes(`[[${k}]]`));
-        if (marker && body.tools?.length) {
-          used.add(marker);
-          const c = calls.get(marker);
-          return reply(res, body, { tool_calls: [{ id: `call_${marker}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] });
-        }
+        if (marker && body.tools?.length) return call(marker);
         return reply(res, body, { content: 'Okay.' });
       });
       return;

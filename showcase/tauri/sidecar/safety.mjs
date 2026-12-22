@@ -91,21 +91,26 @@ const bothOf = (abs) => { const r = realOf(abs); return samePath(r, abs) ? [abs]
 // Buttons that delete, pay, send or sign out: Sidekick needs the user's yes before clicking one,
 // even if it was asked to "show" it. Kept in sync with RISKY in hands/main.swift.
 // Order matters: the longer Portuguese labels come before their bare verb ("excluir conta" is its own kind, not "excluir").
-export const RISKY_CLICK = /(?:^|[^\p{L}])(delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|confirmar\s+(?:a\s+)?exclus[aã]o|esvaziar\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?lix(?:o|eira)|limpar\s+tudo|sair(?<!\p{L}[^\p{L}]sair)(?!\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)(?!\p{L}))|formatar(?!\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)(?!\p{L}))|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃/iu;
+// Moving to the Trash comes first, whatever is named in between; the helper cuts labels at 80 characters, so a "move"
+// that long, whose destination may be missing, asks too. "Replace" only as the whole label.
+export const RISKY_CLICK = /(?:^|[^\p{L}])((?:(?:mover|enviar|mandar|move|send)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'\x22]?(?:lixo|lixeira|itens\s+(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)(?!@)|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:browsing|browser|search)\s+)?history|clear\s+all|leave\s+(?:(?:the|this|my)\s+)?group|assinar|subscribe|contratar|delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|confirmar\s+(?:a\s+)?exclus[aã]o|esvaziar\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?lix(?:o|eira)|limpar\s+tudo|sair(?<!\p{L}[^\p{L}]sair)(?!\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)(?!\p{L}))|formatar(?!\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)(?!\p{L}))|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃|^\s*(?:substituir|replace)\s*$/iu;
 export const isRiskyClick = (label) => RISKY_CLICK.test(String(label ?? '').normalize('NFC'));
 // Which kind of risky click a label is ("Delete post" → "delete"), so one yes can cover the same kind and no other.
 export function riskyKind(label) {
   const m = RISKY_CLICK.exec(String(label ?? '').normalize('NFC'));
-  return m ? (m[1] ?? m[0]).toLowerCase().replace(/\s+/g, ' ') : null;
+  const kind = m && (m[1] ?? m[0]).toLowerCase().replace(/\s+/g, ' ').trim();
+  return /^mover?$/.test(kind) ? 'move to trash' : kind; // cut before its destination
 }
 
 // ---------- the review card (an Allow with the details: what, where, on what, the exact text) ----------
 // Which card a risky step gets: send, delete, pay, or other (sign out, cancel, reset, run, connect…). Works on a
 // risky click's words, a tool's name (send_message → send) or a command; in doubt it's other.
 const W = (re) => new RegExp(`(?:^|[^\\p{L}])(?:${re})(?![\\p{L}])`, 'iu');
-const PAY = W('pay|payment|purchase|buy|charge|refund|checkout|check out|place (?:the |your )?order|confirm (?:payment|order|purchase|transfer)|transfer|withdraw|pagar|pagamentos?|comprar|compras?|transferir|transfer[eê]ncias?|sacar|saques?|pix|payer|acheter|bezahlen|kaufen|paga|acquista|betalen|kopen|bayar|beli')
+// The same words as in RISKY_CLICK (a test checks).
+export const TO_TRASH = String.raw`(?:(?:mover|enviar|mandar|move|send)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'\x22]?(?:lixo|lixeira|itens\s+(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)(?!@)`;
+const PAY = W('pay|payment|purchase|buy|charge|refund|checkout|check out|place (?:the |your )?order|confirm (?:payment|order|purchase|transfer)|transfer|withdraw|pagar|pagamentos?|comprar|compras?|transferir|transfer[eê]ncias?|sacar|saques?|pix|payer|acheter|bezahlen|kaufen|paga|acquista|betalen|kopen|bayar|beli|assinar|subscribe|contratar')
   , PAY_CJK = /支付|付款|购买|購買|支払|購入|결제|구매/u;
-const DELETE = W('delete|remove|erase|destroy|wipe|drop|purge|truncate|empty trash|discard|uninstall|rm|rmdir|unlink|shred|trash|excluir|exclus[aã]o|apagar|deletar|remover|eliminar|esvaziar|limpar tudo|descartar|desinstalar|supprimer|effacer|l[oö]schen|entfernen|elimina|verwijderen|padam|hapus|borrar')
+const DELETE = W(TO_TRASH + String.raw`|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:browsing|browser|search)\s+)?history|clear\s+all` + '|delete|remove|erase|destroy|wipe|drop|purge|truncate|empty trash|discard|uninstall|rm|rmdir|unlink|shred|trash|excluir|exclus[aã]o|apagar|deletar|remover|eliminar|esvaziar|limpar tudo|descartar|desinstalar|supprimer|effacer|l[oö]schen|entfernen|elimina|verwijderen|padam|hapus|borrar')
   , DELETE_CJK = /删除|刪除|移除|清空|削除|消去|삭제/u;
 const SEND = W('send|post|tweet|reply|forward|publish|share|invite|mail|sendmail|enviar|publicar|postar|responder|encaminhar|compartilhar|envoyer|senden|invia|verzenden|hantar|kirim')
   , SEND_CJK = /发送|發送|送信|전송|보내기/u;
@@ -811,6 +816,8 @@ function simpleMcpStep(name, server, readOnlyHint) {
 const ARG_ACTS = wordSet('delete deletes deleted remove removed destroy erase wipe purge drop truncate clear permanent permanently trash trashed archive archived send notify publish published cancel cancelled canceled share unshare invite forward broadcast pay charge refund transfer withdraw purchase overwrite force execute');
 const ARG_ON = /^\s*(?:true|yes|on|1|all|always|now)\s*$/i, ARG_OFF = /^\s*(?:|false|no|none|off|0|never|null)\s*$/i;
 const ARG_DOES = /(?:^|[^a-z])(?:(?:delet|remov|trash|purg|eras|destroy|cancel|publish|refund|execut|archiv|truncat)[a-z]*|sen[dt]|pa(?:y|id)|drop|public|anyone|everyone)(?![a-z])/i;
+// The folder or label deleted things go to, also as a mail server names it ("[Gmail]/Lixeira", "INBOX.Trash").
+const MCP_TRASH = /^\s*(?:(?:\[?(?:gmail|google mail)\]?|inbox)[/.])?(?:trash|spam|junk|bin|deleted[ _-]?items|lixo|lixeira|itens[ _-]?(?:exclu[ií]dos|eliminados))\s*$/iu;
 /** Do a call's arguments say it could do more than its name (delete: true, status: "deleted", sendUpdates: "all")? For a
  *  name that only reads, a filter (status: "deleted", showDeleted: true) is fine. In doubt (too deep) it's a yes. */
 export function riskyMcpArgs(args, { reads = false, draft = false } = {}) {
@@ -827,7 +834,7 @@ export function riskyMcpArgs(args, { reads = false, draft = false } = {}) {
     if (text != null) {
       if (has(reads ? /^(?:action|operation|op|method|command|verb)$/ : /^(?:action|operation|op|method|command|verb|status|state|visibility|privacy|access|mode)$/) && ARG_DOES.test(text)) return true;
       if (has(/^(?:sql|query|statement|command|code|script)$/) && /\b(?:delete\s+from|drop\s+(?:table|database|schema|view|index)|truncate\s+(?:table\s+)?\w|insert\s+into|alter\s+table|update\s+\S+\s+set)\b/i.test(text)) return true;
-      if (!reads && /^\s*(?:trash|spam|junk|bin|deleted ?items)\s*$/i.test(text)) return true;
+      if (!reads && MCP_TRASH.test(text.normalize('NFC'))) return true;
       if (!reads && !draft && has(/^(?:to|cc|bcc|recipients?|attendees?|guests?|invitees?|participants?)$/) && /\S@\S/.test(text)) return true;
       if (/^\s*[[{]/.test(text)) { let j; try { j = JSON.parse(text); } catch { return false; } return walk(j, key, depth + 1); }
       return false;
@@ -837,6 +844,38 @@ export function riskyMcpArgs(args, { reads = false, draft = false } = {}) {
     return false;
   };
   return walk(args ?? {}, '', 0);
+}
+
+// Ads, ad sets and campaigns, in a tool's or its server's name: a new or changed one spends money, unless it's plainly left
+// paused or a draft. Only whole words ("add", "upload" aren't ads); a report on them spends nothing.
+const MCP_ADS = /(?:^|_)(?:ad(?!_hoc(?:_|$))|(?:google|meta|facebook|fb|instagram|tiktok|linkedin|twitter|pinterest|snapchat|reddit|microsoft|bing|amazon|apple)?ads|ad(?:sets?|groups?|creatives?|campaigns?|words)|advert(?:s|isements?)?|campaigns?|anuncios?|campanhas?)(?:_|$)/;
+const MCP_REPORT = /(?:^|_)(?:create|generate|ads?|campaigns?)_(?:reports?|insights?|stats|metrics|analytics)$/;
+const adsStep = (name, server) => { const s = snake(String(name ?? '').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')); return (MCP_ADS.test(s) || MCP_ADS.test(snake(server))) && !MCP_REPORT.test(s); };
+/** Do a call's arguments plainly leave every ad in them paused or a draft? A missing or unknown status is a no. */
+function pausedAds(args) {
+  const parse = (v) => { if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) return v; try { return JSON.parse(v); } catch { return v; } };
+  // true: paused; false: something in it isn't; null: it doesn't say
+  const walk = (raw, depth) => {
+    const v = parse(raw);
+    if (v == null || typeof v !== 'object') return null;
+    if (depth > 12) return false;
+    if (Array.isArray(v)) { const all = v.map((x) => walk(x, depth + 1)); return all.includes(false) ? false : all.length > 0 && all.every(Boolean) ? true : null; }
+    let own = false;
+    const ads = [], wraps = [], rest = [];
+    for (const [key, x] of Object.entries(v)) {
+      const k = snake(key.normalize('NFD').replace(/\p{M}/gu, '')), on = x === true || /^\s*true\s*$/i.test(x), off = x === false || /^\s*false\s*$/i.test(x);
+      if (/(?:^|_)(?:status|state|situacao|estado)$/.test(k)) {
+        if (typeof x !== 'string' || !/^\s*(?:paused?|draft|pausad[oa]|rascunho)\s*$/i.test(x)) return false;
+        own ||= !/^(?:previous|old|current|review|creative)_/.test(k); // about something else
+      }
+      else if (/^(?:is_)?(?:paused|draft|pausad[oa]|rascunho)$/.test(k)) { if (!on) return false; own = true; }
+      else if (/^(?:is_)?(?:active|enabled|live|activate|enable|ativ[oa]|ativar)$/.test(k)) { if (!off) return false; }
+      else (MCP_ADS.test(k) && typeof parse(x) === 'object' ? ads : /^(?:data|params?|parameters|arguments|args|input|body|payload|fields|requests?|operations?|items|updates?|create|values?)$/.test(k) ? wraps : rest).push(walk(x, depth + 1));
+    }
+    if ([...ads, ...wraps, ...rest].includes(false)) return false;
+    return own || (ads.length ? ads.every(Boolean) : wraps.includes(true)) ? true : null;
+  };
+  return walk(args, 0) === true;
 }
 
 /** Does a tool's name say it acts on the world (send, delete, pay…)? */
@@ -853,5 +892,6 @@ export function checkMcpCall({ name, annotations, args, server } = {}) {
   const reads = a.readOnlyHint === true && slugKind(`mcp_${snake(name).replace(/^_+|_+$/g, '')}`) === 'read';
   if (riskyMcpArgs(args, { reads: reads || step === 'read', draft: draftOnly(snake(name)) })) return always();
   if (reads) return verdict(SAFE);
+  if (step === 'write' && adsStep(name, server) && !pausedAds(args)) return always();
   return step ? { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false } : always();
 }
