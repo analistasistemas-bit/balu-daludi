@@ -128,8 +128,9 @@ function sources() {
 
 // ---------- the checker: returns a list of problems ----------
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Texts approved word for word with more than two sentences: History, and that removing the Composio key asks first.
-const LONGER = { 'item history text': 4, 'item composio text': 3 };
+// Texts approved word for word with more than two sentences: History, that removing the Composio key asks first, and Undo after
+// forgetting.
+const LONGER = { 'item history text': 4, 'item composio text': 3, 'item forget-undo text': 3 };
 const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/[.!?]+(?:\s+|$)/).filter((x) => x.trim()).length;
 
 // Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, file sizes and the places
@@ -364,6 +365,15 @@ assert.ok(src.tray.has('quit') && src.dash.has('live') && src.pages.has('home'),
 const problems = check(T, src);
 assert.deepEqual(problems, [], `tutorial.js problems:\n${problems.join('\n')}`);
 
+// Undo after forgetting: its item says the minutes it really lasts and the button's own name, and a memory's row on the
+// panel's Memory page is forgotten with the bin.
+const undo = T.items.find((i) => i.id === 'forget-undo');
+assert.ok(undo?.theme === 'memory' && undo.covers.tools.includes('forget_fact'), 'the catalog tells about Undo');
+const minutes = +read('tauri/sidecar/forget.mjs').match(/export const UNDO_MINUTES = (\d+);/)[1], card = read('jarvis/review-card.js');
+assert.ok(undo.text.en.includes(`Undo shows up for ${minutes} minutes`) && undo.text.pt.includes(`O botão Desfazer aparece por ${minutes} minutos`), 'with the minutes it lasts');
+assert.ok(card.includes("$k('Undo')") && globalThis.JARVIS_PT_BR.Undo === 'Desfazer', "and the button's name");
+assert.match(read('panel/panel.js'), /iconArmed\('bin', \$t\('Forget'\)/, "a memory's row has the bin, called Forget");
+
 // ---------- self-check: break a copy on purpose and make sure each problem is reported ----------
 const broken = (mutate, expect, label) => {
   const t = structuredClone(T);
@@ -387,6 +397,7 @@ broken((t, s) => { s.tools.add('brand_new_tool'); }, /^tools brand_new_tool has 
 broken((t, s) => { s.pages.add('newpage'); }, /^pages newpage has no catalog item/, 'a new panel page');
 broken((t, s) => { s.dash.add('reports'); }, /^dash reports has no catalog item/, 'a new dashboard page');
 broken((t, s) => { s.tray.add('export'); }, /^tray export has no catalog item/, 'a new menu item');
+broken((t) => { item(t, 'forget-undo').text.pt = 'Desfazer isso no Botão Voltar.'; }, /^item forget-undo text, pt: "Botão/, 'a button called something else');
 broken((t, s) => { s.tools.delete('draw'); }, /covers\.tools draw no longer exists/, 'a removed tool');
 broken((t, s) => { s.tray.delete('stop'); }, /covers\.tray stop no longer exists/, 'a removed menu item');
 broken((t, s) => { s.tray.delete('status'); }, /exception tray status no longer exists/, 'an exception for something removed');

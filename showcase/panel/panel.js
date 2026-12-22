@@ -88,11 +88,12 @@
     });
     return b;
   };
-  // A row's tick (done) or X (forget, drop) asks first, like Quit: pressed, it turns into Confirm in place while the
+  // A row's tick (done), X (drop) or bin (forget) asks first, like Quit: pressed, it turns into Confirm in place while the
   // row's other button steps aside; pressed again it goes, left alone for 4 s it goes back.
   const PIX = {
     tick: [[0, 3], [1, 4], [2, 5], [3, 4], [4, 3], [5, 2], [6, 1]],
     x: [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [6, 0], [5, 1], [4, 2], [2, 4], [1, 5], [0, 6]],
+    bin: [[2, 0], [3, 0], [4, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [1, 2], [5, 2], [1, 3], [3, 3], [5, 3], [1, 4], [3, 4], [5, 4], [1, 5], [3, 5], [5, 5], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6]],
   };
   const pix = (name) => `<svg viewBox="0 0 14 14" width="14" height="14" shape-rendering="crispEdges" fill="currentColor">${PIX[name].map(([x, y]) => `<rect x="${x * 2}" y="${y * 2}" width="2" height="2"/>`).join('')}</svg>`;
   // Asking, it has no tooltip: the word on it says what it does.
@@ -101,7 +102,7 @@
   function iconArmed(icon, tip, k, id, aria) {
     const no = el('span', { className: 'no', 'aria-hidden': 'true' });
     no.innerHTML = pix(icon);
-    const b = el('button', { className: `link ibtn${icon === 'x' ? ' danger' : ''}`, type: 'button', 'data-k': k, 'data-name': tip, 'data-aria': aria },
+    const b = el('button', { className: `link ibtn${icon === 'tick' ? '' : ' danger'}`, type: 'button', 'data-k': k, 'data-name': tip, 'data-aria': aria },
       no, el('span', { className: 'yes', textContent: $t('Confirm'), 'aria-hidden': 'true' }));
     armIcon(b, ui.arm === k);
     b.addEventListener('click', () => {
@@ -490,7 +491,7 @@
     const hits = q ? f.filter((x) => x.text.toLowerCase().includes(q)) : f;
     const { box, nav } = paged('facts', hits, (x) => el('li', { className: 'item mem' },
       el('span', { className: 'text', dir: 'auto', textContent: x.text, title: x.text }),
-      el('span', { className: 'row-btns icons' }, iconArmed('x', $t('Forget'), `forget:${x.id}`, `forget:${x.id}`, $t`Forget: ${x.text}`))), { label: $t('What I remember'), empty: q ? $t`No match for "${ui.q.trim()}".` : EMPTY, id: 'facts-box' });
+      el('span', { className: 'row-btns icons' }, iconArmed('bin', $t('Forget'), `forget:${x.id}`, `forget:${x.id}`, $t`Forget: ${x.text}`))), { label: $t('What I remember'), empty: q ? $t`No match for "${ui.q.trim()}".` : EMPTY, id: 'facts-box' });
     // Search once there's more than a page: it looks through all of them, and the pages follow the matches.
     const search = f.length > (ui.per.facts ?? 8) || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
       el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: $t`Search ${f.length} memories`, 'aria-label': $t('Search what I remember'), autocomplete: 'off', spellcheck: false,

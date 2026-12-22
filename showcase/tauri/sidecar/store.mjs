@@ -557,6 +557,19 @@ export async function forgetFact(id) {
   return f;
 }
 
+/** Puts a forgotten fact back as it was (same id, text, dates), in its place. One learned again since, with the same
+ *  words, gives way to it. False when it's there already. */
+export async function restoreFact(f) {
+  const facts = loadMemory().facts;
+  if (facts.some((x) => x.id === f.id)) return false;
+  const again = facts.findIndex((x) => x.text === f.text);
+  if (again >= 0) facts.splice(again, 1);
+  const at = facts.findIndex((x) => x.createdAt > f.createdAt);
+  facts.splice(at < 0 ? facts.length : at, 0, f);
+  await saveMemory();
+  return true;
+}
+
 /** Open commitments whose time has come and that haven't been reminded yet. Marks them reminded; plain
  *  reminders are done once they've fired, so they never hang around as overdue. */
 export async function takeDueReminders(now = Date.now()) {

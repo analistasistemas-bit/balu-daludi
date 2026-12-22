@@ -38,13 +38,13 @@
     cursor = [x, y];
     Jarvis.ink?.ptr(x, y);
     Jarvis.askBar?.ptr(x, y);
-    const h = Jarvis.ptr(x, y, t) || overReview(x, y);
+    const h = Jarvis.ptr(x, y, t) || overReview(x, y) || overForgot(x, y);
     setHot(h && !handsBusy && !Jarvis.game);
   };
   // The shell only sends the cursor when it moves, but what's under a resting cursor can change (an Allow button
   // grows into place there while a reply is spoken): look again a few times a second, or a click on it goes to the
   // app below until the mouse moves. Linux sends its click areas on a timer of its own (below).
-  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot((Jarvis.ptr(cursor[0], cursor[1]) || overReview(cursor[0], cursor[1])) && !handsBusy && !Jarvis.game); }, 120);
+  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot((Jarvis.ptr(cursor[0], cursor[1]) || overReview(cursor[0], cursor[1]) || overForgot(cursor[0], cursor[1])) && !handsBusy && !Jarvis.game); }, 120);
   // macOS: a fullscreen game is in front (fullscreen.rs). It holds the cursor, so every click is its own and the
   // Sidekick stops following the cursor (agent.js).
   window.__jarvisGame = (on) => { if (!window.Jarvis) return; Jarvis.game = !!on; if (on) setHot(false); };
@@ -68,6 +68,8 @@
       if (capsule) grown(capsule);
       const review = reviewRect();
       if (review) grown(review);
+      const forgot = rectOf(forgotEl);
+      if (forgot) grown(forgot);
       // Sampled a little past the canvas: hit areas can reach beyond what's drawn.
       const box = Jarvis.hitBox();
       if (box) rects.push(...Jarvis.hitRects(Jarvis.hitTest, [box[0] - 48, box[1] - 48, box[2] + 96, box[3] + 96]));
@@ -226,15 +228,41 @@
   reviewEl.hidden = true;
   reviewEl.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483001;';
   document.body.appendChild(reviewEl);
-  function reviewRect() {
-    if (reviewEl.hidden) return null;
-    const r = reviewEl.getBoundingClientRect();
+  const rectOf = (e) => {
+    if (e.hidden) return null;
+    const r = e.getBoundingClientRect();
     return r.width && r.height ? [r.left, r.top, r.width, r.height] : null;
-  }
-  function overReview(x, y) {
-    const r = reviewRect();
-    if (!r) return false;
-    return x >= r[0] - 6 && y >= r[1] - 6 && x <= r[0] + r[2] + 6 && y <= r[1] + r[3] + 6;
+  };
+  const over = (r, x, y) => !!r && x >= r[0] - 6 && y >= r[1] - 6 && x <= r[0] + r[2] + 6 && y <= r[1] + r[3] + 6;
+  const reviewRect = () => rectOf(reviewEl);
+  const overReview = (x, y) => over(reviewRect(), x, y);
+
+  // ---------- forgotten, with Undo (review-card.js forgotNotices) ----------
+  // The newest one only, at the bottom of the screen, for a while (it waits while the mouse is on it). The big window's
+  // Conversation keeps every one for as long as Undo works.
+  const FORGOT_MS = 30_000;
+  const forgotEl = document.createElement('div');
+  forgotEl.id = 'balu-forgot'; forgotEl.hidden = true;
+  forgotEl.setAttribute('role', 'status');
+  forgotEl.style.cssText = 'position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:2147483000;max-width:min(520px,calc(100vw - 24px));';
+  document.body.appendChild(forgotEl);
+  const overForgot = (x, y) => over(rectOf(forgotEl), x, y);
+  let forgotTimer = null, forgotSeen = null;
+  function onForgot(m) {
+    const last = window.BaluLive?.forgotNotices?.(m, $t, (type, id) => { send({ type, ...(id ? { id } : {}) }); forgotEl.hidden = true; }).at(-1);
+    if (last?.id === forgotSeen?.id && last?.at === forgotSeen?.at) return;
+    clearInterval(forgotTimer);
+    // One that went away, with an older one left: nothing new to show.
+    const fresh = last && last.at > (forgotSeen?.at ?? 0);
+    if (fresh) forgotSeen = last;
+    forgotEl.hidden = !fresh;
+    forgotEl.replaceChildren(...(fresh ? [last.el] : []));
+    if (!fresh) return;
+    let until = Date.now() + (last.el.querySelector('button') ? FORGOT_MS : 6000);
+    forgotTimer = setInterval(() => {
+      if (cursor && overForgot(cursor[0], cursor[1])) until = Math.max(until, Date.now() + 4000);
+      if (Date.now() > until) { clearInterval(forgotTimer); forgotEl.hidden = true; }
+    }, 500);
   }
   // stay: it changed size (See all), so it's only kept inside the screen.
   function placeReview(stay = false) {
@@ -728,6 +756,7 @@
     else if (m.kind === 'voice') onVoice(m);
     else if (m.kind === 'live') onLive(m);
     else if (m.kind === 'list') Jarvis.ink?.reminders(m);
+    else if (m.kind === 'forgot') onForgot(m);
     else if (m.kind === 'front_window') Jarvis.sidebar?.front(m);
   };
 

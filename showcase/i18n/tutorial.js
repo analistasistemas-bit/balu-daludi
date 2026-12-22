@@ -306,6 +306,15 @@
       covers: { pages: ['memory'], tools: ['forget_fact'] },
     }),
     item({
+      id: 'forget-undo', theme: 'memory',
+      title: T('Undo a forget', 'Desfazer um esquecimento'),
+      text: T('Asked me to forget something by mistake? Undo shows up for 10 minutes. If I am the one suggesting it, I ask first.',
+        'Pediu para eu esquecer algo sem querer? O botão Desfazer aparece por 10 minutos. Se a ideia for minha, eu pergunto antes.'),
+      where: T('In the chat, right after I forget', 'Na conversa, logo depois de eu esquecer'),
+      synonyms: { en: ['undo', 'forget', 'bring back', 'by mistake'], pt: ['desfazer', 'esquecer', 'voltar atrás', 'sem querer'] },
+      covers: { tools: ['forget_fact'] },
+    }),
+    item({
       id: 'know-me', theme: 'memory',
       title: T('Get to know me', 'Me conhecer'),
       text: T('I ask you 4 questions to understand who you are and what you want to achieve.',

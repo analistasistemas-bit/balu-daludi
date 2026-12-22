@@ -103,6 +103,16 @@ export function cleanRemote(data, now = Date.now()) {
 }
 
 // ---------- the merge (pure) ----------
+/** A deletion undone here: its tombstone leaves the state (what the last pass saw), and the item counts as changed after
+ *  it, so it comes back on the other computers too. Changes state; false when there's no tombstone (no pass saw it go). */
+export function revive(state, kind, v, now = Date.now()) {
+  const key = `${kind}:${v.id}`, tomb = state?.tombs?.[key];
+  if (tomb == null) return false;
+  delete state.tombs[key];
+  state.items = { ...state.items, [key]: { hash: hashItem(kind, v), at: Math.max(now, tomb + 1) } };
+  return true;
+}
+
 /**
  * local: { commitments, facts } as stored here. state: what the last pass saw ({ items: {key: {hash, at}}, tombs }).
  * remotes: cleaned files from the other computers. → { commitments, facts, state, out, changed }

@@ -1,6 +1,7 @@
 // What Jarvis is doing and has done, in plain words, for the panel: "Reading notes.md" while a tool runs,
 // then "Read notes.md" in the recent list. Only names a file, app or site,
 // never a path, a command or what was typed.
+import { quoted } from './forget.mjs';
 import { $t } from './i18n.mjs';
 
 // Either slash, whatever the OS: a Windows path must never show in full on a Mac, or the other way round.
@@ -61,6 +62,8 @@ export function createActivity({ max = 12, now = () => Date.now() } = {}) {
     handoff(task) { add('did', $t`Handed off: ${short(task, 60)}`); },
     // A skill the learning pass kept, so nothing is learned silently.
     learned(name, updated = false) { add('did', updated ? $t`Improved: ${short(name, 60)}` : $t`Learned: ${short(name, 60)}`); },
+    // A memory put right on its own (the memory pass): the old words and the new ones.
+    replaced(old, text) { add('did', $t`I updated a memory: “${short(quoted(old), 60)}” to “${short(quoted(text), 60)}”`); },
     // Every tool is tracked, even ones with no line, so stopped() can say which never finished.
     start(id, name, args) { const d = describe(name, args); running.set(id, d); return d?.[0] ?? null; },
     end(id, isError) { const d = running.get(id); running.delete(id); if (d) add(isError ? 'bad' : 'did', isError ? $t`Couldn't finish: ${d[1].charAt(0).toLowerCase() + d[1].slice(1)}` : d[1]); },

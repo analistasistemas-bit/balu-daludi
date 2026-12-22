@@ -90,7 +90,7 @@
   // What the sidecar sent: the conversation now (its last 200 items), what Balu is doing, the cards waiting for a click,
   // this session's log, and the history list (null until it comes).
   const MAX = 200;
-  let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90;
+  let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90, forgot = null;
   let draft = '', stick = true, histQuery = '', histTimer = 0, confirmId = null, shownReview = null;
   let keepWant = null, keepAsk = null; // the period picked and not in use yet, and the sidecar's question about it
 
@@ -211,7 +211,18 @@
       input,
       el('button', { className: 'send', id: 'chat-send', type: 'submit', 'aria-label': $t('Send') }, el('span', { textContent: $t('Send') }), icon(ICONS.send)));
     sec.append(el('div', { className: 'chat-wrap' }, scroller, jump), form, el('p', { className: 'chat-keys', id: 'chat-keys', textContent: $t('Enter sends. Shift+Enter starts a new line.') }));
+    drawForgot(list);
     requestAnimationFrame(() => grow(input));
+  }
+  // What was just forgotten, with Undo, among the messages by time (review-card.js forgotNotices). Never kept: it goes
+  // when Undo does.
+  function drawForgot(list = $('chat-list')) {
+    if (!list) return;
+    list.querySelectorAll('.msg.notice').forEach((n) => n.remove());
+    for (const n of window.BaluLive.forgotNotices(forgot, $t, (type, id) => send({ type, ...(id ? { id } : {}) }))) {
+      const later = chat.items.find((it) => it.at > n.at), li = el('li', { className: 'msg notice', 'data-forgot': n.id }, n.el);
+      list.insertBefore(li, later ? list.querySelector(`[data-id="${CSS.escape(String(later.id))}"]`) : null);
+    }
   }
   const grow = (t) => { t.style.height = 'auto'; t.style.height = `${Math.min(160, t.scrollHeight)}px`; };
   // Enter sends; Shift+Enter is a new line; while an accent or a CJK word is being composed, Enter is the input method's.
@@ -1596,6 +1607,7 @@
       $('chat-input')?.focus();
     } else if (m?.kind === 'now') { now = m.text || null; drawNow(); }
     else if (m?.kind === 'reviews') { reviews = Array.isArray(m.items) ? m.items.filter((v) => v && v.id != null) : []; drawWait(false); }
+    else if (m?.kind === 'forgot') { forgot = m; drawForgot(); toBottom(false); }
     else if (m?.kind === 'log') { log = Array.isArray(m.items) ? m.items.slice(-MAX) : []; drawLog(); }
     else if (m?.kind === 'log_add' && m.item) { log.push(m.item); if (log.length > MAX) log.shift(); drawLog(); }
     else if (m?.kind === 'connections' || m?.type === 'connections') gotConnections(m);

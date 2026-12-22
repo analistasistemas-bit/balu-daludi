@@ -3,7 +3,9 @@
 // dashboard's "Live" column; it knows nothing about either, only the element it fills and the answer it reports.
 // The sidecar sends the review with the ask (safety.mjs makeReview, sidekick.mjs showAsk):
 //   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk?,
-//     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks) }
+//     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks),
+//     items? (the memories it asks to forget, forget.mjs: the first five, and See all shows every one), decline? (its no
+//     says Decline) }
 // The text and the target are whole, character for character what runs: they scroll (the bar always shows) and "See all"
 // makes the card large. Characters that don't show (control, zero-width, text direction…) show as their code. With
 // targetMore or textMore (too big to show, safety.mjs REVIEW_MAX) the card says so and Approve is off.
@@ -19,11 +21,12 @@
     button: $k('Button§review'), file: $k('File§review'), folder: $k('Folder§review'), recipient: $k('To§review'), url: $k('Link§review'), item: $k('What§review'),
   };
   const TEXTS = { message: $k('Message§review'), command: $k('Command§review'), content: $k('Content§review'), details: $k('Details§review') };
-  const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review");
+  const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review"), DECLINE = $k('Decline');
   const MORE = $k('+{0} more characters not shown'), WARN = $k('Check carefully: this may not be undoable.');
   const ALL = $k('See all§review'), LESS = $k('See less§review'), CODES = $k('The marked codes are characters that normally don\'t show.');
   const TOO_BIG = $k("This is too big to show in full, so it can't be approved. Ask for it in smaller parts.");
-  const HINT = $k("Only a click on Approve says yes. Esc or Don't says no.");
+  const HINT = $k("Only a click on Approve says yes. Esc or Don't says no."), DECLINE_HINT = $k('Only a click on Approve says yes. Esc or Decline says no.');
+  const ITEMS = 5, AND_MORE = $k('and {0} more'), ALL_ITEMS = $k('See all§memories'); // the list of memories
   // A click this soon after the card shows is one that was already on its way: it doesn't count.
   const ARM_MS = 450;
   // What doesn't show, or shows as a plain space: a run of one is marked together. Line breaks and tabs show as they are,
@@ -64,6 +67,14 @@
 .balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 10.5px/1.5 ui-monospace, Menlo, monospace; white-space: nowrap; }
 .balu-review-risk { margin: 0 0 10px; padding: 7px 9px; border-radius: 8px; background: var(--rv-tint); border-inline-start: 3px solid var(--rv-accent);
   color: #E6F1F0; font-size: 12.5px; max-height: 72px; overflow: auto; }
+/* The memories it asks to forget, one per line, across the whole card. */
+.balu-review-rows dd.balu-review-list { grid-column: 1 / -1; }
+.balu-review-list ul { margin: 0; padding: 0; list-style: none; }
+.balu-review-list li { padding: 6px 9px; border: 1px solid #26323A; border-radius: 8px; background: #050505; }
+.balu-review-list li + li { margin-top: 5px; }
+.balu-review-list [hidden], .balu-review-rest[hidden] { display: none; }
+/* Under the list, not in it: how many more there are always shows. */
+.balu-review-rest { margin: -5px 0 9px; color: #9FB0AE; font-size: 11.5px; }
 .balu-review-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .balu-review-buttons button { appearance: none; cursor: pointer; border-radius: 9px; padding: 7px 16px; font: 600 13px/1.2 "Inter", system-ui, sans-serif; }
 .balu-review-no { background: transparent; color: #E6F1F0; border: 1px solid #3A4650; }
@@ -141,28 +152,40 @@
       if (review.textMore > 0) box.append(node('span', 'balu-review-more', say(MORE, review.textMore)));
       row(say(TEXTS[review.textKind] ?? (kind === 'send' ? TEXTS.message : TEXTS.details)), box);
     }
+    // The memories it asks to forget: five, and how many more there are until See all.
+    const items = Array.isArray(review.items) ? review.items : [], long = items.length > ITEMS;
+    let showItems = () => {}, rest = null;
+    if (items.length) {
+      const list = node('ul'), lines = items.map((x) => { const li = node('li', null, x); li.dir = 'auto'; return li; });
+      rest = node('div', 'balu-review-rest', say(AND_MORE, items.length - ITEMS));
+      showItems = (open) => { lines.forEach((li, i) => { li.hidden = !open && i >= ITEMS; }); rest.hidden = open || !long; };
+      list.append(...lines); showItems(false);
+      const dd = node('dd', 'balu-review-list'); dd.append(list); rows.append(dd);
+    }
     if (codes) rows.append(node('dd', 'balu-review-more', say(CODES)));
     if (rows.childNodes.length) parts.push(rows);
+    if (rest) parts.push(rest);
     const risk = [review.risk, kind === 'delete' || kind === 'pay' ? say(WARN) : ''].filter(Boolean).join(' ');
     const tooBig = review.targetMore > 0 || review.textMore > 0;
     if (tooBig || risk) parts.push(node('div', 'balu-review-risk', tooBig ? say(TOO_BIG) : risk)); // one note, so the buttons fit
     const buttons = node('div', 'balu-review-buttons');
-    const no = node('button', 'balu-review-no', say(DONT));
+    const no = node('button', 'balu-review-no', say(review.decline ? DECLINE : DONT));
     const yes = node('button', 'balu-review-yes', say(APPROVE));
     for (const b of [no, yes]) { b.type = 'button'; b.tabIndex = -1; } // never reached with Tab, so Enter or Space can't press them
     no.dataset.answer = 'no'; yes.dataset.answer = 'yes';
     yes.disabled = tooBig;
     // See all: only there when something doesn't fit. The card changes size under the mouse, so for a moment a second
     // click (a double click) approves nothing.
-    const all = node('button', 'balu-review-all', say(ALL));
+    const all = node('button', 'balu-review-all', say(long ? ALL_ITEMS : ALL));
     all.type = 'button';
     all.setAttribute('aria-expanded', 'false');
-    const fit = () => { all.hidden = !el.classList.contains('is-open') && ![...el.children].some((c) => c.scrollHeight > c.clientHeight + 1); };
+    const fit = () => { all.hidden = !long && !el.classList.contains('is-open') && ![...el.children].some((c) => c.scrollHeight > c.clientHeight + 1); };
     all.addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays where it is (the overlay's keys)
     all.addEventListener('click', () => {
       const open = !el.classList.contains('is-open');
       el.classList.toggle('is-open', open);
-      all.textContent = say(open ? LESS : ALL); all.setAttribute('aria-expanded', String(open));
+      showItems(open);
+      all.textContent = say(open ? LESS : long ? ALL_ITEMS : ALL); all.setAttribute('aria-expanded', String(open));
       shownAt = performance.now(); fit();
     });
     if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(rows);
@@ -176,12 +199,37 @@
       else if ((e.key === 'Enter' || e.key === ' ') && e.target !== all) e.preventDefault();
     };
     buttons.append(all, no, yes);
-    parts.push(buttons, node('div', 'balu-review-hint', say(HINT)));
+    parts.push(buttons, node('div', 'balu-review-hint', say(review.decline ? DECLINE_HINT : HINT)));
     el.replaceChildren(...parts);
     el.setAttribute('role', 'alertdialog');
     el.setAttribute('aria-labelledby', title.id);
     el.dataset.kind = kind;
     return el;
   }
-  window.BaluLive = Object.assign(window.BaluLive || {}, { renderReview, REVIEW_TITLES: TITLES });
+  // ---------- the notice after forgetting ----------
+  // Beside the mascot (host.js) and in the big window's Conversation (dashboard.js). m, from the sidecar (sidekick.mjs
+  // sendForgot): { items: [{ id, text, at }] (forgotten, each with Undo while it lasts), note: { what, at } | null }.
+  const FORGOT = $k('Forgotten: “{0}”.'), UNDO = $k('Undo'), MISSING = $k('I could not find that memory.'), SEE = $k('See what I remember'), BACK = $k('I remember it again.');
+  const NOTICE_CSS = `
+.balu-forgot { box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 14px; border-radius: 12px;
+  background: #11151A; color: #E6F1F0; border: 1px solid rgba(0, 194, 168, 0.55); font: 400 13px/1.4 "Inter", system-ui, sans-serif; text-align: start; }
+.balu-forgot > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.balu-forgot > button { flex: none; appearance: none; cursor: pointer; padding: 6px 12px; border-radius: 9px; border: 1px solid #00F5C4; background: transparent; color: #00F5C4; font: 600 13px/1.2 "Inter", system-ui, sans-serif; }
+.balu-forgot > button:hover, .balu-forgot > button:focus-visible { background: #00F5C4; color: #050505; }
+`;
+  /** One notice per memory forgotten, then the note, oldest first: [{ id, at, el }]. act(type, id): a button's message. */
+  function forgotNotices(m, t, act, doc = document) {
+    if (!doc.getElementById('balu-forgot-css')) { const s = doc.createElement('style'); s.id = 'balu-forgot-css'; s.textContent = NOTICE_CSS; (doc.head || doc.documentElement).appendChild(s); }
+    const box = (text, label, press) => {
+      const el = doc.createElement('div'), span = doc.createElement('span');
+      el.className = 'balu-forgot'; span.textContent = text; span.dir = 'auto'; el.append(span);
+      if (label) { const b = doc.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', (e) => { e.preventDefault(); b.disabled = true; press(); }); el.append(b); }
+      return el;
+    };
+    const out = (m?.items ?? []).map((f) => ({ id: `forgot:${f.id}`, at: f.at, el: box(t(FORGOT, f.text), t(UNDO), () => act('forget_undo', f.id)) }));
+    if (m?.note?.what === 'missing') out.push({ id: `missing:${m.note.at}`, at: m.note.at, el: box(t(MISSING), t(SEE), () => act('see_memory')) });
+    if (m?.note?.what === 'back') out.push({ id: `back:${m.note.at}`, at: m.note.at, el: box(t(BACK)) });
+    return out.sort((a, b) => a.at - b.at);
+  }
+  window.BaluLive = Object.assign(window.BaluLive || {}, { renderReview, forgotNotices, REVIEW_TITLES: TITLES });
 })();

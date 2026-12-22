@@ -14,9 +14,10 @@ import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
 import { APP_NAME } from './identity.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
-import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
+import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
+import { createForget } from './forget.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -279,7 +280,10 @@ export function oneYesNoAtATime(ask) {
   return Object.assign(queued, { closeNotice });
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, handsSignal = () => undefined }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, handsSignal = () => undefined,
+  // Forgetting (forget.mjs): whose words asked, Undo. Without it, it always asks first.
+  forgetting: forgetOpts = {} }) {
+  const forgetting = createForget({ ask, facts: listFacts, forget: forgetFact, userName, ...forgetOpts });
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1417,9 +1421,9 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     },
     {
-      name: 'forget_fact', description: 'Delete a saved fact that is wrong or that the user asks you to forget. Ids are in the memory section of the <live-state> block.',
-      parameters: z.object({ id: z.string() }),
-      execute: async ({ id }) => { const f = await forgetFact(id); if (!f) throw new Error(`No fact with id ${id}.`); return `Forgot: ${f.text}`; },
+      name: 'forget_fact', description: 'Delete saved facts that are wrong or that the user asks you to forget. ids: all of them in one call, never one call each (ids are in the memory section of the <live-state> block); an empty list when none is what they mean (the app tells them). The app checks what they asked and asks them first when it was your idea, it isn\'t clear or it\'s more than one, so don\'t ask in the chat yourself.',
+      parameters: z.object({ ids: z.array(z.string()).max(200) }),
+      execute: ({ ids }, ctx) => forgetting.request(ids, ctx?.signal),
     },
     {
       // The step trail on screen. Free to call: always alongside other tool calls, never in a turn of its own.
@@ -1549,9 +1553,15 @@ A drawing stays until the user clears it or the window changes; your next drawin
         return `${s.created ? 'Learned' : 'Updated'} the skill ${s.slug}. It shows on the Abilities page's Skills tab.`;
       },
     }, {
-      name: 'forget_skill', description: 'Delete a learned skill that is wrong or that the user asks you to forget.',
+      name: 'forget_skill', description: 'Delete a learned skill that is wrong or that the user asks you to forget. The app always asks them first, on a card.',
       parameters: z.object({ name: z.string().min(1).max(60) }),
-      execute: async ({ name }) => { const s = await deleteSkill(name); if (!s) throw new Error(`No skill called "${name}".`); skills.changed?.(null); return `Removed the skill ${s.slug}.`; },
+      execute: async ({ name }, ctx) => {
+        const s = readSkill(name);
+        if (!s) throw new Error(`No skill called "${name}".`);
+        // One from the second brain folder can't be deleted here: it says so, nothing to ask.
+        if (!s.readonly) return forgetting.skill(s, async () => { await deleteSkill(s.slug); skills.changed?.(null); return `Removed the skill ${s.slug}.`; }, ctx?.signal);
+        return deleteSkill(s.slug);
+      },
     }] : []),
     ...(focus ? [{
       name: 'start_focus',

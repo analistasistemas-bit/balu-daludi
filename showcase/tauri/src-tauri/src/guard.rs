@@ -22,8 +22,9 @@ pub(crate) fn window_kind(label: &str) -> Option<&'static str> {
 /// desktop.html: jarvis/host.js, and through it ink.js, agent-home.js and voice-out.js (player).
 const OVERLAY: &[&str] = &[
     "agent_answer", "agent_dismiss", "agent_folder", "agent_open", "agent_stop", "answer", "auto_listen", "card_image",
-    "draw_done", "draw_started", "draw_wait_done", "ink_action", "ink_cleared", "ink_closed", "ink_pinned", "list_card",
-    "list_toggle", "listen_cancel", "live_hangup", "menu", "open_link", "player", "quiz_done", "reply_said", "ui_ready",
+    "draw_done", "draw_started", "draw_wait_done", "forget_undo", "ink_action", "ink_cleared", "ink_closed", "ink_pinned",
+    "list_card", "list_toggle", "listen_cancel", "live_hangup", "menu", "open_link", "player", "quiz_done", "reply_said",
+    "see_memory", "ui_ready",
 ];
 
 /// panel/panel.js (panel_fishkey and panel_geminikey: `panel_${tts}key`).
@@ -38,8 +39,8 @@ const DASHBOARD: &[&str] = &[
     "bridge_save", "bridge_toggle", "chat_send", "composio_key_remove", "composio_key_set", "connection_connect",
     "connection_refresh", "connection_toggle", "connections_get", "dashboard", "file_ask", "file_cancel", "file_chunk",
     "file_delete", "file_done", "files_get", "flow_approve", "flow_delete", "flow_edit", "flow_pause", "flow_plan",
-    "flow_resume", "flow_run", "flows_get", "history_list", "history_open", "history_remove", "history_retention",
-    "home_get", "mic_pause_toggle", "stats_reset", "stop_all", "talk", "tour",
+    "flow_resume", "flow_run", "flows_get", "forget_undo", "history_list", "history_open", "history_remove",
+    "history_retention", "home_get", "mic_pause_toggle", "see_memory", "stats_reset", "stop_all", "talk", "tour",
 ];
 
 /// onboarding/onboarding.js (ob_autolisten, ob_wake and ob_lite from its switches, ob_fishkey and ob_geminikey from TTS).
@@ -136,6 +137,9 @@ mod tests {
         assert!(!may_send("overlay", "ob_hello") && !may_send("dashboard", "ob_hello") && !may_send("panel", "set_actions"));
         assert!(!may_send("panel", "answer"), "the panel shows no review card");
         assert!(!may_send("nobody", "answer") && !may_send("", "menu"));
+        for ty in ["forget_undo", "see_memory"] {
+            assert!(may_send("overlay", ty) && may_send("dashboard", ty) && !may_send("panel", ty), "{ty}");
+        }
     }
 
     #[test]

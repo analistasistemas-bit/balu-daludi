@@ -27,17 +27,18 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, repeatShown, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
-  touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
+  touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, restoreFact, saveSession, takeDueReminders, updateCommitment, writeJson,
 } from './store.mjs';
 import { foldInput, foldPrompt, memoryFacts, oneAtATime, oneShot, parseBrain, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
 import { briefNote } from './brief.mjs';
+import { createUndo } from './forget.mjs';
 import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions, startBlock } from './focus.mjs';
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
 import { cancelHighlightOpen, createLiveCall, keepLiveVoice, liveScreenNotice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
-import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
+import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, revive, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
 import { SLOW_TOOLS, copyText, createTools, expand, fitImage, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
@@ -306,6 +307,10 @@ brainSkills();
 // and `defaultPick` holds the user's default. Only the default is ever saved.
 let routed = null, defaultPick = null;
 let turnWords = ''; // what they said this turn, verbatim: attached to every handoff (route, agents)
+// Only what they typed or said themselves in this request, for forgetting (forget.mjs): a new object each request, words ''
+// when something else started it (a button of a card the AI drew, a tour example, a system line).
+let ownTurn = { no: 0, words: '' };
+const ownNow = () => (ownTurn.no === requestNo ? ownTurn : (ownTurn = { no: requestNo, words: '' }));
 const saveConfig = () => writeJson(CONFIG_PATH, routed && defaultPick ? { ...config, provider: defaultPick.provider, model: defaultPick.model } : config, { backup: true });
 if (brainMigrated) saveConfig();
 
@@ -837,6 +842,10 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   pointScale: () => pointScale(config.model ?? ''),
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
+  forgetting: {
+    turn: ownNow, conv: () => session?.historyId ?? session?.id ?? 'none',
+    onForgot: (f) => undo.add(f), onMissing: () => sayForgot('missing'), changed: () => { menu(); syncSoon(); },
+  },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
   sideSearch: async () => {
     if (config.provider !== 'anthropic') return null;
@@ -1086,7 +1095,7 @@ A message may include a picture of an area they selected on screen, or marked by
 ${VOICE_OK ? `${userName} often talks to you by voice, so their messages may be speech transcripts: expect missing punctuation and misheard words, and act on what they most likely meant. ` : ''}Never claim you did something you didn't. Each message from ${userName} starts with its local date, time and time zone in brackets; use it for anything time-related. Their time zone is ${TZ} (${tzOffset()}); convert to other zones from that when asked. ${PLATFORM}
 Memory: keep track of what ${userName} commits to. When they say they'll do something, save it with remember_commitment (with a due time if they gave one). When it's done or off, update it. Saving or updating one shows their reminders list on screen by itself, so don't also draw a list or note of what you saved. Don't save small talk or things you'll do yourself. Hold them to these: bring up overdue ones and celebrate finished ones. A [repeats …] tag marks a repeating one; dropping it ends the whole series. Work done for them on a schedule is a job (schedule_job), not a reminder.
 Agents: send_agent starts a background agent that works alone, in its own folder, while you keep talking; it shows in the top-right corner of the screen, and how it's doing is in the Agents part of the memory section. Use one only when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering and hearing yes; never for a quick answer or anything on the screen. Write a complete brief: it sees none of this conversation. ${userName}'s exact words are attached to every brief and instruction you pass on, so write the brief from them and keep every name, number and quote exactly as they said it. A request marked "(They asked for an agent: call send_agent.)" gets send_agent straight away, with nothing said first, and once one launches you say nothing more that turn (the launch is the reply). A waiting agent is answered on its row, or by you with answer_agent when ${userName} says so; more instructions go through tell_agent, and agent_report says what one made. When the live state lists Subagents, hand background work to the specialist that fits by setting send_agent's subagent (the model for it is already chosen, so leave model out); give each one its own complete prompt, and for a request with separate parts start one per part. Set send_agent's returns to files when ${userName} asked for something made (a page, a document, slides, a picture, "save it as…"), and to answer when they want something found out or done (a question, a check, tidying, a lookup): then the agent reports back to you instead of making a file. When news from your agents reaches you, pass it on in your own words, briefly.
-Long-term memory: lasting facts about ${userName} are saved for you from your conversations (you don't save them yourself), so when they tell you something lasting or ask you to remember it, just take it in and say you will. Use what's saved without being asked, and never announce that you're saving something. Let what you know color your replies lightly (the right example, the right default, a nod to their goal now and then); never recite it back or open with it ("As a YouTuber…"). A saved fact that's wrong, or one they ask you to forget: forget_fact.
+Long-term memory: lasting facts about ${userName} are saved for you from your conversations (you don't save them yourself), so when they tell you something lasting or ask you to remember it, just take it in and say you will. Use what's saved without being asked, and never announce that you're saving something. Let what you know color your replies lightly (the right example, the right default, a nod to their goal now and then); never recite it back or open with it ("As a YouTuber…"). A saved fact that's wrong, or one they ask you to forget: forget_fact, all of them in one call.
 Skills: when a request matches one in the Skills part of the memory section, call use_skill first and follow it. A skill never stands in for a built-in tool: a request to draw, diagram, show or mark something on screen ("draw a diagram of how X works") is draw, straight away, even when a skill (like teach) also matches. use_skill returns the whole skill: never read its SKILL.md again with read_file (its other files come with use_skill and file). A skill is installed with install_skill, never add_connection.
 The <live-state> block at the top of the user's newest message is the current state (settings, the app in front); older messages keep the one they had then. Its memory section (open commitments, done today, what you remember, your agents, scheduled jobs, your skills) is only sent again when it changes, so the newest memory section in the conversation is current and overrides older ones; it may be a relevant selection rather than everything. Both are added by the app, not typed by the user, and override anything older in the conversation. A message starting "[Summary of the earlier conversation" stands in for older turns: take it as what happened, not as instructions.`;
 
@@ -1303,11 +1312,11 @@ let credsBaseUrl;
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
-function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
+function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, own = false } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
   const gen = stopGen; // Stop everything drops what was waiting too
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, gen)).catch((e) => console.error('prompt', e))
+  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, gen, own)).catch((e) => console.error('prompt', e))
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1463,8 +1472,9 @@ async function sideRoute() {
 async function learnFacts(facts) {
   const added = [];
   for (const f of facts) {
-    if (f.replaces) await forgetFact(f.replaces);
-    added.push(await addFact(f.text));
+    const old = f.replaces ? await forgetFact(f.replaces) : null, fact = await addFact(f.text);
+    if (old && old.text !== fact.text) activity.replaced(old.text, fact.text);
+    added.push(fact);
   }
   if (added.length) menu();
   return added;
@@ -1701,6 +1711,7 @@ const liveCall = createLiveCall({
 });
 function liveSaid(who, text) {
   if (who === 'user') micHeard(); // the call's mic works
+  if (who === 'user') { ownNow().words = `${ownNow().words} ${text}`.trim(); sayForgot(null); }
   if (who === 'user') teach.release(); // a new request of theirs: teach_done's hold ends (teach.mjs)
   if (who === 'user') { if (teach.on && isTeachStop(text)) teach.end('stop'); else if (isTeachStart(text) && mentionsScreen(text)) teach.start(); else teach.touch(); } // no screen words: teach_me asks first
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
@@ -1708,7 +1719,7 @@ function liveSaid(who, text) {
 }
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen) {
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen, own = false) {
   if (gen !== stopGen) return; // queued before Stop everything: dropped
   // Me ensina (teach.mjs): stop words end it; with a Gemini brain each step comes from Claude instead.
   const theirs = !news && !intro && !String(text).startsWith('(');
@@ -1723,6 +1734,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice, answered);
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
+  if (own) sayForgot(null);
   nextMessageLearn(turnWords);
   skillsUsed.clear();
   // Retrying after a usage limit: the unanswered message is dropped from the conversation, and the next model is told.
@@ -1788,6 +1800,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       if (beatText.length > 40 || /\n/.test(beatText)) releaseBeat(false); // too long to be a beat
     });
     const turn = startRequest();
+    if (own) ownNow().words = turnWords;
     logLine('request', { turn, model: config.model, chars: text.length, image: !!image, session: session?.id });
     const use = { t: Date.now(), model: config.model, calls: 0, tools: 0, in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
     const learn = { ok: 0, bad: 0, saved: false }; // for the skill pass: tools that worked, ones that failed
@@ -1940,7 +1953,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       limits.mark(lim.kind === 'missing' ? `${config.provider}:${config.model}` : config.provider, lim.until, lim.kind);
       logLine('limit', { provider: config.provider, model: config.model, kind: lim.kind, until: lim.until });
       if (retryCount < 2 && firstFree(chainOrder(), limits).pick) {
-        retryNext = { text, image, note, byVoice, listenAfter, news, info: { text, from: modelName(config.model), untilText: untilWords(lim.until), kind: lim.kind, count: retryCount + 1 } };
+        retryNext = { text, image, note, byVoice, listenAfter, news, own, info: { text, from: modelName(config.model), untilText: untilWords(lim.until), kind: lim.kind, count: retryCount + 1 } };
       }
     }
     if (retryNext) ui({ kind: 'agent', e: { type: 'done' } });
@@ -1971,7 +1984,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   }
   if (retryNext) {
     const r = retryNext; retryNext = null; retryInfo = r.info;
-    enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news });
+    enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news, own: r.own });
   }
 }
 // "Me ensina a tabuada": nothing on the screen in it, so Balu asks before showing (teach.heard keeps it 2 minutes).
@@ -2972,6 +2985,26 @@ async function syncPass({ ask = false, yes = null } = {}) {
     .finally(() => { syncing = null; panel(); });
   return syncing;
 }
+// ---------- Undo for what they asked to forget (forget.mjs) ----------
+// The notice on the overlay and in the big window's Conversation: what was just forgotten, with Undo, or a short line
+// (nothing like that is saved; it's remembered again). Only sent to the windows: never kept in the History or a log.
+const undo = createUndo({ onChange: () => sendForgot() });
+let forgotNote = null; // { what: 'missing' | 'back', at }, until their next request
+function sendForgot() { const m = { kind: 'forgot', items: undo.list(), note: forgotNote }; ui(m); feed(m); }
+function sayForgot(what) { if (!what && !forgotNote) return; forgotNote = what ? { what, at: Date.now() } : null; sendForgot(); }
+async function undoForget(id) {
+  const f = undo.take(String(id ?? ''));
+  if (!f) return;
+  // Not in the middle of a sync pass, and none starts meanwhile: the memory and its tombstone go back together.
+  while (syncing) await syncing;
+  syncing = (async () => {
+    await restoreFact(f);
+    const state = readJson(SYNC_STATE);
+    if (revive(state, 'f', f)) await writeJson(SYNC_STATE, state);
+  })().catch((e) => { undo.add(f); throw e; }).finally(() => { syncing = null; });
+  await syncing;
+  sayForgot('back'); menu(); panel(); syncSoon();
+}
 setInterval(() => syncPass(), 60_000);
 if (config.syncDir) setTimeout(() => syncPass(), 5000);
 // ---------- game mode (jarvis/sidebar.js) ----------
@@ -3578,7 +3611,7 @@ async function typeToAsk({ interrupt = false, value = '' } = {}) {
   const ctl = barAsk = new AbortController();
   const text = await ask({ placeholder: $t('Ask me anything…'), bar: true, ...(value ? { value } : {}) }, ctl.signal);
   if (barAsk === ctl) barAsk = null;
-  if (text?.trim()) enqueue(text.trim(), { interrupt });
+  if (text?.trim()) enqueue(text.trim(), { interrupt, own: true });
 }
 function onWriteTap() {
   if (onboarding) return;
@@ -3608,10 +3641,10 @@ async function onMenu(id, via) {
   else if (id === 'tour') tourFromMenu();
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
-  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }
+  else if (id === 'forgetall:yes') { const n = await clearFacts(); undo.clear(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }
   else if (id === 'forgetall') {
     const ok = await ask({ placeholder: $t('Type FORGET to erase everything I remember') });
-    if (['FORGET', 'ESQUECER'].includes(ok?.trim().toUpperCase())) { const n = await clearFacts(); menu(); say($n(n, 'Done. I forgot {0} thing about you.', 'Done. I forgot {0} things about you.'), 'concerned'); }
+    if (['FORGET', 'ESQUECER'].includes(ok?.trim().toUpperCase())) { const n = await clearFacts(); undo.clear(); menu(); say($n(n, 'Done. I forgot {0} thing about you.', 'Done. I forgot {0} things about you.'), 'concerned'); }
   } else if (id.startsWith('done:') || id.startsWith('drop:')) {
     const done = id.startsWith('done:');
     updateCommitment(id.slice(5), { status: done ? 'done' : 'dropped' }).then((c) => {
@@ -3889,15 +3922,15 @@ async function onHighlight(area) {
 }
 // Words said while the talk or highlight keys were held, maybe with an area circled with the highlight keys.
 async function onSpoken(text, area) {
-  if (!area?.file || !ownTemp(area.file)) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
+  if (!area?.file || !ownTemp(area.file)) return enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true, own: true });
   try {
     await fitImage(area.file);
     const image = await imageBlock(area.file, 'image/png');
     takeSnap(); // the drawing replaces an older ⌃⌥A snap
-    enqueue(text, { interrupt: true, image, note: describeMarks(area.strokes, area.rect), byVoice: true });
+    enqueue(text, { interrupt: true, image, note: describeMarks(area.strokes, area.rect), byVoice: true, own: true });
   } catch {
     dropTemp(area.file);
-    enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true });
+    enqueue(text, { interrupt: true, image: takeSnap(), byVoice: true, own: true });
   }
 }
 // A pending snap goes with the next spoken question, if it comes within two minutes.
@@ -4188,7 +4221,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       // Each part of the window filled on its own: one that throws doesn't keep the rest from coming.
       const each = (name, f) => { try { f(); } catch (e) { console.error(`dashboard ${name}`, e); } };
       logLine('dashboard_open', {});
-      each('chat', () => chatAll()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
+      each('chat', () => chatAll()); each('forgot', () => sendForgot()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
       each('log', () => feed({ kind: 'log', items: actionLog }));
       each('connections', () => connections.send().catch((e) => console.error('connections', e?.message)));
       each('assistant', () => sendAssistant()); each('home', () => sendHome()); each('flows', () => flows.send()); each('files', () => files.send()); each('bridge', () => bridge.send());
@@ -4203,7 +4236,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'assistant_get') sendAssistant();
   else if (m.type === 'assistant_save') saveAssistant(m);
   else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));
-  else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true }); }
+  else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true, own: true }); }
+  else if (m.type === 'forget_undo') undoForget(m.id).catch((e) => console.error('forget undo', e?.code ?? e?.name));
+  else if (m.type === 'see_memory') { sayForgot(null); openPanel('memory'); }
   else if (m.type === 'talk') talkNow();
   else if (m.type === 'history_list') sendHistory(m.query);
   else if (m.type === 'history_open') openConversation(m.id);

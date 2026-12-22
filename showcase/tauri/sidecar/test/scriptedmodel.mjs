@@ -16,7 +16,8 @@ export const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join('') : '');
 
-/** The scripted model. calls: marker → {name, args} (one tool call answers that marker once); results: tool results seen. */
+/** The scripted model. calls: marker → {name, args, words?} (one tool call answers that marker, or a message with those
+ *  words, once); results: tool results seen. */
 export async function scriptedModel() {
   const calls = new Map(), results = [], used = new Set();
   let n = 0;
@@ -57,7 +58,7 @@ export async function scriptedModel() {
           return calls.has(next) && !used.has(next) ? call(next) : reply(res, body, { content: 'Done.' });
         }
         const said = text(last.content);
-        const marker = [...calls.keys()].find((k) => !used.has(k) && said.includes(`[[${k}]]`));
+        const marker = [...calls.keys()].find((k) => !used.has(k) && said.includes(calls.get(k).words ?? `[[${k}]]`));
         if (marker && body.tools?.length) return call(marker);
         return reply(res, body, { content: 'Okay.' });
       });
@@ -68,7 +69,7 @@ export async function scriptedModel() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return {
     baseUrl: `http://127.0.0.1:${server.address().port}/v1`, results,
-    queue: (marker, name, args) => calls.set(marker, { name, args }),
+    queue: (marker, name, args, words) => calls.set(marker, { name, args, words }),
     resultFor: (marker) => results.find((r) => r.id === `call_${marker}`)?.content,
     close: () => { server.closeAllConnections?.(); server.close(); },
   };

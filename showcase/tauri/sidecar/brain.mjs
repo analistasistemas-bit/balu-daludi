@@ -89,7 +89,7 @@ const FACT_RULES = (name) => `Facts are lasting things about ${name} worth knowi
 - Not small talk, passing moods, questions they asked, one-off tasks, or anything tied to a date or time (reminders and commitments are kept elsewhere).
 - Never secrets: no passwords, keys, codes, card, bank or account numbers.
 - Skip anything ${name} asked to forget or said was wrong.
-- One short sentence each, naming ${name}, under 200 characters.
+- One short sentence each, naming ${name}, under 200 characters, in the language ${name} used.
 - Return only facts that are new, or that change a current fact: then set "replaces" to that fact's id. Already known: leave it out. Nothing new: an empty list.`;
 
 const knownFacts = (facts) => (facts.length ? facts.map((f) => `- ${f.id}: ${f.text}`).join('\n') : '(none yet)');

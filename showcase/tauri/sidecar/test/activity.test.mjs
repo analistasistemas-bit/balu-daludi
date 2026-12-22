@@ -53,4 +53,10 @@ a.start('5', 'web_search', {}); a.stopped(); assert.equal(a.doing(), null);
   assert.equal(b.doing(), null);
   assert.deepEqual(b.stopped(), [], 'nothing left after');
 }
+{ // A memory put right on its own: the old words and the new ones, cut short when long.
+  const b = createActivity();
+  b.replaced('Ana lives in Curitiba.', 'Ana lives in Recife.');
+  assert.deepEqual([b.recent[0].kind, b.recent[0].text], ['did', 'I updated a memory: “Ana lives in Curitiba” to “Ana lives in Recife”']);
+  b.replaced('x'.repeat(200), 'y'.repeat(200)); assert.ok(b.recent[0].text.length < 160);
+}
 console.log('activity tests: passed');
