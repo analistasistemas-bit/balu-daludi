@@ -19,7 +19,7 @@ export async function chrome() {
   const pw = await import('playwright-core').catch(() => null);
   const why = !file ? 'no Google Chrome or Chromium found (set CHROME_PATH to use one)' : !pw ? 'playwright-core is not installed' : '';
   if (why) { if (need) throw new Error(`BALU_REQUIRE_CHROME=1 and ${why}`); console.log(`SKIP (real Chrome part not run): ${why}`); return null; }
-  return (pw.chromium ?? pw.default.chromium).launch({ executablePath: file, headless: true, args: ['--allow-file-access-from-files'] });
+  return (pw.chromium ?? pw.default.chromium).launch({ executablePath: file, headless: true, timeout: 120000, args: ['--allow-file-access-from-files'] });
 }
 
 /** The big window on that sidecar: { page, sent, hold(), release(), collapsed }. hold keeps the sidecar's messages back
@@ -35,6 +35,7 @@ export async function panelWindow(browser, s, o = {}) {
 
 async function open(browser, s, { lang = 'en', url, to, from, size, ready }) {
   const ctx = await browser.newContext({ viewport: size, reducedMotion: 'reduce' });
+  ctx.setDefaultTimeout(120000); // only ends a test that hangs: a page can take half a minute on a busy computer
   const page = await ctx.newPage(), w = { page, sent: [], errors: [], collapsed: false, hidden: false };
   page.on('pageerror', (e) => w.errors.push(e.message));
   let held = null, at = s.out.length, line = Promise.resolve();
@@ -65,7 +66,7 @@ async function open(browser, s, { lang = 'en', url, to, from, size, ready }) {
   const pump = setInterval(() => {
     for (; at < s.out.length; at++) if (s.out[at].type === 'panel') { if (held) held.push(s.out[at].msg); else give(s.out[at].msg); }
   }, 5);
-  w.hold = () => { held = []; };
+  w.hold = () => (held = []); // what it keeps back, as it comes
   w.release = () => { const h = held ?? []; held = null; h.forEach(give); return h; };
   w.close = async () => { clearInterval(pump); await ctx.close().catch(() => {}); };
   await page.goto(url);

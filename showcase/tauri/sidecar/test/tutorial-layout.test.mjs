@@ -102,7 +102,7 @@ function inPage() {
   window.__cursorAt = ({ x, y }) => getComputedStyle(document.elementFromPoint(x, y) ?? document.body).cursor;
 }
 
-const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--allow-file-access-from-files'] });
+const browser = await chromium.launch({ executablePath: chrome, headless: true, timeout: 120000, args: ['--allow-file-access-from-files'] });
 // How bright each box is painted, against the same box without the tour over it: 1 is untouched, under a half is dark.
 const eye = await browser.newPage();
 async function brightness(page, boxes) {
@@ -230,6 +230,7 @@ const url = (file, query) => `${pathToFileURL(path.join(showcase, file))}?${quer
 // A page of the app with its preview's state kept in window.__last, to send it again with something changed.
 async function open(file, query, viewport, bridge) {
   const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), sent = sentBy(page);
+  page.setDefaultTimeout(120000); // only ends a test that hangs: a busy computer takes its time
   await page.addInitScript((name) => {
     let f = null;
     Object.defineProperty(window, name, { configurable: true, get: () => f && ((m) => { if (m?.kind === 'state') window.__last = m.state; return f(m); }), set: (v) => { f = v; } });
@@ -242,7 +243,7 @@ const push = (page, bridge, change) => page.evaluate(([name, x]) => { Object.ass
 const settled = (page) => page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }));
 // The card of a step whose counter isn't `than`'s: up, placed, and drawn. Its counter, or null when none comes.
 async function cardAfter(page, than) {
-  try { await page.waitForFunction((t) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count span'); return n && n.textContent !== t; }, than, { timeout: 10000 }); } catch { return null; }
+  try { await page.waitForFunction((t) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count span'); return n && n.textContent !== t; }, than); } catch { return null; }
   await settled(page);
   return page.textContent('.bt-count span');
 }

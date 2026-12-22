@@ -3,6 +3,8 @@
 // First over stdin, like the shell: a period that would delete some changes nothing and asks; only that question's key,
 // with the same period, once and for the same conversations, deletes. Then the real page in a real Chrome, tied to the
 // real sidecar (chromewindow.mjs says what's bridged), with the mouse and the keyboard: Cancel, Esc, leaving, Delete.
+// It waits for what it needs to see (LIMIT only ends a test that hangs), so a busy computer makes it slower, not red. The
+// short pauses left come after an answer: they give a wrong deletion the time to show.
 // No Chrome: that part is skipped, or fails with BALU_REQUIRE_CHROME=1. BALU_SHOTS=folder keeps pictures of the question.
 // No network. Run: npm test (or node test/history-retention.test.mjs)
 import assert from 'node:assert/strict';
@@ -18,7 +20,8 @@ const DAY = 864e5, temps = [];
 const temp = (name) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), name)); temps.push(d); return d; };
 const pad = (n) => String(n).padStart(2, '0');
 const isHistory = (m) => m.type === 'panel' && m.msg?.kind === 'history';
-const until = async (f, what, ms = 20000) => {
+const LIMIT = 120000;
+const until = async (f, what, ms = LIMIT) => {
   for (const end = Date.now() + ms; Date.now() < end; await settle(20)) if (await f()) return;
   assert.fail(`timed out: ${what}`);
 };
@@ -41,7 +44,7 @@ async function app({ ages = [60, 45, 10], settings = {}, index, dir = temp('balu
   temps.push(s.home);
   s.send({ type: 'ui_ready' });
   s.send({ type: 'history_list' });
-  await s.next(isHistory, 'the sidecar up', 0, 60000); // slow to start on a busy computer
+  await s.next(isHistory, 'the sidecar up', 0, LIMIT);
   const json = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
   return {
     s, dir,
@@ -51,7 +54,7 @@ async function app({ ages = [60, 45, 10], settings = {}, index, dir = temp('balu
     saved: () => [json(path.join(data, 'settings.json')).historyDays ?? 90, json(path.join(hist, 'index.json')).retentionDays ?? 90],
     moveOn: (days) => fs.writeFileSync(clock, String(days)),
     /** Sends one message; the History that answers it. */
-    ask: async (m) => { const from = s.out.length; s.send(m); return (await s.next(isHistory, `the answer to ${JSON.stringify(m)}`, from)).msg; },
+    ask: async (m) => { const from = s.out.length; s.send(m); return (await s.next(isHistory, `the answer to ${JSON.stringify(m)}`, from, LIMIT)).msg; },
     stop: () => new Promise((r) => { s.child.once('exit', r); s.child.kill(); }),
     settings: () => json(path.join(data, 'settings.json')),
   };
@@ -180,14 +183,17 @@ if (browser) {
   const focus = (w) => w.page.evaluate(() => { const a = document.activeElement; return a?.id || (a?.name === 'keep' ? `keep ${a.value}` : a?.tagName); });
   const checked = (w) => w.page.evaluate(() => [...document.querySelectorAll('#hist-keep input:checked')].map((r) => r.value).join());
   const text = (w, q) => w.page.locator(q).innerText();
-  const click = async (w, q) => { const b = await w.page.locator(q).boundingBox(); await w.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  const click = (w, q) => w.page.locator(q).click(); // the mouse, once the place is there and still
+  const focused = (w, id, what = 'the focus') => until(async () => await focus(w) === id, `${what} on ${id}`);
+  const nowChecked = (w, days) => until(async () => await checked(w) === days, `${days} checked`);
+  const rows = (w, n, what = `${n} conversations listed`) => until(() => w.page.locator('.hist-row').count().then((x) => x === n), what);
   const pick = (w, days) => click(w, `.keep-opt:has(input[value="${days}"])`);
-  const question = (w) => w.page.waitForSelector('#keep-confirm', { timeout: 20000 });
-  const noQuestion = async (w) => { await w.page.waitForSelector('#keep-confirm', { state: 'detached', timeout: 20000 }); await settle(150); assert.equal(await w.page.locator('#keep-confirm').count(), 0); };
-  const history = async (w, rows) => { await click(w, '#nav-history'); await until(() => w.page.locator('.hist-row').count().then((n) => n === rows), `${rows} conversations listed`); };
+  const question = (w) => w.page.waitForSelector('#keep-confirm');
+  const noQuestion = async (w) => { await w.page.waitForSelector('#keep-confirm', { state: 'detached' }); await settle(150); assert.equal(await w.page.locator('#keep-confirm').count(), 0); };
+  const history = async (w, n) => { await click(w, '#nav-history'); await rows(w, n); };
   const keyOf = (a) => a.s.out.findLast((m) => isHistory(m) && m.msg.ask)?.msg.ask.key;
-  /** The question is gone on both sides: a yes with its key does nothing. */
-  const dropped = async (a, what, ages) => { const h = await a.ask(keep(30, { confirm: keyOf(a) })); await settle(150); untouched(a, what, ages); assert.equal(h.ask, null, `${what}: the sidecar dropped it`); };
+  /** The question is gone on both sides (the page's no may still be on its way): a yes with its key does nothing. */
+  const dropped = async (a, what, ages) => { await until(() => a.s.out.findLast(isHistory).msg.ask === null, `${what}: the sidecar drops it`); const h = await a.ask(keep(30, { confirm: keyOf(a) })); await settle(150); untouched(a, what, ages); assert.equal(h.ask, null, `${what}: the sidecar dropped it`); };
   const inChrome = (name, f, opts = {}) => scenario(`Chrome: ${name}`, async () => {
     const a = await app({ settings: { appLang: opts.lang ?? 'en' }, ...opts }), w = await bigWindow(browser, a.s, opts);
     try { await history(w, (opts.ages ?? [60, 45, 10]).length); await f(a, w); assert.deepEqual(w.errors, [], 'no error on the page'); } finally { await w.close(); await a.stop(); }
@@ -196,42 +202,40 @@ if (browser) {
 
   await inChrome('a click on 30 days asks; Cancel changes nothing', async (a, w) => {
     await pick(w, 30);
-    await settle(400); untouched(a, 'a click on 30 days');
-    await question(w);
-    assert.equal(await focus(w), 'keep-cancel', 'the focus starts on Cancel');
+    await question(w); await settle(150); untouched(a, 'a click on 30 days');
+    await focused(w, 'keep-cancel', 'the focus starts');
     assert.equal(await checked(w), '90', 'the period in use stays checked');
     assert.equal(await text(w, '#keep-ask'), '2 conversations will be deleted. No messages in more than 30 days. This cannot be undone.');
     assert.equal(await w.page.getByRole('group', { name: /^2 conversations will be deleted\./ }).count(), 1, 'a group named by the question, read out as the focus comes in');
     assert.deepEqual(await w.page.locator('#keep-confirm button').allInnerTexts(), ['Cancel', 'Delete']);
     await click(w, '#keep-cancel');
     await noQuestion(w);
-    assert.equal(await checked(w), '90'); assert.equal(await focus(w), 'keep 90', 'the focus goes back to the checked one');
+    await nowChecked(w, '90'); await focused(w, 'keep 90', 'the focus goes back');
     untouched(a, 'Cancel'); await dropped(a, 'Cancel');
   });
   await inChrome('the arrow keys ask too; more keys and Esc change nothing', async (a, w) => {
     await w.page.locator('#hist-keep input[value="90"]').focus();
     await w.page.keyboard.press('ArrowLeft');
-    await settle(400); untouched(a, 'the left arrow');
-    await question(w);
-    assert.equal(await focus(w), 'keep-cancel'); assert.equal(await checked(w), '90');
+    await question(w); await settle(150); untouched(a, 'the left arrow');
+    await focused(w, 'keep-cancel'); assert.equal(await checked(w), '90');
     for (const k of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'ArrowLeft']) await w.page.keyboard.press(k);
     await settle(200); untouched(a, 'more arrows');
     assert.equal(await w.page.locator('#keep-confirm').count(), 1);
     await w.page.keyboard.press('Escape');
     await noQuestion(w);
-    assert.equal(await checked(w), '90'); assert.equal(await focus(w), 'keep 90');
+    await nowChecked(w, '90'); await focused(w, 'keep 90');
     await dropped(a, 'Esc');
     // Enter, straight away, is Cancel.
-    await w.page.keyboard.press('ArrowLeft'); await question(w); await w.page.keyboard.press('Enter'); await noQuestion(w);
+    await w.page.keyboard.press('ArrowLeft'); await question(w); await focused(w, 'keep-cancel'); await w.page.keyboard.press('Enter'); await noQuestion(w);
     await dropped(a, 'Enter');
     // With the question open, back on the choices with the arrows: "always" deletes nothing, so it's taken at once.
-    await w.page.keyboard.press('ArrowLeft'); await question(w);
+    await focused(w, 'keep 90'); await w.page.keyboard.press('ArrowLeft'); await question(w); await focused(w, 'keep-cancel');
     await w.page.keyboard.press('Shift+Tab');
     assert.equal(await focus(w), 'keep 90');
     await w.page.keyboard.press('ArrowRight');
     await noQuestion(w);
     await until(() => a.saved().join() === '0,0', 'always saved');
-    assert.equal(await checked(w), '0'); assert.equal(await focus(w), 'keep 0');
+    await nowChecked(w, '0'); await focused(w, 'keep 0');
     assert.deepEqual(a.left(), [60, 45, 10]);
     // The arrow held down goes round and round: still nothing deleted.
     for (let i = 0; i < 12; i++) await w.page.keyboard.press('ArrowLeft', { delay: 1 });
@@ -241,18 +245,18 @@ if (browser) {
   await inChrome('a second choice with the question open', async (a, w) => {
     await pick(w, 30); await question(w);
     await pick(w, 90); await noQuestion(w); // the one in use: the same as Cancel
-    assert.equal(await checked(w), '90'); await dropped(a, 'picking 90 again');
+    await nowChecked(w, '90'); await dropped(a, 'picking 90 again');
     await pick(w, 30); await question(w);
     const first = keyOf(a);
     await pick(w, 30); await until(() => keyOf(a) !== first, 'asked again'); await question(w);
     await settle(150); untouched(a, 'picking 30 twice');
     await pick(w, 0); await noQuestion(w);
-    await until(() => a.saved().join() === '0,0', 'always saved'); assert.equal(await checked(w), '0');
+    await until(() => a.saved().join() === '0,0', 'always saved'); await nowChecked(w, '0');
     await dropped(a, 'picking always', undefined).catch((e) => { if (!/stays at 90/.test(e.message)) throw e; }); // now at 0
     assert.deepEqual(a.left(), [60, 45, 10]); assert.deepEqual(a.saved(), [0, 0]);
   });
   await inChrome('History updates with the question open neither lose it nor take the focus', async (a, w) => {
-    await pick(w, 30); await question(w);
+    await pick(w, 30); await question(w); await focused(w, 'keep-cancel');
     await w.page.evaluate(() => { document.getElementById('keep-confirm').dataset.mine = '1'; });
     await w.page.keyboard.press('Tab');
     assert.equal(await focus(w), 'keep-yes');
@@ -261,7 +265,7 @@ if (browser) {
     assert.equal(await focus(w), 'keep-yes'); assert.equal(await w.page.locator('#keep-confirm[data-mine]').count(), 1, 'not drawn again'); assert.equal(await checked(w), '90');
     // A search, with the question open and with the answer coming to it.
     await click(w, '#hist-search'); await w.page.keyboard.type('sample 45');
-    await until(() => w.page.locator('.hist-row').count().then((n) => n === 1), 'the search');
+    await rows(w, 1, 'the search');
     assert.equal(await focus(w), 'hist-search', 'still typing'); assert.equal(await w.page.locator('#keep-confirm').count(), 1);
     // The other language: drawn again, the question and the focus still there.
     await w.page.locator('#keep-yes').focus();
@@ -272,29 +276,29 @@ if (browser) {
     await pick(w, 30); await question(w); // the search is still on
     await click(w, '#keep-yes'); await noQuestion(w);
     await until(() => a.saved().join() === '30,30', '30 saved'); assert.deepEqual(a.left(), [10]);
-    assert.equal(await checked(w), '30');
-    await until(() => w.page.locator('.hist-row').count().then((n) => n === 0), 'the search follows');
+    await nowChecked(w, '30'); await rows(w, 0, 'the search follows');
   });
   await inChrome('leaving the page is Cancel, also when the answer comes late', async (a, w) => {
     await pick(w, 30); await question(w);
-    await click(w, '#nav-home'); await settle(150);
+    await click(w, '#nav-home');
     await dropped(a, 'another page');
-    await history(w, 3); await noQuestion(w); assert.equal(await checked(w), '90');
+    await history(w, 3); await noQuestion(w); await nowChecked(w, '90');
     // The sidecar slow to answer, and the page left meanwhile.
-    w.hold(); await pick(w, 30); await settle(200); await click(w, '#nav-home');
-    const late = w.release(); assert.ok(late.some((m) => m.ask), 'the question came late');
+    const slow = async () => { const late = w.hold(); await pick(w, 30); await until(() => late.some((m) => m.ask), 'the question, on its way'); };
+    await slow(); await click(w, '#nav-home');
+    assert.ok(w.release().some((m) => m.ask), 'the question came late');
     await settle(300);
     assert.equal(await w.page.locator('#keep-confirm').count(), 0, 'not on another page'); assert.notEqual(await focus(w), 'keep-cancel');
     await dropped(a, 'left before the answer');
-    await history(w, 3); await noQuestion(w); assert.equal(await checked(w), '90');
+    await history(w, 3); await noQuestion(w); await nowChecked(w, '90');
     // Left and back before the answer: no question nobody asked for.
-    w.hold(); await pick(w, 30); await settle(200); await click(w, '#nav-home'); await click(w, '#nav-history'); w.release();
+    await slow(); await click(w, '#nav-home'); await click(w, '#nav-history'); w.release();
     await noQuestion(w); await dropped(a, 'left and back');
     // The menu's own History, with the question open.
     await pick(w, 30); await question(w); await click(w, '#nav-history'); await noQuestion(w); await dropped(a, 'History again');
     // Collapse.
     await pick(w, 30); await question(w); await click(w, '#collapse');
-    await until(() => w.collapsed, 'collapsed'); await settle(150); await dropped(a, 'Collapse');
+    await until(() => w.collapsed, 'collapsed'); await dropped(a, 'Collapse');
   });
   await inChrome('the window closed with the question open', async (a, w) => {
     await pick(w, 30); await question(w);
@@ -302,7 +306,7 @@ if (browser) {
     await w.close(); await settle(150); untouched(a, 'closed');
     // The compact panel was up too, so the sidecar heard nothing: the next window drops the question, and doesn't show it.
     const w2 = await bigWindow(browser, a.s);
-    await history(w2, 3); await noQuestion(w2); assert.equal(await checked(w2), '90');
+    await history(w2, 3); await noQuestion(w2); await nowChecked(w2, '90');
     assert.equal(keyOf(a), key); await dropped(a, 'the next window');
     await w2.close();
   });
@@ -314,27 +318,33 @@ if (browser) {
     await w.page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2, { delay: 40 });
     await until(() => text(w, '#keep-ask').then((t) => t.startsWith('3 conversations')), 'asked again, with 3');
     await settle(300); untouched(a, 'the yes to 2', [60, 45, 29.5, 10]);
-    assert.equal(await focus(w), 'keep-cancel'); assert.equal(await checked(w), '90');
+    await focused(w, 'keep-cancel'); assert.equal(await checked(w), '90');
     await click(w, '#keep-yes'); await noQuestion(w);
-    assert.deepEqual(a.left(), [10]);
     await until(() => a.saved().join() === '30,30', '30 saved');
-    assert.equal(await checked(w), '30'); assert.equal(await focus(w), 'keep 30');
-    assert.equal(await w.page.locator('.hist-row').count(), 1);
+    assert.deepEqual(a.left(), [10]);
+    await nowChecked(w, '30'); await focused(w, 'keep 30'); await rows(w, 1);
     // Nothing more to delete: 90 again, with no question.
     await pick(w, 90); await until(() => a.saved().join() === '90,90', '90 saved');
-    assert.equal(await w.page.locator('#keep-confirm').count(), 0); assert.equal(await checked(w), '90');
+    assert.equal(await w.page.locator('#keep-confirm').count(), 0); await nowChecked(w, '90');
   }, { ages: [60, 45, 29.5, 10] });
-  for (const [lang, ages, name, want] of [
-    ['pt-BR', [60, 45, 33, 12, 5, 1], 'historico-prazo-pt.png', '3 conversas serão apagadas. Sem mensagens há mais de 30 dias. Não dá para desfazer.|Cancelar|Apagar'],
-    ['pt-BR', [45, 12, 5, 1], 'historico-prazo-pt-uma.png', '1 conversa será apagada. Sem mensagens há mais de 30 dias. Não dá para desfazer.|Cancelar|Apagar'],
-    ['en', [60, 45, 33, 12, 5, 1], 'historico-prazo-en.png', '3 conversations will be deleted. No messages in more than 30 days. This cannot be undone.|Cancel|Delete'],
-    ['en', [45, 12, 5, 1], 'historico-prazo-en-uma.png', '1 conversation will be deleted. No messages in more than 30 days. This cannot be undone.|Cancel|Delete'],
-  ]) await inChrome(`the words, ${lang}, ${ages.length === 4 ? 'one' : 'several'}`, async (a, w) => {
-    await pick(w, 30); await question(w);
-    assert.equal([await text(w, '#keep-ask'), ...await w.page.locator('#keep-confirm button').allInnerTexts()].join('|'), want);
-    await settle(process.env.BALU_SHOTS ? 1200 : 0); await shot(w, name);
-    assert.ok(await w.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits');
-  }, { lang, ages });
+  // Three of them past the period, then one (two deleted by hand).
+  for (const [lang, name, several, one, end] of [
+    ['pt-BR', 'historico-prazo-pt', '3 conversas serão apagadas.', '1 conversa será apagada.', 'Sem mensagens há mais de 30 dias. Não dá para desfazer.|Cancelar|Apagar'],
+    ['en', 'historico-prazo-en', '3 conversations will be deleted.', '1 conversation will be deleted.', 'No messages in more than 30 days. This cannot be undone.|Cancel|Delete'],
+  ]) await inChrome(`the words, ${lang}, several and one`, async (a, w) => {
+    const look = async (want, file) => {
+      await pick(w, 30); await question(w);
+      assert.equal([await text(w, '#keep-ask'), ...await w.page.locator('#keep-confirm button').allInnerTexts()].join('|'), `${want} ${end}`);
+      await settle(process.env.BALU_SHOTS ? 1200 : 0); await shot(w, file);
+      assert.ok(await w.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits');
+    };
+    await look(several, `${name}.png`);
+    await click(w, '#keep-cancel'); await noQuestion(w);
+    const { items } = a.s.out.findLast(isHistory).msg;
+    for (const age of [60, 33]) await a.ask({ type: 'history_remove', id: items.find((c) => c.title === `Sample ${age}`).id });
+    await rows(w, 4);
+    await look(one, `${name}-uma.png`);
+  }, { lang, ages: [60, 45, 33, 12, 5, 1] });
   await browser.close();
 }
 

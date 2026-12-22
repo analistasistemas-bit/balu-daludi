@@ -12,6 +12,7 @@ import { APP_FOLDER } from '../identity.mjs';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cp14-test-'));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
+process.env.JARVIS_LANG = 'en'; // the words checked are the English ones, whatever the computer's language (before the app's modules load)
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 const SIDECAR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -100,11 +101,10 @@ const T = toolsOf(mcp);
   answers = ['yes'];
   assert.match(await off.add_connection.execute({ name: 'notes_remote', url: server.url }), /^Connected notes_remote/, 'CP-14 remote allowed with actions off');
 
-  // A server that isn't answering: a plain error and nothing saved.
-  const gone = await startFakeMcp();
-  await gone.close();
+  // A server that isn't answering: a plain error and nothing saved. Port 2, which nothing uses: the port of a server
+  // just closed may be another test's by now, and that one answers.
   answers = ['yes'];
-  await assert.rejects(T.add_connection.execute({ name: 'down', url: gone.url }), /Couldn't connect to down: [^]*Nothing was saved/, 'CP-14 server down');
+  await assert.rejects(T.add_connection.execute({ name: 'down', url: 'http://127.0.0.1:2/mcp' }), /Couldn't connect to down: [^]*Nothing was saved/, 'CP-14 server down');
   assert.equal(mcp.has('down'), false);
   // A remote address on the local network is blocked before anything is asked.
   asked = [];
@@ -143,20 +143,33 @@ function startSidekick(home) {
   const p = spawn(process.execPath, [path.join(SIDECAR, 'sidekick.mjs')], { cwd: SIDECAR, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const seen = [];
   let buf = '';
-  const waiters = [];
+  let told = () => {}, at = 0; // at: where next() reads from
+  const news = () => new Promise((r) => { told = r; });
   p.stdout.on('data', (d) => {
     buf += d;
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
       try { seen.push(JSON.parse(line)); } catch { continue; }
-      for (const w of [...waiters]) if (w.test(seen.at(-1))) { waiters.splice(waiters.indexOf(w), 1); w.res(seen.at(-1)); }
     }
+    told();
   });
   p.stderr.resume();
+  const gone = new Promise((_, rej) => p.once('exit', (code, signal) => rej(new Error(`the sidecar ended (${code ?? signal}); saw ${seen.map((s) => s.type).join(',')}`))));
+  gone.catch(() => {}); // stop() ends it too
   return {
-    seen, send: (m) => p.stdin.write(`${JSON.stringify(m)}\n`),
-    next: (test, ms = 15_000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error(`timed out waiting; saw ${seen.map((s) => s.type).join(',')}`)), ms); waiters.push({ test, res: (v) => { clearTimeout(t); res(v); } }); }),
+    seen, send: (m) => { at = seen.length; p.stdin.write(`${JSON.stringify(m)}\n`); },
+    /** The next message that passes the test, of those after the last send (what was here before isn't its answer). ms
+     *  only ends a test that hangs: a busy computer can take half a minute to start the sidecar. */
+    next: async (test, ms = 120_000) => {
+      let t; const late = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`timed out waiting; saw ${seen.map((s) => s.type).join(',')}`)), ms); });
+      try {
+        for (;;) {
+          for (; at < seen.length; at++) if (test(seen[at])) return seen[at++];
+          await Promise.race([news(), gone, late]);
+        }
+      } finally { clearTimeout(t); }
+    },
     stop: () => new Promise((r) => { p.once('exit', r); p.kill(); }),
   };
 }
@@ -185,9 +198,10 @@ function startSidekick(home) {
   // Computer control: "Allow File Edits & Commands" from the menu is saved, and the hands helper runs only with it on.
   sk.send({ type: 'set_actions', on: true, from: 'onboarding' }); // the setup guide's switch
   const cfgPath = path.join(home, 'data', APP_FOLDER, 'Data', 'settings.json');
-  for (let i = 0; i < 100 && !(fs.existsSync(cfgPath) && JSON.parse(fs.readFileSync(cfgPath, 'utf8')).allowActions === true); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).allowActions, true, 'CP-14 allowActions saved');
-  assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).voiceMode, 'live', 'CP-14 voiceMode saved');
+  const saved = () => { try { return JSON.parse(fs.readFileSync(cfgPath, 'utf8')); } catch { return {}; } }; // not there yet
+  for (const end = Date.now() + 120_000; saved().allowActions !== true && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(saved().allowActions, true, 'CP-14 allowActions saved');
+  assert.equal(saved().voiceMode, 'live', 'CP-14 voiceMode saved');
   await sk.stop();
   console.log('CP-14 voice config ok');
 }

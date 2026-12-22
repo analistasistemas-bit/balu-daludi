@@ -3,6 +3,8 @@
 // computer's reminders and memories, and another computer's file that deleted some of them; every check reads memory.json
 // and this computer's file in the sync folder. First over stdin, like the shell; then the real panel in a real Chrome
 // (chromewindow.mjs says what's bridged), with the mouse and the keyboard.
+// It waits for what it needs to see (LIMIT only ends a test that hangs), so a busy computer makes it slower, not red. The
+// short pauses left come after a no, with its answer already here: they give a wrong removal the time to show.
 // No Chrome: that part is skipped, or fails with BALU_REQUIRE_CHROME=1. BALU_SHOTS=folder keeps pictures of the question.
 // No network. Run: npm test (or node test/sync-confirm.test.mjs)
 import assert from 'node:assert/strict';
@@ -16,7 +18,8 @@ import { chrome, panelWindow } from './chromewindow.mjs';
 import { killAll, settle, sidecar } from './scriptedmodel.mjs';
 
 const temps = [], temp = (name) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), name)); temps.push(d); return d; };
-const until = async (f, what, ms = 20000) => {
+const LIMIT = 120000;
+const until = async (f, what, ms = LIMIT) => {
   for (const end = Date.now() + ms; Date.now() < end; await settle(20)) if (await f()) return;
   assert.fail(`timed out: ${what}`);
 };
@@ -70,16 +73,19 @@ async function app({ r = 3, m = 2, settings = {} } = {}) {
     here: () => { const x = JSON.parse(fs.readFileSync(path.join(data, 'memory.json'), 'utf8')); return [...x.commitments, ...x.facts].map((v) => v.id).sort(); },
     /** What this computer gives the others: what it still has, and what it says is deleted. */
     given: async () => { const f = (await readRemotes(folder, OTHER, key)).find((x) => x.device === HERE); return { has: Object.keys(f.items).map((k) => k.slice(2)).sort(), deleted: Object.keys(f.tombs).map((k) => k.slice(2)).sort() }; },
-    /** Sends one of the menu's actions; the panel's next state. */
-    act: async (id) => { const from = s.out.length; s.send({ type: 'menu', id, from: 'panel' }); return (await s.next((x) => x.type === 'panel' && x.msg?.kind === 'state', `the answer to ${id}`, from)).msg.state.sync; },
+    /** Sends one of the menu's actions; the panel's next state that is as wanted (a pass of its own may send one just
+     *  before the answer), which is the last one too. */
+    act: async (id, want = () => true) => { const from = s.out.length; s.send({ type: 'menu', id, from: 'panel' }); await s.next((x) => x.type === 'panel' && x.msg?.kind === 'state' && want(x.msg.state.sync), `the answer to ${id}`, from, LIMIT); return state(); },
     /** "Sync anyway": the question it asks. */
-    ask: async () => { const had = state()?.ask?.key; s.send({ type: 'menu', id: 'syncallow', from: 'panel' }); await until(() => state()?.ask && state().ask.key !== had, 'a question', 8000); return state().ask; },
+    ask: async () => { const had = state()?.ask?.key; s.send({ type: 'menu', id: 'syncallow', from: 'panel' }); await until(() => state()?.ask && state().ask.key !== had, 'a question'); return state().ask; },
+    /** The question on is dropped, by its key. */
+    drop: async (key) => { const st = await a.act(`syncdrop:${key}`, (x) => x.ask === null); assert.equal(st.ask, null); },
     untouched: async (what) => { assert.deepEqual(a.here(), all, `${what}: nothing removed here`); assert.deepEqual(await a.given(), { has: all, deleted: [] }, `${what}: nothing removed for the others`); },
     stop: () => new Promise((done) => { s.child.once('exit', done); s.child.kill(); }),
   };
   s.send({ type: 'ui_ready' });
   s.send({ type: 'panel_open' });
-  await until(() => state(), 'the sidecar up', 60000); // slow to start on a busy computer
+  await until(() => state(), 'the sidecar up');
   return a;
 }
 const counts = (q) => [q.reminders, q.memories];
@@ -93,8 +99,8 @@ async function scenario(name, f) {
 await scenario('sidecar: Sync anyway asks with the counts, and only a yes to that question removes', async () => {
   const a = await app();
   a.s.send({ type: 'menu', id: 'syncallow', from: 'panel' });
-  await settle(1500); await a.untouched('Sync anyway');
-  await until(() => a.state().ask, 'a question');
+  await until(() => a.state().ask, 'a question'); // it comes at the end of the pass: whatever that removed is gone by now
+  await a.untouched('Sync anyway');
   const q = a.state().ask;
   assert.deepEqual(counts(q), [3, 2]); assert.equal(a.state().paused, true);
   assert.ok(typeof q.key === 'string' && q.key.length >= 16);
@@ -114,14 +120,14 @@ await scenario('sidecar: a stale yes (cancelled, asked again, the window closed)
   const a = await app();
   let q = await a.ask();
   assert.equal((await a.act('syncdrop:another')).ask?.key, q.key, "another question's Cancel leaves this one");
-  assert.equal((await a.act(`syncdrop:${q.key}`)).ask, null);
+  await a.drop(q.key);
   await a.act(`syncallow:${q.key}`); await settle(300); await a.untouched('after Cancel');
   q = await a.ask();
   const q2 = await a.ask();
   assert.notEqual(q2.key, q.key);
   assert.equal((await a.act(`syncallow:${q.key}`)).ask?.key, q2.key); await settle(300); await a.untouched('an older question');
   a.s.send({ type: 'panel_closed', why: 'esc' }); a.s.send({ type: 'panel_open' });
-  await a.act(`syncallow:${q2.key}`); await settle(300); await a.untouched('after the window closed');
+  await a.act(`syncallow:${q2.key}`, (x) => x.ask === null); await settle(300); await a.untouched('after the window closed');
   assert.equal(a.state().ask, null);
   await a.stop();
 });
@@ -161,46 +167,53 @@ const browser = await chrome();
 if (browser) {
   const k = (id) => `#pane-general [data-k="${id}"]`;
   const focus = (w) => w.page.evaluate(() => document.activeElement?.dataset?.k ?? document.activeElement?.id);
+  const focused = (w, id, what) => until(async () => await focus(w) === id, `${what} (the focus is on ${id})`);
   // Measured in one go: a new state may draw the page again at any time.
   const box = (w, q) => w.page.evaluate((x) => { const n = document.querySelector(x); n.scrollIntoView({ block: 'nearest' }); const b = n.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }, q);
-  const click = async (w, q) => w.page.mouse.click(...await box(w, q));
+  const click = (w, q) => w.page.locator(q).click(); // the mouse, once the place is there and still
   const words = (w) => w.page.locator('#sync-ask').innerText();
-  const question = (w) => w.page.waitForSelector('#sync-ask', { timeout: 20000 });
-  const noQuestion = async (w) => { await w.page.waitForSelector('#sync-ask', { state: 'detached', timeout: 20000 }); await settle(150); assert.equal(await w.page.locator('#sync-ask').count(), 0); };
+  const question = (w) => w.page.waitForSelector('#sync-ask');
+  const noQuestion = async (w) => { await w.page.waitForSelector('#sync-ask', { state: 'detached' }); await settle(150); assert.equal(await w.page.locator('#sync-ask').count(), 0); };
   const general = async (w, a) => {
     await until(() => a.state().paused, 'paused by the pass at launch');
-    await until(async () => { await click(w, '#nav-general'); return w.page.locator(k('syncallow')).isVisible(); }, 'Sync anyway on the General page');
+    await click(w, '#nav-general'); await w.page.waitForSelector(k('syncallow'));
   };
   const lastKey = (a) => a.s.out.findLast((x) => x.type === 'panel' && x.msg?.state?.sync?.ask)?.msg.state.sync.ask.key;
-  /** The question is gone on both sides: a yes with its key does nothing. */
-  const dropped = async (a, what) => { const key = lastKey(a); assert.ok(key); const st = await a.act(`syncallow:${key}`); await settle(200); await a.untouched(what); assert.equal(st.ask, null, `${what}: the sidecar dropped it`); };
+  /** The question is gone on both sides (the page's no may still be on its way): a yes with its key does nothing. */
+  const dropped = async (a, what) => { const key = lastKey(a); assert.ok(key); await until(() => !a.state().ask, `${what}: the sidecar drops it`); const st = await a.act(`syncallow:${key}`); await settle(200); await a.untouched(what); assert.equal(st.ask, null, `${what}: the sidecar dropped it`); };
+  /** The yes to a question that the page sent. */
+  const yeses = (w) => w.sent.filter((m) => m.type === 'menu' && m.id?.startsWith('syncallow:')).length;
   const inChrome = (name, f, o = {}) => scenario(`Chrome: ${name}`, async () => {
-    const a = await app({ ...o, settings: { appLang: o.lang ?? 'en' } }), w = await panelWindow(browser, a.s, o);
+    const a = await app({ ...o, settings: { appLang: o.lang ?? 'en' } });
+    // Paused already, by a question asked and dropped: the pass at launch comes five seconds after it (the first one waits for that).
+    if (!o.launch) await a.drop((await a.ask()).key);
+    const w = await panelWindow(browser, a.s, o);
     try { await general(w, a); await f(a, w); assert.deepEqual(w.errors, [], 'no error on the page'); } finally { await w.close(); await a.stop(); }
   });
 
   await inChrome('one click, or a double one, only asks; Cancel and Esc change nothing', async (a, w) => {
     await w.page.mouse.dblclick(...await box(w, k('syncallow')), { delay: 30 });
-    await settle(1000); await a.untouched('Sync anyway');
-    await question(w); await click(w, k('syncno')); await noQuestion(w);
+    await question(w); await a.untouched('Sync anyway'); assert.equal(yeses(w), 0, 'the second click said no yes');
+    await click(w, k('syncno')); await noQuestion(w);
     await click(w, k('syncallow')); await question(w);
     assert.equal(await words(w), '3 reminders and 2 memories will be removed from all your synced computers. This cannot be undone.');
     assert.deepEqual(await w.page.locator('.askbox button').allTextContents(), ['Cancel', 'Remove and sync']);
-    assert.equal(await focus(w), 'syncno', 'the focus starts on Cancel');
+    await focused(w, 'syncno', 'the focus starts on Cancel');
     assert.equal(await w.page.getByRole('group', { name: /^3 reminders and 2 memories/ }).count(), 1, 'a group named by the question');
     await click(w, k('syncno')); await noQuestion(w);
-    assert.equal(await focus(w), 'syncallow', 'the focus goes back'); await dropped(a, 'Cancel');
+    await focused(w, 'syncallow', 'the focus goes back'); await dropped(a, 'Cancel');
     // The keyboard: Enter asks, Enter again is Cancel; then Esc, which leaves the panel open.
-    await w.page.keyboard.press('Enter'); await question(w); await w.page.keyboard.press('Enter'); await noQuestion(w); await dropped(a, 'Enter twice');
-    await w.page.keyboard.press('Enter'); await question(w); await w.page.keyboard.press('Escape'); await noQuestion(w);
-    assert.equal(w.hidden, false, 'Esc closes the question, not the panel'); assert.equal(await focus(w), 'syncallow'); await dropped(a, 'Esc');
+    const enter = async () => { await focused(w, 'syncallow', 'on Sync anyway'); await w.page.keyboard.press('Enter'); await question(w); await focused(w, 'syncno', 'on Cancel'); };
+    await enter(); await w.page.keyboard.press('Enter'); await noQuestion(w); await dropped(a, 'Enter twice');
+    await enter(); await w.page.keyboard.press('Escape'); await noQuestion(w);
+    assert.equal(w.hidden, false, 'Esc closes the question, not the panel'); await focused(w, 'syncallow', 'Esc'); await dropped(a, 'Esc');
     // Esc with the focus elsewhere on the page.
-    await w.page.keyboard.press('Enter'); await question(w); await w.page.evaluate(() => document.activeElement.blur());
+    await enter(); await w.page.evaluate(() => document.activeElement.blur());
     await w.page.keyboard.press('Escape'); await noQuestion(w); assert.equal(w.hidden, false); await dropped(a, 'Esc from the page');
-  });
+  }, { launch: true });
   await inChrome('leaving the page or closing the panel is a no, also when the question comes late', async (a, w) => {
     await click(w, k('syncallow')); await question(w);
-    await click(w, '#nav-home'); await settle(200); await dropped(a, 'another page');
+    await click(w, '#nav-home'); await dropped(a, 'another page');
     await general(w, a); await noQuestion(w);
     w.hold(); await click(w, k('syncallow')); await until(() => a.state().ask, 'asked'); await click(w, '#nav-home'); w.release();
     await settle(400); assert.equal(await w.page.locator('#sync-ask').count(), 0); await dropped(a, 'left before the question');
@@ -217,7 +230,7 @@ if (browser) {
     a.stop = async () => {};
   });
   await inChrome('updates keep the question and the focus; the counts change: asked again; then the yes', async (a, w) => {
-    await click(w, k('syncallow')); await question(w);
+    await click(w, k('syncallow')); await question(w); await focused(w, 'syncno', 'on Cancel');
     await w.page.keyboard.press('Tab'); assert.equal(await focus(w), 'syncyes');
     for (let i = 0; i < 3; i++) await a.act('syncdrop:none');
     await settle(150); assert.equal(await focus(w), 'syncyes'); assert.equal(await w.page.locator('#sync-ask').count(), 1);
@@ -225,31 +238,41 @@ if (browser) {
     // A double click: its second click must not say yes to the new question under it.
     await w.page.mouse.dblclick(...await box(w, k('syncyes')), { delay: 60 });
     await until(() => words(w).then((t) => t.startsWith('3 reminders and 3 memories'), () => false), 'asked again, with the new counts');
-    await settle(500); await a.untouched('the yes to the first counts');
-    assert.equal(await focus(w), 'syncno', 'Cancel focused again');
+    await a.untouched('the yes to the first counts'); assert.equal(yeses(w), 1, 'one yes, the one to the first counts');
+    await focused(w, 'syncno', 'Cancel focused again');
+    await settle(150); await a.untouched('nothing more after it');
     await click(w, k('syncyes')); await noQuestion(w);
     await until(() => a.here().join() === 'c90', 'removed');
     await until(() => w.page.locator(k('syncallow')).count().then((n) => n === 0), 'syncing again');
-    assert.equal(await focus(w), 'syncrow', 'the focus on its row');
+    await focused(w, 'syncrow', 'the focus on its row');
     assert.match(await w.page.locator(k('syncrow')).innerText(), /Via /);
   });
-  for (const [lang, r, m, shot, want] of [
-    ['pt-BR', 3, 2, 'sync-confirmar-pt.png', '3 lembretes e 2 memórias serão removidos de todos os seus computadores sincronizados. Não dá para desfazer.|Cancelar|Remover e sincronizar'],
-    ['pt-BR', 1, 3, '', '1 lembrete e 3 memórias serão removidos de todos os seus computadores sincronizados. Não dá para desfazer.|Cancelar|Remover e sincronizar'],
-    ['pt-BR', 3, 1, '', '3 lembretes e 1 memória serão removidos de todos os seus computadores sincronizados. Não dá para desfazer.|Cancelar|Remover e sincronizar'],
-    ['pt-BR', 4, 0, '', '4 lembretes serão removidos de todos os seus computadores sincronizados. Não dá para desfazer.|Cancelar|Remover e sincronizar'],
-    ['pt-BR', 0, 4, '', '4 memórias serão removidas de todos os seus computadores sincronizados. Não dá para desfazer.|Cancelar|Remover e sincronizar'],
-    ['en', 3, 2, 'sync-confirmar-en.png', '3 reminders and 2 memories will be removed from all your synced computers. This cannot be undone.|Cancel|Remove and sync'],
-    ['en', 1, 3, '', '1 reminder and 3 memories will be removed from all your synced computers. This cannot be undone.|Cancel|Remove and sync'],
-    ['en', 4, 0, '', '4 reminders will be removed from all your synced computers. This cannot be undone.|Cancel|Remove and sync'],
-    ['en', 0, 4, '', '4 memories will be removed from all your synced computers. This cannot be undone.|Cancel|Remove and sync'],
-  ]) await inChrome(`the words, ${lang}, ${r} and ${m}`, async (a, w) => {
-    await click(w, k('syncallow')); await question(w);
-    assert.equal([await words(w), ...await w.page.locator('.askbox button').allTextContents()].join('|'), want);
-    const at = await w.page.evaluate(() => { const [b, p] = ['.askbox', '#pane-general'].map((q) => document.querySelector(q).getBoundingClientRect()); return { top: b.top - p.top, under: p.bottom - b.bottom, wide: document.documentElement.scrollWidth - innerWidth }; });
-    assert.ok(at.top >= 0 && at.under >= -1 && at.wide <= 0, `in view, and it fits: ${JSON.stringify(at)}`);
-    if (process.env.BALU_SHOTS && shot) { await settle(1200); await w.page.screenshot({ path: path.join(process.env.BALU_SHOTS, shot) }); }
-  }, { lang, r, m });
+  // The words for each count, in one app per language: what the other computer deleted changes, and it's asked again. A
+  // pass waits only when over half would go, so the memories alone need an app with fewer reminders.
+  const END = { 'pt-BR': 'Não dá para desfazer.|Cancelar|Remover e sincronizar', en: 'This cannot be undone.|Cancel|Remove and sync' };
+  for (const [lang, o, cases] of [
+    ['pt-BR', { r: 3, m: 2 }, [
+      [['c1', 'c2', 'c3', 'f1', 'f2'], '3 lembretes e 2 memórias serão removidos de todos os seus computadores sincronizados.', 'sync-confirmar-pt.png'],
+      [['c1', 'f1', 'f2', 'f90'], '1 lembrete e 3 memórias serão removidos de todos os seus computadores sincronizados.'],
+      [['c1', 'c2', 'c3', 'f1'], '3 lembretes e 1 memória serão removidos de todos os seus computadores sincronizados.'],
+      [['c1', 'c2', 'c3', 'c90'], '4 lembretes serão removidos de todos os seus computadores sincronizados.']]],
+    ['pt-BR', { r: 0, m: 4 }, [[['f1', 'f2', 'f3', 'f4'], '4 memórias serão removidas de todos os seus computadores sincronizados.']]],
+    ['en', { r: 3, m: 2 }, [
+      [['c1', 'c2', 'c3', 'f1', 'f2'], '3 reminders and 2 memories will be removed from all your synced computers.', 'sync-confirmar-en.png'],
+      [['c1', 'f1', 'f2', 'f90'], '1 reminder and 3 memories will be removed from all your synced computers.'],
+      [['c1', 'c2', 'c3', 'c90'], '4 reminders will be removed from all your synced computers.']]],
+    ['en', { r: 0, m: 4 }, [[['f1', 'f2', 'f3', 'f4'], '4 memories will be removed from all your synced computers.']]],
+  ]) await inChrome(`the words, ${lang}, ${cases.length > 1 ? 'reminders and memories' : 'memories alone'}`, async (a, w) => {
+    for (const [ids, want, shot] of cases) {
+      await a.otherDeletes(ids, true);
+      await click(w, k('syncallow')); await question(w);
+      assert.equal([await words(w), ...await w.page.locator('.askbox button').allTextContents()].join('|'), `${want} ${END[lang]}`);
+      const at = await w.page.evaluate(() => { const [b, p] = ['.askbox', '#pane-general'].map((q) => document.querySelector(q).getBoundingClientRect()); return { top: b.top - p.top, under: p.bottom - b.bottom, wide: document.documentElement.scrollWidth - innerWidth }; });
+      assert.ok(at.top >= 0 && at.under >= -1 && at.wide <= 0, `in view, and it fits: ${JSON.stringify(at)}`);
+      if (process.env.BALU_SHOTS && shot) { await settle(1200); await w.page.screenshot({ path: path.join(process.env.BALU_SHOTS, shot) }); }
+      await click(w, k('syncno')); await noQuestion(w); await a.untouched('Cancel');
+    }
+  }, { lang, ...o });
   await browser.close();
 }
 
