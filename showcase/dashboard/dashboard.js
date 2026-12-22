@@ -1399,20 +1399,57 @@
       el('p', { className: 'now' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: String(now) })));
   }
   // Waiting for you: the first card in full (review-card.js: only a mouse click on Approve says yes; Esc or Don't says
-  // no), the others below it, short, with how many there are.
+  // no), the others below it, short, with how many there are. The number is of all of them, always. While the first card
+  // stays, others coming or going never redraw it, and its buttons stay where they are (holdCard).
+  const waitSaid = el('p', { className: 'sr-only', id: 'wait-said', role: 'status' }); // the new number, for screen readers
+  $('live').append(waitSaid);
+  let waitCount = 0;
+  const countText = () => $n(reviews.length, '{0} waiting', '{0} waiting');
   function drawWait(force) {
     const b = $('box-wait'), first = reviews[0] ?? null;
+    if (reviews.length !== waitCount) {
+      waitCount = reviews.length;
+      waitSaid.textContent = waitCount ? `${$t('Waiting for you')}: ${waitCount}` : $t('Nothing waiting for your approval.');
+    }
     if (!first) { shownReview = null; box('box-wait', $k('Waiting for you'), $k('Nothing waiting for your approval.')); return; }
     const had = !!document.activeElement && b.contains(document.activeElement);
-    if (!force && shownReview === first.id && b.querySelector('.wait-first')) { drawRest(); return; }
+    const open = b.querySelector('.wait-first');
+    if (!force && shownReview === first.id && open) {
+      const c = b.querySelector('h3 .count');
+      if (c.textContent !== String(reviews.length)) { holdCard(open); c.textContent = String(reviews.length); c.setAttribute('aria-label', countText()); }
+      drawRest(); tightCard(open);
+      return;
+    }
     shownReview = first.id;
-    const card = el('div', { className: 'wait-first', tabIndex: 0 });
+    const card = el('div', { className: `wait-first${reviews.length > 1 ? ' is-many' : ''}`, tabIndex: 0 });
     window.BaluLive?.renderReview(card, first, $t, (yes, how) => answer(first.id, yes, how, first.nonce));
-    b.replaceChildren(el('h3', { id: 'h-wait' }, el('span', { textContent: $t('Waiting for you') }), el('span', { className: 'count', textContent: String(reviews.length), 'aria-label': $n(reviews.length, '{0} waiting', '{0} waiting') })),
+    b.replaceChildren(el('h3', { id: 'h-wait' }, el('span', { textContent: $t('Waiting for you') }), el('span', { className: 'count', textContent: String(reviews.length), 'aria-label': countText() })),
       card, el('div', { className: 'wait-rest', id: 'wait-rest' }));
     drawRest();
     if (had) card.focus();
   }
+  // The column is laid out for the card alone or with others (is-many) when the card is drawn. When that changes under an
+  // open card, the card keeps its height (is-held). Drawn alone and with no room left below it, "N more after this one"
+  // takes the place of the card's hint, under the buttons (is-tight).
+  function holdCard(card) {
+    const has = (c) => card.classList.contains(c);
+    if (has('is-held')) { if (!has('is-many') && reviews.length < 2) card.classList.remove('is-held', 'is-tight'); return; }
+    if (has('is-open')) { card.classList.toggle('is-many', reviews.length > 1); return; } // See all covers the column
+    card.style.setProperty('--held', getComputedStyle(card).height);
+    card.classList.add('is-held');
+  }
+  function tightCard(card) {
+    const more = $('wait-rest').querySelector('.wait-more'), hint = card.querySelector('.balu-review-hint');
+    if (!more || !hint || !card.matches('.is-held:not(.is-many, .is-tight, .is-open)')) return;
+    if (more.getBoundingClientRect().bottom <= $('wait-rest').getBoundingClientRect().bottom) return;
+    const css = getComputedStyle(hint);
+    card.style.setProperty('--held', `${parseFloat(getComputedStyle(card).height) - parseFloat(css.height) - parseFloat(css.marginTop)}px`);
+    card.classList.add('is-tight');
+  }
+  window.addEventListener('resize', () => { // another size: laid out again
+    const card = $('box-wait').querySelector('.wait-first.is-held');
+    if (card) { card.classList.remove('is-held', 'is-tight'); card.classList.toggle('is-many', reviews.length > 1); }
+  });
   function drawRest() {
     const rest = reviews.slice(1), r = $('wait-rest');
     if (!r) return;
