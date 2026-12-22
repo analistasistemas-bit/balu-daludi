@@ -104,6 +104,8 @@ function sources() {
 
 // ---------- the checker: returns a list of problems ----------
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Texts approved word for word with three sentences: History also says it asks before a shorter time deletes anything.
+const THREE = new Set(['item history text', 'step history text']);
 const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/[.!?]+(?:\s+|$)/).filter((x) => x.trim()).length;
 
 function targetFound(sel, w, src) {
@@ -134,7 +136,7 @@ function check(T, src) {
       if (FORBIDDEN.test(s)) bad(`forbidden word in ${lang}: ${where}: ${s.match(FORBIDDEN)[0]}`);
       if (s.includes('—')) bad(`em dash in ${lang}: ${where}`);
       if (/jarvis/i.test(s)) bad(`"Jarvis" in ${lang}: ${where}`);
-      if (short && sentences(s) > 2) bad(`more than 2 sentences in ${lang}: ${where}`);
+      if (short && sentences(s) > (THREE.has(where) ? 3 : 2)) bad(`more than ${THREE.has(where) ? 3 : 2} sentences in ${lang}: ${where}`);
       for (const k of s.matchAll(/\{key:(\w*)\}/g)) if (!src.keys.has(k[1])) bad(`unknown key placeholder {key:${k[1]}} in ${lang}: ${where}`);
     }
   };
@@ -303,6 +305,7 @@ broken((t) => { stepOf(t, 'chat').also = ['#nav-reports']; }, /target #nav-repor
 broken((t) => { item(t, 'flows').text.en = 'Plans are made through the API.'; }, /^forbidden word in en: item flows text: API$/, 'a forbidden word');
 broken((t) => { item(t, 'flows').text.pt = 'Use o prompt certo.'; }, /^forbidden word in pt/, 'a forbidden word in pt');
 broken((t) => { stepOf(t, 'end').text.pt = 'Pronto — acabou.'; }, /^em dash in pt: step end text$/, 'an em dash');
+broken((t) => { item(t, 'history').text.en = 'One. Two. Three. Four.'; }, /^more than 3 sentences in en: item history text$/, 'four sentences in History');
 broken((t) => { item(t, 'quit').text.en = 'One. Two. Three.'; }, /^more than 2 sentences in en: item quit text$/, 'three sentences');
 broken((t) => { stepOf(t, 'talk').variants.live.pt = 'Um. Dois! Três?'; }, /more than 2 sentences in pt: step talk variant live/, 'three sentences in a variant');
 broken((t) => { item(t, 'mascot').text.en = 'I am Jarvis.'; }, /"Jarvis" in en/, 'the old name');

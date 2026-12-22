@@ -304,8 +304,8 @@
     item({
       id: 'sync-memory', theme: 'memory',
       title: T('Sync memory', 'Sincronizar memória'),
-      text: T('Keep the same memory and reminders on two computers through a synced folder.',
-        'Tenha a mesma memória e os mesmos lembretes em dois computadores por uma pasta sincronizada.'),
+      text: T('Keep the same memory and reminders on two computers through a synced folder. If it would remove a lot, I pause and ask first.',
+        'Tenha a mesma memória e os mesmos lembretes em dois computadores por uma pasta sincronizada. Se for remover muita coisa, eu paro e pergunto antes.'),
       where: T('General > Sync memory', 'Geral > Sincronizar memória'),
       synonyms: { en: ['sync', 'two computers', 'dropbox', 'icloud'], pt: ['sincronizar', 'dois computadores', 'dropbox', 'icloud'] },
     }),
@@ -465,8 +465,8 @@
     item({
       id: 'history', theme: 'bigwindow', step: 'history',
       title: T('History', 'Histórico'),
-      text: T('Search your old chats, open and continue them, or delete them. You choose to keep them 30 days, 90 days or always.',
-        'Busque conversas antigas, abra e continue, ou apague. Você escolhe guardar por 30 dias, 90 dias ou sempre.'),
+      text: T('Search your old chats, open and continue them, or delete them. You choose to keep them 30 days, 90 days or always. Before a shorter time deletes any, I show how many and ask.',
+        'Busque conversas antigas, abra e continue, ou apague. Você escolhe guardar por 30 dias, 90 dias ou sempre. Antes de apagar por causa de um prazo menor, eu mostro quantas são e pergunto.'),
       where: T('Big window > History', 'Janela grande > Histórico'),
       synonyms: { en: ['history', 'old chats', 'search', 'delete'], pt: ['histórico', 'conversas antigas', 'buscar', 'apagar'] },
       covers: { dash: ['history'] },
@@ -899,8 +899,8 @@
     step({
       id: 'history', n: 18, part: 'big', window: 'dashboard', page: 'history', target: '#nav-history',
       title: T('History', 'Histórico'),
-      text: T('Your conversations are kept only here, with search. You choose for how long.',
-        'Suas conversas ficam guardadas só aqui, com busca. Você escolhe por quanto tempo.'),
+      text: T('Your conversations are kept only here, with search. You choose for how long. If a shorter time would delete any, I ask first.',
+        'Suas conversas ficam guardadas só aqui, com busca. Você escolhe por quanto tempo. Se um prazo menor for apagar conversas, eu pergunto antes.'),
       items: ['history'],
     }),
     step({
