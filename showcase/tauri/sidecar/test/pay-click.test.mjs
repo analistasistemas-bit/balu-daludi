@@ -17,17 +17,24 @@ const PAY = ['Submit payment', 'Make a payment', 'Submit your order', 'Order now
   'Concluir reserva', 'Complete booking', 'Reservar agora', 'Garanta já', 'Compre com 1 clique', 'Pague sua conta agora', 'Submit secure payment', 'Upgrade to Pro', 'Impulsionar', 'Make an offer', 'Sell now', 'Vender agora',
   'Fazer aposta', 'Fazer uma aposta', 'Place bet', 'Place your bet', 'Apostar', 'Apostar agora', 'Aposte agora', 'Bet now',
   'Upgrade', 'Renovar', 'Começar avaliação grátis', 'Fazer oferta', 'Enviar oferta', 'Finish booking', 'Finish order', 'Change plan', 'Get Premium',
-  'Confirmar aposta', 'Confirm bet', 'Place bets', 'Fazer apostas', 'Reservar', 'Depositar', 'Upgrade to Max', 'Upgrade to Business', 'Recharge now', 'Recarregar moedas', 'Pedir de novo', 'Order again', 'Confirmar UberX', 'Solicitar viagem', 'Aceitar oferta', 'Finalizar pedido', 'Fazer pedido'];
+  'Confirmar aposta', 'Confirm bet', 'Place bets', 'Fazer apostas', 'Reservar', 'Depositar', 'Upgrade to Max', 'Upgrade to Business', 'Recharge now', 'Recarregar moedas', 'Pedir de novo', 'Order again', 'Confirmar UberX', 'Solicitar viagem', 'Aceitar oferta', 'Finalizar pedido', 'Fazer pedido',
+  'Autorizar débito', 'Aceitar a proposta', 'Investir R$ 100', 'Resgatar…', 'Aplicar meu dinheiro', 'Alterar meu plano', 'Trocar de plano', 'Atualizar assinatura', 'Fazer downgrade', 'Agendar Pix', 'Programar transferências', 'Schedule a transfer', 'Reagendar pagamento', 'Reschedule payments',
+  'Programar boletos', 'Agendar uma TED', 'Agendar DOC', 'Agendar saque', 'Schedule a new bill payment', 'Resgatar cupom e pagar', 'Atualizar plano de aula por R$ 10', 'Alterar assinatura do plano', 'Resgatar código e pagar'];
 const DELETE = ['Clear data', 'Limpar dados', 'Empty Spam', 'Limpar spam', 'Clear cache and data', 'Clear storage', 'Limpar cookies',
-  'Não Salvar', 'Nao salvar', 'Don\'t Save', 'Don’t Save', 'Fechar sem salvar', 'Close without saving', 'Limpar Eliminados', 'Limpar mensagens', 'Clear third-party cookies'];
+  'Não Salvar', 'Nao salvar', 'Don\'t Save', 'Don’t Save', 'Fechar sem salvar', 'Close without saving', 'Limpar Eliminados', 'Limpar mensagens', 'Clear third-party cookies', 'Empty'];
+// One or two of each kind: confirm-pt.test.mjs has them all.
+const SEND = ['Programar envio…', 'Agendar o seu e-mail', 'Reagendar mensagem', 'Agendar publicação', 'Programar postagens', 'Schedule send', 'Reschedule the email', 'Schedule posts', 'Agendar', 'Schedule', 'Post', 'Repostar', 'Agendar uma nova mensagem', 'Agendar campanha', 'Schedule reply', 'Agendar stories', 'Schedule new post', 'Post a comment', 'Post reply', 'Schedule for later'];
 const DIRECT = ['Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam', 'Get started', 'Tênis R$ 199,90', 'Recarregar página', 'Ativar plano de fundo', 'Minhas reservas', 'Ver ofertas', 'Storage',
   'Não salvar senha', 'Não salvar neste dispositivo', 'Don\'t save password', 'Salvar', 'Save', 'Salvar como', 'Minhas apostas', 'My bets', 'Bet slip', 'Aposta', 'Alphabet now',
   'Submit job offer', 'Submit work order', 'Confirm sort order', 'Confirm reservation details', 'Fazer upgrade do navegador', 'Retomar plano de leitura', 'Make default payment method', 'Oferta do dia', 'Clear all filters', 'Auto-renew subscription',
-  'Get $10 off', 'Obter cupom de R$ 20', 'Complete this offer form', 'Top-up history', 'Retomar plano de aula', 'Começar plano de estudos', 'Assine nossa newsletter agora'];
-const LABELS = [...PAY, ...DELETE, ...DIRECT], log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
+  'Get $10 off', 'Obter cupom de R$ 20', 'Complete this offer form', 'Top-up history', 'Retomar plano de aula', 'Começar plano de estudos', 'Assine nossa newsletter agora',
+  'Agendar reunião', 'Reagendar', 'Schedule a meeting', 'Scheduled posts', 'Post schedule', 'Pagamentos agendados', 'Alterar plano de fundo', 'Minha assinatura', 'Investimentos', 'Empty state', 'Resgatar cupom', 'Atualizar plano de aula', 'Aceitar proposta de horário', 'Alterar plano de fundo da mesa…', 'Resgatar pontos', 'Alterar assinatura de e-mail', 'Alterar o plano de fundo da área de trabalho', 'Atualizar plano de projeto', 'View post comments', 'Agendar nova reunião'];
+// An email of several paragraphs, longer than a card shows at once.
+const EMAIL = ['Olá, equipe!', ...Array.from({ length: 30 }, (_, i) => `Parágrafo ${i + 1}: ${'o orçamento da reforma, com ação e preço. '.repeat(6)}`), 'Até amanhã 👋\nEquipe'].join('\n\n');
+const LABELS = [...PAY, ...DELETE, ...SEND, ...DIRECT], log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
-const window = { id: 7, app: 'Loja', title: 'Carrinho', bounds: [0, 0, 800, 600] };
+const mail = a.some((x) => /Mail/.test(x)), window = { id: 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
 const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls, texts: [] };
@@ -61,11 +68,11 @@ try {
       return { review: ask?.review, early, ran: plans().slice(before), result: model.resultFor(act) ?? '' };
     };
     const check = async (what, fn) => { const name = `Skip Allow ${skipAllow ? 'on' : 'off'}: ${what}`; try { await fn(); console.log(`${name} ok`); } catch (e) { failures.push(`${name}: ${e.message}`); } };
-    for (const [i, label] of [...PAY, ...DELETE].entries()) {
+    for (const [i, label] of [...PAY, ...DELETE, ...SEND].entries()) {
       await check(`"${label}" asks`, async () => {
         const no = await turn(label, null, i % 3 === 0);
         assert.ok(no.review, `no card, ${no.ran.length} plan(s) ran`);
-        assert.deepEqual([no.review.kind, no.review.target], [PAY.includes(label) ? 'pay' : 'delete', label]);
+        assert.deepEqual([no.review.kind, no.review.target], [PAY.includes(label) ? 'pay' : SEND.includes(label) ? 'send' : 'delete', label]);
         assert.equal(no.early, 0, 'nothing ran before the answer');
         assert.equal(no.ran.length, 0, 'a no never clicks');
         assert.match(no.result, /said no/);
@@ -84,6 +91,28 @@ try {
         const r = await turn(label, null, i % 3 === 0);
         assert.equal(r.review, undefined, 'no card');
         assert.equal(r.ran.length, 1);
+      });
+    }
+    // The email typed, then "Programar envio": the click's card has all of it, and only the last yes runs the plan.
+    for (const answers of [['yes', null], ['yes', 'yes']]) {
+      await check(`a long email and "Programar envio", ${answers.at(-1) ? 'yes' : 'no'}`, async () => {
+        const marker = `m${skipAllow}${++k}`, before = plans().length, cards = [];
+        let from = s.out.length;
+        model.queue(marker, 'act_in_app', { target: 'Mail', steps: [{ do: 'type', text: EMAIL }, { do: 'click_text', text: 'Programar envio' }] });
+        s.send({ type: 'voice', text: `please [[${marker}]]` });
+        for (;;) {
+          const m = await s.next((x) => isAsk(x) || isDone(x), 'a card or the reply', from, 30000);
+          if (isDone(m)) break;
+          assert.equal(plans().length, before, 'nothing ran before the answer');
+          from = s.out.indexOf(m) + 1;
+          cards.push(m.msg.review);
+          await new Promise((r) => setTimeout(r, 1000));
+          s.send({ type: 'answer', id: m.msg.id, text: answers[cards.length - 1] ?? null, via: 'click', from: 'overlay', nonce: m.msg.review.nonce });
+        }
+        assert.deepEqual(cards.map((c) => [c.kind, c.target, c.text === EMAIL, c.textMore ?? 0]), [['send', undefined, true, 0], ['send', 'Programar envio', true, 0]]);
+        const ran = plans().slice(before);
+        if (!answers.at(-1)) assert.equal(ran.length, 0, 'a no never types or clicks');
+        else { assert.equal(ran.length, 1); assert.equal(ran[0][0].text, EMAIL); assert.deepEqual(ran[0][1], { do: 'click_text', text: 'Programar envio', confirmed: true }); }
       });
     }
     s.child.kill();

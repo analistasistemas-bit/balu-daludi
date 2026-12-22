@@ -11,7 +11,9 @@ import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scripte
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-names-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
 const x80 = 'x'.repeat(80), LATE = `${x80} e excluir a conta`, LONG = `${x80} e mais nada`;
-const CONTROLS = [{ label: 'Salvar' }, { label: x80, name: LATE }, { label: x80, name: LONG }, { label: x80, name: x80, cut: true }, { label: 'Excluir', role: 'button' }];
+const POST = `${x80} e programar envio`, PIX = `${x80} e agendar Pix`, MEET = `${x80} e agendar reunião`;
+const CONTROLS = [{ label: 'Salvar' }, { label: x80, name: LATE }, { label: x80, name: LONG }, { label: x80, name: x80, cut: true }, { label: 'Excluir', role: 'button' },
+  { label: x80, name: POST }, { label: x80, name: PIX }, { label: x80, name: MEET }];
 // The helper, as it answers for one case ({ dialog, stop }, in state): stop is the step an act plan stops at without a yes.
 const log = path.join(TMP, 'hands.jsonl'), state = path.join(TMP, 'state.json'), file = path.join(TMP, 'hands.mjs');
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
@@ -41,6 +43,13 @@ const CASES = [
   ['a long harmless name', [{ do: 'click', id: 3 }], {}, null],
   ['a name that came cut', [{ do: 'click', id: 4 }], {}, { target: `${x80}…`, action: `Click "${x80}…"`, risk: NAME }, 0],
   ['the whole name only the helper saw', [{ do: 'click_text', text: 'tudo' }], { stop: { do: 'click_text', c: { label: x80, name: LATE } } }, { kind: 'delete', target: LATE }, 1],
+  ['sending on a schedule, past the 80 characters', [{ do: 'click', id: 6 }], {}, { kind: 'send', target: POST, action: `Click "${x80}…"` }, 0],
+  ['a scheduled Pix, past the 80 characters', [{ do: 'click', id: 7 }], {}, { kind: 'pay', target: PIX }, 0],
+  ['a meeting on the calendar', [{ do: 'click', id: 8 }], {}, null],
+  ['a scheduled Pix only the helper saw', [{ do: 'click_text', text: 'tudo' }], { stop: { do: 'click_text', c: { label: x80, name: PIX } } }, { kind: 'pay', target: PIX }, 1],
+  ['Enter alone, on a marked Schedule', [key('return')], { dialog: { button: b('Schedule'), buttons: [] } }, { kind: 'send', target: 'Schedule', action: 'Click "Schedule"' }, 0],
+  ['Enter alone, on a marked Agendar Pix', [key('return')], { dialog: { button: b('Agendar Pix'), buttons: [] } }, { kind: 'pay', target: 'Agendar Pix' }, 0],
+  ['Enter alone, on a marked Agendar reunião', [key('return')], { dialog: { button: b('Agendar reunião'), buttons: [b('Agendar reunião')] } }, null],
   ['Enter alone, on a marked Delete', [key('return')], { dialog: { button: b('Delete'), buttons: [b('Cancel'), b('Delete')] } }, { kind: 'delete', target: 'Delete', action: 'Click "Delete"' }, 0],
   ['Enter alone, on a marked Empty', [key('Enter')], { dialog: { button: b('Empty'), buttons: [] } }, { kind: 'delete', target: 'Empty' }, 0],
   ['a line break typed on it', [{ do: 'type', text: '\n' }], { dialog: { button: b('Delete'), buttons: [] } }, { kind: 'delete', target: 'Delete' }, 0],
