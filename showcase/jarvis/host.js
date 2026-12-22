@@ -568,7 +568,7 @@
         for (const j of [current, ...jobs]) if (j && j.result === undefined) settle(j.id, true);
         if (capR()) N().fail(e.message);
         else if (notchOn()) N().close();
-        else a.say(e.message, { mood: 'concerned' });
+        else a.say(e.message, { mood: 'concerned', notice: true });
         break;
     }
   }
@@ -617,7 +617,8 @@
       Jarvis.sfx?.play('heard');
     } else if (m.type === 'state' && m.state === 'idle') {
       // Nothing was heard (or it was cancelled): no answer is coming for that talk.
-      if (m.cancelled || !heardText) { waveTurn = false; if (notchOn() && !responding) N().close(); }
+      // Why (a mic without sound) may have been said just before: that line stays up to be read.
+      if (m.cancelled || !heardText) { waveTurn = false; if (notchOn() && !responding && !N().telling) N().close(); }
       // Heard, but no turn ever started (or it never ended): don't leave 'Thinking' up for good.
       // Only for this take: a newer one (talking again within the 20 s) keeps its capsule.
       else if (notchOn()) { const take = listenTake; setTimeout(() => { if (take === listenTake && !responding && Jarvis.notch?.active) N().close(); }, 20000); }
@@ -706,7 +707,7 @@
     if (handsBusy) { handsBusy = 0; a.hand?.end(); }
     Jarvis.voiceOut?.stop();
     const text = via === 'user' ? $t("You moved the mouse, so I stopped. You're in control.") : $t('Stopped everything.');
-    if (capR()) N().say(text); else a.say(text, { mood: 'happy' });
+    if (capR()) N().say(text); else a.say(text, { mood: 'happy', notice: true });
   }
 
   window.__jarvisHost = (m) => {
@@ -768,7 +769,7 @@
       }
       return;
     }
-    if (m.kind === 'say') { if (!ask || ask.bar) { if (capR()) N().say(m.text); else getAgent().say(m.text, { mood: m.mood ?? null }); } } // the field leaves the bubble free
+    if (m.kind === 'say') { if (!ask || ask.bar) { if (capR()) N().say(m.text); else getAgent().say(m.text, { mood: m.mood ?? null, notice: true }); } } // the field leaves the bubble free
     else if (m.kind === 'ask') openAsk(m);
     else if (m.kind === 'cancel_ask') { if (ask?.id === m.id) { ask.id = null; finishAsk(null); } }
     else if (m.kind === 'agent') onAgent(m.e);

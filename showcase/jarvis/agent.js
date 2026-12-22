@@ -445,6 +445,8 @@
         k.S('pop');
       }
       b.mood = opts.mood ?? null;
+      // notice: the app's own line, not a reply. Unless a voice reads it out, it stays up long enough to be read.
+      b.notice = !!opts.notice; b.aloud = false;
       // point: hand target in body radii (e.g. [0.3, -1.6] points up) held while the bubble is open.
       b.point = opts.point ?? null;
       if (b.mood === 'happy') face.set('happy', 0.9);
@@ -591,7 +593,8 @@
       if (bb.closing) { bb.closing += dt; return; }
       if (done) {
         if (!bb.hover && !bb.expanded && !R.voiceOut?.playing()) bb.dwell += dt;
-        const linger = clamp(1.1 + bb.text.length * 0.015, 1.3, bb.overflow ? 8 : 4.5);
+        if (R.voiceOut?.playing()) bb.aloud = true;
+        const linger = bb.notice && !bb.aloud ? Math.max(6, bb.text.length * 0.06) : clamp(1.1 + bb.text.length * 0.015, 1.3, bb.overflow ? 8 : 4.5);
         if (bb.kind === 'speech' && bb.dwell > linger) close(bb);
         if (bb.kind === 'thought' && bb.dwell > 0.4) close(bb);
       }

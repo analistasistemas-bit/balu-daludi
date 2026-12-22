@@ -618,8 +618,9 @@
     // After the turn: stay while the voice plays or the cursor rests on it, then fold back in.
     if (st.open && st.lingerAt && !st.prompt) {
       const speaking = st.speech ? !R.voiceOut?.finished?.(st.speech) : playing;
+      if (playing) st.aloud = true;
       if (speaking || st.hover) st.lingerAt = now;
-      else if (now - st.lingerAt > st.linger) close();
+      else if (now - st.lingerAt > (st.notice && !st.aloud ? Math.max(st.linger, 6000, st.text.length * 60) : st.linger)) close();
     }
     raf = requestAnimationFrame(frame);
   };
@@ -778,7 +779,9 @@
     dropPrompt();
   };
   const closing = () => !st.open || el.classList.contains('closing') || !!st.retractT;
-  const linger = () => {
+  // notice: the app's own line, not a reply. Unless a voice reads it out, it stays at least 6 seconds, 60 ms a letter.
+  const linger = (notice = false) => {
+    st.notice = notice; st.aloud = false;
     // Long enough to read it: about a third of a second a word, between 3 and 14 seconds.
     const words = (st.text.match(/\S+/g) ?? []).length;
     st.linger = clamp(words * 320, 3000, 14000);
@@ -833,24 +836,26 @@
       if (!st.folded && st.mode !== 'talk') setMode('reply', '');
       render(); show();
     },
-    done({ speech } = {}) {
+    done({ speech, notice } = {}) {
       // A turn cut short by talking again ends while the mic is already on: the capsule stays listening.
       if (st.mode === 'listen' && st.open) return;
       st.speech = speech ?? null;
       if (!st.text && !st.prompt) { close(); return; }
       if (!st.prompt && !st.folded && st.mode !== 'talk' && st.mode !== 'error') setMode('done', '');
       if (st.text && !st.prompt && st.mode !== 'error') announce(st.text);
-      linger();
+      linger(notice);
     },
     fail(message) {
       if (st.mode === 'listen' && st.open) return;
       if (closing()) fresh();
       cover();
       st.text = String(message ?? $t('Something went wrong.')); st.speech = null;
-      setMode('error', $t('Couldn’t finish')); render(); show(); linger(); announce(st.text);
+      setMode('error', $t('Couldn’t finish')); render(); show(); linger(true); announce(st.text);
     },
     // A line on its own (a reminder, a greeting): out, said, back in.
-    say(text) { if (R.notch._busy?.() && st.text) return; cover(); st.text = ''; this.text(text); this.done(); },
+    say(text) { if (R.notch._busy?.() && st.text) return; cover(); st.text = ''; this.text(text); this.done({ notice: true }); },
+    // One of the app's own lines (say, fail) is up, still to be read.
+    get telling() { return st.open && !!st.lingerAt && !!st.notice; },
     // The reply moved to the research card: the capsule stops showing it.
     reset() { cover(); st.text = ''; st.heard = ''; render(); },
     // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Tab, Enter, N, Esc.
