@@ -508,10 +508,14 @@
   // Your own Composio key (the sidecar keeps it only in the Mac's Keychain; this page sees just its last 4 characters)
   // and the apps: the featured ones first, the rest under "More apps". Each app shows its state, turns on and off, and
   // Connect (Reconnect after an error) opens the service's own sign-in in the browser. "Ask before changing" is always
-  // on in v2.0. Refresh asks for the apps' state only when you click it (nothing periodic).
+  // on in v2.0. The apps' state is asked for when you click Refresh and, after Connect, on its own for a few minutes (the
+  // sign-in happens in the browser, which tells us nothing): when you come back to this window and every SIGN_EVERY, until
+  // the app is connected or something fails. Never before a Connect, nor while the window can't be seen.
   const FEATURED = ['gmail', 'googlecalendar', 'googledrive', 'googledocs', 'googlesheets', 'youtube', 'github'];
   const APP_STATES = { connected: $k('Connected'), not_connected: $k('Not connected'), off: $k('Off§connection'), error: $k('Error§connection') };
   let conns = null, moreOpen = false, keySaving = false, refreshing = false, connNote = '', connAt = null, keyDel = false; // keyDel: Remove asks first
+  const SIGN_EVERY = 20e3, SIGN_FOR = 5 * 60e3, SIGN_GAP = 5e3;
+  let signing = new Set(), signTimer = 0, signUntil = 0, signAsked = 0; // the apps whose sign-in is open in the browser
   // connAt: where the last click was ('key', 'apps', an app's id, or null for none), so its answer shows there.
   const connSay = (at) => (connAt === at ? told('conn', connNote, conns?.error) : null);
   const connTell = (at, note = '') => { connAt = at; connNote = note; if (conns) conns.error = null; };
@@ -610,9 +614,19 @@
   function connectApp(a) {
     send({ type: 'connection_connect', app: a.id });
     connTell(a.id, $k('The sign-in page opens in your browser. Come back here when you are done.'));
+    signing.add(a.id); signAsked = Date.now(); signUntil = signAsked + SIGN_FOR; signTimer ||= setInterval(checkSignIn, SIGN_EVERY);
     redraw('connections');
     showTold();
   }
+  function checkSignIn() {
+    if (!signing.size || document.hidden || conns?.busy || Date.now() - signAsked < SIGN_GAP) return;
+    signAsked = Date.now();
+    send({ type: 'connection_refresh' });
+    if (signAsked >= signUntil) signingLeft(() => false); // time's up: that was the last one
+  }
+  const signingLeft = (still) => { signing = new Set([...signing].filter(still)); if (!signing.size) { clearInterval(signTimer); signTimer = 0; } };
+  addEventListener('focus', checkSignIn);
+  document.addEventListener('visibilitychange', checkSignIn);
   function toggleApp(a) {
     a.on = !a.on; connTell(a.id);
     send({ type: 'connection_toggle', app: a.id, on: a.on });
@@ -629,7 +643,7 @@
     conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
     const saved = keySaving && !m.busy;
     if (saved) { keySaving = false; if (conns.key.set) connNote = $k('Key saved.'); }
-    if (!m.busy) refreshing = false;
+    if (!m.busy) { refreshing = false; signingLeft((id) => !m.error && conns.key.set && ['not_connected', 'error'].includes(conns.apps.find((a) => a?.id === id)?.state)); }
     if (!conns.key.set) keyDel = false;
     if (connAt && !['key', 'apps'].includes(connAt)) {
       const app = conns.apps.find((a) => a?.id === connAt);

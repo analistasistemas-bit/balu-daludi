@@ -75,7 +75,7 @@ function open(search) {
   const page = {
     ...LANG,
     matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 1200, innerHeight: 760, devicePixelRatio: 1,
-    requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, URLSearchParams,
+    requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
     btoa, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
     CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document,
   };

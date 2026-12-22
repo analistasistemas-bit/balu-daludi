@@ -197,7 +197,7 @@ export const composioApp = (tool, args) => { try { return describeCall(tool, arg
 // apps"), save(): writes them. emit(msg): to the dashboard. openUrl(url): the browser. url: Composio's address.
 export function createConnections({ mcp, config, save, emit, openUrl, url = COMPOSIO_URL, log = () => {} }) {
   const seen = new Map(); // app → { state, error } from the last click on Refresh (or Connect)
-  let masked, busy = false;
+  let masked, busy = false, refreshing = null;
   const off = () => (Array.isArray(config().composioOff) ? config().composioOff.map(appId).filter(Boolean) : []);
   const more = () => (Array.isArray(config().composioMore) ? config().composioMore.map(appId).filter(Boolean) : []);
   const ids = () => [...new Set([...FEATURED.map(([id]) => id), ...more(), ...seen.keys(), ...off()])];
@@ -238,8 +238,10 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
       return $t("Couldn't get the apps' state from Composio. Try again in a moment.");
     }
   }
-  // One thing at a time: a click while busy just gets the state again.
+  // One thing at a time: a click while busy just gets the state again, but one during a refresh waits for it (after
+  // Connect the page asks for some on its own, and a click must not get lost in one).
   const work = async (fn) => {
+    if (refreshing && fn !== refresh) await refreshing;
     if (busy) return send();
     busy = true; await send();
     let error = null;
@@ -250,7 +252,7 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
 
   const handlers = {
     connections_get: () => send(),
-    connection_refresh: () => (hasKey() ? work(refresh) : send({ error: $t('Paste your Composio key first.') })),
+    connection_refresh: () => (hasKey() ? (refreshing ??= work(refresh).finally(() => { refreshing = null; })) : send({ error: $t('Paste your Composio key first.') })),
     composio_key_set: (m) => {
       const key = cleanKey(m.key);
       if (!key) return send({ error: $t("That doesn't look like a Composio key.") });
