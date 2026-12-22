@@ -1622,7 +1622,6 @@ globalThis.JARVIS_PT_BR = {
   "{0} stopped answering for two minutes, so I gave up on that one. Ask me again?": "{0} ficou dois minutos sem responder, então desisti dessa. Pergunta de novo?",
   "{0} stopped.": "{0} parou.",
   "{0} took that key but won't speak with it: {1}.": "{0} aceitou essa chave, mas não fala com ela: {1}.",
-  "{0} Type y to allow.": "{0} Digite s para permitir.",
   "{0} Use Tab and Enter to pick a button, or N to decline.": "{0} Use Tab e Enter para escolher um botão, ou N para recusar.",
   "{0} Uses {1}.": "{0} Usa {1}.",
   "{0} waiting": "{0} esperando",

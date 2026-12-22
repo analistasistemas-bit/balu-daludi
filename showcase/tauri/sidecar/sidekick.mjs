@@ -2081,10 +2081,8 @@ function showAsk(opts, signal) {
   if (opts.cardOnly) { const { cardOnly: _, ...rest } = opts; opts = rest; }
   // The setup guide has no review card, and a review is never turned into a typed y there (security review A-F10): no.
   if (onboarding && opts.review) { logLine('review', { kind: opts.review.kind ?? 'other', via: 'no_card', approved: false }); return Promise.resolve(NO_CARD); }
-  // A notice there (Live's two questions) has no button to click, so nothing typed says yes to it and none is offered.
+  // A notice there (Live's two questions) has no button to click, so nothing typed says yes to it.
   const noYes = onboarding && !!opts.notice;
-  // Any other plain yes/no (no review) in the guide: it has no buttons, so its answer box takes a typed y.
-  if (onboarding && opts.choices && !noYes) opts = { ...opts, placeholder: $t`${opts.placeholder} Type y to allow.` };
   const review = opts.review ? { ...opts.review, id } : null;
   // Answered in the big window (or emptied by Stop everything) while it waited its turn: never shown.
   const early = review && reviewQ.find((r) => r.id === id)?.early;
