@@ -15,6 +15,9 @@ import * as composio from '../composio.mjs';
 import { makeReview } from '../safety.mjs';
 import { bigWindow, chrome } from './chromewindow.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { I18N } from '../i18n.mjs';
+
+I18N.set('en'); // the words checked are the English ones, whatever the computer's language
 
 const END = 'LAST-LINE-MARK-7f3a';
 const long = (n) => `${Array.from({ length: n }, (_, i) => `line ${i + 1}: some  words, "quotes" and <b>marks</b>`).join('\n')}\n${END}`;

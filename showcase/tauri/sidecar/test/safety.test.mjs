@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { APP_FOLDER, LOGIN_FOLDER } from '../identity.mjs';
+import { I18N } from '../i18n.mjs';
+
+I18N.set('en'); // the words checked are the English ones, whatever the computer's language
 
 const HOME = '/Users/ken';
 const failures = [];
