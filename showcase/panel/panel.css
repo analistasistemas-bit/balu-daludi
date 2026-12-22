@@ -144,6 +144,8 @@ html, body { height: 100%; background: transparent; }
   transition: color 120ms steps(2, end);
 }
 .navi:hover { color: var(--ink); --fill: rgba(0, 245, 196, 0.05); }
+/* A dark fill with the keyboard on it: a see-through one lets the white focus frame (.px) show behind the name. */
+.navi:focus-visible { color: var(--ink); --fill: var(--panel); }
 .navi[aria-current="page"] { color: var(--accent); font-weight: 700; --fill: #08261f; --bc: var(--accent); }
 /* Needs you (an update, no account): one small LED at the end, nothing more. */
 .navi .dot { display: none; width: 6px; height: 6px; margin-inline-start: auto; background: var(--accent); }
