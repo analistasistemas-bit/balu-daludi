@@ -143,16 +143,16 @@ export function merge({ local, state = { items: {}, tombs: {} }, remotes = [], d
     return v;
   }).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : 1));
   const commitments = pick('c'), facts = pick('f');
-  // What this computer knew (held, or saw last pass) that this pass removes, for the brake (tooMuchGone).
+  // What this computer knew (held, or saw last pass) that this pass removes, for the brake (tooMuchGone) and its question.
   const known = new Set([...mine.keys(), ...Object.keys(prevItems)]);
-  const removed = [...known].filter((key) => !keep.has(key)).length;
+  const gone = [...known].filter((key) => !keep.has(key)).sort();
 
   const items = {}, outItems = {};
   for (const [key, e] of keep) { items[key] = { hash: hashItem(key[0], e.v), at: e.at }; outItems[key] = { v: strip(key[0], e.v), at: e.at }; }
   const sig = (cs, fs) => [...cs.map((v) => `c:${v.id}:${hashItem('c', v)}`), ...fs.map((v) => `f:${v.id}:${hashItem('f', v)}`)].sort().join('|');
   const changed = sig(commitments, facts) !== sig(local.commitments ?? [], local.facts ?? []);
   return {
-    commitments, facts, changed, removed, known: known.size,
+    commitments, facts, changed, gone, removed: gone.length, known: known.size,
     state: { items, tombs },
     out: { version: 1, device, name: String(name).slice(0, 60), at: now, items: outItems, tombs },
   };

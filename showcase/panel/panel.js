@@ -18,7 +18,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
+  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' } };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -994,8 +994,32 @@
       foot: foot(btn($t('Connect an app'), () => act('askconnect', true), { k: 'askconnect' }), nav),
     };
   }
+  // "Sync anyway" asks first, under its row: the sidecar counts what would go and shows it with a one-use key; only the
+  // yes with that key removes anything (sidekick.mjs syncAnyway). asked: they pressed Sync anyway here and haven't said
+  // no since; done: the last question answered, so a late update doesn't bring it back.
+  const syncAsked = () => { const a = state?.sync?.ask; return a && ui.sync.asked && tab === 'general' && a.key !== ui.sync.done ? a : null; };
+  // No, also by leaving the page or closing the panel; one nobody here asked for (or no longer) goes the same way.
+  // Says if a question was on show.
+  function syncNo() {
+    const a = state?.sync?.ask, was = !!syncAsked();
+    ui.sync.asked = false;
+    if (a && a.key !== ui.sync.done) { ui.sync.done = a.key; act(`syncdrop:${a.key}`); }
+    return was;
+  }
+  function syncQuestion(a) {
+    const no = () => { syncNo(); render('syncallow'); };
+    // The second click of a double click is never a yes: the question may have changed under it.
+    const yes = (e) => { if (e.detail > 1) return render('syncno'); ui.sync.done = a.key; act(`syncallow:${a.key}`); render('syncrow'); };
+    const what = !a.memories ? $n(a.reminders, '{0} reminder will be removed from all your synced computers.', '{0} reminders will be removed from all your synced computers.')
+      : !a.reminders ? $n(a.memories, '{0} memory will be removed from all your synced computers.', '{0} memories will be removed from all your synced computers.')
+        : $t`${$n(a.reminders, '{0} reminder', '{0} reminders')} and ${$n(a.memories, '{0} memory', '{0} memories')} will be removed from all your synced computers.`;
+    return el('div', { className: 'askbox', role: 'group', 'aria-labelledby': 'sync-ask' },
+      el('p', { id: 'sync-ask' }, what, ' ', $t('This cannot be undone.')),
+      el('span', { className: 'row-btns' }, btn($t('Cancel'), no, { k: 'syncno' }), link($t('Remove and sync'), yes, { k: 'syncyes', danger: true })));
+  }
   // What I may do, and when I start.
   function generalPage() {
+    const syncAsk = syncAsked();
     return [
       group($t('General'), $t('What I may do, and when I start.'), null,
         // The whole app's language: the windows draw again in it, and what I say and write follows.
@@ -1011,9 +1035,10 @@
         state.learnSkills != null ? toggle($t('Learn skills'), $t('After a long task that worked, I keep the how-to for next time.'), state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle($t('Open at login'), null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },
-          el('span', {}, $t('Sync memory'), el('small', { title: state.sync.dir, textContent: !state.sync.dir ? $t('Share reminders and memory with your other computer') : state.sync.error ? $t`Not syncing: ${state.sync.error}` : $t`Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString(JARVIS_I18N.locale, { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
-          state.sync.dir ? [state.sync.paused ? link($t('Sync anyway'), () => act('syncallow'), { k: 'syncallow', danger: true, aria: $t('Sync anyway, removing those items on every computer') }) : null,
-            link($t('Stop'), () => act('syncstop'), { k: 'syncstop', aria: $t('Stop syncing memory') })] : link($t('Set up'), () => act('syncsetup'), { k: 'syncsetup', aria: $t('Set up memory sync') })) : null),
+          el('span', { tabIndex: -1, 'data-k': 'syncrow' }, $t('Sync memory'), el('small', { title: state.sync.dir, textContent: !state.sync.dir ? $t('Share reminders and memory with your other computer') : state.sync.error ? $t`Not syncing: ${state.sync.error}` : $t`Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString(JARVIS_I18N.locale, { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
+          state.sync.dir ? [state.sync.paused && !syncAsk ? link($t('Sync anyway'), () => { ui.sync.asked = true; act('syncallow'); }, { k: 'syncallow', danger: true, aria: $t('Sync anyway, removing those items on every computer') }) : null,
+            link($t('Stop'), () => act('syncstop'), { k: 'syncstop', aria: $t('Stop syncing memory') })] : link($t('Set up'), () => act('syncsetup'), { k: 'syncsetup', aria: $t('Set up memory sync') })) : null,
+        syncAsk ? syncQuestion(syncAsk) : null),
       // Help (it was on the About page): the setup guide, the logs and a diagnostics file to send.
       group($t('Help'), null, null,
         el('div', { className: 'links' },
@@ -1262,7 +1287,7 @@
     if (!PANES[name]) name = name === 'settings' ? 'model' : 'home';
     const changed = name !== tab;
     if (!changed && !focus) return;
-    tab = name;
+    syncNo(); tab = name;
     disarm(); ui.key = null; ui.rec = null;
     for (const t of Object.keys(PANES)) {
       if (t === name) navi(t)?.setAttribute('aria-current', 'page'); else navi(t)?.removeAttribute('aria-current');
@@ -1302,7 +1327,7 @@
   // Radio groups: arrows move the choice, like the setup guide's.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && tipFor) { e.preventDefault(); hideTip(); return; }
-    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (disarm()) render(was ?? undefined); else hide(); return; }
+    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (syncNo()) render('syncallow'); else if (disarm()) render(was ?? undefined); else hide(); return; }
     const tl = e.target.closest?.('[role="tablist"]');
     if (tl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
@@ -1343,7 +1368,7 @@
     render(null, true);
   };
   window.__panelShut = () => {
-    disarm(); ui.key = null; unarmQuit();
+    disarm(); syncNo(); ui.key = null; unarmQuit();
     body.classList.remove('opening');
     if (REDUCED.matches) { body.classList.add('shut'); return; }
     body.classList.add('shutting');
@@ -1361,9 +1386,15 @@
   window.__panel = (m) => {
     if (m.kind === 'state') {
       if (m.state.appLang && JARVIS_I18N.reload(m.state.appLang, { tab })) return; // the language changed: draw again in it
-      const first = !state; state = m.state;
+      const first = !state, asked = syncAsked(); state = m.state;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
-      render(null, first);
+      if (!state.sync?.paused) ui.sync.asked = false;
+      const ask = syncAsked();
+      if (!ask && state.sync?.ask) syncNo();
+      // The question comes up with Cancel focused; gone by itself, its focus goes to the row.
+      const fresh = ask && ask.key !== asked?.key;
+      render(fresh ? 'syncno' : asked && !ask && document.activeElement?.closest('.askbox') ? 'syncrow' : null, first);
+      if (fresh) document.querySelector('.askbox').scrollIntoView({ block: 'nearest' });
       if (first && !m.state.tab && KEPT_TAB) show(KEPT_TAB, true); // back where the language was changed
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
       tour?.update(state); // after the page is drawn, so the lit place is there

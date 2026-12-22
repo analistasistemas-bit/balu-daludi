@@ -101,7 +101,7 @@ const send = (o) => (stdoutGone || process.stdout.destroyed || !process.stdout.w
 let onboarding = false;
 let focusBlock = null, focusTimer = null; // focus mode (below)
 let firedReminders = []; // [{ id, at }]: what went off lately, so "snooze" alone knows which (snooze.mjs)
-let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, syncKey = null, syncAllowOnce = false; // memory sync (below)
+let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, syncKey = null, syncAsk = null; // memory sync (below)
 let intro = null; // the get-to-know-you chat, while it's on
 // Control and safety (below): the live status shown on the overlay and the panel, how many acting runs are working
 // the Mac now, what the shell was last told about Esc and watching for the user's own input, and stopping everything.
@@ -2870,7 +2870,18 @@ async function focusTick() {
 // computers' files into memory (only if nothing changed here meanwhile) and writes this computer's file.
 const SYNC_STATE = path.join(STORE_DIR, 'sync-state.json');
 function syncSoon() { if (!config.syncDir) return; clearTimeout(syncSoonTimer); syncSoonTimer = setTimeout(() => syncPass().catch(() => {}), 4000); }
-async function syncPass() {
+// A pass that would remove too much (sync.mjs tooMuchGone) removes nothing: it pauses. "Sync anyway" asks first, with how
+// many reminders and memories go; only that question's key, once, and only while exactly those would go, lets a pass
+// remove them. Otherwise the pass asks again.
+const syncQuestion = ({ gone }) => { const reminders = gone.filter((key) => key.startsWith('c:')).length; return { gone: gone.join(), reminders, memories: gone.length - reminders, key: randomBytes(8).toString('hex') }; };
+async function syncAnyway(yes) {
+  const asked = syncAsk;
+  if (yes !== undefined && yes !== asked?.key) return panel(); // an old question, or none
+  syncAsk = null;
+  while (syncing) await syncing;
+  await syncPass({ ask: true, yes: yes === undefined ? null : asked.gone });
+}
+async function syncPass({ ask = false, yes = null } = {}) {
   if (!config.syncDir || syncing) return syncing;
   syncing = (async () => {
     const dir = config.syncDir;
@@ -2888,7 +2899,10 @@ async function syncPass() {
     if (!syncKey) { syncInfo = { at: syncInfo.at, error: $t('no passphrase on this computer: set up sync again') }; return; }
     const remotes = await readRemotes(dir, config.syncDevice, syncKey);
     const r = syncMerge({ local: snap, state, remotes, device: config.syncDevice, name: os.hostname() });
-    if (tooMuchGone(r) && !syncAllowOnce) {
+    const braked = tooMuchGone(r);
+    if (!braked) syncAsk = null; // nothing to ask any more
+    if (braked && r.gone.join() !== yes) {
+      if (ask) syncAsk = syncQuestion(r);
       syncInfo = { at: syncInfo.at, paused: true, error: $t`paused, as it would remove ${r.removed} of ${r.known} reminders and memories on every computer` };
       logLine('sync', { paused: r.removed, of: r.known });
       return;
@@ -2896,13 +2910,12 @@ async function syncPass() {
     if (r.changed) {
       // Before every change from elsewhere, a copy of memory as it was, to go back to if ever needed.
       await fs.copyFile(path.join(STORE_DIR, 'memory.json'), path.join(STORE_DIR, 'memory.before-sync.json')).catch(() => {});
-      if (!(await applySynced(r, snap.basis))) { syncSoon(); return; } // changed here meanwhile: merge again shortly
+      if (!(await applySynced(r, snap.basis))) { if (braked) syncAsk = syncQuestion(r); syncSoon(); return; } // changed here meanwhile: merge again shortly (after a yes: asked again)
       logLine('sync', { applied: true, commitments: r.commitments.length, facts: r.facts.length });
       menu(); scheduleReminders();
     }
     await writeJson(SYNC_STATE, r.state);
     await writeOwn(dir, config.syncDevice, r.out, syncKey);
-    syncAllowOnce = false;
     // Another computer's file that this key can't open: set up there with a different passphrase.
     syncInfo = { at: Date.now(), error: remotes.unreadable ? $n(remotes.unreadable, '{0} other computer uses a different passphrase', '{0} other computers use a different passphrase') : null };
   })().catch((e) => { syncInfo = { at: syncInfo.at, error: String(e?.code ?? e?.message ?? e).slice(0, 80) }; logLine('sync', { error: syncInfo.error }); })
@@ -3301,7 +3314,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, actions: !!config.allowActions, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, reason: $t(codexState.reason), models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: $t(s.label), hint: $t(s.hint), value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, actions: !!config.allowActions, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, reason: $t(codexState.reason), models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: $t(s.label), hint: $t(s.hint), value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused, ask: syncAsk && { key: syncAsk.key, reminders: syncAsk.reminders, memories: syncAsk.memories } }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3680,14 +3693,16 @@ async function onMenu(id, via) {
     }
     syncKey = prep.key;
     if (!config.syncDevice) config.syncDevice = newDevice();
-    config.syncDir = r.dir; saveConfig(); syncInfo = { at: null, error: null }; menu();
+    config.syncDir = r.dir; saveConfig(); syncInfo = { at: null, error: null }; syncAsk = null; menu();
     await syncPass().catch(() => {});
     say(syncInfo.error ? $t`I couldn't sync there: ${syncInfo.error}` : $t('Syncing. Set up the same folder on your other computer and your reminders and memory follow you.'), syncInfo.error ? 'concerned' : 'happy');
   }
   // The second brain (its own page): Clear stops using it; choosing, saving and making one come as 'secondbrain' messages.
   else if (id === 'secondbrainclear') { config.secondBrain = null; saveConfig(); agentStale = true; menu(); }
-  else if (id === 'syncallow') { syncAllowOnce = true; await syncPass().catch(() => {}); }
-  else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAllowOnce = false; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say($t('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.'), 'happy'); }
+  else if (id === 'syncallow') await syncAnyway().catch(() => {});
+  else if (id.startsWith('syncallow:')) await syncAnyway(id.slice(10)).catch(() => {});
+  else if (id.startsWith('syncdrop:')) { if (id.slice(9) === syncAsk?.key) syncAsk = null; panel(); }
+  else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAsk = null; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say($t('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.'), 'happy'); }
   else if (id === 'gamemode' && HANDS_OK) { config.gameSidebar = config.gameSidebar === false; saveConfig(); menu(); gameModeTick().catch(() => {}); }
   else if (id === 'sound') { config.sound = !config.sound; saveConfig(); ui({ kind: 'sound', on: config.sound }); voiceConfig(); menu(); }
   else if (id === 'lite') {
@@ -4084,7 +4099,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   // The overlay's player (voice-out.js): no sound coming out, a chunk it couldn't play, or how a call's reply ended.
   else if (m.type === 'player') logLine('player', { event: String(m.event ?? ''), id: String(m.id ?? ''), state: String(m.state ?? ''), ...(Number.isFinite(m.secs) ? { secs: m.secs, playedSecs: m.playedSecs } : {}), ...(m.error ? { error: String(m.error).slice(0, 120) } : {}) });
-  else if (m.type === 'panel_closed') { panelOpen = false; keepAsk = null; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
+  else if (m.type === 'panel_closed') { panelOpen = false; keepAsk = syncAsk = null; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
     const id = typeof m.kind === 'string' ? m.kind : m.provider;
     const label = PROVIDER_LABELS[m.provider] ?? m.provider;

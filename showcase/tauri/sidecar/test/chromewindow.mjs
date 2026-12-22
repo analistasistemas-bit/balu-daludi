@@ -1,12 +1,14 @@
-// Shared by history-retention.test.mjs (not a test itself): the big window's real page (showcase/dashboard) in a real
-// Chrome, tied to the real sidecar (scriptedmodel.mjs sidecar()) as the shell ties them. Bridged here, in place of
+// Shared by history-retention.test.mjs and others (not a test itself): the big window's real page (showcase/dashboard),
+// or the compact panel's (showcase/panel), in a real Chrome, tied to the real sidecar (scriptedmodel.mjs sidecar()) as the shell ties them. Bridged here, in place of
 // main.rs and dashboard.rs: a page's message gets `from` and goes on to the sidecar's stdin; the sidecar's panel messages go
 // to window.__dashboard, in order; {type:'dashboard'} stays with the "shell" (open: the last state again, or
-// panel_open; collapse: the window closes with the panel up, so no panel_closed). No network, nothing downloaded.
+// panel_open; collapse: the window closes with the panel up, so no panel_closed). The panel hides when it asks to, as
+// main.rs hide_panel does. No network, nothing downloaded.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const PAGE = new URL('../../../dashboard/index.html', import.meta.url).href;
+const PANEL = new URL('../../../panel/index.html', import.meta.url).href;
 const GUARD = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/guard.rs', import.meta.url)), 'utf8');
 
 /** Chrome, or null when it or playwright-core isn't there (BALU_REQUIRE_CHROME=1: an error instead). */
@@ -22,12 +24,21 @@ export async function chrome() {
 
 /** The big window on that sidecar: { page, sent, hold(), release(), collapsed }. hold keeps the sidecar's messages back
  *  (a slow sidecar); release lets them through. */
-export async function bigWindow(browser, s, { lang = 'en' } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' });
-  const page = await ctx.newPage(), w = { page, sent: [], errors: [], collapsed: false };
+export const bigWindow = (browser, s, o = {}) => open(browser, s, { ...o, url: PAGE, to: '__dashboard', from: 'dashboard', size: { width: 1200, height: 760 }, ready: '#nav-history' });
+
+/** The compact panel on that sidecar, the same way, plus hidden and show() (the icon again). */
+export async function panelWindow(browser, s, o = {}) {
+  const w = await open(browser, s, { ...o, url: PANEL, to: '__panel', from: 'panel', size: { width: 560, height: 560 }, ready: '#nav-general' }); // main.rs PANEL_W, PANEL_H
+  w.show = async () => { w.hidden = false; await w.page.evaluate(() => window.__panelOpen()); s.send({ type: 'panel_open' }); };
+  return w;
+}
+
+async function open(browser, s, { lang = 'en', url, to, from, size, ready }) {
+  const ctx = await browser.newContext({ viewport: size, reducedMotion: 'reduce' });
+  const page = await ctx.newPage(), w = { page, sent: [], errors: [], collapsed: false, hidden: false };
   page.on('pageerror', (e) => w.errors.push(e.message));
   let held = null, at = s.out.length, line = Promise.resolve();
-  const give = (msg) => { line = line.then(() => page.evaluate((m) => window.__dashboard?.(m), msg)).catch(() => {}); };
+  const give = (msg) => { line = line.then(() => page.evaluate(([f, m]) => window[f]?.(m), [to, msg])).catch(() => {}); };
   await page.exposeFunction('__shell', (msg) => {
     w.sent.push(msg);
     if (!GUARD.includes(`"${msg.type}"`)) { w.errors.push(`guard.rs drops ${msg.type}`); return; }
@@ -39,11 +50,17 @@ export async function bigWindow(browser, s, { lang = 'en' } = {}) {
       } else if (msg.action === 'collapse') { w.collapsed = true; setTimeout(() => w.close(), 20); }
       return;
     }
-    s.send({ ...msg, from: 'dashboard' });
+    s.send({ ...msg, from });
+  });
+  await page.exposeFunction('__hide', async () => {
+    if (w.hidden) return;
+    w.hidden = true;
+    await page.evaluate(() => window.__panelShut());
+    s.send({ type: 'panel_closed', why: 'panel' });
   });
   await page.addInitScript((l) => {
     window.JARVIS_LANG = l;
-    window.__TAURI__ = { core: { invoke: async (cmd, a) => { if (cmd === 'sidecar_send') window.__shell(a.msg); return null; } } };
+    window.__TAURI__ = { core: { invoke: async (cmd, a) => { if (cmd === 'sidecar_send') window.__shell(a.msg); if (cmd === 'panel_hide') window.__hide(); return null; } } };
   }, lang);
   const pump = setInterval(() => {
     for (; at < s.out.length; at++) if (s.out[at].type === 'panel') { if (held) held.push(s.out[at].msg); else give(s.out[at].msg); }
@@ -51,7 +68,7 @@ export async function bigWindow(browser, s, { lang = 'en' } = {}) {
   w.hold = () => { held = []; };
   w.release = () => { const h = held ?? []; held = null; h.forEach(give); return h; };
   w.close = async () => { clearInterval(pump); await ctx.close().catch(() => {}); };
-  await page.goto(PAGE);
-  await page.waitForSelector('#nav-history');
+  await page.goto(url);
+  await page.waitForSelector(ready);
   return w;
 }
