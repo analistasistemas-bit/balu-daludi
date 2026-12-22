@@ -323,6 +323,7 @@ function check(T, src) {
       known(v.when, `${w} variant ${i}`);
       bi(v.text, `${w} variant ${i}`);
       bi(v.title, `${w} variant ${i} title`, { short: true, need: false });
+      bi(v.example, `${w} variant ${i} example`, { need: false });
     }
     known(st.when, w);
     if (!WINDOWS.includes(st.window)) bad(`${w}: window must be ${WINDOWS.join(', ')}`);
@@ -365,7 +366,7 @@ function check(T, src) {
   for (const st of stepById.values()) {
     const w = `step ${st.id}`;
     for (const [how, o] of [['title', st.title], ...(st.variants ?? []).flatMap((v, i) => (v.title ? [[`variant ${i} title`, v.title]] : []))]) if (!titleShown(o, names, src)) bad(`${w}: ${how} "${o?.en}" / "${o?.pt}" is not a name on the screen`);
-    for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).map((v, i) => [`variant ${i}`, v.text])]) named(o, `${w} ${k}`, { starts: true });
+    for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).flatMap((v, i) => [[`variant ${i}`, v.text], [`variant ${i} example`, v.example]])]) named(o, `${w} ${k}`, { starts: true });
   }
 
   // ui strings

@@ -52,7 +52,7 @@
 // elements lit with it. title is the option's name on the screen, letter by letter ({name}: my name, as the page writes
 // it); open is the menu's opening line, on its first step here and on the first one that shows there.
 // variants: [{ when, text }], the first whose conditions hold replaces the text, and the title when it has its own (an
-// option whose name follows what is picked). A key it can't fill in (or no global keys) reads ui.keys and adds ui.noHotkeysKeys. A step whose option isn't on this computer needs the same `when` as it.
+// option whose name follows what is picked), and the example when it has its own (one that suits that state). A key it can't fill in (or no global keys) reads ui.keys and adds ui.noHotkeysKeys. A step whose option isn't on this computer needs the same `when` as it.
 // Items have no variants: without global keys the runtime adds ui.noHotkeysKeys.
 // tryIt is true only on the four safe items: a question, a reminder, an explanation with a drawing, and Teach me.
 (function () {
@@ -108,7 +108,7 @@
         'Uma chamada em que você fala sem segurar teclas e pode me interromper quando quiser: toque em {key:talk} para começar e de novo para desligar. Nessa chamada, se eu olhar sua tela, a imagem vai ao Google Gemini.'),
       where: T('Speaking > Voice mode > Live', 'Fala > Modo de voz > Ao vivo'),
       say: T("Let's plan my week together.", 'Vamos planejar minha semana juntos.'),
-      synonyms: { en: ['gemini', 'call', 'conversation', 'interrupt'], pt: ['gemini', 'chamada', 'conversa', 'interromper'] },
+      synonyms: { en: ['speaking', 'google gemini', 'access key', 'call', 'conversation', 'interrupt'], pt: ['fala', 'google gemini', 'chave de acesso', 'chamada', 'conversa', 'interromper'] },
       covers: { pages: ['speaking'], tools: ['ask_claude', 'cancel_claude', 'ask_claude_apps'] },
     }),
     item({
@@ -154,7 +154,7 @@
       text: T('Choose Text only or Voice and text, and which voice service reads my answers aloud.',
         'Escolha Só texto ou Voz e texto, e qual serviço de voz lê minhas respostas em voz alta.'),
       where: T('Speaking > Spoken replies and Voice provider', 'Fala > Respostas faladas e Serviço de voz'),
-      synonyms: { en: ['voice', 'read aloud', 'fish', 'gemini', 'voicestudio'], pt: ['voz', 'ler em voz alta', 'fish', 'gemini', 'voicestudio'] },
+      synonyms: { en: ['voice', 'speaking', 'read aloud', 'fish audio', 'gemini', 'voicestudio', 'access key'], pt: ['fala', 'voz', 'ler em voz alta', 'fish audio', 'gemini', 'voicestudio', 'chave de acesso'] },
     }),
     item({
       id: 'new-chat', theme: 'talk',
@@ -790,20 +790,28 @@
     return { window, page, target: null, open: null, example: null, variants: [], when: [], items: [], ...o };
   };
 
+  // The Voice provider step's words, outside Live and on it, and its example with VoiceStudio picked.
+  const PROVIDERS = T('Who makes my voice. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, with a limited free plan, then billed to your account there. VoiceStudio: a free app that runs on this computer and is slower. It comes set to Fish Audio.',
+    'Quem faz a minha voz. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá. VoiceStudio: app grátis que roda neste computador e é mais lento. Vem em Fish Audio.');
+  const PROVIDERS_LIVE = T('Who makes my voice outside Live, where it is always Gemini. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, with a limited free plan, then billed to your account there. VoiceStudio: a free app that runs here, slower.',
+    'Quem faz a minha voz fora do Ao vivo, que usa sempre o Gemini. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá. VoiceStudio: app grátis que roda aqui, mais lento.');
+  const OTHER_VOICE = T('Example: for a voice with more feeling, use Fish Audio.', 'Exemplo: para uma voz com mais emoção, use Fish Audio.');
+
   const steps = [
     // Speaking
     step({
       id: 'fala-modo', menu: 'fala', rev: 2, platforms: ['mac'], target: '[data-k="voicemode:classic"]',
       title: T('Voice mode', 'Modo de voz'),
       open: T('In this menu: how I talk, and in which voice.', 'Neste menu: como eu converso e com qual voz.'),
-      text: T('Classic: I listen, think and answer. Live: we talk in real time through Google’s Gemini, with an access key from there. It comes set to Classic.',
-        'Clássico: eu ouço, penso e respondo. Ao vivo: conversa em tempo real pelo Gemini, do Google, com chave de acesso de lá. Vem em Clássico.'),
+      text: T('It comes set to Classic: I listen, think and answer. Live: we talk in real time with your Google key. It may be charged, and what you say goes to Google.',
+        'Vem em Clássico: eu ouço, penso e respondo. Ao vivo: conversa em tempo real com a sua chave do Google. Pode ser cobrado, e a sua fala vai para o Google.'),
       example: T('Example: use Live to plan your week by talking.', 'Exemplo: use Ao vivo para planejar a semana conversando.'),
       variants: [
-        { when: ['live', '!geminiKey'], text: T('It is on Live, through Google’s Gemini, but the access key is missing. It goes on the Model page, or here, with Gemini as the Voice provider.',
-            'Está em Ao vivo, pelo Gemini, do Google, mas falta a chave de acesso. Adicione na página Modelo ou aqui, com Gemini em Serviço de voz.') },
-        { when: ['live'], text: T('It is on Live, through Google’s Gemini. It gets what you say and, if I look, your screen. On the free plan, Google may use that.',
-            'Está em Ao vivo, pelo Gemini, do Google. Ele recebe a sua fala e, se eu olhar, a sua tela. No plano grátis, o Google pode usar isso.') },
+        { when: ['live', '!geminiKey'], text: T('It is on Live, but the Gemini key is missing. It goes on the Model page, or here, with Gemini as the Voice provider. It may be charged to your Google account.',
+            'Está em Ao vivo, mas falta a chave do Gemini. Ela vai na página Modelo ou aqui, com Gemini em Serviço de voz. Pode ser cobrado na sua conta do Google.'),
+          example: T('Example: with the key, plan your week by talking.', 'Exemplo: com a chave, planeje a semana conversando.') },
+        { when: ['live'], text: T('It is on Live, through Gemini. Google gets what you say and, if I look, your screen, and may use that on the free plan. It may be charged to your Google account.',
+            'Está em Ao vivo, pelo Gemini. O Google recebe a sua fala e, se eu olhar, a sua tela, e pode usar isso no plano grátis. Pode ser cobrado na sua conta do Google.') },
       ],
       items: ['live-call', 'gemini-quota'],
     }),
@@ -814,6 +822,9 @@
         'Só texto: eu respondo escrevendo. Voz e texto: eu também falo em voz alta. Vem em Só texto. Para falar, eu preciso de um serviço de voz, que é a próxima opção.'),
       example: T('Example: use Voice and text while you cook.', 'Exemplo: use Voz e texto quando estiver cozinhando.'),
       variants: [
+        { when: ['speaks', 'studio', '!studioOk', '!studioBusy'], text: T('It is on Voice and text, but VoiceStudio is not ready: for now I only write. See how to fix it under VoiceStudio, further down.',
+            'Está em Voz e texto, mas o VoiceStudio não está pronto: por enquanto eu só escrevo. Veja como resolver em VoiceStudio, mais abaixo.'),
+          example: T('Example: with VoiceStudio ready, listen to me while you cook.', 'Exemplo: com o VoiceStudio pronto, me ouça enquanto cozinha.') },
         { when: ['speaks'], text: T('It is on Voice and text: I write the answer and say it out loud. Text only: I just write. The voice comes from the voice provider, which is the next option.',
             'Está em Voz e texto: eu escrevo a resposta e também falo em voz alta. Só texto: eu só escrevo. A voz vem do serviço de voz, que é a próxima opção.') },
         { when: ['voiceKey'], text: T('It is on Text only: I answer in writing. Voice and text: I also say it out loud, in the voice of the provider picked in the next option.',
@@ -824,12 +835,13 @@
     step({
       id: 'fala-servico', menu: 'fala', rev: 2, target: '[data-k="tts:fish"]',
       title: T('Voice provider', 'Serviço de voz'),
-      text: T('Who makes my voice. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, billed to your account there. VoiceStudio: a free app that runs on this computer and is slower. It comes set to Fish Audio.',
-        'Quem faz a minha voz. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, cobradas na sua conta de lá. VoiceStudio: app grátis que roda neste computador e é mais lento. Vem em Fish Audio.'),
+      text: PROVIDERS,
       example: T('Example: to pay nothing, install VoiceStudio.', 'Exemplo: para não pagar, instale o VoiceStudio.'),
       variants: [
-        { when: ['live'], text: T('Who makes my voice outside the Live call, where it is always Gemini. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, billed to your account there. VoiceStudio: a free app that runs on this computer and is slower.',
-            'Quem faz a minha voz fora da chamada Ao vivo, que usa sempre o Gemini. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, cobradas na sua conta de lá. VoiceStudio: app grátis que roda neste computador e é mais lento.') },
+        // On VoiceStudio already: nothing to tell anyone to install.
+        { when: ['live', 'studio'], text: PROVIDERS_LIVE, example: OTHER_VOICE },
+        { when: ['live'], text: PROVIDERS_LIVE },
+        { when: ['studio'], text: PROVIDERS, example: OTHER_VOICE },
       ],
       items: ['spoken-replies'],
     }),
@@ -890,8 +902,9 @@
         'É o motor que cria a voz. Drama 3 fala com mais emoção, mais devagar, e custa mais. S2.1 Pro é mais rápido, com emoção leve, e custa menos. Vem em Drama 3. A cobrança vai para a sua conta da Fish Audio.'),
       example: T('Example: for short answers, use S2.1 Pro.', 'Exemplo: para respostas curtas, use S2.1 Pro.'),
       variants: [
-        { when: ['fishFree'], text: T('With no credit at Fish Audio, I speak with their free model. Once there is credit, your pick applies again: Drama 3, with more feeling, slower and costlier, or S2.1 Pro, quicker and cheaper.',
-            'Os créditos da Fish Audio acabaram: eu falo com o modelo grátis de lá. Com créditos, volta a sua escolha: Drama 3, com mais emoção, mais lento e mais caro, ou S2.1 Pro, mais rápido e mais barato.') },
+        { when: ['fishFree'], text: T('You have no credit at Fish Audio, so I speak with their free model. After you add credit, open this page again: your pick comes back. Drama 3: more feeling, costs more. S2.1 Pro: quicker, costs less.',
+            'Você está sem créditos na Fish Audio, então eu falo com o modelo grátis de lá. Depois de pôr créditos, abra esta página de novo: volta a sua escolha. Drama 3: mais emoção, mais caro. S2.1 Pro: mais rápido, mais barato.'),
+          example: T('Example: pick now, for when there is credit.', 'Exemplo: escolha já, para quando houver créditos.') },
       ],
       items: ['spoken-replies'],
     }),
@@ -905,6 +918,9 @@
         { when: ['gemini', 'voiceShared'], title: T('Gemini key', 'Chave Gemini'),
           text: T('The access key is a code that links my voice to your Google account. Here I use the same one as the Model page, so there is nothing to do. If you want another just for the voice, it is in Use another.',
             'A chave de acesso é um código que liga a minha voz à sua conta do Google. Aqui eu uso a mesma da página Modelo, então não falta nada. Se quiser outra só para a voz, ela fica em Usar outra.') },
+        { when: ['live', 'gemini', 'voiceKey'], title: T('Gemini key', 'Chave Gemini'),
+          text: T('The access key is a code that links my voice to your Google account. Yours is already kept safely on this computer. Change puts another in its place. Remove deletes it from here, after you press Confirm. Then I use the Model page’s key or, if there is none, I only write, and Live stops.',
+            'A chave de acesso é um código que liga a minha voz à sua conta do Google. A sua já está guardada com segurança neste computador. Trocar põe outra no lugar. Remover apaga a chave daqui, depois de Confirmar. Aí eu uso a chave da página Modelo ou, se não houver, só escrevo, e o Ao vivo para.') },
         { when: ['gemini', 'voiceKey'], title: T('Gemini key', 'Chave Gemini'),
           text: T('The access key is a code that links my voice to your Google account. Yours is already kept safely on this computer. Change puts another in its place. Remove deletes it from here, after you press Confirm. Then I use the Model page’s key or, if there is none, I only write.',
             'A chave de acesso é um código que liga a minha voz à sua conta do Google. A sua já está guardada com segurança neste computador. Trocar põe outra no lugar. Remover apaga a chave daqui, depois de Confirmar. Aí eu uso a chave da página Modelo ou, se não houver, só escrevo.') },

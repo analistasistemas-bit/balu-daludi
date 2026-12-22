@@ -18,6 +18,7 @@ assert.ok(T && Number.isInteger(T.REV) && T.REV >= 2, 'tutorial.js is there, wit
 const FAST = { JARVIS_TOUR_RETRY_MS: '300' };
 const UPDATED = { JARVIS_VERSION: '1.2.0', ...FAST };
 const step = (id) => T.steps.find((x) => x.id === id);
+const shownHere = ({ tour: { conds: c, platform } }) => T.steps.filter((x) => (!x.platforms?.length || x.platforms.includes(platform)) && (x.when ?? []).every((k) => (k.startsWith('!') ? !c[k.slice(1)] : c[k])));
 const isState = (m) => m.type === 'panel' && m.msg?.kind === 'state';
 const isShow = (m) => m.type === 'panel_show';
 // Offers presented (the log's tour offer lines); a launch with no model also opens the panel on its own, on Model.
@@ -211,7 +212,7 @@ try {
     for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
     const p = panelEngine(s, from);
     try {
-      const all = T.steps.filter((x) => (!x.platforms?.length || x.platforms.includes(st.tour.platform)) && (x.when ?? []).every((c) => (c.startsWith('!') ? !st.tour.conds[c.slice(1)] : st.tour.conds[c]))).length;
+      const all = shownHere(st).length;
       assert.equal(!!p.doc.querySelector('[data-tour="new"]'), want.length < all, "the offer has Only what's new, unless that is the whole tour");
       if (want.length < all) p.click('new'); else p.engine.begin('new');
       await until(() => settings(s).tour.stepId === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);
@@ -259,7 +260,7 @@ try {
     const p = panelEngine(s, from);
     try {
       p.engine.begin('all');
-      await until(() => p.engine.pane === 'step' && settings(s).tour.stepId === T.steps[0].id, 'the first step');
+      await until(() => p.engine.pane === 'step' && settings(s).tour.stepId === shownHere(st)[0].id, 'the first step on this system');
     } finally { p.stop(); s.child.kill(); }
   }
 

@@ -126,6 +126,7 @@ const named = { ...ask, title: L('Voice for {name}', 'Voz do {name}'), variants:
 const titled = (s, c) => B.stepText(named, B.ctxOf({ ...stateOf({}, c), ...s })).title;
 assert.equal(titled({ name: 'Bit' }), 'Voice for Bit'); assert.equal(titled({}), 'Voice for Balu', 'before the state names it');
 assert.equal(titled({ name: 'Bit' }, { live: true }), 'The other key', 'the wording\'s title'); assert.equal(titled({ name: 'Bit' }, { wake: true }), 'Voice for Bit', 'a wording with none: the step\'s');
+assert.equal(B.stepText({ ...named, variants: [{ when: ['live'], text: L('x'), example: L('Say hi.') }] }, ctx({}, { live: true })).example, 'Say hi.', 'an example of its own');
 eq(B.stepText(ask, ctx()), { title: 'Title ask', text: 'Hold ⌃⌥, speak and let go.', example: 'Say: “What is 15% of 230?”' });
 
 // A menu's opening line is written on its first step, and goes on the first one that shows.
@@ -165,10 +166,12 @@ const VOICES = [
   [{ replies: 'voice', fishKey: true, fishFree: true, voiceMode: 'live' }, ['fala-fish-modelo', 'fala-chave'], 'Fish Audio with no credit, Live with no key'],
   [{ tts: 'gemini' }, ['fala-chave'], 'Gemini with no key'],
   [{ tts: 'gemini', geminiKey: true, voiceMode: 'live' }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with its key, Live'],
+  [{ tts: 'gemini', geminiKey: true }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with its key'],
   [{ tts: 'gemini', geminiKey: true, geminiShared: true, replies: 'voice' }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with the Model page\'s key'],
   [{ tts: 'voicestudio', studio: STUDIO, replies: 'voice' }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto'], 'VoiceStudio ready'],
   [{ tts: 'voicestudio', studio: { ...STUDIO, voices: [] } }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto'], 'VoiceStudio with no saved voices'],
   [{ tts: 'voicestudio', studio: { ok: false, reason: 'offline' } }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio closed'],
+  [{ tts: 'voicestudio', replies: 'voice', studio: { ok: false, reason: 'offline' } }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio closed, on Voice and text'],
   [{ tts: 'voicestudio', studio: null }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio being looked for'],
 ].map(([s, more, what]) => [{ ...FRESH, ...s }, ['fala-modo', 'fala-respostas', 'fala-servico', ...more], what]);
 // General as the panel draws it: 14 options, or up to 17 with the ones that come and go.
@@ -195,6 +198,38 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(v.text.en), `real: ${st.id} shows its wording ${i} in some state`);
   const none = real({}, { keys: {} }, { hotkeys: false });
   for (const x of [...REAL.steps.map((st) => B.stepText(st, none)), ...REAL.items.map((it) => B.itemText(it, none))]) assert.ok(!/\{key:/.test(JSON.stringify(x)), 'real: never a raw key placeholder');
+  // Speaking, state by state: what each wording has to say there, and what it must not. [state, step, has, hasn't, example]
+  const OFF = { ok: false, reason: 'offline' }, SAYS = [
+    // Before Live is picked: whose key, that it may cost, and where the voice goes. On Live too.
+    [{}, 'fala-modo', ['with your Google key. It may be charged, and what you say goes to Google.', 'com a sua chave do Google. Pode ser cobrado, e a sua fala vai para o Google.']],
+    [{ voiceMode: 'live' }, 'fala-modo', ['the Gemini key is missing', 'falta a chave do Gemini'], null, ['with the key', 'com a chave']],
+    [{ voiceMode: 'live' }, 'fala-modo', ['It may be charged to your Google account.', 'Pode ser cobrado na sua conta do Google.']],
+    [{ voiceMode: 'live', geminiKey: true }, 'fala-modo', ['It may be charged to your Google account.', 'Pode ser cobrado na sua conta do Google.']],
+    [{ voiceMode: 'live', geminiKey: true }, 'fala-modo', ['Google gets what you say and, if I look, your screen, and may use that on the free plan.', 'O Google recebe a sua fala e, se eu olhar, a sua tela, e pode usar isso no plano grátis.']],
+    // On Voice and text with VoiceStudio closed: only writing, said right there; not while it's being looked for, or ready.
+    [{ tts: 'voicestudio', replies: 'voice', studio: OFF }, 'fala-respostas', ['VoiceStudio is not ready: for now I only write. See how to fix it under VoiceStudio, further down.', 'o VoiceStudio não está pronto: por enquanto eu só escrevo. Veja como resolver em VoiceStudio, mais abaixo.'], /say it out loud|também falo/, ['with VoiceStudio ready', 'com o VoiceStudio pronto']],
+    ...[null, { ok: false, checking: true }, STUDIO].map((studio) => [{ tts: 'voicestudio', replies: 'voice', studio }, 'fala-respostas', ['say it out loud', 'também falo em voz alta'], /not ready|não está pronto/]),
+    [{ tts: 'voicestudio', studio: OFF }, 'fala-respostas', ['It is on Text only', 'Está em Só texto'], /not ready|não está pronto/],
+    // Gemini has a free plan, with a limit.
+    ...['classic', 'live'].map((voiceMode) => [{ voiceMode }, 'fala-servico', ['Gemini: 30 Google voices, with a limited free plan, then billed to your account there.', 'Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá.']]),
+    // Its example says to install VoiceStudio only to who isn't on it (ready or not), on Live too.
+    ...['classic', 'live'].flatMap((voiceMode) => [
+      ...['fish', 'gemini'].map((tts) => [{ voiceMode, tts }, 'fala-servico', [voiceMode === 'live' ? 'outside Live' : 'It comes set to Fish Audio.', voiceMode === 'live' ? 'fora do Ao vivo' : 'Vem em Fish Audio.'], null, ['install VoiceStudio', 'instale o VoiceStudio']]),
+      ...[null, OFF, STUDIO].map((studio) => [{ voiceMode, tts: 'voicestudio', studio }, 'fala-servico', [voiceMode === 'live' ? 'outside Live' : 'It comes set to Fish Audio.', voiceMode === 'live' ? 'fora do Ao vivo' : 'Vem em Fish Audio.'], /install|instale/, ['for a voice with more feeling, use Fish Audio', 'para uma voz com mais emoção, use Fish Audio']]),
+    ]),
+    // No credit at Fish Audio: never "ran out" (there may never have been any), and what the app does once there is some.
+    [{ replies: 'voice', fishKey: true, fishFree: true }, 'fala-fish-modelo', ['You have no credit at Fish Audio, so I speak with their free model. After you add credit, open this page again: your pick comes back.', 'Você está sem créditos na Fish Audio, então eu falo com o modelo grátis de lá. Depois de pôr créditos, abra esta página de novo: volta a sua escolha.'], /acabaram|ran out|use S2\.1 Pro/, ['for when there is credit', 'para quando houver créditos']],
+    [{ replies: 'voice', fishKey: true }, 'fala-fish-modelo', ['It comes set to Drama 3.', 'Vem em Drama 3.'], /free model|modelo grátis/, ['use S2.1 Pro', 'use S2.1 Pro']],
+    // Without the Gemini key Live stops too, when it's Live that is on.
+    [{ tts: 'gemini', geminiKey: true, voiceMode: 'live' }, 'fala-chave', ['if there is none, I only write, and Live stops.', 'se não houver, só escrevo, e o Ao vivo para.']],
+    [{ tts: 'gemini', geminiKey: true }, 'fala-chave', ['if there is none, I only write.', 'se não houver, só escrevo.'], /\bLive\b|Ao vivo/],
+  ];
+  for (const [s, id, has, not, example] of SAYS) for (const [i, lang] of ['en', 'pt'].entries()) {
+    const w = B.stepText(REAL.steps.find((st) => st.id === id), real({ ...FRESH, ...s }, { lang })), what = `real: ${id}, ${JSON.stringify(s)}, ${lang}`;
+    assert.ok(w.text.includes(has[i]), `${what}: "${has[i]}" in "${w.text}"`);
+    if (not) assert.doesNotMatch(JSON.stringify(w), not, what);
+    if (example) assert.ok(w.example.includes(example[i]), `${what}: ${w.example}`);
+  }
   // Items by computer, and the search.
   const items = (o, c) => B.visibleItems(REAL, real({}, o, c));
   assert.ok(!items({ platform: 'linux' }, { snap: false, circle: false }).some((i) => !i.platforms.includes('linux')), 'real Linux: no Mac or Windows-only item');
@@ -213,6 +248,9 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   assert.ok(q('lembrete').includes('reminders') && q('LEMBRETE').includes('reminders') && q('area').includes('snap-area'), 'real: no case, no accent');
   assert.ok(q('print').includes('snap-area') && q('screenshot', real()).includes('snap-area'), 'real: synonyms in both languages');
   for (const c of [pc, real()]) { eq(q('email', c), [...q('e-mail', c)], 'real: with the hyphen or without'); assert.ok(q('email', c).includes('composio'), `real: "email" finds the apps in ${c.lang}`); }
+  // The Speaking items: by the provider's whole name, the menu's name and the key.
+  for (const [c, words] of [[pc, ['fish audio', 'fala', 'chave']], [real(), ['fish audio', 'speaking', 'key']]]) for (const w of words) assert.ok(q(w, c).includes('spoken-replies'), `real: "${w}" finds Spoken replies in ${c.lang}`);
+  for (const [c, words] of [[pc, ['fala', 'chave', 'google']], [real(), ['speaking', 'key', 'google']]]) for (const w of words) assert.ok(q(w, c).includes('live-call'), `real: "${w}" finds the Live call in ${c.lang}`);
   eq(q('xyzzyq'), [], 'real: nothing found');
 }
 
@@ -571,7 +609,7 @@ const realPage = () => REAL.steps.map((s) => {
         m.tour.startAt(id); await m.on(id);
         assert.equal(m.at(), `${menu.title[lang]} ${B.t('stepOf', lang, i + 1, mine.length)}: ${words.title}`);
         assert.equal(m.$('.bt-text').textContent, words.text);
-        assert.equal(m.$('.bt-say').textContent, real.example[lang]);
+        assert.equal(m.$('.bt-say').textContent, words.example);
         assert.ok(!/null|undefined|\{/.test(m.$('.bt-card').textContent), `${id} (${lang}): no word missing`);
         assert.ok(!m.btn('try'), `no Try it in ${menu.id}`);
       }

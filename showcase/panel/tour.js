@@ -129,7 +129,7 @@
   function stepText(step, ctx) {
     const { lang, conds } = ctx, keys = conds.hotkeys ? ctx.keys : {}, say = (v) => fillKeys(pick(v, lang), keys, lang);
     const v = (step.variants ?? []).find((x) => whenOk(x.when, conds)), text = v?.text ?? step.text;
-    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), text: fillText(pick(text, lang), keys, lang), example: say(step.example) };
+    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), text: fillText(pick(text, lang), keys, lang), example: say(v?.example ?? step.example) };
   }
   function itemText(item, ctx) {
     const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {};
