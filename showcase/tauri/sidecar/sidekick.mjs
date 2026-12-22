@@ -58,7 +58,7 @@ import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL,
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity, describe as describeTool } from './activity.mjs';
-import { CARRY_CLOSE, CARRY_OPEN, DEFAULT_RETENTION, RETENTION_CHOICES, carryText as historyCarry, createHistory, dayKey, isHistoryId, swapCarry } from './history.mjs';
+import { CARRY_CLOSE, CARRY_OPEN, RETENTION_CHOICES, carryText as historyCarry, createHistory, dayKey, isHistoryId, swapCarry } from './history.mjs';
 import { canCircle, canSnap, cleanMics, highlightChord, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
@@ -2078,8 +2078,8 @@ function showAsk(opts, signal) {
 // action log (log, log_add) and the History (history, history_open). The conversations are kept on this computer
 // only, in DATA_DIR/history (history.mjs); the action log only in memory, for this run of the app.
 const chatHistory = createHistory();
-const retentionOf = (d) => (RETENTION_CHOICES.includes(d) ? d : DEFAULT_RETENTION);
-try { chatHistory.setRetention(retentionOf(config.historyDays)); chatHistory.prune(); } catch (e) { console.error('history', e); }
+// The period picked, from the settings; if they don't have it (new, or unreadable), the one the History itself keeps.
+try { if (RETENTION_CHOICES.includes(config.historyDays)) chatHistory.setRetention(config.historyDays); chatHistory.prune(); } catch (e) { console.error('history', e); }
 const feed = (msg) => send({ type: 'panel', msg });
 let chatConv = { id: null, n: 0 }; // the History conversation on show (the session's), and how many entries it has
 const reviewQ = []; // [{ id, review, early }]: review cards waiting, the one on the overlay first
@@ -2225,7 +2225,7 @@ function openConversation(id) {
 }
 function sendHistory(query = '') {
   const q = String(query ?? '').slice(0, 200);
-  try { { const days = chatHistory.getRetention(); feed({ kind: 'history', items: chatHistory.list({ query: q }), query: q, retention: days, retentionDays: days }); } } catch (e) { console.error('history', e); }
+  try { { const days = chatHistory.getRetention(); feed({ kind: 'history', items: chatHistory.list({ query: q }), query: q, retention: days, retentionDays: days, ask: keepQuestion() }); } } catch (e) { console.error('history', e); }
 }
 // Deleted (the window asked first): the History file, and the model's own copy of that conversation too. Deleting the
 // one going on now also starts a new conversation, so nothing of it is saved again.
@@ -2240,10 +2240,32 @@ function removeConversation(id) {
   sendHistory();
   if (gone) homeSoon();
 }
-function setRetention(days) {
+// How long conversations are kept. A period that would delete some changes nothing yet (settings, index, files): it
+// waits here, and the window gets the question with the History ({ days, count, key }). Only its key sent back with the
+// same period (confirm) is a yes, once, and only for the conversations counted: if another one has passed the period
+// meanwhile, it asks again. cancel: the key of a question to drop. The answer to all of it is the History, as it is now.
+let keepAsk = null; // the question waiting: { days, ids, key }
+function keepQuestion() {
+  if (!keepAsk) return null;
+  const count = chatHistory.expired(keepAsk.days).filter((id) => keepAsk.ids.has(id)).length; // some may be gone, or in use again
+  if (!count) keepAsk = null;
+  return keepAsk && { days: keepAsk.days, count, key: keepAsk.key };
+}
+function setRetention({ days, confirm, cancel }) {
+  const asked = keepAsk;
+  if (cancel !== undefined) { if (cancel === asked?.key) keepAsk = null; return sendHistory(); }
   if (!RETENTION_CHOICES.includes(days)) return sendHistory();
+  if (confirm !== undefined && !(asked && confirm === asked.key && days === asked.days)) return sendHistory(); // not the question waiting
+  keepAsk = null;
+  if (days === chatHistory.getRetention()) return sendHistory();
+  const gone = chatHistory.expired(days);
+  if (gone.length && !(confirm !== undefined && gone.every((id) => asked.ids.has(id)))) {
+    keepAsk = { days, ids: new Set(gone), key: randomBytes(8).toString('hex') };
+    return sendHistory();
+  }
   config.historyDays = days; saveConfig();
-  try { chatHistory.setRetention(days); if (chatHistory.prune().includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
+  // Exactly the ones counted, not a prune: that works out again which ones are old.
+  try { chatHistory.setRetention(days); for (const id of gone) chatHistory.remove(id); if (gone.includes(chatConv.id)) chatAll(); } catch (e) { console.error('history', e); }
   sendHistory(); homeSoon();
 }
 resumed.then(() => chatAll());
@@ -4062,7 +4084,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   // The overlay's player (voice-out.js): no sound coming out, a chunk it couldn't play, or how a call's reply ended.
   else if (m.type === 'player') logLine('player', { event: String(m.event ?? ''), id: String(m.id ?? ''), state: String(m.state ?? ''), ...(Number.isFinite(m.secs) ? { secs: m.secs, playedSecs: m.playedSecs } : {}), ...(m.error ? { error: String(m.error).slice(0, 120) } : {}) });
-  else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
+  else if (m.type === 'panel_closed') { panelOpen = false; keepAsk = null; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
     const id = typeof m.kind === 'string' ? m.kind : m.provider;
     const label = PROVIDER_LABELS[m.provider] ?? m.provider;
@@ -4100,7 +4122,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'history_list') sendHistory(m.query);
   else if (m.type === 'history_open') openConversation(m.id);
   else if (m.type === 'history_remove') removeConversation(m.id);
-  else if (m.type === 'history_retention') setRetention(m.days);
+  else if (m.type === 'history_retention') setRetention(m);
   else if (m.type === 'home_get') sendHome();
   else if (m.type === 'stats_reset') resetStats();
   else if (m.type === 'ui_ready') {

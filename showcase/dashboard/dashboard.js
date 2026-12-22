@@ -90,6 +90,7 @@
   const MAX = 200;
   let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90;
   let draft = '', stick = true, histQuery = '', histTimer = 0, confirmId = null, shownReview = null;
+  let keepWant = null, keepAsk = null; // the period picked and not in use yet, and the sidecar's question about it
 
   // Times and dates, in the app's language.
   const loc = () => JARVIS_I18N.locale;
@@ -134,6 +135,7 @@
   function show(id) {
     if (!Object.hasOwn(PAGES, id)) id = 'home';
     page = id;
+    dropKeep();
     if (id === 'home') { homeConfirm = false; homeNote = ''; }
     for (const b of nav.querySelectorAll('.navi')) { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     drawPage();
@@ -259,20 +261,73 @@
 
   // ---------------------------------------------------------------- History
   // The conversations, newest first: search (as you type), open (it goes on in Conversation), delete (after a confirm
-  // step here on the page) and how long they're kept (30 days, 90 days or always; 90 unless you pick another).
+  // step here on the page) and how long they're kept (30 days, 90 days or always; 90 unless you pick another). A period
+  // that would delete conversations asks first, here too: the sidecar counts them and changes nothing until Delete sends
+  // its question's key back. Meanwhile the period in use stays checked; picking it is Cancel.
   const KEEP = [[30, $k('30 days')], [90, $k('90 days')], [0, $k('Always§keep')]];
   function historyPage(sec) {
     const search = el('input', { className: 'hist-search', id: 'hist-search', type: 'search', value: histQuery, placeholder: $t('Search by a word'), 'aria-label': $t('Search conversations'), autocomplete: 'off', spellcheck: false,
       on: { input: () => { histQuery = search.value; clearTimeout(histTimer); histTimer = setTimeout(askHistory, 250); }, keydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; histQuery = ''; askHistory(); } } } });
     const keep = el('fieldset', { className: 'keep', id: 'hist-keep' }, el('legend', { textContent: $t('Keep conversations for') }),
       el('div', { className: 'keep-opts' }, KEEP.map(([days, label]) => el('label', { className: 'keep-opt' },
-        el('input', { type: 'radio', name: 'keep', value: String(days), checked: days === retention, on: { change: () => { retention = days; send({ type: 'history_retention', days }); } } }),
+        el('input', { type: 'radio', name: 'keep', value: String(days), checked: days === retention, on: { change: () => pickKeep(days), click: () => { if (days === retention && keepWant != null) pickKeep(days); } } }),
         el('span', { textContent: $t(label) })))));
     sec.append(
       el('div', { className: 'hist-tools' }, el('div', { className: 'search-box' }, icon(ICONS.search), search), keep),
+      ...(keepAsk ? [keepBox()] : []),
       el('ul', { className: 'hist-list', id: 'hist-list', 'aria-label': $t('Conversations') }),
       el('p', { className: 'hist-note', id: 'hist-note', role: 'status' }));
     drawHistoryList();
+  }
+  const keepRadios = () => [...document.querySelectorAll('#hist-keep input')];
+  const checkKeep = () => { for (const r of keepRadios()) r.checked = Number(r.value) === retention; };
+  function pickKeep(days) {
+    keepWant = days;
+    drawKeep(null); checkKeep();
+    send({ type: 'history_retention', days });
+  }
+  // No to the question, or the page left with it open. One still on its way is dropped when it comes (gotKeep).
+  function dropKeep() {
+    if (keepAsk) send({ type: 'history_retention', cancel: keepAsk.key });
+    keepWant = null;
+    drawKeep(null);
+  }
+  $('collapse').addEventListener('click', dropKeep, true); // before the window collapses
+  const keepCount = () => $n(keepAsk.count, '{0} conversation will be deleted.', '{0} conversations will be deleted.');
+  function keepBox() {
+    const { days, key } = keepAsk;
+    const cancel = () => { dropKeep(); keepRadios().find((r) => r.checked)?.focus(); };
+    const yes = (e) => {
+      if (e.detail > 1) { $('keep-cancel').focus(); return; } // the second click of a double-click: a new question may have just come up under it
+      send({ type: 'history_retention', days, confirm: key }); askHistory();
+    };
+    return el('div', { className: 'flow-ask is-delete', id: 'keep-confirm', role: 'group', 'aria-labelledby': 'keep-ask', on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
+      el('p', { className: 'hist-ask', id: 'keep-ask' }, el('strong', { id: 'keep-count', textContent: keepCount() }), ' ', el('span', { textContent: $t('No messages in more than {0} days. This cannot be undone.', days) })),
+      el('div', { className: 'hist-ask-buttons' },
+        el('button', { className: 'btn ghost', id: 'keep-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+        el('button', { className: 'btn danger', id: 'keep-yes', type: 'button', on: { click: yes } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+  }
+  // The question, put up (Cancel gets the focus) or taken down; the same one again only has its count brought up to date.
+  function drawKeep(ask) {
+    const old = $('keep-confirm'), same = old && ask?.key === keepAsk?.key;
+    keepAsk = ask;
+    if (same) { if ($('keep-count').textContent !== keepCount()) $('keep-count').textContent = keepCount(); return; }
+    old?.remove();
+    if (!ask) return;
+    document.querySelector('.hist-tools').after(keepBox());
+    $('keep-cancel').focus();
+  }
+  // The period in use and the question, with each History that comes.
+  function gotKeep(m) {
+    if ([0, 30, 90].includes(m.retention)) retention = m.retention;
+    if (keepWant === retention) keepWant = null;
+    if (m.ask !== undefined) {
+      const mine = m.ask && page === 'history' && m.ask.days === keepWant, inside = $('keep-confirm')?.contains(document.activeElement);
+      if (m.ask && !mine) send({ type: 'history_retention', cancel: m.ask.key }); // came late: the page was left, or another period picked
+      drawKeep(mine ? m.ask : null);
+      checkKeep();
+      if (inside && !keepAsk) keepRadios().find((r) => r.checked)?.focus();
+    } else checkKeep();
   }
   function askHistory() {
     const query = histQuery.trim();
@@ -1416,12 +1471,12 @@
     else if (m?.kind === 'files' || m?.type === 'files') gotFiles(m);
     else if (m?.kind === 'bridge' || m?.type === 'bridge') gotBridge(m);
     else if (m?.kind === 'history') {
+      gotKeep(m);
       // An answer to a search you've since changed is skipped (the newer one is on its way).
       if (m.query != null && String(m.query).trim() !== histQuery.trim()) return;
       hist = { items: Array.isArray(m.items) ? m.items : [] };
-      if ([0, 30, 90].includes(m.retention)) retention = m.retention;
       if (confirmId != null && !hist.items.some((h) => h.id === confirmId)) confirmId = null;
-      if (page === 'history') { for (const r of document.querySelectorAll('#hist-keep input')) r.checked = Number(r.value) === retention; drawHistoryList(); }
+      if (page === 'history') drawHistoryList();
     }
   };
   drawAll();
@@ -1452,7 +1507,11 @@
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
     const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, n = 0;
+    let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, keepQ = null, n = 0;
+    const histOut = (query) => {
+      const want = fold(query ?? '');
+      say({ kind: 'history', items: S.history.filter((h) => !want || fold(h.title).includes(want)), retention: keep, ask: keepQ && { ...keepQ }, ...(query ? { query } : {}) }, 120);
+    };
     const C = { key: p.has('nokey') ? { set: false, masked: null } : { set: true, masked: '••••••••k3Q9' }, apps: p.has('nokey') ? S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected' })) : S.apps, askBeforeChange: true };
     const A = { ...S.assistant }, H = { ...S.home };
     let F = S.flows.map((f) => JSON.parse(JSON.stringify(f))), fn = 0;
@@ -1543,17 +1602,22 @@
         words.forEach((_, i) => say({ kind: 'chat_update', id: S.current, itemId: `${id}a`, text: words.slice(0, i + 1).join(' ') }, 500 + i * 90));
       } else if (m.type === 'talk') {
         say({ kind: 'now', text: S.listening }, 60); say({ kind: 'now', text: S.now }, 2500);
-      } else if (m.type === 'history_list') {
-        const want = fold(m.query ?? '');
-        say({ kind: 'history', items: S.history.filter((h) => !want || fold(h.title).includes(want)), retention: keep, ...(m.query ? { query: m.query } : {}) }, 120);
-      } else if (m.type === 'history_open') {
+      } else if (m.type === 'history_list') histOut(m.query);
+      else if (m.type === 'history_open') {
         const h = S.history.find((x) => x.id === m.id);
         S.current = m.id;
         say({ kind: 'history_open', id: m.id, items: m.id === 'c1' ? S.chat : [
           { id: `${m.id}-1`, role: 'user', via: 'voice', text: h?.title ?? '', at: h?.startedAt },
           { id: `${m.id}-2`, role: 'assistant', via: null, text: S.reopened, at: (h?.startedAt ?? 0) + 4000 }] }, 120);
       } else if (m.type === 'history_remove') S.history = S.history.filter((h) => h.id !== m.id);
-      else if (m.type === 'history_retention') keep = m.days;
+      else if (m.type === 'history_retention') {
+        // As the sidecar: a period that would delete conversations asks first, and only that question's key deletes them.
+        const old = (h) => !!m.days && h.updatedAt < Date.now() - m.days * 864e5, count = S.history.filter(old).length;
+        if (m.cancel) { if (m.cancel === keepQ?.key) keepQ = null; }
+        else if (m.confirm ? m.confirm === keepQ?.key && m.days === keepQ.days : !count || m.days === keep) { S.history = S.history.filter((h) => !(m.confirm && old(h))); keep = m.days; keepQ = null; }
+        else if (!m.confirm) keepQ = { days: m.days, count, key: `k${++n}` };
+        histOut();
+      }
       else if (m.type === 'flows_get') flowsOut(60);
       else if (m.type === 'flow_plan') {
         // A made-up plan: the sidecar asks Claude for the real one.

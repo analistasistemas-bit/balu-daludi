@@ -231,6 +231,21 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   $('#hist-keep input[value="0"]').checked = true;
   $('#hist-keep input[value="0"]').dispatchEvent(ev('change'));
   assert.deepEqual(sent('history_retention'), [{ type: 'history_retention', days: 0 }], 'keep them always');
+  await tick(200);
+  // 30 days would delete one (41 days old): it asks first, and only Delete, with the question's key, deletes it.
+  const pick = (days) => { const r = $(`#hist-keep input[value="${days}"]`); r.checked = true; r.dispatchEvent(ev('change')); };
+  const kept = () => $$('#hist-keep input').filter((r) => r.checked).map((r) => r.value).join();
+  pick(30); await tick(200);
+  assert.equal($('#keep-ask').textContent, '1 conversation will be deleted. No messages in more than 30 days. This cannot be undone.');
+  assert.equal(page.document.activeElement?.id, 'keep-cancel', 'Cancel has the focus');
+  assert.equal($$('.hist-row').length, 6, 'nothing deleted yet');
+  $('#keep-confirm').dispatchEvent(ev('keydown', { key: 'Escape' }));
+  assert.ok(!$('#keep-confirm') && kept() === '0', 'Esc keeps the period in use');
+  assert.equal(typeof sent('history_retention').at(-1).cancel, 'string', 'and drops the question');
+  await tick(200); pick(30); await tick(200);
+  $('#keep-yes').dispatchEvent(ev('click')); await tick(200);
+  assert.deepEqual(Object.keys(sent('history_retention').at(-1)), ['type', 'days', 'confirm']);
+  assert.ok(!$('#keep-confirm') && kept() === '30' && $$('.hist-row').length === 5, 'deleted, and 30 days in use');
   $$('.hist-open')[1].dispatchEvent(ev('click'));
   assert.deepEqual(sent('history_open'), [{ type: 'history_open', id: 'c2' }]);
   await tick(200);

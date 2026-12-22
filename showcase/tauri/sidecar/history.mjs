@@ -228,12 +228,17 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
   }
   const getRetention = () => (load(), retentionDays);
 
+  /** The ids of the conversations not touched within that many days (0: none). Nothing is removed. */
+  function expired(days) {
+    load();
+    if (!days) return [];
+    const cutoff = now() - days * DAY;
+    return [...convs.values()].filter((c) => c.updatedAt < cutoff).map((c) => c.id);
+  }
+
   /** Removes conversations not touched within the retention period. Returns the removed ids. */
   function prune() {
-    load();
-    if (!retentionDays) return [];
-    const cutoff = now() - retentionDays * DAY;
-    const old = [...convs.values()].filter((c) => c.updatedAt < cutoff).map((c) => c.id);
+    const old = expired(getRetention());
     for (const id of old) remove(id);
     return old;
   }
@@ -283,5 +288,5 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
     return { days: perDay, totals };
   }
 
-  return { dir, start, append, list, get, remove, setRetention, getRetention, prune, stats };
+  return { dir, start, append, list, get, remove, setRetention, getRetention, expired, prune, stats };
 }

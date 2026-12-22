@@ -17,7 +17,7 @@ registerHooks({
   load(url, ctx, next) {
     const r = next(url, ctx);
     if (!url.endsWith('/history.mjs')) return r;
-    const src = String(r.source), end = 'return { dir, start, append, list, get, remove, setRetention, getRetention, prune, stats };';
+    const src = String(r.source), end = 'return { dir, start, append, list, get, remove, setRetention, getRetention, expired, prune, stats };';
     if (!src.includes(end)) throw new Error('home-empty test: history.mjs no longer ends as expected');
     return { ...r, source: src.replace(end, end.replace('stats }', "stats: () => { throw new Error('stats broke'); } }")) };
   },
