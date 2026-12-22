@@ -1,6 +1,7 @@
 // The guided tour in the big window (showcase/dashboard): the page loads the shared engine and words, mounts it as the
-// 'dashboard' window, picks the tour up at step 15 from state.tour (the panel's Expand hand-over), lights each step's real
-// place, sends the tour's close before Collapse, and Esc closes only the tour. And the shell's side: guard.rs lets the
+// 'dashboard' window, picks the tour up from state.tour at a step of its own, lights each step's real place, sends the
+// tour's close before Collapse, and Esc closes only the tour. The menus of today are all the panel's (General), so a made
+// up menu of this window stands in, after the real steps. And the shell's side: guard.rs lets the
 // panel and the big window send 'tour', and main.rs / voice.rs keep Esc the tour's while it's open (TOUR_ACTIVE).
 // No browser, no app: the real index.html in linkedom, tutorial.js, tour.js and dashboard.js (its preview) in node:vm.
 // Run: npm test
@@ -20,7 +21,11 @@ const guard = read('tauri/src-tauri/src/guard.rs'), main = read('tauri/src-tauri
 const box = {}; box.globalThis = box;
 vm.runInNewContext(read('i18n/tutorial.js'), box);
 const CAT = box.BALU_TUTORIAL;
-assert.ok(CAT?.steps?.length === 23, 'the real tutorial.js loads');
+assert.ok(CAT?.steps?.length > 0 && CAT.steps.every((s) => s.window === 'panel'), "the real tutorial.js loads, all of it the panel's so far (steps of this window: check them here too)");
+// The made-up menu of this window: its steps are named w-…, on places the big window really has.
+const MENU = { id: 'made-up', title: { en: 'Made up', pt: 'Inventado' }, window: 'dashboard', page: 'chat' };
+const MINE = [['w-chat', '#nav-chat', 'chat'], ['w-stop', '#stop', 'chat'], ['w-history', '#nav-history', 'history']]
+  .map(([id, target, page]) => ({ id, menu: MENU.id, window: 'dashboard', page, rev: 2, target, title: { en: `Title ${id}`, pt: id }, text: { en: 'Some words.', pt: 'Umas palavras.' } }));
 const eq = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a ?? null)), b, msg); // out of the vm's realm
 
 // ---------- the page loads the tour's pieces ----------
@@ -39,31 +44,12 @@ const onState = js.slice(js.indexOf('window.__dashboard = (m) => {'), js.indexOf
 assert.match(onState, /tour\?\.update\(state\);/, 'every state goes to the tour');
 assert.ok(js.indexOf('const tour = window.BaluTour') < js.indexOf('  drawAll();\n  send({ type: \'dashboard\', action: \'open\' });'), 'mounted before the first draw');
 
-// ---------- every step of the big window lights a place this window has ----------
-const PAGES = [...js.matchAll(/^ {4}(\w+): \{ label: \$k\('[^']+'\)/gm)].map((m) => m[1]);
-assert.ok(js.includes("id: `nav-${id}`"), 'the menu buttons are #nav-<page>');
-const htmlIds = new Set([...html.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]));
-const found = (sel) => {
-  const m = /^#([\w-]+)$/.exec(sel);
-  assert.ok(m, `${sel}: an #id`);
-  const nav = /^nav-(\w+)$/.exec(m[1]);
-  return nav ? PAGES.includes(nav[1]) : htmlIds.has(m[1]);
-};
-const dashSteps = CAT.steps.filter((s) => s.window === 'dashboard');
-eq(dashSteps.map((s) => s.n), [15, 16, 17, 18, 19, 20, 21, 22], 'steps 15 to 22 are the big window\'s');
-for (const s of dashSteps) {
-  for (const sel of [s.target, ...(s.also ?? [])].filter(Boolean)) assert.ok(found(sel), `step ${s.n}: ${sel} is in the big window`);
-  if (s.page) assert.ok(PAGES.includes(s.page), `step ${s.n}: page ${s.page} is a page here`);
-}
-const end = CAT.steps.find((s) => s.n === 23);
-assert.ok(end.window === 'none' && !end.target, 'step 23 is a plain card, shown where step 22 was');
-
 // ---------- Collapse: the tour's close first ----------
 assert.ok(js.indexOf("tour.close('collapse')") > 0 && js.indexOf("tour.close('collapse')") < js.indexOf("$('collapse').addEventListener('click', () => send(COLLAPSE));"),
   "the tour's close listener is added before Collapse's own");
 
 // ---------- the page, in a DOM ----------
-function open(search) {
+function open(search) { // tour=<step's name> in it: the tour is on at that step
   const w = parseHTML(html.replace(/<script[\s\S]*?<\/script>/g, ''));
   const listeners = [];
   // The window tour.js listens on (document.defaultView): its keydown, resize and scroll listeners are kept here.
@@ -83,38 +69,40 @@ function open(search) {
   page.window = page; page.self = page; page.globalThis = page;
   page.addEventListener = () => {}; page.removeEventListener = () => {};
   const c = vm.createContext(page);
-  for (const f of ['i18n/tutorial.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
+  vm.runInContext(read('i18n/tutorial.js'), c, { filename: 'i18n/tutorial.js' });
+  page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE);
+  for (const f of ['jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
   const $ = (q) => w.document.querySelector(q);
   const click = (q) => $(q).dispatchEvent(new page.Event('click', { bubbles: true, cancelable: true }));
   const tours = () => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === 'tour' || (m.type === 'dashboard' && m.action !== 'open'))));
   const esc = () => listeners.find((l) => l.type === 'keydown' && l.cap === true);
   return { page, w, $, click, tours, esc };
 }
-const title = (n) => CAT.steps.find((s) => s.n === n).title.en;
+const title = (id) => MINE.find((s) => s.id === id).title.en;
 const current = (d) => d.$('.navi[aria-current="page"]')?.dataset.page;
 const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
 
-// Picked up at step 15 from the state (as the panel's Expand leaves it), then on through every step of this window.
+// Picked up at its step from the state (as the panel's Expand leaves it), then on through every step of this window.
 {
-  const d = open('?page=home&tour=15');
+  const d = open('?page=home&tour=w-chat');
   await tick(120);
-  assert.ok(up(d), 'the tour goes on here at step 15');
-  assert.equal(d.$('.bt-title').textContent, title(15));
-  assert.match(d.$('.bt-count').textContent, /^Step 15 of \d+$/);
+  assert.ok(up(d), 'the tour goes on here');
+  assert.equal(d.$('.bt-title').textContent, title('w-chat'));
+  assert.equal(d.$('.bt-count b').textContent + ' ' + d.$('.bt-count span').textContent, 'Made up 1 of 3', 'counted within its menu');
   assert.equal(current(d), 'chat', 'its page, Conversation, is open');
   assert.ok(!d.$('.bt-hole').hidden, '#nav-chat is lit');
   eq(d.tours(), [], 'following the state, nothing is sent back');
-  for (const s of CAT.steps.filter((x) => x.n > 15)) {
+  for (const s of MINE.slice(1)) {
     d.click('[data-tour="next"]');
     await tick(120);
-    assert.ok(up(d), `step ${s.n} is shown here`);
-    assert.equal(d.$('.bt-title').textContent, title(s.n), `step ${s.n}'s card`);
-    if (s.page) assert.equal(current(d), s.page, `step ${s.n} opens ${s.page}`);
-    assert.equal(d.$('.bt-hole').hidden, !s.target, s.target ? `step ${s.n}: ${s.target} is lit` : `step ${s.n}: nothing lit`);
+    assert.ok(up(d), `${s.id} is shown here`);
+    assert.equal(d.$('.bt-title').textContent, title(s.id), `${s.id}'s card`);
+    assert.equal(current(d), s.page, `${s.id} opens ${s.page}`);
+    assert.ok(!d.$('.bt-hole').hidden, `${s.id}: ${s.target} is lit`);
   }
-  eq(d.tours(), [16, 17, 18, 19, 20, 21, 22, 23].map((n) => ({ type: 'tour', action: 'step', step: n })), 'each step is told to the sidecar');
+  eq(d.tours(), [...MINE.slice(1).map((s) => ({ type: 'tour', action: 'step', stepId: s.id })), { type: 'tour', action: 'seen', menu: MENU.id }], 'each step is told to the sidecar, by name, and the menu once through');
   d.page.__sent.length = 0;
-  d.click('[data-tour="next"]'); // the last one: Close
+  d.click('[data-tour="next"]'); // the last one: Finish
   await tick(120);
   assert.ok(!up(d));
   eq(d.tours(), [{ type: 'tour', action: 'close', reason: 'done' }]);
@@ -122,9 +110,9 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
 
 // Esc: the tour's capture listener closes only the tour (no collapse, no stop).
 {
-  const d = open('?page=chat&tour=16');
+  const d = open('?page=chat&tour=w-chat');
   await tick(120);
-  assert.ok(up(d) && d.$('.bt-title').textContent === title(16));
+  assert.ok(up(d) && d.$('.bt-title').textContent === title('w-chat'));
   const l = d.esc();
   assert.ok(l, 'Esc is caught on the window, capturing, before the page hears it');
   let stopped = 0;
@@ -138,9 +126,9 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
 
 // Collapse mid-tour: the close ('collapse', so it can be taken up again), then the collapse as always.
 {
-  const d = open('?page=chat&tour=17');
+  const d = open('?page=chat&tour=w-stop');
   await tick(120);
-  assert.ok(up(d) && d.$('.bt-title').textContent === title(17));
+  assert.ok(up(d) && d.$('.bt-title').textContent === title('w-stop'));
   d.click('#collapse');
   eq(d.tours(), [{ type: 'tour', action: 'close', reason: 'collapse' }, { type: 'dashboard', action: 'collapse' }]);
   await tick(120);
@@ -154,12 +142,14 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
   eq(d.tours(), [{ type: 'dashboard', action: 'collapse' }]);
 }
 
-// Back from 15 to the panel's step 14: told, then the big window collapses back to the panel (tour.js's hand-over).
+// Back from the first one here to the panel's last: told, then the big window collapses back to the panel (tour.js).
 {
-  const d = open('?page=home&tour=15');
+  const d = open('?page=home&tour=w-chat');
   await tick(120);
   d.click('[data-tour="back"]');
-  eq(d.tours(), [{ type: 'tour', action: 'step', step: 14 }, { type: 'dashboard', action: 'collapse' }]);
+  const [told, then, ...more] = d.tours();
+  assert.ok(told.action === 'step' && CAT.steps.some((s) => s.id === told.stepId), `a step of the panel's: ${JSON.stringify(told)}`);
+  eq([then, ...more], [{ type: 'dashboard', action: 'collapse' }]);
   assert.ok(!up(d), 'this window steps aside');
   await tick(120);
   eq(d.tours().filter((m) => m.action === 'close'), [], 'the tour stays open (in the panel)');

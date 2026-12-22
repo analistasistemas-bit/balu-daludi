@@ -1506,15 +1506,15 @@
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control+Option+M', keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'),
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : 'off', notchReal: q.has('notch'), gameMode: true,
       // ?allow: file edits and commands on (?allow=skip: Skip Allow prompts too).
       actions: q.has('allow'), skipAllow: q.get('allow') === 'skip', login: { on: true },
       // ?updates=on: the header's update button and "updates when you click" (off in this build: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
-      // The guided tour: ?tour=welcome or ?tour=update shows the opening card, ?resume offers step 7 again, ?tournew has 2 new items.
-      tour: { active: false, step: null, resumeStep: q.has('resume') ? 7 : null, offer: q.get('tour') || null, newCount: q.has('tournew') ? 2 : 0, lang: JARVIS_I18N.lang === 'en' ? 'en' : 'pt',
-        conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
+      // The guided tour: ?tour=welcome or ?tour=update shows the opening card, ?resume (or ?resume=<step>) offers to go on from a step, ?tournew has 2 new items.
+      tour: { active: false, stepId: null, resumeStep: q.has('resume') ? q.get('resume') || 'geral-permitir' : null, seen: [], offer: q.get('tour') || null, newCount: q.has('tournew') ? 2 : 0, lang: JARVIS_I18N.lang === 'en' ? 'en' : 'pt',
+        conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, notLite: true, bridge: false, updater: false, live: false, claude: true },
         keys: { talk: '⌃⌥', write: '⌥⌘', ask: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S', circle: '⌃⌘' }, platform: 'mac', hint: false },
     };
     if (q.has('busy')) Object.assign(s, { busy: true, work: { state: 'busy', text: $t('Reading notes.md') } });
@@ -1569,9 +1569,10 @@
       }
       // The tour's messages, kept as the sidecar would: where it is, and closed with the opening card gone.
       const tm = args.msg;
-      if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, step: tm.step, offer: null });
-      if (tm?.type === 'tour' && tm.action === 'step') s.tour.step = tm.step;
-      if (tm?.type === 'tour' && tm.action === 'close') { Object.assign(s.tour, { active: false, offer: null, resumeStep: tm.reason === 'done' ? null : s.tour.step, step: null, newCount: 0 }); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (tm?.type === 'tour' && tm.action === 'start') Object.assign(s.tour, { active: true, stepId: tm.stepId, offer: null });
+      if (tm?.type === 'tour' && tm.action === 'step') s.tour.stepId = tm.stepId;
+      if (tm?.type === 'tour' && tm.action === 'seen') s.tour.seen.push(tm.menu);
+      if (tm?.type === 'tour' && tm.action === 'close') { Object.assign(s.tour, { active: false, offer: null, resumeStep: tm.reason === 'done' ? null : s.tour.stepId, stepId: null, newCount: 0 }); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'actions') { s.actions = !s.actions; s.skipAllow &&= s.actions; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (/^skipallow(:on)?$/.test(id)) { s.skipAllow = id === 'skipallow:on'; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

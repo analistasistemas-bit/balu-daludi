@@ -19,6 +19,15 @@
 //   updater   in-app updates are on (panel state.update.on)
 //   live      the voice mode is Live (config.voiceMode === 'live')
 //   claude    Claude is connected (a providers[] entry with id 'anthropic' and .on true)
+// and these, for options that come and go in the panel (its state decides, so a step matches what is drawn):
+//   actions   Allow file edits and commands is on (state.actions)
+//   problem   there was an error to copy (state.problem)
+//   login     the system can open Balu at login (state.login)
+//   learnSkills  Learn skills is offered (state.learnSkills != null)
+//   sync      Sync memory is offered (state.sync); syncOn: it is set up (.dir); syncPaused: it stopped to ask (.paused)
+//   updateIdle   in-app updates are on and none is waiting (state.update.on, not .available)
+//   notchReal the screen has a real notch (state.notchReal)
+//   mac       the computer is a Mac
 // platforms: a subset of ['mac', 'windows', 'linux'] (panel state.os 'mac' | 'win' | 'linux').
 // off: { flag, where } names the config switch (truthy = on). When it's off, show ui.off with `where`, and no Try it.
 //
@@ -26,9 +35,12 @@
 //   {key:talk} {key:write} {key:snap} {key:list} {key:pause} {key:highlight} {key:summon}
 // A key that is unset (write or pause can be off) or a computer without global keys shows ui.noHotkeysKeys instead.
 //
-// Steps: window is 'panel', 'dashboard' or 'none' (a card with nothing lit). target is a CSS selector of a real element in
-// that window (only '#id' or '[data-k="x"]'); `also` lists more elements lit with it; page is the page to open first.
-// variants replace the text; the first that applies wins: noHotkeys, then live, then wake, otherwise text.
+// Steps: one per option, known by a fixed name (id) that saved progress uses: never renamed, never a number. Their order
+// is the list's. menu is one of `menus`, whose window ('panel' or 'dashboard') and page a step takes unless it has its own.
+// target is a CSS selector of a real element there (only '#id' or '[data-k="x"]'); `also` lists more elements lit with
+// it. title is the option's name on the screen, letter by letter; open is the menu's opening line, on its first step.
+// variants: [{ when, text }], the first whose conditions hold replaces the text. A key it can't fill in (or no global
+// keys) reads ui.keys and adds ui.noHotkeysKeys. A step whose option isn't on this computer needs the same `when` as it.
 // Items have no variants: without global keys the runtime adds ui.noHotkeysKeys.
 // tryIt is true only on the four safe items: a question, a reminder, an explanation with a drawing, and Teach me.
 (function () {
@@ -39,7 +51,6 @@
     ...o,
     covers: { pages: [], dash: [], tray: [], tools: [], ...(o.covers || {}) },
   });
-  const step = (o) => ({ window: 'none', page: null, target: null, say: null, when: [], items: [], ...o });
 
   const themes = [
     { id: 'talk', title: T('Talk and write to Balu', 'Falar e escrever com o Balu') },
@@ -60,7 +71,7 @@
   const items = [
     // 1. Talk and write
     item({
-      id: 'tray-icon', theme: 'talk', step: 'icon',
+      id: 'tray-icon', theme: 'talk',
       title: T('My icon', 'Meu ícone'),
       text: T('Click my icon in the menu bar (near the clock on Windows and Linux) to open the panel. {key:summon} shows or hides me from anywhere.',
         'Clique no meu ícone na barra de menus (perto do relógio no Windows e no Linux) para abrir o painel. {key:summon} me mostra ou esconde de qualquer lugar.'),
@@ -69,7 +80,7 @@
       covers: { tray: ['panel', 'show'] },
     }),
     item({
-      id: 'talk-hold', theme: 'talk', step: 'talk', tryIt: true,
+      id: 'talk-hold', theme: 'talk', tryIt: true,
       title: T('Talk by holding the keys', 'Falar segurando as teclas'),
       text: T('Hold {key:talk}, speak, and let go. I answer in a bubble next to your cursor.',
         'Segure {key:talk}, fale e solte. Eu respondo num balão ao lado do cursor.'),
@@ -79,7 +90,7 @@
       covers: { pages: ['listening'] },
     }),
     item({
-      id: 'live-call', theme: 'talk', step: 'talk',
+      id: 'live-call', theme: 'talk',
       title: T('Live call', 'Chamada Ao vivo'),
       text: T('A call where you talk without holding keys and can interrupt me anytime: tap {key:talk} to start and again to hang up. In this call, if I look at your screen, the image goes to Google Gemini.',
         'Uma chamada em que você fala sem segurar teclas e pode me interromper quando quiser: toque em {key:talk} para começar e de novo para desligar. Nessa chamada, se eu olhar sua tela, a imagem vai ao Google Gemini.'),
@@ -89,7 +100,7 @@
       covers: { pages: ['speaking'], tools: ['ask_claude', 'cancel_claude', 'ask_claude_apps'] },
     }),
     item({
-      id: 'gemini-quota', theme: 'talk', rev: 2, step: 'talk',
+      id: 'gemini-quota', theme: 'talk', rev: 2,
       title: T('Gemini out of credit notice', 'Aviso de crédito do Gemini'),
       text: T('If your Gemini key runs out of quota or credit, the Live call stops and I say so aloud and on its card. Check your plan in Google AI Studio, or try again later.',
         'Se a chave do Gemini ficar sem cota ou crédito, a chamada Ao vivo para e eu aviso em voz e no cartão. Veja seu plano no Google AI Studio ou tente mais tarde.'),
@@ -97,7 +108,7 @@
       synonyms: { en: ['quota', 'credit', 'limit', 'gemini', 'stopped'], pt: ['cota', 'crédito', 'limite', 'gemini', 'parou'] },
     }),
     item({
-      id: 'wake-word', theme: 'talk', step: 'talk', when: ['wake'],
+      id: 'wake-word', theme: 'talk', when: ['wake'],
       title: T('Wake word', 'Palavra de ativação'),
       text: T('Say "Hey Balu" and then your request, without touching the keyboard.',
         'Diga "Ei Balu" e depois o seu pedido, sem tocar no teclado.'),
@@ -107,7 +118,7 @@
       off: { flag: 'wakeWord', where: T('Listening > Hands-free', 'Escuta > Mãos livres') },
     }),
     item({
-      id: 'type-ask', theme: 'talk', step: 'type',
+      id: 'type-ask', theme: 'talk',
       title: T('Write a question', 'Escrever uma pergunta'),
       text: T('Tap {key:write} anywhere and type, or click Ask on the panel Home. The icon menu has it too.',
         'Toque rápido em {key:write} em qualquer lugar e digite, ou clique em Perguntar no Início do painel. O menu do ícone também tem.'),
@@ -126,7 +137,7 @@
       off: { flag: 'autoListen', where: T('Listening > Hands-free', 'Escuta > Mãos livres') },
     }),
     item({
-      id: 'spoken-replies', theme: 'talk', step: 'settings',
+      id: 'spoken-replies', theme: 'talk',
       title: T('Spoken replies', 'Respostas faladas'),
       text: T('Choose Text only or Voice and text, and which voice service reads my answers aloud.',
         'Escolha Só texto ou Voz e texto, e qual serviço de voz lê minhas respostas em voz alta.'),
@@ -134,7 +145,7 @@
       synonyms: { en: ['voice', 'read aloud', 'fish', 'gemini', 'voicestudio'], pt: ['voz', 'ler em voz alta', 'fish', 'gemini', 'voicestudio'] },
     }),
     item({
-      id: 'new-chat', theme: 'talk', step: 'home',
+      id: 'new-chat', theme: 'talk',
       title: T('New chat', 'Nova conversa'),
       text: T('Start another subject from scratch. The panel Home also shows what you did last.',
         'Comece outro assunto do zero. O Início do painel também mostra o que você fez por último.'),
@@ -151,7 +162,7 @@
       synonyms: { en: ['mute', 'language', 'dictation'], pt: ['silenciar', 'idioma', 'ditado'] },
     }),
     item({
-      id: 'mic-auto', theme: 'talk', rev: 2, platforms: ['mac'], step: 'settings',
+      id: 'mic-auto', theme: 'talk', rev: 2, platforms: ['mac'],
       title: T('Microphone that switches by itself', 'Microfone que troca sozinho'),
       text: T('If the chosen microphone sends no sound, I try the next one, Bluetooth headsets like AirPods first. When you connect or disconnect a headset, I follow the Mac\'s new default input, even in the middle of a call.',
         'Se o microfone escolhido não manda som, eu tento o próximo, começando pelos fones Bluetooth como os AirPods. Quando você conecta ou desconecta um fone, eu passo a usar a nova entrada padrão do Mac, até no meio de uma chamada.'),
@@ -159,7 +170,7 @@
       synonyms: { en: ['airpods', 'headset', 'bluetooth', 'microphone', 'mic'], pt: ['airpods', 'fone', 'bluetooth', 'microfone', 'mic'] },
     }),
     item({
-      id: 'mic-silent', theme: 'talk', rev: 2, platforms: ['mac'], step: 'settings',
+      id: 'mic-silent', theme: 'talk', rev: 2, platforms: ['mac'],
       title: T('No sound from the microphone notice', 'Aviso de microfone sem som'),
       text: T('When no microphone sends sound, I tell you once. Pick another one in Listening > Microphone.',
         'Quando nenhum microfone manda som, eu aviso uma vez. Escolha outro em Escuta > Microfone.'),
@@ -169,7 +180,7 @@
 
     // 2. The screen
     item({
-      id: 'snap-area', theme: 'screen', step: 'screen', when: ['snap', 'notLite'], platforms: ['mac', 'windows'],
+      id: 'snap-area', theme: 'screen', when: ['snap', 'notLite'], platforms: ['mac', 'windows'],
       title: T('Ask about an area', 'Perguntar sobre uma área'),
       text: T('Select part of the screen with {key:snap} and ask about it. The Ask about an area button on Home and the icon menu do the same.',
         'Selecione um pedaço da tela com {key:snap} e pergunte sobre ele. O botão Área da tela no Início e o menu do ícone fazem o mesmo.'),
@@ -179,7 +190,7 @@
       covers: { tray: ['snap'] },
     }),
     item({
-      id: 'circle-talk', theme: 'screen', step: 'screen', when: ['circle', 'hotkeys', 'notLite'], platforms: ['mac', 'windows'],
+      id: 'circle-talk', theme: 'screen', when: ['circle', 'hotkeys', 'notLite'], platforms: ['mac', 'windows'],
       title: T('Circle while you talk', 'Circular enquanto fala'),
       text: T('While you talk, circle something on the screen with the mouse and ask about it. On the Mac it uses the Highlight keys in Shortcuts.',
         'Enquanto fala, circule algo na tela com o mouse e pergunte sobre ele. No Mac, isso usa as teclas de Destacar em Atalhos.'),
@@ -188,7 +199,7 @@
       synonyms: { en: ['circle', 'highlight', 'point', 'mark'], pt: ['circular', 'destacar', 'apontar', 'marcar'] },
     }),
     item({
-      id: 'screen-look', theme: 'screen', step: 'screen', when: ['notLite'],
+      id: 'screen-look', theme: 'screen', when: ['notLite'],
       title: T('What I see on your screen', 'O que estou vendo'),
       text: T('Ask about what is on your screen and I look at it. I can also mark the spot you are looking for.',
         'Pergunte sobre o que está na tela e eu olho. Também marco o lugar que você procura.'),
@@ -200,7 +211,7 @@
 
     // 3. Learn
     item({
-      id: 'explain-draw', theme: 'learn', step: 'explain', tryIt: true, when: ['notLite'],
+      id: 'explain-draw', theme: 'learn', tryIt: true, when: ['notLite'],
       title: T('Explain with a drawing', 'Explicar com desenho'),
       text: T('When you ask how something works, I draw it on the screen. It can be a chart, timeline, table, map, step-by-step math, molecule, 3D model, labeled photo or a quiz.',
         'Quando você pergunta como algo funciona, eu desenho na tela. Pode ser gráfico, linha do tempo, tabela, mapa, conta passo a passo, molécula, modelo 3D, foto com legendas ou quiz.'),
@@ -210,7 +221,7 @@
       covers: { tools: ['draw', 'see_photo'] },
     }),
     item({
-      id: 'teach-me', theme: 'learn', step: 'teach', tryIt: true, when: ['claude', 'notLite'],
+      id: 'teach-me', theme: 'learn', tryIt: true, when: ['claude', 'notLite'],
       title: T('Teach me', 'Me ensina'),
       text: T('Say "teach me" and I mark the next button on the screen and wait for your "done", never clicking or typing myself. To leave, say "stop", press Esc, or wait 10 minutes.',
         'Peça "me ensina" e eu marco o próximo botão na tela e espero o seu "pronto", sem nunca clicar ou digitar. Para sair, diga "parar", aperte Esc ou fique 10 minutos sem responder.'),
@@ -232,7 +243,7 @@
 
     // 4. Reminders, commitments and focus
     item({
-      id: 'reminders', theme: 'reminders', step: 'reminders', tryIt: true,
+      id: 'reminders', theme: 'reminders', tryIt: true,
       title: T('Reminders', 'Lembretes'),
       text: T('Ask me to remind you of something and I tell you on time. The list opens with {key:list}, split into Today and Later, and you mark things done there.',
         'Me peça para lembrar de algo e eu aviso na hora. A lista abre com {key:list}, separada em Hoje e Depois, e você marca como feito ali.'),
@@ -253,7 +264,7 @@
       covers: { tools: ['snooze_reminder'] },
     }),
     item({
-      id: 'commitments', theme: 'reminders', step: 'memory',
+      id: 'commitments', theme: 'reminders',
       title: T('Commitments', 'Compromissos'),
       text: T('When you promise something, I keep it as a commitment. Mark it Done or Drop it in Memory.',
         'Quando você promete algo, eu guardo como compromisso. Marque como Feito ou Descartar na Memória.'),
@@ -263,7 +274,7 @@
       covers: { tools: ['update_commitment', 'list_commitments'] },
     }),
     item({
-      id: 'morning-brief', theme: 'reminders', step: 'abilities',
+      id: 'morning-brief', theme: 'reminders',
       title: T('Morning briefing', 'Resumo da manhã'),
       text: T('In the first chat of the day, I start with what is due today. It can include your Todoist too.',
         'Na primeira conversa do dia, eu começo pelo que vence hoje. Pode incluir o seu Todoist também.'),
@@ -272,7 +283,7 @@
       off: { flag: 'morningBrief', where: T('Abilities > Routines', 'Recursos > Rotinas') },
     }),
     item({
-      id: 'focus', theme: 'reminders', step: 'abilities', when: ['hands'],
+      id: 'focus', theme: 'reminders', when: ['hands'],
       title: T('Focus block', 'Bloco de foco'),
       text: T('Ask for a focus block and I warn you if you drift to YouTube or another distraction. You choose the distractions in Routines.',
         'Peça um bloco de foco e eu aviso se você for para o YouTube ou outra distração. Você escolhe as distrações em Rotinas.'),
@@ -284,7 +295,7 @@
 
     // 5. Memory
     item({
-      id: 'memory-facts', theme: 'memory', step: 'memory',
+      id: 'memory-facts', theme: 'memory',
       title: T('What I remember', 'O que lembro'),
       text: T('I remember what you tell me about yourself. You can forget one item or everything.',
         'Eu lembro o que você me conta sobre você. Dá para esquecer um item ou tudo.'),
@@ -294,7 +305,7 @@
       covers: { pages: ['memory'], tools: ['forget_fact'] },
     }),
     item({
-      id: 'know-me', theme: 'memory', step: 'memory',
+      id: 'know-me', theme: 'memory',
       title: T('Get to know me', 'Me conhecer'),
       text: T('I ask you 4 questions to understand who you are and what you want to achieve.',
         'Eu faço 4 perguntas para entender quem você é e qual é o seu objetivo.'),
@@ -302,10 +313,10 @@
       synonyms: { en: ['intro', 'questions', 'profile', 'goal'], pt: ['apresentação', 'perguntas', 'perfil', 'objetivo'] },
     }),
     item({
-      id: 'sync-memory', theme: 'memory',
+      id: 'sync-memory', theme: 'memory', step: 'geral-sincronizar',
       title: T('Sync memory', 'Sincronizar memória'),
-      text: T('Keep the same memory and reminders on two computers through a synced folder. If it would remove a lot, I pause and ask first.',
-        'Tenha a mesma memória e os mesmos lembretes em dois computadores por uma pasta sincronizada. Se for remover muita coisa, eu paro e pergunto antes.'),
+      text: T('Keep the same memory and reminders on two computers through a synced folder. If the exchange would delete a lot, it stops and I ask first.',
+        'Tenha a mesma memória e os mesmos lembretes em dois computadores por uma pasta sincronizada. Se a troca for apagar muita coisa, ela para e eu pergunto antes.'),
       where: T('General > Sync memory', 'Geral > Sincronizar memória'),
       synonyms: { en: ['sync', 'two computers', 'dropbox', 'icloud'], pt: ['sincronizar', 'dois computadores', 'dropbox', 'icloud'] },
     }),
@@ -342,7 +353,7 @@
       covers: { tools: ['read_file', 'list_files', 'search_files'] },
     }),
     item({
-      id: 'files-commands', theme: 'computer', step: 'act', when: ['notLite'],
+      id: 'files-commands', theme: 'computer', step: 'geral-permitir', when: ['notLite'],
       title: T('Change files and run commands', 'Mexer em arquivos e rodar comandos'),
       text: T('With this on, I can change files and run commands for you. It starts off.',
         'Com isso ligado, eu posso mudar arquivos e rodar comandos para você. Começa desligado.'),
@@ -353,7 +364,7 @@
       covers: { pages: ['general'], tools: ['write_file', 'run_command'] },
     }),
     item({
-      id: 'act-in-apps', theme: 'computer', step: 'act', when: ['hands', 'notLite'],
+      id: 'act-in-apps', theme: 'computer', step: 'geral-permitir', when: ['hands', 'notLite'],
       title: T('Act in other apps', 'Agir em outros apps'),
       text: T('I fill in forms, click and type in other apps for you (on the Mac, it also needs the Accessibility permission). Before sending, deleting or paying, a review card shows up.',
         'Eu preencho formulários, clico e digito em outros apps para você (no Mac, também precisa da permissão de Acessibilidade). Antes de enviar, apagar ou pagar, aparece o cartão de revisão.'),
@@ -385,7 +396,7 @@
 
     // 7. Skills and apps (panel)
     item({
-      id: 'skills', theme: 'abilities', step: 'abilities',
+      id: 'skills', theme: 'abilities',
       title: T('Skills', 'Habilidades'),
       text: T('Skills are step-by-step tasks I learn after something works. See or remove them in Skills, and turn learning on or off in General.',
         'Habilidades são passo a passos que eu aprendo depois que algo dá certo. Veja ou remova em Habilidades, e ligue ou desligue o aprendizado em Geral.'),
@@ -406,7 +417,7 @@
       covers: { tools: ['install_skill'] },
     }),
     item({
-      id: 'connect-app', theme: 'abilities', step: 'abilities',
+      id: 'connect-app', theme: 'abilities',
       title: T('Connect an app by asking', 'Conectar um app por pedido'),
       text: T('Ask me to connect an app and I ask first, then request its key in a text field.',
         'Peça para eu conectar um app e eu pergunto antes, depois peço a chave no campo de texto.'),
@@ -416,10 +427,10 @@
       covers: { tools: ['add_connection', 'remove_connection', 'connection_tools', 'use_connection'] },
     }),
     item({
-      id: 'scheduled-jobs', theme: 'abilities', step: 'abilities',
+      id: 'scheduled-jobs', theme: 'abilities',
       title: T('Scheduled jobs', 'Tarefas agendadas'),
       text: T('Ask for something to run on a schedule and I do it on time. Run now, Pause or Remove it in Routines.',
-        'Peça algo para rodar num horário e eu faço na hora certa. Rode, pause ou remova em Rotinas.'),
+        'Peça algo para rodar num horário e eu faço na hora certa. Use Rodar, Pausar ou Remover em Rotinas.'),
       where: T('Abilities > Routines > Scheduled jobs', 'Recursos > Rotinas > Tarefas agendadas'),
       say: T('Every Monday at 9, look up news from my field and summarize it.', 'Toda segunda às 9, pesquisa notícias do meu setor e me faz um resumo.'),
       synonyms: { en: ['schedule', 'every', 'repeat', 'cron', 'routine'], pt: ['agendar', 'toda', 'repetir', 'rotina', 'horário'] },
@@ -428,7 +439,7 @@
 
     // 8. The big window
     item({
-      id: 'expand', theme: 'bigwindow', step: 'expand',
+      id: 'expand', theme: 'bigwindow',
       title: T('Expand and Collapse', 'Expandir e Recolher'),
       text: T('Expand at the top of the panel opens the big window, and Collapse in its menu brings the panel back. Closing the window does not turn me off.',
         'Expandir no topo do painel abre a janela grande, e Recolher no menu dela volta ao painel. Fechar a janela não me desliga.'),
@@ -436,7 +447,7 @@
       synonyms: { en: ['big window', 'dashboard', 'expand', 'collapse'], pt: ['janela grande', 'expandir', 'recolher', 'tela cheia'] },
     }),
     item({
-      id: 'dash-home', theme: 'bigwindow', step: 'chat',
+      id: 'dash-home', theme: 'bigwindow',
       title: T('Home in the big window', 'Início da janela grande'),
       text: T('Your chats, messages and approved actions, with a 14-day chart by voice and text. Everything is counted only on this computer, and Reset clears it.',
         'Suas conversas, mensagens e ações aprovadas, com um gráfico de 14 dias por voz e texto. Tudo é contado só neste computador, e Zerar limpa.'),
@@ -445,7 +456,7 @@
       covers: { dash: ['home'] },
     }),
     item({
-      id: 'dash-chat', theme: 'bigwindow', step: 'chat',
+      id: 'dash-chat', theme: 'bigwindow',
       title: T('Conversation', 'Conversa'),
       text: T('Everything we said, with a card for each action. Enter sends and Shift+Enter starts a new line.',
         'Tudo o que foi dito e respondido, com um cartão para cada ação. Enter envia e Shift+Enter quebra a linha.'),
@@ -454,7 +465,7 @@
       covers: { dash: ['chat'] },
     }),
     item({
-      id: 'live-column', theme: 'bigwindow', step: 'live',
+      id: 'live-column', theme: 'bigwindow',
       title: T('Live column', 'Coluna Ao vivo'),
       text: T('The right column shows if I am listening, paused, controlling the computer or with voice off. It also has Now, Waiting for you and the Session log.',
         'A coluna da direita mostra se estou ouvindo, pausado, controlando o computador ou com a voz desligada. Ela também tem Agora, Aguardando você e o Log da sessão.'),
@@ -463,16 +474,16 @@
       covers: { dash: ['live'] },
     }),
     item({
-      id: 'history', theme: 'bigwindow', step: 'history',
+      id: 'history', theme: 'bigwindow',
       title: T('History', 'Histórico'),
-      text: T('Search your old chats, open and continue them, or delete them. You choose to keep them 30 days, 90 days or always. Before a shorter time deletes any, I show how many and ask.',
-        'Busque conversas antigas, abra e continue, ou apague. Você escolhe guardar por 30 dias, 90 dias ou sempre. Antes de apagar por causa de um prazo menor, eu mostro quantas são e pergunto.'),
+      text: T('Search your old chats, open and continue them, or delete them. They are kept only here. You choose 30 days, 90 days or always. If a shorter time would delete any, I ask first.',
+        'Busque conversas antigas, abra e continue, ou apague. Elas ficam só aqui. Você escolhe guardar por 30 dias, 90 dias ou sempre. Se um prazo menor for apagar conversas, eu pergunto antes.'),
       where: T('Big window > History', 'Janela grande > Histórico'),
       synonyms: { en: ['history', 'old chats', 'search', 'delete'], pt: ['histórico', 'conversas antigas', 'buscar', 'apagar'] },
       covers: { dash: ['history'] },
     }),
     item({
-      id: 'flows', theme: 'bigwindow', step: 'flows',
+      id: 'flows', theme: 'bigwindow',
       title: T('Flows', 'Fluxos'),
       text: T('Describe a task of a few steps and I build the plan with Claude, show the estimated cost and only turn it on with your click. Steps that change something ask with a card.',
         'Descreva uma tarefa de alguns passos e eu monto o plano com o Claude, mostro o custo estimado e só ligo com o seu clique. Passos que alteram algo pedem cartão.'),
@@ -482,7 +493,7 @@
       covers: { dash: ['flows'], tools: ['flow_create', 'flow_list', 'flow_run'] },
     }),
     item({
-      id: 'files-ask', theme: 'bigwindow', step: 'files',
+      id: 'files-ask', theme: 'bigwindow',
       title: T('Files', 'Arquivos'),
       text: T('Add a file of up to 50 MB and ask about it. The file stays on this computer and the questions go only to Claude.',
         'Adicione um arquivo de até 50 MB e pergunte sobre ele. O arquivo fica neste computador e as perguntas vão só ao Claude.'),
@@ -492,17 +503,17 @@
       covers: { dash: ['files'], tools: ['file_list', 'ask_about_file'] },
     }),
     item({
-      id: 'composio', theme: 'bigwindow', step: 'connections',
+      id: 'composio', theme: 'bigwindow',
       title: T('Connections with Composio', 'Conexões com Composio'),
-      text: T('Paste your own Composio key to connect Gmail, Google Calendar, Drive, Docs, Sheets, YouTube, GitHub and More apps, each with its own switch. Changes in your apps always ask with a card.',
-        'Cole a sua própria chave do Composio para conectar Gmail, Google Agenda, Drive, Docs, Sheets, YouTube, GitHub e Mais apps, cada um com sua chave de liga e desliga. Mudanças nos seus apps sempre pedem cartão.'),
+      text: T('Paste your own Composio key to connect Gmail, Google Calendar, Drive, Docs, Sheets, YouTube, GitHub and More apps, each with its own switch. Changes in your apps always ask with a card. Removing the key asks first.',
+        'Cole a sua própria chave do Composio para conectar Gmail, Google Agenda, Drive, Docs, Sheets, YouTube, GitHub e Mais apps, cada um com sua chave de liga e desliga. Mudanças nos seus apps sempre pedem cartão. Remover a chave pergunta antes.'),
       where: T('Big window > Connections', 'Janela grande > Conexões'),
       say: T('What do I have on my calendar tomorrow?', 'O que tenho na agenda amanhã?'),
       synonyms: { en: ['gmail', 'calendar', 'drive', 'email', 'composio', 'github'], pt: ['gmail', 'agenda', 'drive', 'e-mail', 'composio', 'github'] },
       covers: { dash: ['connections'] },
     }),
     item({
-      id: 'assistant', theme: 'bigwindow', step: 'assistant',
+      id: 'assistant', theme: 'bigwindow',
       title: T('Assistant', 'Assistente'),
       text: T('Choose my voice (with Listen to hear it), the language I speak, my personality and whether I say hi when the app opens.',
         'Escolha minha voz (com Ouvir para escutar), o idioma em que eu falo, minha personalidade e se eu digo oi ao abrir.'),
@@ -513,15 +524,15 @@
 
     // 9. Control and safety
     item({
-      id: 'review-card', theme: 'safety', step: 'live',
+      id: 'review-card', theme: 'safety',
       title: T('Review card', 'Cartão de revisão'),
-      text: T('Sending, deleting, paying and changes in your apps show the exact text or target first, and only a click on Approve counts. Esc, No, saying "yes", typing or 2 minutes without an answer count as no.',
+      text: T('Sending, deleting, paying and changes in your apps show the exact text or target first, and only a click on Approve counts. Esc, Don\'t, saying "yes", typing or 2 minutes without an answer count as no.',
         'Enviar, apagar, pagar e mudanças nos apps mostram antes o texto ou o alvo exato, e só o clique em Aprovar vale. Esc, Não, falar "sim", digitar ou 2 minutos sem resposta contam como não.'),
       where: T('Big window > Waiting for you, or next to me', 'Janela grande > Aguardando você, ou ao meu lado'),
       synonyms: { en: ['approve', 'confirm', 'card', 'safety'], pt: ['aprovar', 'confirmar', 'cartão', 'segurança'] },
     }),
     item({
-      id: 'pause-listening', theme: 'safety', step: 'stop',
+      id: 'pause-listening', theme: 'safety',
       title: T('Pause listening', 'Pausar a escuta'),
       text: T('{key:pause} or Pause listening in the big window stops me from hearing you. I also pause by myself after a quiet while (Never, 5, 10 or 30 minutes).',
         '{key:pause} ou Pausar a escuta na janela grande faz eu parar de ouvir. Eu também pauso sozinho depois de um tempo em silêncio (Nunca, 5, 10 ou 30 minutos).'),
@@ -529,7 +540,7 @@
       synonyms: { en: ['pause', 'mute', 'privacy', 'stop listening'], pt: ['pausar', 'mudo', 'privacidade', 'parar de ouvir'] },
     }),
     item({
-      id: 'paused-notice', theme: 'safety', rev: 2, step: 'stop',
+      id: 'paused-notice', theme: 'safety', rev: 2,
       title: T('Listening is paused notice', 'Aviso de escuta pausada'),
       text: T('While listening is paused, using the talk keys, the wake word or Live makes me say so once, aloud and in the bubble. Press {key:pause} or click Resume to turn listening back on.',
         'Com a escuta pausada, ao usar as teclas de falar, a palavra de ativação ou o Ao vivo, eu aviso uma vez, em voz e no balão. Aperte {key:pause} ou clique em Retomar para ligar a escuta de novo.'),
@@ -537,7 +548,7 @@
       synonyms: { en: ['paused', 'resume', 'not listening', 'notice'], pt: ['pausado', 'retomar', 'não ouve', 'aviso'] },
     }),
     item({
-      id: 'stop-all', theme: 'safety', step: 'stop',
+      id: 'stop-all', theme: 'safety',
       title: T('Stop everything', 'Parar tudo'),
       text: T('Press Esc twice, click Stop everything, or pick Stop in the icon menu.',
         'Aperte Esc duas vezes, clique em Parar tudo ou escolha Parar no menu do ícone.'),
@@ -546,7 +557,7 @@
       covers: { tray: ['stop'] },
     }),
     item({
-      id: 'take-back', theme: 'safety', step: 'stop', when: ['hands'],
+      id: 'take-back', theme: 'safety', when: ['hands'],
       title: T('Take back control', 'Devolver o controle'),
       text: T('If you move the mouse or type while I control the computer, I stop at once. The control is yours.',
         'Se você mexer no mouse ou no teclado enquanto eu controlo o computador, eu paro na hora. O controle é seu.'),
@@ -554,8 +565,8 @@
       synonyms: { en: ['mouse', 'control', 'interrupt'], pt: ['mouse', 'controle', 'interromper'] },
     }),
     item({
-      id: 'skip-allow', theme: 'safety', when: ['notLite'],
-      title: T('Skip permission asks', 'Pular pedidos de permissão'),
+      id: 'skip-allow', theme: 'safety', step: 'geral-pular-pedidos', when: ['notLite'],
+      title: T('Skip Allow prompts', 'Pular pedidos de permissão'),
       text: T('I do simple steps without asking. Sending, paying and deleting still need your click.',
         'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique.'),
       where: T('General, with Allow file edits and commands on', 'Geral, com Permitir arquivos e comandos ligado'),
@@ -565,16 +576,16 @@
 
     // 10. Look and preferences
     item({
-      id: 'mascot', theme: 'looks', step: 'settings',
+      id: 'mascot', theme: 'looks',
       title: T('Mascot and size', 'Mascote e tamanho'),
-      text: T('Pick one of the 8 Daludi mascots, each with its own voice. Size can be Standard, Small or Cursor.',
+      text: T('Pick one of the 8 Daludi mascots, each with its own voice. Size can be Default, Small or Cursor.',
         'Escolha um dos 8 mascotes Daludi, cada um com sua voz. O tamanho pode ser Padrão, Pequeno ou Cursor.'),
       where: T('Appearance > Look and Size', 'Aparência > Visual e Tamanho'),
       synonyms: { en: ['mascot', 'character', 'avatar', 'size', 'look'], pt: ['mascote', 'personagem', 'avatar', 'tamanho', 'visual'] },
       covers: { pages: ['appearance'] },
     }),
     item({
-      id: 'where-appear', theme: 'looks', when: ['notch'],
+      id: 'where-appear', theme: 'looks', step: 'geral-onde-apareco', when: ['notch'],
       title: T('Where I appear', 'Onde eu apareço'),
       text: T('Show me beside the cursor, in a capsule at the top of the screen, or in the notch if your Mac has one.',
         'Me mostre ao lado do cursor, numa cápsula no topo da tela, ou no notch se o seu Mac tiver.'),
@@ -582,7 +593,7 @@
       synonyms: { en: ['notch', 'capsule', 'cursor', 'position'], pt: ['notch', 'cápsula', 'cursor', 'posição'] },
     }),
     item({
-      id: 'game-mode', theme: 'looks', when: ['gameMode'],
+      id: 'game-mode', theme: 'looks', step: 'geral-modo-jogo', when: ['gameMode'],
       title: T('Game mode', 'Modo jogo'),
       text: T('In a fullscreen game, I move to a panel at the edge of the screen.',
         'Num jogo em tela cheia, eu vou para um painel na borda da tela.'),
@@ -591,7 +602,7 @@
       off: { flag: 'gameSidebar', where: T('General > Game mode', 'Geral > Modo jogo') },
     }),
     item({
-      id: 'app-language', theme: 'looks',
+      id: 'app-language', theme: 'looks', step: 'geral-idioma',
       title: T('App language', 'Idioma do app'),
       text: T('Switch the app between Português and English.',
         'Troque o app entre Português e English.'),
@@ -599,7 +610,7 @@
       synonyms: { en: ['language', 'portuguese', 'english', 'translate'], pt: ['idioma', 'português', 'inglês', 'língua'] },
     }),
     item({
-      id: 'sounds-login', theme: 'looks',
+      id: 'sounds-login', theme: 'looks', step: 'geral-sons',
       title: T('Sound effects and Open at login', 'Efeitos sonoros e Abrir ao iniciar sessão'),
       text: T('Turn my little sounds on or off, and choose whether I open when you log in.',
         'Ligue ou desligue meus sons, e escolha se eu abro quando você inicia a sessão.'),
@@ -607,7 +618,7 @@
       synonyms: { en: ['sound', 'startup', 'login', 'boot'], pt: ['som', 'iniciar', 'login', 'ligar o computador'] },
     }),
     item({
-      id: 'shortcuts', theme: 'looks', step: 'settings',
+      id: 'shortcuts', theme: 'looks',
       title: T('Shortcuts', 'Atalhos'),
       text: T('Change the keys for talking, writing, highlighting and the other shortcuts.',
         'Troque as teclas de falar, escrever, destacar e os outros atalhos.'),
@@ -618,7 +629,7 @@
 
     // 11. AI models
     item({
-      id: 'models-accounts', theme: 'models', step: 'settings',
+      id: 'models-accounts', theme: 'models',
       title: T('Choose the model and sign in', 'Escolher o modelo e entrar com a conta'),
       text: T('Pick which AI answers you and sign in with your account.',
         'Escolha qual IA te responde e entre com a sua conta.'),
@@ -671,16 +682,16 @@
 
     // 12. Help and updates
     item({
-      id: 'help-links', theme: 'help',
+      id: 'help-links', theme: 'help', step: 'geral-ajuda-guia',
       title: T('Help tools', 'Ferramentas de ajuda'),
-      text: T('Setup guide, Show logs, Save diagnostics, Source code and Copy last error are in Help. Save diagnostics is also in the icon menu.',
-        'Guia de configuração, Mostrar registros, Salvar diagnóstico, Código-fonte e Copiar último erro ficam em Ajuda. Salvar diagnóstico também está no menu do ícone.'),
+      text: T('Setup guide, Open support files, Save diagnostics, Source code and Copy last error are in Help. Save diagnostics is also in the icon menu.',
+        'Guia de configuração, Abrir arquivos de suporte, Salvar diagnóstico, Código-fonte e Copiar último erro ficam em Ajuda. Salvar diagnóstico também está no menu do ícone.'),
       where: T('General > Help', 'Geral > Ajuda'),
       synonyms: { en: ['logs', 'diagnostics', 'error', 'setup', 'support'], pt: ['registros', 'diagnóstico', 'erro', 'configuração', 'suporte'] },
       covers: { tray: ['diagnostics'] },
     }),
     item({
-      id: 'update-click', theme: 'help', rev: 2, step: 'end', when: ['updater'],
+      id: 'update-click', theme: 'help', rev: 2, step: 'geral-ajuda-atualizacao', when: ['updater'],
       title: T('Update with your click', 'Atualização com seu clique'),
       text: T('I look for a new signed version when I open and when you click Check for updates, in the header or in General > Help. It only downloads and installs when you click, never on its own.',
         'Eu procuro uma versão nova assinada quando abro e quando você clica em Buscar atualização, no topo ou em Geral > Ajuda. Só baixa e instala com o seu clique, nunca sozinho.'),
@@ -707,7 +718,7 @@
       covers: { tray: ['quit'] },
     }),
     item({
-      id: 'tour', theme: 'help', step: 'end',
+      id: 'tour', theme: 'help', step: 'geral-ajuda-tutorial',
       title: T('Guided tour and What Balu does', 'Tutorial guiado e O que o Balu faz'),
       text: T('Take the tour again whenever you want, or search everything I do in "What Balu does". The icon menu has Guided tour too.',
         'Refaça o tutorial quando quiser, ou busque tudo o que eu faço em "O que o Balu faz". O menu do ícone também tem o Tutorial guiado.'),
@@ -738,205 +749,181 @@
     }),
   ];
 
-  const parts = [
-    { id: 'talk', title: T('Talk to Balu', 'Falar com o Balu'), steps: ['welcome', 'icon', 'talk', 'type'] },
-    { id: 'panel', title: T('The panel', 'O painel'), steps: ['home', 'reminders', 'explain', 'teach', 'screen', 'act', 'memory', 'abilities', 'settings'] },
-    { id: 'big', title: T('The big window', 'A janela grande'), steps: ['expand', 'chat', 'live', 'stop', 'history', 'flows', 'files', 'connections', 'assistant', 'end'] },
+  // The menus the tour goes through, in order. A new one: its line here and its steps below, together and in the order of
+  // the screen; the counter, the index and "Skip this menu" follow.
+  const menus = [
+    { id: 'geral', title: T('General', 'Geral'), window: 'panel', page: 'general' },
   ];
+  const step = (o) => {
+    const { window, page } = menus.find((m) => m.id === o.menu);
+    return { window, page, target: null, open: null, example: null, variants: [], when: [], items: [], ...o };
+  };
 
   const steps = [
-    // Part 1: talk to Balu
+    // General
     step({
-      id: 'welcome', n: 1, part: 'talk',
-      title: T('Welcome', 'Boas-vindas'),
-      text: T("Hi! In about 3 minutes I'll show you what I can do, and you can skip and come back anytime.",
-        'Oi! Em uns 3 minutos eu te mostro o que sei fazer, e dá para pular e voltar quando quiser.'),
+      id: 'geral-idioma', menu: 'geral', rev: 2, target: '[data-k="applang:pt-BR"]',
+      title: T('App language', 'Idioma do app'),
+      open: T('In this menu: what I may do, and when I start.', 'Neste menu: o que eu posso fazer e quando eu começo.'),
+      text: T('The language of my texts, my voice and my answers. To change it, pick Português or English: the whole app switches right away.',
+        'É a língua dos meus textos, da minha voz e das minhas respostas. Para mudar, escolha Português ou English: o app inteiro troca na hora.'),
+      example: T('Example: in Português, this tour switches to Portuguese too.',
+        'Exemplo: em English, este tutorial também passa para o inglês.'),
+      items: ['app-language'],
     }),
     step({
-      id: 'icon', n: 2, part: 'talk',
-      title: T('My icon', 'Meu ícone'),
-      text: T('I live in the menu bar, or near the clock on Windows and Linux: click my icon to open this panel. Right-click it for a short menu.',
-        'Eu moro na barra de menus, ou perto do relógio no Windows e no Linux: clique no meu ícone para abrir este painel. Com o botão direito aparece um menu curto.'),
-      items: ['tray-icon'],
+      id: 'geral-sons', menu: 'geral', rev: 2, target: '[data-k="sound"]',
+      title: T('Sound effects', 'Efeitos sonoros'),
+      text: T('The short sounds I make, such as alerts. It comes on. Turn the switch off to stop those sounds. My voice stays the same: that is in the Speaking menu.',
+        'São os sons curtos que eu faço, como avisos. Vem ligado. Desligue a chavinha para eu ficar sem esses sons. Minha voz não muda: ela fica no menu Fala.'),
+      example: T('Example: turn it off before a meeting.', 'Exemplo: desligue antes de uma reunião.'),
+      items: ['sounds-login'],
     }),
     step({
-      id: 'talk', n: 3, part: 'talk',
-      title: T('Talk', 'Falar'),
-      text: T('Hold {key:talk}, speak, and let go. I answer right away.',
-        'Segure {key:talk}, fale e solte. Eu respondo.'),
-      say: T('What is 15% of 230?', 'Quanto é 15% de 230?'),
-      variants: {
-        live: T('Tap {key:talk} to start the call and tap again to hang up, and you can interrupt me anytime. In this call, if I look at your screen, the image goes to Google Gemini.',
-          'Toque em {key:talk} para começar a chamada e toque de novo para desligar, e pode me interromper quando quiser. Nessa chamada, se eu olhar sua tela, a imagem vai ao Google Gemini.'),
-        wake: T('Hold {key:talk}, speak, and let go. Or say "Hey Balu" and ask.',
-          'Segure {key:talk}, fale e solte. Ou diga "Ei Balu" e peça.'),
-        noHotkeys: T('Set your talk keys in your system settings, as the Shortcuts page shows. Then hold them, speak, and let go.',
-          'Configure as teclas de falar nas preferências do sistema, como mostra a página Atalhos. Depois segure, fale e solte.'),
-      },
-      items: ['talk-hold', 'live-call', 'gemini-quota', 'wake-word'],
+      id: 'geral-onde-apareco', menu: 'geral', rev: 2, target: '[data-k="notch:off"]', when: ['notch'],
+      title: T('Where I appear', 'Onde eu apareço'),
+      text: T('Pick where on the screen I show my answers. Beside the cursor: near the mouse. Capsule: in a strip at the top of the screen. It comes set to Beside the cursor.',
+        'Escolha o lugar da tela onde eu mostro as respostas. Ao lado do cursor: perto do mouse. Cápsula: em uma faixa no topo da tela. Vem em Ao lado do cursor.'),
+      example: T('Example: pick Capsule if I get in the way near the mouse.',
+        'Exemplo: escolha Cápsula se eu atrapalho perto do mouse.'),
+      variants: [
+        { when: ['notchReal'], text: T('Pick where on the screen I show my answers. Beside the cursor: near the mouse. Capsule: in a strip that drops from the notch, the camera cutout. Notch: inside it, widening sideways.',
+            'Escolha o lugar da tela onde eu mostro as respostas. Ao lado do cursor: perto do mouse. Cápsula: em uma faixa que desce do notch, o recorte da câmera. Notch: dentro dele, abrindo para os lados.') },
+      ],
+      items: ['where-appear'],
     }),
     step({
-      id: 'type', n: 4, part: 'talk', window: 'panel', page: 'home', target: '[data-k="ask"]',
-      title: T('Write', 'Escrever'),
-      text: T('Prefer typing? Tap {key:write} anywhere, or click Ask.',
-        'Prefere digitar? Toque rápido em {key:write} em qualquer lugar, ou clique em Perguntar.'),
-      say: T('Summarize this text in 3 lines.', 'Resume este texto em 3 linhas.'),
-      variants: {
-        noHotkeys: T('Prefer typing? Click Ask here, or set a key for it in your system settings.',
-          'Prefere digitar? Clique em Perguntar aqui, ou configure uma tecla nas preferências do sistema.'),
-      },
-      items: ['type-ask'],
-    }),
-
-    // Part 2: the panel
-    step({
-      id: 'home', n: 5, part: 'panel', window: 'panel', page: 'home', target: '#pane-home',
-      title: T('Panel Home', 'Início do painel'),
-      text: T('Here are the shortcuts: Ask, Show list, Ask about an area and New chat. Below, what you did last.',
-        'Aqui ficam os atalhos: Perguntar, Ver lista, Área da tela e Nova conversa. Embaixo, o que você fez por último.'),
-      items: ['new-chat'],
+      id: 'geral-modo-jogo', menu: 'geral', rev: 2, target: '[data-k="gamemode"]', when: ['gameMode'],
+      title: T('Game mode', 'Modo jogo'),
+      text: T('When a game fills the whole screen, I move to a panel at the edge, out of the way. It comes on and works by itself. Turn the switch off if you would rather I stay put.',
+        'Quando um jogo ocupa a tela inteira, eu vou para um painel na borda, sem ficar na frente. Vem ligado e funciona sozinho. Desligue a chavinha se preferir que eu não mude de lugar.'),
+      example: T('Example: you open a fullscreen game and I move to the edge.',
+        'Exemplo: você abre um jogo em tela cheia e eu passo para a borda.'),
+      items: ['game-mode'],
     }),
     step({
-      id: 'reminders', n: 6, part: 'panel', window: 'panel', page: 'home', target: '[data-k="list"]',
-      title: T('Reminders', 'Lembretes'),
-      text: T("Ask me to remind you of something and I'll tell you on time. The list opens with {key:list}.",
-        'Me peça para lembrar de algo e eu aviso na hora. A lista abre com {key:list}.'),
-      say: T('Remind me to stretch in 10 minutes.', 'Me lembra em 10 minutos de alongar.'),
-      variants: {
-        noHotkeys: T("Ask me to remind you of something and I'll tell you on time. The list opens with Show list.",
-          'Me peça para lembrar de algo e eu aviso na hora. A lista abre em Ver lista.'),
-      },
-      items: ['reminders'],
-    }),
-    step({
-      id: 'explain', n: 7, part: 'panel', when: ['notLite'],
-      title: T('Explain with a drawing', 'Explicar com desenho'),
-      text: T('When you ask how something works, I draw it on the screen: a chart, a timeline, a map and even a quiz.',
-        'Quando você pergunta como algo funciona, eu desenho na tela: gráfico, linha do tempo, mapa e até quiz.'),
-      say: T('Explain compound interest with a chart.', 'Explica juros compostos com um gráfico.'),
-      items: ['explain-draw'],
-    }),
-    step({
-      id: 'teach', n: 8, part: 'panel', when: ['claude', 'notLite'],
-      title: T('Teach me', 'Me ensina'),
-      text: T('Say "teach me" and I mark the next button on the screen. You click, and in this mode I never click.',
-        'Peça "me ensina" e eu marco o próximo botão na tela. Você clica, eu nunca clico nesse modo.'),
-      say: T('Teach me to take a screenshot on this computer.', 'Me ensina a tirar um print neste computador.'),
-      items: ['teach-me'],
-    }),
-    step({
-      id: 'screen', n: 9, part: 'panel', window: 'panel', page: 'home', target: '[data-k="snap"]', when: ['snap', 'notLite'],
-      title: T('See the screen', 'Ver a tela'),
-      text: T('Select part of the screen with {key:snap} and ask about it. You can also circle something while you talk.',
-        'Selecione um pedaço da tela com {key:snap} e pergunte sobre ele. Também dá para circular algo enquanto você fala.'),
-      say: T('What does this chart mean?', 'O que esse gráfico quer dizer?'),
-      items: ['snap-area', 'circle-talk', 'screen-look'],
-    }),
-    step({
-      id: 'act', n: 10, part: 'panel', window: 'panel', page: 'general', target: '[data-k="actions"]', when: ['notLite'],
-      title: T('Act in your apps', 'Agir nos apps'),
-      text: T('With this on, I fill in forms, click and handle files for you. Before sending, deleting or paying, I show a card and wait for your click.',
-        'Com essa opção ligada, eu preencho formulários, clico e mexo em arquivos para você. Antes de enviar, apagar ou pagar, eu mostro um cartão e espero o seu clique.'),
-      say: T('Fill in this form with my details.', 'Preenche este formulário com os meus dados.'),
+      id: 'geral-permitir', menu: 'geral', rev: 2, target: '[data-k="actions"]',
+      title: T('Allow file edits and commands', 'Permitir arquivos e comandos'),
+      text: T('Lets me change files, run commands and use other apps for you. It comes off: use the switch to turn it on. Once on, Skip Allow prompts shows up right below. Before I delete, send or pay, I ask for your approval.',
+        'Deixa eu mexer em arquivos, rodar comandos e usar outros apps por você. Vem desligada: para ligar, use a chavinha. Ligada, mostra logo abaixo a opção Pular pedidos de permissão. Antes de apagar, enviar ou pagar, eu peço a sua aprovação.'),
+      example: T('Say: “Put the PDFs from Downloads in one folder.”', 'Diga: “Junta os PDFs de Downloads em uma pasta.”'),
+      variants: [
+        { when: ['actions'], text: T('Lets me change files, run commands and use other apps for you. It is on: use the switch if you want it off. Before I delete, send or pay, I ask for your approval.',
+            'Deixa eu mexer em arquivos, rodar comandos e usar outros apps por você. Está ligada: use a chavinha se quiser desligar. Antes de apagar, enviar ou pagar, eu peço a sua aprovação.') },
+        { when: ['mac'], text: T('Lets me change files, run commands and use other apps for you. It comes off: use the switch to turn it on. Once on, Skip Allow prompts shows up right below. Before I delete, send or pay, I ask for your approval. On a Mac, using other apps also needs the Accessibility permission.',
+            'Deixa eu mexer em arquivos, rodar comandos e usar outros apps por você. Vem desligada: para ligar, use a chavinha. Ligada, mostra logo abaixo a opção Pular pedidos de permissão. Antes de apagar, enviar ou pagar, eu peço a sua aprovação. No Mac, usar outros apps também pede a permissão de Acessibilidade.') },
+      ],
       items: ['files-commands', 'act-in-apps'],
     }),
     step({
-      id: 'memory', n: 11, part: 'panel', window: 'panel', page: 'memory', target: '#nav-memory',
-      title: T('Memory', 'Memória'),
-      text: T('Here is what I remember about you and your commitments. In Get to know me, I ask 4 questions to help you better.',
-        'Aqui está o que eu lembro de você e os seus compromissos. Em Me conhecer, eu faço 4 perguntas para te ajudar melhor.'),
-      items: ['memory-facts', 'know-me', 'commitments'],
+      id: 'geral-pular-pedidos', menu: 'geral', rev: 2, target: '[data-k="skipallow"]', when: ['actions'],
+      title: T('Skip Allow prompts', 'Pular pedidos de permissão'),
+      text: T('I do simple steps without asking. Sending, paying and deleting still need your click. Blocked steps stay blocked. It comes off, and I check with you when you turn it on. If in doubt, leave it that way.',
+        'Faço passos simples sem perguntar. Enviar, pagar e apagar continuam pedindo o seu clique. O que é bloqueado continua bloqueado. Vem desligada, e eu confirmo com você ao ligar. Na dúvida, deixe assim.'),
+      example: T('Example: turn it on if you already know me well and want fewer questions.',
+        'Exemplo: ligue se você já me conhece bem e quer menos perguntas.'),
+      items: ['skip-allow'],
     }),
     step({
-      id: 'abilities', n: 12, part: 'panel', window: 'panel', page: 'abilities', target: '#nav-abilities',
-      title: T('Abilities', 'Recursos'),
-      text: T('Skills are step-by-step tasks I learn, and in Connections you add apps by asking, like "connect my Notion". Routines hold the morning briefing, focus and scheduled jobs.',
-        'Habilidades são passo a passos que eu aprendo, e em Conexões você liga apps pedindo, como "conecta meu Notion". Em Rotinas ficam o resumo da manhã, o foco e as tarefas agendadas.'),
-      items: ['skills', 'connect-app', 'scheduled-jobs', 'morning-brief', 'focus'],
+      id: 'geral-aprender', menu: 'geral', rev: 2, target: '[data-k="learnskills"]', when: ['learnSkills'],
+      title: T('Learn skills', 'Aprender habilidades'),
+      text: T('After a long task that worked, I keep the steps so I can do it better next time. It comes on. What I learn goes to Abilities, in the Skills tab, where you can view or remove it.',
+        'Depois de uma tarefa longa que deu certo, eu guardo o passo a passo para repetir melhor na próxima vez. Vem ligada. O que eu aprendo fica em Recursos, na aba Habilidades, e lá você pode ver ou remover.'),
+      example: T('Example: I learn how you put together the weekly report.',
+        'Exemplo: aprendo como você monta o relatório da semana.'),
     }),
     step({
-      id: 'settings', n: 13, part: 'panel', window: 'panel', target: '#nav-model',
-      also: ['#nav-appearance', '#nav-speaking', '#nav-listening', '#nav-shortcuts'],
-      title: T('Settings', 'Ajustes'),
-      text: T('Model picks the AI, Appearance the mascot, and Speaking and Listening how I talk and hear. Shortcuts holds your keys.',
-        'Em Modelo você escolhe a IA, em Aparência o mascote, e em Fala e Escuta como eu falo e ouço. Em Atalhos ficam suas teclas.'),
-      items: ['models-accounts', 'mascot', 'spoken-replies', 'shortcuts', 'mic-auto', 'mic-silent'],
-    }),
-
-    // Part 3: the big window (the tour moves into the dashboard after Expand)
-    step({
-      id: 'expand', n: 14, part: 'big', window: 'panel', target: '#head-expand',
-      title: T('Expand', 'Expandir'),
-      text: T('Click Expand to see everything in a bigger window. The tour goes on there.',
-        'Clique em Expandir para ver tudo numa janela maior. O tutorial continua lá.'),
-      items: ['expand'],
+      id: 'geral-iniciar-sessao', menu: 'geral', rev: 2, target: '[data-k="login"]', when: ['login'],
+      title: T('Open at login', 'Abrir ao iniciar sessão'),
+      text: T('I open by myself when you start the computer and sign in. It comes on. Turn the switch off if you would rather open me only when you need me.',
+        'Eu abro sozinho quando você liga o computador e entra na sua conta. Vem ligado. Desligue a chavinha se preferir me abrir só quando precisar.'),
+      example: T('Example: with it on, I am ready to listen in the morning.',
+        'Exemplo: ligado, de manhã eu já estou pronto para ouvir.'),
+      items: ['sounds-login'],
     }),
     step({
-      id: 'chat', n: 15, part: 'big', window: 'dashboard', page: 'chat', target: '#nav-chat', also: ['#nav-home'],
-      title: T('Conversation and Home', 'Conversa e Início'),
-      text: T('Conversation shows everything we said, with a card for each action. Home has your numbers for the last 14 days, counted only on this computer.',
-        'Na Conversa você vê tudo o que falamos e um cartão para cada ação. No Início, seus números dos últimos 14 dias, contados só neste computador.'),
-      items: ['dash-chat', 'dash-home'],
+      id: 'geral-sincronizar', menu: 'geral', rev: 2, target: '[data-k="syncrow"]', when: ['sync'],
+      title: T('Sync memory', 'Sincronizar memória'),
+      text: T('Takes your reminders and what I remember to another computer of yours. It comes not set up. The Set up button asks for a folder both computers use, such as iCloud Drive, and a passphrase. Everything there is protected by it.',
+        'Leva seus lembretes e o que eu lembro para outro computador seu. Vem sem configurar. O botão Configurar pede uma pasta que os dois usam, como a do iCloud Drive, e uma senha. Tudo vai protegido por ela.'),
+      example: T('Example: a reminder made at work shows up at home.', 'Exemplo: o lembrete criado no trabalho aparece em casa.'),
+      variants: [
+        { when: ['syncPaused'], text: T('The exchange with the other computer stopped because a lot would disappear at once. Sync anyway says how many reminders and memories leave every computer, and asks first. Stop ends it and keeps everything here.',
+            'A troca com o outro computador parou porque muita coisa sumiria de uma vez. Sincronizar assim mesmo diz quantos lembretes e memórias saem de todos os computadores e pergunta antes. Parar encerra a troca e mantém tudo aqui.') },
+        { when: ['syncOn'], text: T('Your reminders and what I remember already go to another computer through the folder shown here. The Stop button ends it: your reminders and memories stay here, and only the folder passphrase leaves this computer.',
+            'Seus lembretes e o que eu lembro já vão para outro computador pela pasta que aparece aqui. O botão Parar encerra a troca: seus lembretes e memórias continuam aqui, e só a senha da pasta sai deste computador.') },
+      ],
+      items: ['sync-memory'],
     }),
     step({
-      id: 'live', n: 16, part: 'big', window: 'dashboard', target: '#live',
-      title: T('Live', 'Ao vivo'),
-      text: T("Here you see if I'm listening, paused or controlling the computer. When I need your approval the card shows up here, and only a click on Approve counts.",
-        'Aqui você vê se estou ouvindo, pausado ou controlando o computador. Quando preciso da sua aprovação, o cartão aparece aqui, e só o clique em Aprovar vale.'),
-      items: ['live-column', 'review-card'],
+      id: 'geral-ajuda-guia', menu: 'geral', rev: 2, target: '[data-k="setup"]',
+      title: T('Setup guide', 'Guia de configuração'),
+      text: T('Opens the first-run screens again: computer permissions, AI account, voice and shortcuts. Use it when something is not working or when you change accounts. You go through the screens again, one by one.',
+        'Abre de novo as telas do primeiro uso: permissões do computador, conta de IA, voz e atalhos. Use quando algo não estiver funcionando ou quando trocar de conta. Você passa pelas telas de novo, uma por uma.'),
+      example: T('Example: is the microphone not working? Check the permissions here.',
+        'Exemplo: o microfone não funciona? Reveja as permissões aqui.'),
+      items: ['help-links'],
     }),
     step({
-      id: 'stop', n: 17, part: 'big', window: 'dashboard', target: '#stop', also: ['#mic-pause'],
-      title: T('Stop', 'Parar'),
-      text: T('{key:pause} pauses listening, and Esc twice stops everything. If you move the mouse while I control the computer, I stop at once.',
-        '{key:pause} pausa a escuta, e Esc duas vezes para tudo. Se você mexer no mouse enquanto eu controlo o computador, eu paro na hora.'),
-      variants: {
-        noHotkeys: T('Pause listening and Stop everything are right here. If you move the mouse while I control the computer, I stop at once.',
-          'Pausar a escuta e Parar tudo ficam aqui. Se você mexer no mouse enquanto eu controlo o computador, eu paro na hora.'),
-      },
-      items: ['pause-listening', 'paused-notice', 'stop-all', 'take-back'],
+      id: 'geral-ajuda-tutorial', menu: 'geral', rev: 2, target: '[data-k="tour"]',
+      title: T('Guided tour', 'Tutorial guiado'),
+      text: T('This is the tour you are taking now. Come back to it here any time: you can go on from where you stopped or pick a single menu from the index.',
+        'É este passeio que você está vendo. Quando quiser, volte por aqui: dá para continuar de onde parou ou escolher só um menu no índice.'),
+      example: T('Example: forgot what an option does? See just its menu again.',
+        'Exemplo: esqueceu para que serve uma opção? Reveja só o menu dela.'),
+      items: ['tour'],
     }),
     step({
-      id: 'history', n: 18, part: 'big', window: 'dashboard', page: 'history', target: '#nav-history',
-      title: T('History', 'Histórico'),
-      text: T('Your conversations are kept only here, with search. You choose for how long. If a shorter time would delete any, I ask first.',
-        'Suas conversas ficam guardadas só aqui, com busca. Você escolhe por quanto tempo. Se um prazo menor for apagar conversas, eu pergunto antes.'),
-      items: ['history'],
+      id: 'geral-ajuda-catalogo', menu: 'geral', rev: 2, target: '[data-k="catalog"]',
+      title: T('What Balu does', 'O que o Balu faz'),
+      text: T('Opens a list of everything you can ask me, with search. Each item says where it is and what to say. Good for finding ideas and clearing up doubts after the tour.',
+        'Abre uma lista de tudo o que você pode me pedir, com busca. Cada item diz onde fica e o que dizer. Serve para descobrir ideias e tirar dúvidas depois do tutorial.'),
+      example: T('Example: search “email” to see what I can do with it.',
+        'Exemplo: procure “e-mail” para ver o que eu faço com ele.'),
     }),
     step({
-      id: 'flows', n: 19, part: 'big', window: 'dashboard', page: 'flows', target: '#nav-flows',
-      title: T('Flows', 'Fluxos'),
-      text: T('Describe a task of a few steps, like "read my emails and send me a summary every Monday". I build the plan and only turn it on with your click.',
-        'Descreva uma tarefa de alguns passos, como "lê meus e-mails e me manda um resumo toda segunda". Eu monto o plano e só ligo com o seu clique.'),
-      items: ['flows'],
+      id: 'geral-ajuda-atualizacao', menu: 'geral', rev: 2, target: '[data-k="update"]', when: ['updateIdle'],
+      title: T('Check for updates', 'Buscar atualização'),
+      text: T('Looks online for a new version of the app. If there is one, a button shows up at the top of this panel so you can install it when you want. Nothing installs by itself.',
+        'Procura na internet uma versão nova do app. Se houver, aparece um botão no topo deste painel para instalar quando você quiser. Nada é instalado sozinho.'),
+      example: T('Example: want to know if there is something new? Check here.',
+        'Exemplo: quer saber se já saiu novidade? Procure por aqui.'),
+      items: ['update-click'],
     }),
     step({
-      id: 'files', n: 20, part: 'big', window: 'dashboard', page: 'files', target: '#nav-files',
-      title: T('Files', 'Arquivos'),
-      text: T('Add a file of up to 50 MB and ask about it. It stays only on this computer.',
-        'Adicione um arquivo de até 50 MB e pergunte sobre ele. Ele fica só neste computador.'),
-      items: ['files-ask'],
+      id: 'geral-ajuda-registros', menu: 'geral', rev: 2, target: '[data-k="logs"]',
+      title: T('Open support files', 'Abrir arquivos de suporte'),
+      text: T('Opens the folder with the technical history of what I did on this computer. You do not need it day to day. It helps when someone is fixing a problem with you.',
+        'Abre a pasta com o histórico técnico do que eu fiz neste computador. No dia a dia você não precisa dela. Serve quando alguém está ajudando você a resolver um problema.'),
+      example: T('Example: support asks for “the logs”: they are here.', 'Exemplo: o suporte pede “os registros”: eles estão aqui.'),
+      items: ['help-links'],
     }),
     step({
-      id: 'connections', n: 21, part: 'big', window: 'dashboard', page: 'connections', target: '#nav-connections',
-      title: T('Connections', 'Conexões'),
-      text: T('Turn on Gmail, Calendar, Drive and more with your own Composio key. Any change in your apps asks for your click.',
-        'Ligue Gmail, Agenda, Drive e outros com a sua própria chave do Composio. Qualquer mudança nos seus apps pede o seu clique.'),
-      items: ['composio'],
+      id: 'geral-ajuda-diagnostico', menu: 'geral', rev: 2, target: '[data-k="diagnostics"]',
+      title: T('Save diagnostics', 'Salvar diagnóstico'),
+      text: T('Creates a file with details about the app and the computer, for you to send to whoever helps you. It includes the history of what I did, with the passwords saved in the app erased. It leaves only if you send it. If an error happens, Copy last error shows up here too.',
+        'Cria um arquivo com informações do app e do computador, para você enviar a quem ajuda. Inclui o histórico do que eu fiz, com as senhas salvas no app apagadas. Só sai daqui se você enviar. Se der um erro, surge aqui também Copiar último erro.'),
+      example: T('Example: something failed? Save it and send it to support.', 'Exemplo: algo falhou? Salve e mande para o suporte.'),
+      variants: [
+        { when: ['problem'], text: T('Creates a file with details about the app and the computer, for you to send to whoever helps you. It includes the history of what I did, with the passwords saved in the app erased. It leaves only if you send it.',
+            'Cria um arquivo com informações do app e do computador, para você enviar a quem ajuda. Inclui o histórico do que eu fiz, com as senhas salvas no app apagadas. Só sai daqui se você enviar.') },
+      ],
+      items: ['help-links'],
     }),
     step({
-      id: 'assistant', n: 22, part: 'big', window: 'dashboard', page: 'assistant', target: '#nav-assistant',
-      title: T('Assistant', 'Assistente'),
-      text: T('Choose my voice, my way of talking and whether I say hi when the app opens.',
-        'Escolha minha voz, meu jeito de falar e se eu digo oi ao abrir.'),
-      items: ['assistant'],
+      id: 'geral-ajuda-codigo', menu: 'geral', rev: 2, target: '[data-k="source"]',
+      title: T('Source code', 'Código-fonte'),
+      text: T('Opens in the browser the public page with the code of this app, which is open. It is for people who program and want to see how I was made. If that is not you, feel free to ignore it.',
+        'Abre no navegador a página pública com o código deste app, que é aberto. É para quem programa e quer ver como eu fui feito. Se não é o seu caso, pode ignorar.'),
+      example: T('Example: send the address to a friend who programs.', 'Exemplo: mande o endereço a um amigo que programa.'),
+      items: ['help-links'],
     }),
     step({
-      id: 'end', n: 23, part: 'big',
-      title: T('All set', 'Pronto'),
-      text: T('Done! All of this is in "What Balu does", with search, and the tour is back anytime in General > Help.',
-        'Pronto! Tudo isso fica em "O que o Balu faz", com busca, e o tutorial volta quando quiser em Geral > Ajuda.'),
-      items: ['tour', 'update-click'],
+      id: 'geral-ajuda-copiar-erro', menu: 'geral', rev: 2, target: '[data-k="copy-problem"]', when: ['problem'],
+      title: T('Copy last error', 'Copiar último erro'),
+      text: T('Copies the full message of the last error, for you to paste in an email or chat when asking for help. It only shows up after an error happens.',
+        'Copia a mensagem completa do último erro, para você colar em um e-mail ou conversa pedindo ajuda. Só aparece depois que algum erro acontece.'),
+      example: T('Example: paste the text in your chat with support.', 'Exemplo: cole o texto na conversa com o suporte.'),
     }),
   ];
 
@@ -950,13 +937,17 @@
   const ui = {
     start: T('Start', 'Começar'),
     notNow: T('Not now', 'Agora não'),
-    skipTour: T('Skip tutorial', 'Pular tutorial'),
-    skipPart: T('Skip this part', 'Pular esta parte'),
+    skipPart: T('Skip this menu', 'Pular este menu'),
     next: T('Next', 'Próximo'),
+    nextMenu: T('Next: {0}', 'Próximo: {0}'),
     back: T('Back', 'Voltar'),
+    finish: T('Finish', 'Concluir'),
     close: T('Close', 'Fechar'),
-    stepOf: T('Step {0} of {1}', 'Passo {0} de {1}'),
-    resume: T('Continue from step {0} of {1}', 'Continuar do passo {0} de {1}'),
+    stepOf: T('{0} of {1}', '{0} de {1}'), // after the menu's name
+    resume: T('Continue at {2}, {0} of {1}', 'Continuar em {2}, {0} de {1}'),
+    menus: T('Menus', 'Menus'),
+    menuSteps: T('{0} steps', '{0} passos'),
+    seen: T('seen', 'visto'),
     restart: T('Start from the beginning', 'Começar do início'),
     seeAll: T('See everything', 'Ver tudo'),
     onlyNew: T("Only what's new", 'Ver só o que é novo'),
@@ -964,11 +955,12 @@
     later: T('See later', 'Ver depois'),
     hint: T("Whenever you want, it's in General > Help > Guided tour (or the icon menu).",
       'Quando quiser, está em Geral > Ajuda > Tutorial guiado (ou no menu do ícone).'),
-    welcome: T('Want to see what Balu can do? It takes about 3 minutes.', 'Quer conhecer o que o Balu faz? Leva uns 3 minutos.'),
+    welcome: T('Want to see what Balu can do? I go menu by menu, and you stop whenever you like.',
+      'Quer conhecer o que o Balu faz? Eu mostro menu por menu, e você para quando quiser.'),
     searchPlaceholder: T('Search, like "reminder" or "screenshot"', 'Buscar, como "lembrete" ou "print"'),
     noResults: T('Not found. Try another word or ask Balu: "can you…?"', 'Não achei. Tente outra palavra ou pergunte ao Balu: "você consegue…?"'),
     seeInTour: T('See in tutorial', 'Ver no tutorial'),
-    openCatalog: T('Open "What Balu does"', 'Abrir "O que o Balu faz"'),
+    openCatalog: T('Open What Balu does', 'Abrir O que o Balu faz'),
     tryIt: T('Try it (uses your AI model)', 'Experimentar (usa seu modelo de IA)'),
     tryNoModel: T('Connect an AI model in Model to try this.', 'Conecte um modelo de IA em Modelo para experimentar.'),
     tryOffline: T("There's no internet right now, so this can't be tried.", 'Sem internet agora, então não dá para experimentar.'),
@@ -979,10 +971,7 @@
     sayLabel: T('Say: {0}', 'Diga: {0}'),
     catalogTitle: T('What Balu does', 'O que o Balu faz'),
     tourTitle: T('Guided tour', 'Tutorial guiado'),
-    trayTour: T('Guided tour…', 'Tutorial guiado…'),
     newItems: T('New in the tutorial: {0} items', 'Novo no tutorial: {0} itens'),
-    tourNow: T('See the tutorial now', 'Ver o tutorial agora'),
-    tourLater: T('Later', 'Depois'),
     // Read by panel/tour.js too (its UI_KEYS).
     closeTour: T('Close the tutorial', 'Fechar o tutorial'),
     updated: T('Balu was updated. Want to see what it can do in the guided tour?',
@@ -993,8 +982,9 @@
   };
 
   // The condition and key placeholder names documented at the top, for the runtime and the test.
-  const conditions = ['snap', 'circle', 'hotkeys', 'wake', 'hands', 'notLite', 'bridge', 'gameMode', 'notch', 'updater', 'live', 'claude'];
+  const conditions = ['snap', 'circle', 'hotkeys', 'wake', 'hands', 'notLite', 'bridge', 'gameMode', 'notch', 'updater', 'live', 'claude',
+    'actions', 'problem', 'login', 'learnSkills', 'sync', 'syncOn', 'syncPaused', 'updateIdle', 'notchReal', 'mac'];
   const keys = ['talk', 'write', 'snap', 'list', 'pause', 'highlight', 'summon'];
 
-  globalThis.BALU_TUTORIAL = { REV: 2, conditions, keys, themes, items, parts, steps, exceptions, ui };
+  globalThis.BALU_TUTORIAL = { REV: 2, conditions, keys, themes, items, menus, steps, exceptions, ui };
 })();

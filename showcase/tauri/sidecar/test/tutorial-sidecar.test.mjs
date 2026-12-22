@@ -17,6 +17,7 @@ assert.ok(T && Number.isInteger(T.REV) && T.REV >= 2, 'tutorial.js is there, wit
 
 const FAST = { JARVIS_TOUR_RETRY_MS: '300' };
 const UPDATED = { JARVIS_VERSION: '1.2.0', ...FAST };
+const step = (id) => T.steps.find((x) => x.id === id);
 const isState = (m) => m.type === 'panel' && m.msg?.kind === 'state';
 const isShow = (m) => m.type === 'panel_show';
 // Offers presented (the log's tour offer lines); a launch with no model also opens the panel on its own, on Model.
@@ -41,11 +42,11 @@ function expectedNew(st) {
   return T.items.filter((i) => (i.rev ?? 1) > 1 && (i.when ?? []).every(ok) && (!i.platforms?.length || i.platforms.includes(p))
     && (c.bridge || !((i.when ?? []).includes('bridge') || /^(bridge|openbot)/i.test(String(i.theme ?? ''))))).map((i) => i.id);
 }
-// The steps of "Only what's new" here: those that show and hold a new item, in order.
+// The steps of "Only what's new" here, in order: those that show and are new themselves or hold a new item.
 function expectedNewSteps(st, ids) {
   const c = st.tour.conds, ok = (w) => (String(w).startsWith('!') ? !c[w.slice(1)] : !!c[w]);
-  return T.steps.filter((x) => (x.when ?? []).every(ok) && (!x.platforms?.length || x.platforms.includes(st.tour.platform)) && (x.items ?? []).some((id) => ids.includes(id)))
-    .map((x) => x.n).sort((a, b) => a - b);
+  return T.steps.filter((x) => (x.when ?? []).every(ok) && (!x.platforms?.length || x.platforms.includes(st.tour.platform)) && (x.rev > Math.max(1, st.tour.seenRev) || (x.items ?? []).some((id) => ids.includes(id))))
+    .map((x) => x.id);
 }
 // The panel's engine (panel/tour.js with the real tutorial.js) on a page with every place a panel step lights, wired
 // as the shell does: each state from `from` on goes to its update(), and what it sends goes on as main.rs sends it.
@@ -138,38 +139,43 @@ try {
     assert.equal(offered(s), 1, 'offered once');
     // Only what's new, a step on, then Esc in the middle.
     let from = s.out.length;
-    tour(s, { action: 'start', mode: 'new', step: 2 });
+    tour(s, { action: 'start', mode: 'new', stepId: 'geral-sons' });
     await s.next(isActive(true), 'tour_active on to the shell', from);
     const on = await state(s, (x) => x.tour.active, 'active in the state', from);
     assert.equal(on.tour.offer, null);
-    assert.equal(on.tour.step, 2);
+    assert.equal(on.tour.stepId, 'geral-sons');
     assert.equal(on.tour.mode, 'new');
-    tour(s, { action: 'step', step: 5 });
-    await until(() => settings(s).tour.step === 5, 'the step is saved');
+    tour(s, { action: 'step', stepId: 'geral-permitir' });
+    tour(s, { action: 'step', stepId: 'no-such-step' }); tour(s, { action: 'step', stepId: 7 }); tour(s, { action: 'step', step: 7 });
+    tour(s, { action: 'seen', menu: 'geral' }); tour(s, { action: 'seen', menu: 'geral' }); tour(s, { action: 'seen', menu: 'no-such-menu' });
+    await until(() => settings(s).tour.seen.length, 'the menu gone through is saved');
+    assert.deepEqual([settings(s).tour.stepId, settings(s).tour.seen], ['geral-permitir', ['geral']], 'the step is saved, by a name it knows; the menu, once');
     from = s.out.length;
     tour(s, { action: 'close', reason: 'esc' });
     await s.next(isActive(false), 'tour_active off to the shell', from);
     const off = await state(s, (x) => !x.tour.active, 'closed', from);
-    assert.equal(off.tour.resumeStep, 5, 'Esc keeps the step to go back to');
-    assert.equal(off.tour.step, null);
+    assert.equal(off.tour.resumeStep, 'geral-permitir', 'Esc keeps the step to go back to');
+    assert.equal(off.tour.stepId, null);
+    assert.deepEqual(off.tour.seen, ['geral']);
     assert.equal(off.tour.hint, true, 'the hint once');
     assert.equal(off.tour.newCount, 0, 'seen: nothing new any more');
-    await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.step === 5, 'Esc marks it seen and keeps the step');
+    await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.stepId === 'geral-permitir', 'Esc marks it seen and keeps the step');
     // Collapse (the big window closing mid-tour) keeps the step; done forgets it.
-    tour(s, { action: 'start', mode: 'all', step: 5 });
+    tour(s, { action: 'start', mode: 'all', stepId: 'geral-permitir' });
     await s.next(isActive(true), 'on again');
     from = s.out.length;
     tour(s, { action: 'close', reason: 'collapse' });
     await s.next(isActive(false), 'collapse ends it', from);
     await settle(400);
-    assert.equal(settings(s).tour.step, 5, 'collapse keeps the step');
-    tour(s, { action: 'start', mode: 'all', step: 5 }); await s.next(isActive(true), 'on again');
+    assert.equal(settings(s).tour.stepId, 'geral-permitir', 'collapse keeps the step');
+    tour(s, { action: 'start', mode: 'all', stepId: 'geral-permitir' }); await s.next(isActive(true), 'on again');
     from = s.out.length;
     tour(s, { action: 'close', reason: 'done' });
     const fin = await state(s, (x) => !x.tour.active, 'done', from);
     assert.equal(fin.tour.resumeStep, null, 'done forgets the step');
     assert.equal(fin.tour.hint, false, 'the hint never twice');
-    await until(() => settings(s).tour.step === null, 'done forgets the saved step');
+    await until(() => settings(s).tour.stepId === null, 'done forgets the saved step');
+    assert.deepEqual(settings(s).tour.seen, ['geral'], 'and keeps the menus gone through');
     await until(() => / tour \{"action":"start"/.test(logs(s)) && / tour \{"action":"close","reason":"esc"/.test(logs(s)), 'the actions are logged');
     carried = settings(s);
     s.child.kill();
@@ -184,8 +190,8 @@ try {
   }
 
   // ---------- Only what's new from the update offer, the panel's engine against the sidecar ----------
-  // Set up before, no tour in the settings (coming from 1.1.0), or rev 1 seen. The offer's Only what's new opens the
-  // first step with a new item, the sidecar keeps that step (not step 1), and only the end of the run counts as seen.
+  // Set up before, no tour in the settings (coming from 1.1.0), or rev 1 seen. Only what's new opens the first
+  // new step, or the first with a new item (all of them are for now, so the offer has no button for it), the sidecar keeps that step, and only the end of the run counts as seen.
   for (const seenRev of [null, 1]) {
     const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.1.0', ...(seenRev ? { tour: { seenRev } } : {}) }, env: UPDATED, prefix: 'jarvis-tour-' });
     s.send({ type: 'ui_ready' });
@@ -194,49 +200,60 @@ try {
     const st = await openPanel(s, from);
     assert.equal(st.tour.offer, 'update');
     const want = expectedNewSteps(st, expectedNew(st));
-    assert.ok(want.length > 0 && want[0] > 1, `steps with something new (${want})`);
+    assert.ok(want.length > 0, `steps with something new (${want})`);
     const fresh = expectedNew(st).map((id) => T.items.find((i) => i.id === id));
-    for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((n) => T.steps.find((x) => x.n === n).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
+    for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
     const p = panelEngine(s, from);
     try {
-      assert.ok(p.doc.querySelector('[data-tour="new"]'), 'the offer has Only what\'s new');
-      p.click('new');
-      await until(() => settings(s).tour.step === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);
-      await settle(600);
+      const all = T.steps.filter((x) => (x.when ?? []).every((c) => (c.startsWith('!') ? !st.tour.conds[c.slice(1)] : st.tour.conds[c]))).length;
+      assert.equal(!!p.doc.querySelector('[data-tour="new"]'), want.length < all, "the offer has Only what's new, unless that is the whole tour");
+      if (want.length < all) p.click('new'); else p.engine.begin('new');
+      await until(() => settings(s).tour.stepId === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);
+      await until(() => p.doc.querySelector('.bt-title')?.textContent === step(want[0]).title.en, 'its card');
+      await until(() => s.out.filter(isState).at(-1).msg.state.tour.active, 'on in the state');
+      await settle(600); // nothing closes it after
       const on = s.out.filter(isState).at(-1).msg.state.tour;
-      assert.ok(on.active && on.mode === 'new' && on.step === want[0], `still open, on step ${want[0]}: ${JSON.stringify({ active: on.active, step: on.step, mode: on.mode })}`);
+      assert.ok(on.active && on.mode === 'new' && on.stepId === want[0], `still open, on step ${want[0]}: ${JSON.stringify({ active: on.active, stepId: on.stepId, mode: on.mode })}`);
       assert.equal(p.engine.pane, 'step', 'a step is up');
       assert.equal(p.engine.step, want[0]);
-      assert.equal(p.doc.querySelector('.bt-count').textContent, `Step 1 of ${want.length}`);
-      assert.equal(p.doc.querySelector('.bt-title').textContent, T.steps.find((x) => x.n === want[0]).title.en);
+      assert.equal(p.doc.querySelector('.bt-count span').textContent, `1 of ${want.length}`);
       assert.equal(settings(s).tour.seenRev, seenRev ?? 0, 'not seen yet');
       assert.ok(!/ tour \{"action":"close"/.test(logs(s)), 'nothing closed it');
-      // Next through the new steps (the big window's are handed over), then the end: seen.
-      for (const n of want.slice(1)) { p.engine.next(); await until(() => settings(s).tour.step === n, `on to step ${n}`); }
+      // Next through the new steps one by one, then the end: seen.
+      for (const id of want.slice(1)) { p.engine.next(); await until(() => settings(s).tour.stepId === id && p.engine.step === id, `on to ${id}`); }
       p.engine.next();
-      await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.step === null, 'the end of the run is seen');
+      await until(() => settings(s).tour.seenRev === T.REV && settings(s).tour.stepId === null, 'the end of the run is seen');
       assert.deepEqual(p.pages.filter((x) => x === 'catalog'), [], 'no What Balu does page instead');
     } finally { p.stop(); s.child.kill(); }
   }
 
-  // ---------- taken up again at the step it was left on, not at step 1 ----------
-  for (const at of [6, 10]) {
-    const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.2.0', tour: { seenRev: T.REV, step: at, later: 0, hintShown: true } }, env: UPDATED, prefix: 'jarvis-tour-' });
+  // ---------- taken up again at the step it was left on, by its name; one not on this screen now: the nearest ----------
+  const kept = (tourCfg) => sidecar({ settings: { onboarded: true, seenVersion: '1.2.0', tour: { seenRev: T.REV, later: 0, hintShown: true, ...tourCfg } }, env: UPDATED, prefix: 'jarvis-tour-' });
+  for (const [at, shown] of [['geral-sincronizar', 'geral-sincronizar'], ['geral-pular-pedidos', 'geral-aprender']]) { // Skip Allow prompts isn't there with Allow off
+    const s = await kept({ stepId: at, seen: ['geral', 'gone', 3] });
     s.send({ type: 'ui_ready' });
     const from = s.out.length;
     const st = await openPanel(s, from);
     assert.equal(st.tour.resumeStep, at, 'kept from last time');
+    assert.deepEqual(st.tour.seen, ['geral'], 'and the menus it knows');
     const p = panelEngine(s, from);
     try {
       p.engine.begin('all');
       assert.equal(p.engine.pane, 'resume', 'it asks: go on, or from the start');
       p.click('resume');
-      const shown = T.steps.find((x) => x.n >= at && (x.when ?? []).every((w) => (w.startsWith('!') ? !st.tour.conds[w.slice(1)] : st.tour.conds[w])) && (!x.platforms?.length || x.platforms.includes(st.tour.platform)));
-      await state(s, (x) => x.tour.active && x.tour.step === shown.n, `on at step ${shown.n}`, from);
-      await settle(400);
-      assert.equal(settings(s).tour.step, shown.n, 'and the sidecar keeps it');
-      assert.equal(p.engine.step, shown.n);
-      assert.equal(p.doc.querySelector('.bt-title').textContent, shown.title.en);
+      await state(s, (x) => x.tour.active && x.tour.stepId === shown, `on at ${shown}`, from);
+      await until(() => p.engine.step === shown && settings(s).tour.stepId === shown, 'both sides keep it');
+      await until(() => p.doc.querySelector('.bt-title')?.textContent === step(shown).title.en, 'its card');
+    } finally { p.stop(); s.child.kill(); }
+  }
+  // Progress kept by number (never released), or by a name there is no longer: from the start, with nothing asked.
+  for (const old of [{ step: 10 }, { stepId: 10 }, { stepId: 'geral-gone' }]) {
+    const s = await kept(old), from = s.out.length, st = await openPanel(s, from);
+    assert.equal(st.tour.resumeStep, null, `${JSON.stringify(old)}: nothing to go back to`);
+    const p = panelEngine(s, from);
+    try {
+      p.engine.begin('all');
+      await until(() => p.engine.pane === 'step' && settings(s).tour.stepId === T.steps[0].id, 'the first step');
     } finally { p.stop(); s.child.kill(); }
   }
 
@@ -245,7 +262,7 @@ try {
     const s = await sidecar({ settings: { seenVersion: '1.1.0' }, env: UPDATED, prefix: 'jarvis-tour-' });
     await until(() => offered(s) === 1, 'the update offer');
     await openPanel(s);
-    tour(s, { action: 'start', mode: 'new', step: 3 });
+    tour(s, { action: 'start', mode: 'new', stepId: 'geral-onde-apareco' });
     await s.next(isActive(true), 'started');
     const from = s.out.length;
     tour(s, { action: 'close', reason: 'done', blank: true });
@@ -254,7 +271,7 @@ try {
     assert.ok(off.tour.newCount > 0, 'what\'s new is still new');
     await until(() => / tour \{"action":"close","reason":"done".*"blank":true/.test(logs(s)), 'logged as blank');
     assert.equal(settings(s).tour.seenRev, 0, 'not seen');
-    assert.equal(settings(s).tour.step, null, 'nothing to go back to');
+    assert.equal(settings(s).tour.stepId, null, 'nothing to go back to');
     s.child.kill();
   }
 
@@ -319,7 +336,7 @@ try {
 
   // ---------- Try it: a tryIt item goes as a real request; anything else is refused ----------
   {
-    const s = await sidecar({ settings: { openbotBridge: true, tour: { seenRev: T.REV, step: null, later: 0, hintShown: true } }, prefix: 'jarvis-tour-' });
+    const s = await sidecar({ settings: { openbotBridge: true, tour: { seenRev: T.REV, stepId: null, later: 0, hintShown: true } }, prefix: 'jarvis-tour-' });
     await ready(s, model.baseUrl);
     const st = await openPanel(s);
     assert.equal(st.bridge, true, 'state.bridge with openbotBridge');

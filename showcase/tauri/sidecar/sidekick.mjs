@@ -191,9 +191,10 @@ const DEFAULTS = {
   greeting: true, // the wave when the app opens
   composioOff: [], // Composio apps switched off on the dashboard's Connections page: their tools are hidden and refused (composio.mjs)
   composioMore: [], // apps signed in to from "More apps" there, listed after the featured ones
-  // The guided tour: the content revision seen (i18n/tutorial.js REV), the step to go back to, how many times "See later"
-  // was picked, whether the "it's in General > Help" hint was shown, and a fresh install's welcome still unanswered.
-  tour: { seenRev: 0, step: null, later: 0, hintShown: false, welcome: false },
+  // The guided tour: the content revision seen (i18n/tutorial.js REV), the step to go back to (its name there), the menus
+  // gone through, how many times "See later" was picked, whether the "it's in General > Help" hint was shown, and a fresh
+  // install's welcome still unanswered.
+  tour: { seenRev: 0, stepId: null, seen: [], later: 0, hintShown: false, welcome: false },
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -278,9 +279,9 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
   const saved = readJson(CONFIG_PATH, { backup: true }); // an unreadable file is set aside, never overwritten
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
   I18N.set(appLangOf(config));
-  // A look that's gone (the old blob or the anime girl) is Balu now; an older look someone picked stays theirs.
   // Skip Allow prompts goes off with Allow file edits (setAllow): one 1.1.0 saved on, with Allow off, never comes back on by itself.
   if (!config.allowActions) config.skipAllow = false;
+  // A look that's gone (the old blob or the anime girl) is Balu now; an older look someone picked stays theirs.
   if (!lookOf(config.look)) config.look = DEFAULT_LOOK;
   // Before voices were per look: the one picked becomes the current look's.
   for (const [one, each] of [['geminiVoice', 'geminiVoices'], ['studioVoice', 'studioVoices']]) {
@@ -3105,7 +3106,6 @@ function onSecondBrain(m) {
     return panelNote(r.kept.length ? $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new, ${r.kept.length} kept as they were. I work from it from now on.` : $t`Made ${path.basename(r.locations.root)}: ${r.made.length} new. I work from it from now on.`);
   }
 }
-// ---------- the guided tour ----------
 // Allow file edits and commands, from the panel or the setup guide. Off takes Skip Allow prompts off with it, so
 // turning it on again never brings that back unasked.
 function setAllow(on) {
@@ -3113,6 +3113,7 @@ function setAllow(on) {
   if (!on) config.skipAllow = false;
   agents.setAllow(on); saveConfig(); menu();
 }
+// ---------- the guided tour ----------
 // The panel and the big window draw it (panel/tour.js) from the words in i18n/tutorial.js; this side keeps where it is,
 // decides when it opens by itself, and runs Try it. Nothing here calls a model or the network to show it.
 // Opens by itself: a fresh install right after the setup guide (the welcome), and after an update that brings a newer
@@ -3133,17 +3134,21 @@ let tourArmed = null, tourOffer = null, tourActive = false, tourMode = 'all', to
 function tourCfg() {
   if (!config.tour || typeof config.tour !== 'object' || Array.isArray(config.tour)) config.tour = {};
   const t = config.tour, n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
-  Object.assign(t, { seenRev: n(t.seenRev), step: Number.isInteger(t.step) && t.step > 0 && t.step < 1000 ? t.step : null, later: n(t.later), hintShown: t.hintShown === true, welcome: t.welcome === true });
+  Object.assign(t, { seenRev: n(t.seenRev), stepId: tourHas('steps', t.stepId) ? t.stepId : null, seen: Array.isArray(t.seen) ? t.seen.filter((id) => tourHas('menus', id)) : [], later: n(t.later), hintShown: t.hintShown === true, welcome: t.welcome === true });
   return t;
 }
+// A step or a menu of the content, by its name.
+function tourHas(list, id) { return (TOUR()[list] ?? []).some((x) => x.id === id); }
 const tourPlatform = () => (MAC ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux');
 const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oauthOn.get('anthropic') && !keyOn.get('anthropic'));
-// tutorial.js's conditions, from what the panel's state already says.
+// tutorial.js's conditions, from the same settings as the panel's state (the panel checks its own options again there).
 function tourConds() {
   return {
     snap: SNAP_OK, circle: (MAC || process.platform === 'win32') && SNAP_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
     notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
     updater: UPDATES_ON && !update.result?.off, live: voiceModeOf(config) === 'live', claude: claudeOn(),
+    actions: !!config.allowActions, problem: !!lastProblem, login: login.supported, learnSkills: true, sync: true, syncOn: !!config.syncDir, syncPaused: !!syncInfo.paused,
+    updateIdle: UPDATES_ON && !update.result?.off && !update.available, notchReal: notchScreen, mac: MAC,
   };
 }
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
@@ -3170,7 +3175,7 @@ function tourState() {
   const t = tourCfg(), conds = tourConds(), fresh = tourNew(conds), hint = tourHint;
   if (hint) { tourHint = false; t.hintShown = true; saveConfig(); }
   return {
-    active: tourActive, step: tourActive ? t.step : null, resumeStep: t.step, mode: tourMode, offer: tourOffer,
+    active: tourActive, stepId: tourActive ? t.stepId : null, resumeStep: t.stepId, seen: t.seen, mode: tourMode, offer: tourOffer,
     newCount: fresh.length, newItems: fresh, seenRev: t.seenRev, lang: /^pt/i.test(I18N.lang) ? 'pt' : 'en',
     conds, keys: tourKeys(), platform: tourPlatform(), hint,
   };
@@ -3201,7 +3206,7 @@ function tourSoon(ms = 1500) {
 function tourFromMenu() {
   tourArmed = null; clearTimeout(tourTimer); tourTimer = null;
   if (!tourActive) tourOffer ??= 'welcome';
-  logLine('tour', { action: 'menu', resume: tourCfg().step != null });
+  logLine('tour', { action: 'menu', resume: tourCfg().stepId != null });
   openPanel(null);
 }
 // Try it: an item's "Say: …" sent as a real request, the way the panel's Ask sends one. Only one of the safe items
@@ -3221,36 +3226,39 @@ function tourTry(m) {
   if (VOICE_ON()) speech.prewarm();
   enqueue(text);
 }
-// The tour's messages, from the panel or the big window: start {mode, step}, step {step}, close {reason, blank?},
-// try {item}, catalog. m.from is the sending window (main.rs), never a step.
+// The tour's messages, from the panel or the big window: start {mode, stepId}, step {stepId}, seen {menu},
+// close {reason, blank?}, try {item}, catalog. m.from is the sending window (main.rs), never a step.
 function onTour(m) {
   const action = String(m.action ?? ''), t = tourCfg();
   if (action === 'start') {
     tourMode = m.mode === 'new' ? 'new' : 'all';
-    const from = Number.isInteger(m.step) && m.step > 0 && m.step < 1000 ? m.step : 1;
     tourArmed = null; tourOffer = null; clearTimeout(tourTimer); tourTimer = null;
-    t.step = from; saveConfig();
-    logLine('tour', { action, mode: tourMode, from });
+    t.stepId = tourHas('steps', m.stepId) ? m.stepId : TOUR().steps?.[0]?.id ?? null; saveConfig();
+    logLine('tour', { action, mode: tourMode, stepId: t.stepId });
     tourSetActive(true);
   } else if (action === 'step') {
-    if (!Number.isInteger(m.step) || m.step < 1 || m.step >= 1000) return;
-    t.step = m.step; saveConfig();
-    logLine('tour', { action, step: m.step });
+    if (!tourHas('steps', m.stepId)) return;
+    t.stepId = m.stepId; saveConfig();
+    logLine('tour', { action, stepId: m.stepId });
+  } else if (action === 'seen') {
+    if (!tourHas('menus', m.menu) || t.seen.includes(m.menu)) return;
+    t.seen.push(m.menu); saveConfig();
+    logLine('tour', { action, menu: m.menu });
   } else if (action === 'close') {
     const reason = TOUR_CLOSE.has(m.reason) ? m.reason : 'x';
     // Done before any step was drawn (blank): nothing was seen, so no seenRev and nothing to go back to.
     const blank = reason === 'done' && m.blank === true;
     if (reason === 'later') { t.later++; tourOffer = null; }
-    else if (blank) { tourOffer = null; t.step = null; }
+    else if (blank) { tourOffer = null; t.stepId = null; }
     else if (reason !== 'collapse') {
       // Done, skipped, not now, X or Esc: seen (no more offers or "new"); only done forgets the step to go back to.
       t.seenRev = Math.max(t.seenRev, TOUR_REV()); t.welcome = false; tourOffer = null;
-      if (reason === 'done') t.step = null;
+      if (reason === 'done') t.stepId = null;
     }
     if (TOUR_HINT.has(reason) && !t.hintShown) tourHint = true;
     if (reason !== 'collapse') tourMode = 'all';
     saveConfig();
-    logLine('tour', { action, reason, step: t.step, later: t.later, ...(blank ? { blank } : {}) });
+    logLine('tour', { action, reason, stepId: t.stepId, later: t.later, ...(blank ? { blank } : {}) });
     tourSetActive(false);
   } else if (action === 'try') tourTry(m);
   else if (action === 'catalog') { logLine('tour', { action }); openPanel('catalog'); }

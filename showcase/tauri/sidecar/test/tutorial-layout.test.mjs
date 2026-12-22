@@ -1,12 +1,17 @@
-// The guided tour's card in a real browser: the real panel and big-window pages (their ?tour= previews), at the
-// windows' real sizes, in Portuguese and English, every step. On each one the card is whole inside the window, no
-// text in it is cut (nothing scrolls inside), and Next/Done and Skip are on screen and not covered by anything. What
-// the step cites is lit, read from the pixels: the target's whole option (its name, its description and its control) and
-// every place in `also`, none under the card, and the options and sidebar buttons it doesn't cite dark. The step's page
-// is the open one, Next has the focus and Enter works. Real mouse presses: nothing lit or dark can be pressed, but the
-// lit Expand button, which does what Next does, once.
+// The guided tour's card in a real browser: the real panel page (its preview), at the panel's real size and on a low
+// screen, in Portuguese and English, every step of the General menu, with the options that come and go off and on (14,
+// 15, 16 and 17 steps). The options are found on the page here, without asking the tour: the steps must be exactly those,
+// in that order, so a step whose place vanished (the tour would pass over it) or an option without a step fails.
+// On each step:
+//   - the card is whole, at the bottom of the page's column, never over the sidebar or the top, with no text cut;
+//   - the option (its name, its description and its control) is in view, ringed, lit and clear of the card, everything
+//     else is dark (read from the pixels), and the card's title is the option's name on the screen, letter by letter;
+//   - the page open is the menu's, and the thin ring in the sidebar is on it; the counter says x of the options there are;
+//   - Skip, Back and Next stay where they were; Next has the focus; real presses on the lit option change nothing.
+// Then: the index, the total changing under a step, closing (nothing left behind on the page), and the big window's column.
 // It needs Google Chrome and playwright-core (not a dependency of the app): without either it prints SKIP and passes,
 // or fails with BALU_REQUIRE_CHROME=1 (a release check, where a skip would hide that nothing was checked).
+// Nothing here waits a fixed time: each step waits for its own card, with every movement off (prefers-reduced-motion).
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,125 +31,66 @@ if (!chrome) skip('no Google Chrome or Chromium found (set CHROME_PATH to use on
 let chromium;
 try { ({ chromium } = createRequire(import.meta.url)('playwright-core')); } catch { skip('playwright-core is not installed'); }
 
-// The window sizes, read from the app's Rust: the panel (PANEL_W x PANEL_H) and the big window (default and smallest).
+// The window sizes, read from the app's Rust: the panel (PANEL_W x PANEL_H; LOW: a screen too low for it
+// makes it shorter) and the big window (default and smallest).
 const rs = (file, name) => Number(readFileSync(path.join(showcase, 'tauri/src-tauri/src', file), 'utf8').match(new RegExp(`const ${name}: f64 = ([\\d.]+);`))[1]);
 const PANEL = { width: rs('main.rs', 'PANEL_W'), height: rs('main.rs', 'PANEL_H') };
+const LOW = { ...PANEL, height: 440 };
 const BIG = [{ width: rs('dashboard.rs', 'DEFAULT_W'), height: rs('dashboard.rs', 'DEFAULT_H') }, { width: rs('dashboard.rs', 'MIN_W'), height: rs('dashboard.rs', 'MIN_H') }];
 const T = (() => { const g = {}; new Function('globalThis', readFileSync(path.join(showcase, 'i18n/tutorial.js'), 'utf8'))(g); return g.BALU_TUTORIAL; })();
-const lastN = Math.max(...T.steps.map((s) => s.n));
 
-// Everything wrong with the card as it is now ([] when it's fine). target: the step's selector.
-function problems(sel) {
-  const card = document.querySelector('.bt-root:not([hidden]) .bt-card.bt-step');
-  if (!card) return ['no step card'];
-  const out = [], vw = innerWidth, vh = innerHeight, r = card.getBoundingClientRect();
-  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  if (r.left < 0 || r.top < 0 || r.right > vw + 0.5 || r.bottom > vh + 0.5) out.push(`card outside the window (${Math.round(r.left)},${Math.round(r.top)} to ${Math.round(r.right)},${Math.round(r.bottom)} in ${vw}x${vh})`);
-  for (const el of [card, ...card.querySelectorAll('p')]) {
-    if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) out.push(`cut: ${el === card ? 'the card' : `.${el.className}`} (${el.scrollHeight} > ${el.clientHeight})`);
-  }
-  const tw = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-  for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/\b(null|undefined)\b|nullnull/.test(n.data)) { out.push(`"${n.data}" in the card`); break; }
-  for (const k of ['next', 'skip']) {
-    const b = card.querySelector(`[data-tour="${k}"]`);
-    if (!b) { out.push(`no ${k} button`); continue; }
-    const br = b.getBoundingClientRect(), x = br.left + br.width / 2, y = br.top + br.height / 2;
-    if (br.width === 0 || x < 0 || y < 0 || x > vw || y > vh) { out.push(`${k} out of view`); continue; }
-    const hit = document.elementFromPoint(x, y);
-    if (!hit || !(hit === b || b.contains(hit))) out.push(`${k} covered by ${hit ? hit.tagName.toLowerCase() + (hit.className ? `.${String(hit.className).split(' ')[0]}` : '') : 'nothing'}`);
-  }
-  const t = sel && document.querySelector(sel);
-  if (sel && !t) out.push(`no ${sel}`);
-  if (t) {
-    const tr = t.getBoundingClientRect();
-    // In view: inside the window and not scrolled away inside a scrolling box around it.
-    let seen = tr.top >= -0.5 && tr.left >= -0.5 && tr.bottom <= vh + 0.5 && tr.right <= vw + 0.5;
-    for (let a = t.parentElement; seen && a && a !== document.body; a = a.parentElement) {
-      if (/(auto|scroll|hidden)/.test(getComputedStyle(a).overflowY)) { const q = a.getBoundingClientRect(); seen = tr.top >= q.top - 0.5 && tr.bottom <= q.bottom + 0.5 || tr.height > q.height; }
-    }
-    if (!seen) out.push(`${sel} not in view`);
-    // A big lit area (a whole page, over half the window each way): its first part with a size of its own stays clear.
-    const big = tr.width > vw / 2 && tr.height > vh / 2;
-    const part = big ? [...t.children].find((c) => { const q = c.getBoundingClientRect(); return q.width > 0 && q.height > 0 && q.height < tr.height - 8; }) : t;
-    if (part && meets(r, part.getBoundingClientRect())) out.push(`card over ${big ? `the first part of ${sel}` : sel}`);
-    // A small control (a switch): the words on its line say what it is, so they stay clear too.
-    else if (!big && tr.height <= 60) {
-      for (let a = t.parentElement; a && a !== document.body; a = a.parentElement) {
-        const q = a.getBoundingClientRect();
-        if (q.height > Math.max(tr.height * 2, tr.height + 24) || q.width > vw - 16) break;
-        if (meets(r, q)) { out.push(`card over the line of ${sel}`); break; }
-      }
-    }
-  }
-  return out;
-}
-
-// What the step cites, found here without asking the tour: for each selector on screen, the boxes of its words and of
-// its control. A control's words are the ones that name and describe it (aria-labelledby, aria-describedby) or, with
-// only an aria-label, the text around it in the nearest block that holds no other control. others: the sidebar buttons
-// and option rows that aren't cited (nor around or inside something cited), which must be dark.
-function cited(sels) {
-  const PRESS = 'button, a[href], select, input, textarea', vw = innerWidth, vh = innerHeight;
-  const plain = (q) => ({ left: q.left, top: q.top, right: q.right, bottom: q.bottom });
-  const cut = (q, n) => { // what shows of a box in n: inside the window and the scrolling boxes around it
-    const o = { left: Math.max(0, q.left), top: Math.max(0, q.top), right: Math.min(vw, q.right), bottom: Math.min(vh, q.bottom) };
-    for (let a = n; a && a !== document.body; a = a.parentElement) {
-      if (!/auto|scroll|hidden/.test(getComputedStyle(a).overflowY + getComputedStyle(a).overflowX)) continue;
-      const b = a.getBoundingClientRect();
-      o.left = Math.max(o.left, b.left); o.top = Math.max(o.top, b.top); o.right = Math.min(o.right, b.right); o.bottom = Math.min(o.bottom, b.bottom);
-    }
-    return o.right - o.left > 2 && o.bottom - o.top > 2 ? o : null;
-  };
+// ---------- in the page ----------
+// The options of General as drawn now, in order: one per row, per group of choices, per link. Each with the name on it,
+// and the boxes of its words and its controls. `look` reads them with the card and everything lit.
+function inPage() {
+  const PRESS = 'button, a[href], select, input, textarea';
+  const plain = (n) => { const { left, top, right, bottom } = n.getBoundingClientRect(); return { left, top, right, bottom }; };
+  const shown = (n) => n.getClientRects().length > 0;
   const words = (n) => {
     const out = [], w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
     for (let t = w.nextNode(); t; t = w.nextNode()) {
-      if (!t.data.trim() || t.parentElement.closest('.sr-only, option') || getComputedStyle(t.parentElement).visibility === 'hidden') continue;
+      if (!t.data.trim() || t.parentElement.closest('.sr-only')) continue;
       const r = document.createRange(); r.selectNodeContents(t);
-      for (const q of r.getClientRects()) { const o = q.width > 2 && q.height > 2 && cut(plain(q), t.parentElement); if (o) out.push({ ...o, text: t.data.trim().slice(0, 30) }); }
+      for (const { left, top, right, bottom } of r.getClientRects()) if (right - left > 2 && bottom - top > 2) out.push({ left, top, right, bottom, text: t.data.trim().slice(0, 30) });
     }
     return out;
   };
-  const places = [], roots = [];
-  for (const sel of sels) {
-    const n = document.querySelector(sel), q = n?.getBoundingClientRect();
-    if (!q || (q.width === 0 && q.height === 0)) continue;
-    const big = q.width > vw / 2 && q.height > vh / 2;
-    const ctl = n.closest('[role="radiogroup"]') ?? n;
-    const isOption = ctl.matches('select, input, textarea, [role="radiogroup"], [role="switch"]');
-    const by = ['aria-labelledby', 'aria-describedby'].flatMap((k) => (ctl.getAttribute(k) ?? '').split(/\s+/)).map((id) => id && document.getElementById(id)).filter(Boolean);
-    let around = big ? [] : by;
-    if (isOption && !around.length) {
-      for (let a = ctl.parentElement; a && !a.matches('.pane, main, body') && ![...a.querySelectorAll(PRESS)].some((x) => !ctl.contains(x)); a = a.parentElement) {
-        if (a.innerText.trim() !== ctl.innerText?.trim()) { around = [a]; break; }
-      }
-      const named = [...document.querySelectorAll('.sub, h2, h3')].find((x) => x.textContent === ctl.getAttribute('aria-label') && ctl.closest('.group, section')?.contains(x));
-      if (!around.length && named) around = [named];
-    }
-    const part = big ? [...n.children].find((c) => { const o = c.getBoundingClientRect(); return o.width > 0 && o.height > 0 && o.height < q.height - 8; }) : null;
-    // Selects and fields draw their words themselves: their box counts.
-    const text = [...words(part ?? ctl), ...around.flatMap(words)];
-    places.push({ sel, big, isOption, named: around.length > 0, text, ctl: cut(plain(q), n), press: { x: Math.min(vw - 2, q.left + q.width / 2), y: Math.min(vh - 2, q.top + Math.min(q.height / 2, 200)) } });
-    roots.push(ctl, ...around);
-  }
-  const free = (n) => !roots.some((r) => n.contains(r) || r.contains(n));
-  // One control row can hold cited words in a sibling span: its .setting is around them, so it's out by `free` too.
-  const others = [...document.querySelectorAll('.navi, .setting')].filter((n) => n.getBoundingClientRect().width > 0 && free(n)).flatMap((n) => words(n).slice(0, 1));
-  const card = plain(document.querySelector('.bt-card').getBoundingClientRect());
-  const hits = (b) => card.left < b.right && b.left < card.right && card.top < b.bottom && b.top < card.bottom;
-  return {
-    places, others: others.filter((o) => !hits(o)), rings: [...document.querySelectorAll('.bt-hole:not([hidden])')].map((x) => plain(x.getBoundingClientRect())),
-    covered: places.flatMap((p) => [...p.text, ...(p.big || !p.ctl ? [] : [{ ...p.ctl, text: 'its control' }])].filter(hits).map((t) => `${p.sel}: "${t.text}"`)),
-    page: document.querySelector('[aria-current="page"]')?.dataset.page ?? null,
-    focus: document.activeElement?.dataset?.tour ?? document.activeElement?.tagName,
+  const firstText = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) if (t.data.trim()) return t.data.trim(); return ''; };
+  const pane = document.querySelector('#pane-general');
+  const options = () => {
+    const at = [...pane.querySelectorAll(PRESS)].filter(shown).map((b) => b.closest('[role="radiogroup"]')?.closest('.group') ?? b.closest('.setting') ?? b);
+    return [...new Set(at)];
   };
+  const controls = (n) => (n.matches(PRESS) ? [n] : [...n.querySelectorAll(PRESS)].filter(shown));
+  window.__names = () => options().map(firstText);
+  // i: which option the step should be on.
+  window.__look = (i) => {
+    const card = document.querySelector('.bt-root:not([hidden]) .bt-card'), all = options(), o = all[i];
+    const view = plain(pane.closest('.body')), rings = [...document.querySelectorAll('.bt-hole:not([hidden])')];
+    const scroller = [...document.querySelectorAll('.pane')].find((x) => shown(x));
+    const nav = [...document.querySelectorAll('.navi')].filter(shown);
+    const b = (k) => { const n = card.querySelector(`[data-tour="${k}"]`); return n && { ...plain(n), text: n.textContent, off: n.disabled }; };
+    return {
+      card: plain(card), view, win: { width: innerWidth, height: innerHeight },
+      cut: [card, ...card.querySelectorAll('p, button, b, span')].filter((n) => n.scrollHeight > n.clientHeight + 1 && n.clientHeight || n.scrollWidth > n.clientWidth + 1 && n.clientWidth).map((n) => n.className || n.tagName),
+      menu: card.querySelector('.bt-count b')?.textContent, count: card.querySelector('.bt-count span')?.textContent, title: card.querySelector('.bt-title').textContent, words: card.innerText,
+      buttons: { skip: b('skippart'), back: b('back'), next: b('next') }, focus: document.activeElement?.dataset?.tour ?? null,
+      name: o && firstText(o), text: o ? words(o) : [], controls: o ? controls(o).map(plain) : [],
+      dark: [...all.filter((x) => x !== o), ...nav.filter((x) => x.getAttribute('aria-current') !== 'page'), ...document.querySelectorAll('#title')].filter(shown).flatMap((n) => words(n).slice(0, 1)),
+      rings: rings.filter((r) => !r.classList.contains('thin')).map(plain), thin: rings.filter((r) => r.classList.contains('thin')).map(plain),
+      nav: nav.filter((x) => x.getAttribute('aria-current') === 'page').map((n) => ({ ...plain(n), page: n.dataset.page, text: n.textContent.trim() })),
+      scroll: scroller && { top: scroller.scrollTop, room: scroller.classList.contains('bt-room') || !!scroller.style.getPropertyValue('--bt-room') },
+    };
+  };
+  window.__cursorAt = ({ x, y }) => getComputedStyle(document.elementFromPoint(x, y) ?? document.body).cursor;
 }
 
 const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--allow-file-access-from-files'] });
 // How bright each box is painted, against the same box without the tour over it: 1 is untouched, under a half is dark.
 const eye = await browser.newPage();
 async function brightness(page, boxes) {
-  if (!boxes.length) return [];
-  const take = async () => (await page.screenshot()).toString('base64');
+  page.cdp ??= await page.context().newCDPSession(page);
+  const take = async () => (await page.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data;
   const cover = (v) => page.evaluate((x) => { document.querySelector('.bt-root').style.opacity = x; }, v);
   const on = await take(); await cover('0'); const off = await take(); await cover('');
   return eye.evaluate(async ([a, b, list]) => {
@@ -154,104 +100,226 @@ async function brightness(page, boxes) {
     return list.map((q) => sum(A, q) / Math.max(1, sum(B, q)));
   }, [on, off, boxes]);
 }
-// Everything wrong with what's lit on a step. at: { page: the page open before it, sent: the page's messages so far }.
-async function wrong(page, step, at) {
-  const out = [], sels = [step.target, ...(step.also ?? [])].filter(Boolean);
-  const c = await page.evaluate(cited, sels);
-  for (const p of c.places) {
-    if (!p.ctl) out.push(`${p.sel} not in view`);
-    if (p.isOption && !p.named) out.push(`${p.sel}: no words found that name it`);
-    const box = p.big ? null : p.ctl && [p.ctl, ...p.text].reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }));
-    if (box && !c.rings.some((r) => r.left <= box.left + 1 && r.top <= box.top + 1 && r.right >= box.right - 1 && r.bottom >= box.bottom - 1)) out.push(`no ring around the whole of ${p.sel}`);
-  }
-  if (c.rings.length > c.places.length) out.push(`${c.rings.length} rings for ${c.places.length} places`);
-  if (c.covered.length) out.push(`card over ${c.covered.join(', ')}`);
-  const lit = c.places.flatMap((p) => p.text.map((t) => ({ ...t, sel: p.sel })));
-  const b = await brightness(page, [...lit, ...c.others]);
-  lit.forEach((t, i) => { if (b[i] < 0.95) out.push(`${t.sel}: "${t.text}" is dark (${b[i].toFixed(2)})`); });
-  c.others.forEach((t, i) => { if (b[lit.length + i] > 0.6) out.push(`"${t.text}" is lit and not cited (${b[lit.length + i].toFixed(2)})`); });
-  const want = step.page?.split(':')[0] ?? /^#nav-([\w-]+)$/.exec(step.target ?? '')?.[1] ?? at.page;
-  if (want && c.page !== want) out.push(`page ${c.page} open, not ${want}`);
-  if (c.focus !== 'next') out.push(`the focus is on ${c.focus}, not on Next`);
-  // A real press on each cited place (its control, its words): nothing sent, no page changed, still on this step.
-  const hands = T.steps.find((s) => s.n === step.n + 1)?.window === 'dashboard' && step.window !== 'dashboard';
-  const before = at.sent.length;
-  for (const p of c.places) {
-    for (const q of [p.press, ...p.text.slice(0, 1).map((t) => ({ x: (t.left + t.right) / 2, y: (t.top + t.bottom) / 2 }))]) {
-      const onCard = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.bt-card'), q);
-      if (onCard) continue;
-      const cursor = await page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, q);
-      const press = hands && step.target === '#head-expand' && p.sel === step.target;
-      if ((cursor === 'pointer') !== press) out.push(`${p.sel}: cursor ${cursor}`);
-      if (!press) await page.mouse.click(q.x, q.y);
-    }
-  }
-  await page.waitForTimeout(30);
-  const after = await page.evaluate(() => ({ n: Number(/\d+/.exec(document.querySelector('.bt-count')?.textContent)?.[0]), page: document.querySelector('[aria-current="page"]')?.dataset.page, focus: document.activeElement?.dataset?.tour }));
-  if (at.sent.length > before) out.push(`a press on a lit place sent ${JSON.stringify(at.sent.slice(before))}`);
-  if (after.n !== step.n || after.page !== c.page) out.push(`a press on a lit place went to step ${after.n}, page ${after.page}`);
-  if (after.focus !== 'next') out.push('a press on the dimmed window took the focus off Next');
-  at.page = c.page;
-  return out;
-}
 // What a page sends, as its preview writes it to the console.
 function sentBy(page) {
   const sent = [];
   page.on('console', (m) => { const x = /^\[preview\] would send (\{.*)$/.exec(m.text()); if (x) sent.push(JSON.parse(x[1])); });
+  page.on('pageerror', (e) => bad.push(`error in the page: ${e.message}`));
   return sent;
 }
 const bad = [];
-// BALU_TOUR_SHOTS=dir: one picture of each step per window and language (panel-pt-05.png, big-en-17.png).
+// BALU_TOUR_SHOTS=dir: one picture of each step per language, with all 17 (pt-05.png).
 const shots = process.env.BALU_TOUR_SHOTS;
 let shot = 0;
 if (shots) { process.umask(0o002); mkdirSync(shots, { recursive: true, mode: 0o2775 }); chmodSync(shots, 0o2775); }
-const cardUp = (page) => page.waitForSelector('.bt-root:not([hidden]) .bt-card.bt-step [data-tour="next"]', { timeout: 5000 });
-// The number the card says (every step is on in the previews, so it's the step's own).
-const stepOn = (page) => page.evaluate(() => Number(/\d+/.exec(document.querySelector('.bt-count').textContent)?.[0]));
-// Walks the steps on one page from the current card up to `until`, checking each. On with the mouse, or with Enter.
-async function walk(page, label, until, name, { sent, enter = false }) {
-  const at = { page: null, sent };
-  for (let last = null; ;) {
-    await cardUp(page);
-    await page.waitForTimeout(400); // the card's 160 ms entrance and the rings' move
-    const n = await stepOn(page);
-    if (n === last) { bad.push(`${label} step ${n}: ${enter ? 'Enter' : 'Next'} didn't go on`); return; }
-    last = n;
-    const step = T.steps.find((s) => s.n === n);
-    const p = await page.evaluate(problems, step?.target ?? null);
-    if (shots && name) { const f = path.join(shots, `${name}-${String(n).padStart(2, '0')}.png`); await page.screenshot({ path: f }); chmodSync(f, 0o664); shot++; }
-    p.push(...await wrong(page, step, at));
-    if (p.length) bad.push(`${label} step ${n}: ${p.join('; ')}`);
-    if (n >= until) return;
-    if (enter) await page.keyboard.press('Enter'); else await page.click('.bt-step [data-tour="next"]');
-    await page.waitForTimeout(150);
-  }
+
+const within = (a, b, by = 0.5) => a.left >= b.left - by && a.top >= b.top - by && a.right <= b.right + by && a.bottom <= b.bottom + by;
+const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const near = (a, b, by = 1) => Math.abs(a - b) <= by;
+const say = (q) => `${Math.round(q.left)},${Math.round(q.top)} to ${Math.round(q.right)},${Math.round(q.bottom)}`;
+const mid = (q) => ({ x: (q.left + q.right) / 2, y: (q.top + q.bottom) / 2 });
+
+// The card: whole, at the bottom of its column (side: the space on each side; most: its widest), nothing in it cut.
+function docked(c, { side, most }) {
+  const out = [], width = Math.min(c.view.right - c.view.left - side * 2, most);
+  if (!within(c.card, { left: 0, top: 0, right: c.win.width, bottom: c.win.height })) out.push(`card outside the window (${say(c.card)})`);
+  if (!near(c.card.left, c.view.left + side) || !near(c.card.right - c.card.left, width) || !near(c.card.bottom, c.win.height - 8)) out.push(`card not at the bottom of the column (${say(c.card)}, column ${say(c.view)})`);
+  if (c.card.top < c.view.top) out.push('card over the top of the window');
+  if (c.cut.length) out.push(`cut in the card: ${c.cut.join(', ')}`);
+  if (/\b(null|undefined)\b|nullnull|\{(key:|\d)/.test(c.words)) out.push(`a word missing in the card: ${c.words}`);
+  return out;
 }
-const firstBig = Math.min(...T.steps.filter((s) => s.window === 'dashboard').map((s) => s.n));
-const open = async (file, viewport) => { const page = await browser.newPage({ viewport }); const sent = sentBy(page); await page.goto(`${pathToFileURL(path.join(showcase, file.split('?')[0]))}?${file.split('?')[1]}`); return { page, sent }; };
-const startPanel = async (lang) => { const o = await open(`panel/index.html?tour=welcome&lang=${lang}`, PANEL); await o.page.waitForSelector('[data-tour="start"]', { timeout: 10000 }); await o.page.click('[data-tour="start"]'); return o; };
-try {
-  for (const lang of ['pt', 'en']) {
-    const { page: panel, sent } = await startPanel(lang);
-    await walk(panel, `panel ${PANEL.width}x${PANEL.height} ${lang}`, firstBig - 1, `panel-${lang}`, { sent, enter: lang === 'en' });
-    // The hand-over: a double click on the lit Expand button, or on Next, sends the same, once, and the panel steps aside.
-    const how = lang === 'pt' ? 'the lit Expand button' : 'Next';
-    sent.length = 0;
-    const q = await panel.locator(lang === 'pt' ? '#head-expand' : '.bt-step [data-tour="next"]').boundingBox();
-    await panel.mouse.dblclick(q.x + q.width / 2, q.y + q.height / 2, { delay: 40 });
-    await panel.waitForTimeout(300);
-    const got = JSON.stringify(sent);
-    if (got !== JSON.stringify([{ type: 'tour', action: 'step', step: firstBig }, { type: 'dashboard', action: 'expand' }])) bad.push(`panel ${lang}: a double click on ${how} at step ${firstBig - 1} sent ${got}`);
-    if (await panel.evaluate(() => !document.querySelector('.bt-root').hidden)) bad.push(`panel ${lang}: the tour is still up after the press on ${how}`);
-    await panel.close();
-    for (const [i, size] of BIG.entries()) {
-      const { page: big, sent: bs } = await open(`dashboard/index.html?tour=${firstBig}&lang=${lang}`, size);
-      await walk(big, `big ${size.width}x${size.height} ${lang}`, lastN, i === 0 ? `big-${lang}` : null, { sent: bs, enter: lang === 'en' });
-      await big.close();
-    }
+const PANEL_COLUMN = { side: 8, most: Infinity };
+
+// Everything wrong with step i of the options on the page. held: where the buttons were, by name.
+async function wrong(page, lang, i, total, held, sent, step) {
+  const c = await page.evaluate((x) => window.__look(x), i), out = docked(c, PANEL_COLUMN);
+  if (!c.name) return [...out, 'no option there'];
+  if (c.title !== c.name) out.push(`the title is "${c.title}", the option on the screen is "${c.name}"`);
+  // In view, ringed, clear of the card.
+  const places = [...c.text, ...c.controls.map((q) => ({ ...q, text: 'its control' }))];
+  for (const q of places) {
+    if (!within(q, { ...c.view, bottom: c.win.height })) out.push(`"${q.text}" isn't in view (${say(q)})`);
+    if (c.rings.length !== 1 || !within(q, c.rings[0], 1)) out.push(`"${q.text}" is out of the ring`);
+    if (meets(q, c.card)) out.push(`the card is over "${q.text}"`);
   }
-} finally { await browser.close(); }
+  if (c.rings.some((r) => meets(r, c.card))) out.push('the card is over the ring');
+  // Lit and dark, from the pixels. A dark word under the card or scrolled away can't be seen.
+  const dark = c.dark.filter((q) => !meets(q, c.card) && !c.rings.some((r) => meets(r, q)) && within(q, { left: 0, top: q.left > c.view.left ? c.view.top : 0, right: c.win.width, bottom: c.win.height }));
+  if (dark.length < 5) out.push(`only ${dark.length} dark places to compare with`);
+  const b = await brightness(page, [...places, ...dark]);
+  places.forEach((q, k) => { if (b[k] < 0.95) out.push(`"${q.text}" is dark (${b[k].toFixed(2)})`); });
+  dark.forEach((q, k) => { const v = b[places.length + k]; if (v > 0.6) out.push(`"${q.text}" is lit and isn't this step's (${v.toFixed(2)})`); });
+  // The page and its name in the sidebar.
+  const [nav] = c.nav;
+  if (nav?.page !== 'general') out.push(`page ${nav?.page} open, not general`);
+  if (c.menu !== nav?.text) out.push(`the card says "${c.menu}", the sidebar "${nav?.text}"`);
+  if (c.thin.length !== 1 || !within(nav, c.thin[0])) out.push('no thin ring on the open page in the sidebar');
+  // The counter and the buttons.
+  if (c.count !== fill(T.ui.stepOf[lang], i + 1, total)) out.push(`the counter says "${c.count}", not ${i + 1} of ${total}`);
+  if (c.focus !== 'next') out.push(`the focus is on ${c.focus}, not on Next`);
+  const last = i === total - 1, { buttons } = c;
+  const words = { skip: last ? null : T.ui.skipPart[lang], back: T.ui.back[lang], next: (last ? T.ui.finish : T.ui.next)[lang] };
+  for (const [k, q] of Object.entries(buttons)) {
+    if ((q?.text ?? null) !== words[k]) out.push(`${k} says ${q?.text}, not ${words[k]}`);
+    if (!q) continue;
+    held[k] ??= q;
+    if (!within(q, held[k], 1) || !within(held[k], q, 1)) out.push(`${k} moved: ${say(q)}, it was at ${say(held[k])}`);
+    if (!within(q, c.card)) out.push(`${k} is out of the card`);
+  }
+  if (buttons.back.off !== (i === 0)) out.push(`Back is ${buttons.back.off ? 'off' : 'on'}`);
+  // Real presses on the lit option: its name and each control. Nothing goes out, nothing moves.
+  if (step && sent.at(-1)?.stepId !== step.id && sent.at(-1)?.menu !== step.menu) out.push(`told ${JSON.stringify(sent.at(-1))}, not ${step.id}`);
+  const before = sent.length;
+  for (const q of [c.text[0], ...c.controls].map(mid)) {
+    if (await page.evaluate((x) => window.__cursorAt(x), q) === 'pointer') out.push('the lit option looks pressable');
+    await page.mouse.click(q.x, q.y);
+  }
+  const after = await page.evaluate((x) => window.__look(x), i);
+  if (sent.length > before) out.push(`a press on the lit option sent ${JSON.stringify(sent.slice(before))}`);
+  if (after.count !== c.count || after.nav[0]?.page !== nav?.page || after.focus !== 'next') out.push('a press on the lit option changed something');
+  return out;
+}
+
+// ---------- the states ----------
+// What the preview's state says in each, over the one before it: what makes an option show, and other wordings on the way.
+const CASES = [
+  [14, { notch: 'off', notchReal: false, gameMode: true, learnSkills: true, login: { on: true }, actions: false, skipAllow: false, problem: null, update: { on: false, available: null }, sync: { dir: '', at: null, error: null, paused: false } }],
+  [15, { notch: 'spread', notchReal: true, update: { on: true, available: null }, sync: { dir: '/Users/you/iCloud/Balu', at: null, error: null, paused: false } }],
+  [16, { actions: true, skipAllow: true, sync: { dir: '/Users/you/iCloud/Balu', at: null, error: null, paused: true } }],
+  [17, { notch: 'off', notchReal: false, skipAllow: false, sync: { dir: '', at: null, error: null, paused: false }, problem: { code: 'E30', at: 0 } }],
+];
+const upTo = (n) => Object.assign({}, ...CASES.filter(([k]) => k <= n).map(([, s]) => s));
+
+const fill = (s, ...a) => s.replace(/\{(\d)\}/g, (x, k) => a[k]);
+const url = (file, query) => `${pathToFileURL(path.join(showcase, file))}?${query}`;
+// A page of the app with its preview's state kept in window.__last, to send it again with something changed.
+async function open(file, query, viewport, bridge) {
+  const page = await browser.newPage({ viewport, reducedMotion: 'reduce' }), sent = sentBy(page);
+  await page.addInitScript((name) => {
+    let f = null;
+    Object.defineProperty(window, name, { configurable: true, get: () => f && ((m) => { if (m?.kind === 'state') window.__last = m.state; return f(m); }), set: (v) => { f = v; } });
+  }, bridge);
+  await page.goto(url(file, query));
+  await page.waitForFunction(() => !!window.__last);
+  return { page, sent };
+}
+const push = (page, bridge, change) => page.evaluate(([name, x]) => { Object.assign(window.__last, x); window[name]({ kind: 'state', state: window.__last }); }, [bridge, change]);
+const settled = (page) => page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }));
+// The card of a step whose counter isn't `than`'s: up, placed, and drawn. Its counter, or null when none comes.
+async function cardAfter(page, than) {
+  try { await page.waitForFunction((t) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count span'); return n && n.textContent !== t; }, than, { timeout: 10000 }); } catch { return null; }
+  await settled(page);
+  return page.textContent('.bt-count span');
+}
+const click = (page, k) => page.click(`.bt-card [data-tour="${k}"]`);
+const closed = async (page) => { await page.waitForFunction(() => document.querySelector('.bt-root').hidden); await settled(page); };
+// What a closed tour leaves on the page: no room at its end, and the page at its top, or where the link that opened the
+// tour (it has the focus again) is in view.
+async function clean(page, label) {
+  const left = await page.evaluate(() => [...document.querySelectorAll('.pane, .body')].filter((n) => n.classList.contains('bt-room') || n.style.getPropertyValue('--bt-room') || (n.scrollTop && !n.contains(document.activeElement))).map((n) => `${n.id || n.className} (${n.scrollTop})`));
+  if (left.length) bad.push(`${label}: left on the page: ${left.join(', ')}`);
+}
+async function general(lang, size, n) {
+  const o = await open('panel/index.html', `lang=${lang}&tab=general`, size, '__panel');
+  await o.page.evaluate(inPage);
+  await push(o.page, '__panel', upTo(n));
+  await o.page.click('#pane-general [data-k="tour"]');
+  return o;
+}
+// Every step of General in one state, checked, on with the mouse or with Enter; then Finish.
+async function walk(lang, size, n, { enter = false, name = null } = {}) {
+  const label = `${size.width}x${size.height} ${lang}, ${n} options`, { page, sent } = await general(lang, size, n);
+  const names = await page.evaluate(() => window.__names()), held = {};
+  if (names.length !== n) bad.push(`${label}: ${names.length} options on the page: ${names.join(', ')}`);
+  const steps = T.steps.filter((s) => s.menu === 'geral'), at = [];
+  for (let i = 0, count = null; i < names.length; i++) {
+    count = await cardAfter(page, count);
+    if (count == null) { bad.push(`${label}: no card for ${names[i]} (${i + 1})`); break; }
+    const title = await page.textContent('.bt-step .bt-title'), step = steps.find((s) => s.title[lang] === title);
+    if (name) { const f = path.join(shots, `${name}-${String(i + 1).padStart(2, '0')}.png`); await page.screenshot({ path: f }); chmodSync(f, 0o664); shot++; }
+    at.push(step?.id);
+    const p = await wrong(page, lang, i, names.length, held, sent, step);
+    if (p.length) bad.push(`${label}, step ${i + 1} (${step?.id}): ${p.join('; ')}`);
+    if (enter) await page.keyboard.press('Enter'); else await click(page, 'next');
+  }
+  await closed(page); await clean(page, label);
+  const told = sent.filter((m) => m.type === 'tour');
+  try {
+    assert.deepEqual(told.map(({ type, ...m }) => m), [{ action: 'start', mode: 'all', stepId: at[0] }, ...at.slice(1).map((stepId) => ({ action: 'step', stepId })), { action: 'seen', menu: 'geral' }, { action: 'close', reason: 'done' }]);
+  } catch { bad.push(`${label}: told ${JSON.stringify(told)}`); }
+  await page.close();
+}
+// The index, the total changing under a step, and Esc: from the middle of the tour.
+async function around(lang) {
+  const label = `${lang}, around`, { page, sent } = await general(lang, PANEL, 16), last = () => page.evaluate(() => ({ count: document.querySelector('.bt-count span')?.textContent, title: document.querySelector('.bt-title')?.textContent, focus: document.activeElement?.dataset?.tour }));
+  let count = null;
+  for (let i = 0; i < 9; i++) { count = await cardAfter(page, count); if (i < 8) await click(page, 'next'); }
+  const step = T.steps.find((s) => s.id === 'geral-sincronizar'), here = async (of, why) => {
+    const x = await last();
+    if (x.count !== fill(T.ui.stepOf[lang], 9, of) || x.title !== step.title[lang] || x.focus !== 'next') bad.push(`${label}: ${why}: ${JSON.stringify(x)}`);
+    const p = docked(await page.evaluate(() => window.__look(8)), PANEL_COLUMN);
+    if (p.length) bad.push(`${label}: ${why}: ${p.join('; ')}`);
+  };
+  await here(16, 'at the ninth');
+  // An error comes, and goes: a step more, a step less, the same step on.
+  await push(page, '__panel', { problem: { code: 'E30', at: 0 } }); await settled(page);
+  await here(17, 'an error came');
+  await push(page, '__panel', { problem: null }); await settled(page);
+  await here(16, 'the error went');
+  // The index, by its button and by Skip this menu (the last menu's): the page let go, the step kept, nothing seen.
+  for (const k of ['menus', 'skippart']) {
+    await click(page, k); await page.waitForSelector('.bt-menus'); await settled(page); await clean(page, `${label}, index`);
+    const x = await page.evaluate(() => ({ ...window.__look(0), rows: [...document.querySelectorAll('.bt-menu')].map((n) => [...n.children].map((c) => c.textContent)), on: document.querySelector('.bt-menus [data-tour="resume"]')?.textContent }));
+    const p = docked(x, PANEL_COLUMN);
+    if (JSON.stringify(x.rows) !== JSON.stringify([[T.menus[0].title[lang], fill(T.ui.menuSteps[lang], 16)]])) p.push(`menus ${JSON.stringify(x.rows)}`);
+    if (x.on !== fill(T.ui.resume[lang], 9, 16, T.menus[0].title[lang])) p.push(`"${x.on}"`);
+    if (p.length) bad.push(`${label}, index by ${k}: ${p.join('; ')}`);
+    await click(page, 'resume'); await cardAfter(page, null);
+    await here(16, 'back from the index');
+  }
+  if (sent.some((m) => m.action === 'seen')) bad.push(`${label}: a menu told as seen half way`);
+  await page.keyboard.press('Escape'); await closed(page); await clean(page, `${label}, Esc`);
+  if (JSON.stringify(sent.at(-1)) !== JSON.stringify({ type: 'tour', action: 'close', reason: 'esc' })) bad.push(`${label}: Esc told ${JSON.stringify(sent.at(-1))}`);
+  await page.close();
+}
+// The big window has no menu in the tour yet: one made up here (two options of Assistant) shows the card in its column.
+async function big(lang, size) {
+  const label = `big window ${size.width}x${size.height} ${lang}`, { page } = await open('dashboard/index.html', `lang=${lang}&page=assistant`, size, '__dashboard');
+  await page.evaluate(() => {
+    const words = { en: 'Words. '.repeat(20), pt: 'Palavras. '.repeat(20) }, like = BALU_TUTORIAL.steps[0];
+    BALU_TUTORIAL.menus.push({ id: 'made-up', title: { en: 'Assistant', pt: 'Assistente' }, window: 'dashboard', page: 'assistant' });
+    for (const t of ['#as-lang', '#as-greet']) BALU_TUTORIAL.steps.push({ ...like, id: t, menu: 'made-up', window: 'dashboard', page: 'assistant', target: t, open: null, text: words });
+  });
+  // In the preview's own tour state: it sends that again by itself.
+  await page.evaluate(() => { Object.assign(window.__last.tour, { active: true, stepId: '#as-lang' }); window.__dashboard({ kind: 'state', state: window.__last }); });
+  for (const [i, sel] of ['#as-lang', '#as-greet'].entries()) {
+    const count = await cardAfter(page, i ? fill(T.ui.stepOf[lang], 1, 2) : null);
+    const c = await page.evaluate((s) => {
+      const q = (n) => { const { left, top, right, bottom } = n.getBoundingClientRect(); return { left, top, right, bottom }; }, card = document.querySelector('.bt-root:not([hidden]) .bt-card');
+      return { card: q(card), view: q(document.querySelector('.center')), win: { width: innerWidth, height: innerHeight }, words: card.innerText, cut: [card, ...card.querySelectorAll('p')].filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map((n) => n.className),
+        option: q(document.querySelector(s)), ring: q(document.querySelector('.bt-hole')), thin: document.querySelector('.bt-hole.thin') && q(document.querySelector('.bt-hole.thin')), nav: q(document.querySelector('#nav-assistant')) };
+    }, sel);
+    const p = docked(c, { side: 36, most: 588 });
+    if (count !== fill(T.ui.stepOf[lang], i + 1, 2)) p.push(`the counter says "${count}"`);
+    if (!within(c.option, c.ring) || !within(c.option, c.view) || meets(c.option, c.card)) p.push(`${sel} (${say(c.option)}) isn't in the ring (${say(c.ring)}), clear of the card (${say(c.card)})`);
+    if (!c.thin || !within(c.nav, c.thin)) p.push('no thin ring on the open page in the menu');
+    if (p.length) bad.push(`${label}, ${sel}: ${p.join('; ')}`);
+    if (!i) await click(page, 'next');
+  }
+  await page.close();
+}
+
+try {
+  // The two languages at the same time, each in its own pages.
+  await Promise.all(['pt', 'en'].map(async (lang) => {
+    // What each state adds is drawn at the panel's own size; the low screen, where there's the least room, has them all.
+    for (const [n] of CASES) await walk(lang, PANEL, n, { enter: lang === 'en', name: shots && n === 17 ? lang : null });
+    await walk(lang, LOW, 17);
+    await around(lang);
+    for (const size of BIG) await big(lang, size);
+  }));
+} finally { if (bad.length) console.log(bad.join('\n')); await browser.close(); }
 if (shots) console.log(`tutorial-layout: ${shot} pictures in ${shots}`);
-if (bad.length) console.log(bad.join('\n'));
-assert.deepEqual(bad, [], 'the tour has steps with cut text, buttons out of reach, a cited place dark or covered, the wrong page open, or a press that got through');
+assert.deepEqual(bad, [], 'the tour has an option without its step, a card out of place or cut, something not lit, or a press that got through');
 console.log('tutorial-layout: ok');

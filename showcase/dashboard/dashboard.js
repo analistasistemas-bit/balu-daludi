@@ -1488,9 +1488,9 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
 
   // ---------------------------------------------------------------- guided tour
-  // The engine and its words are the panel's (../panel/tour.js, ../i18n/tutorial.js). The panel hands the tour over at
-  // Expand (step 14 → 15) and this window picks it up from state.tour: steps 15 to 23 light this window's own places
-  // (#nav-chat, #live, #stop, #nav-history…). A step of the panel's (Back from 15) collapses back to it (tour.js).
+  // The engine and its words are the panel's (../panel/tour.js, ../i18n/tutorial.js). This window picks the tour up from
+  // state.tour at a step of a menu of its own, handed over by the panel, and lights its own places (#nav-chat, #live,
+  // #stop…). A step of the panel's (Back from the first one here) collapses back to it (tour.js).
   // While a card is up, Esc closes only the tour: tour.js hears it first (on the window, capturing) and stops it there;
   // with the app's global Esc held, the shell hands it to this window instead (voice.rs tour_esc).
   const tour = window.BaluTour?.create({
@@ -1614,8 +1614,8 @@
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
       status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
       voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
-      // ?tour=15 (to 23): the guided tour going on here, as handed over by the panel's Expand step.
-      tour: { active: p.has('tour'), step: p.has('tour') ? Number(p.get('tour')) || 15 : null, resumeStep: null, offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
+      // ?tour=<step>: the guided tour going on here at that step, as handed over by the panel.
+      tour: { active: p.has('tour'), stepId: p.get('tour'), resumeStep: null, seen: [], offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
         conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
         keys: { talk: '⌃⌥', write: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S' }, platform: 'mac', hint: false },
     };
@@ -1665,9 +1665,9 @@
       window.__sent.push(m);
       console.log('[preview] would send', JSON.stringify(m.type === 'composio_key_set' || m.type === 'bridge_save' ? { ...m, key: '…' } : m.type === 'file_chunk' ? { ...m, data: `(${m.data.length} chars)` } : m));
       // The tour's messages, kept as the sidecar would (step, and closed with where it was kept to take up again).
-      if (m.type === 'tour' && m.action === 'start') { Object.assign(s.tour, { active: true, step: m.step, offer: null }); push(60); }
-      else if (m.type === 'tour' && m.action === 'step') { s.tour = { ...s.tour, step: m.step }; push(60); }
-      else if (m.type === 'tour' && m.action === 'close') { s.tour = { ...s.tour, active: false, resumeStep: m.reason === 'done' ? null : s.tour.step, step: null }; push(60); }
+      if (m.type === 'tour' && m.action === 'start') { Object.assign(s.tour, { active: true, stepId: m.stepId, offer: null }); push(60); }
+      else if (m.type === 'tour' && m.action === 'step') { s.tour = { ...s.tour, stepId: m.stepId }; push(60); }
+      else if (m.type === 'tour' && m.action === 'close') { s.tour = { ...s.tour, active: false, resumeStep: m.reason === 'done' ? null : s.tour.stepId, stepId: null }; push(60); }
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);

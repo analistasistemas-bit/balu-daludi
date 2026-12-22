@@ -1,6 +1,7 @@
 // The permanent rule for the guided tour and "What Balu does" (showcase/i18n/tutorial.js): every panel page, dashboard
 // page, icon-menu item and assistant tool has a catalog item or a listed exception; nothing in the catalog points at
-// something gone; every text exists in English and Portuguese, in plain words, short, with no em dash.
+// something gone; every option of a menu the guided tour goes through has its step; every text exists in English and
+// Portuguese, in plain words, with no em dash.
 // The real ids are read from the source files here, never kept as a second list. A self-check at the end breaks a copy
 // on purpose and makes sure each problem is caught.
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ const SIDECAR = path.resolve(here, '..');
 const SHOWCASE = path.resolve(SIDECAR, '../..');
 const read = (rel) => fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
 
+await import('../../../i18n/pt-BR.js');
 await import('../../../i18n/tutorial.js');
 const T = globalThis.BALU_TUTORIAL;
 // The tour's own word list (panel/tour.js reads only these ui keys): each must be in ui, in both languages.
@@ -28,12 +30,12 @@ const PENDING = { pages: [], dash: [], tray: [], tools: [] };
 const TRY_OK = ['talk-hold', 'reminders', 'explain-draw', 'teach-me'];
 // The five features shipped before the tutorial existed (Shared/balu-tools/tutorial-pendente.md); each needs an item.
 const PENDING_ITEMS = ['update-click', 'mic-auto', 'mic-silent', 'gemini-quota', 'paused-notice'];
-const STEP_COUNT = 23;
 const KINDS = ['pages', 'dash', 'tray', 'tools'];
-const WINDOWS = ['panel', 'dashboard', 'none'];
-const VARIANTS = ['live', 'wake', 'noHotkeys'];
+const WINDOWS = ['panel', 'dashboard'];
 const PLATFORMS = ['mac', 'windows', 'linux'];
 const FORBIDDEN = /\b(mcp|sidecar|tokens?|apis?|prompts?)\b/i;
+// A name on the screen, said as it is there.
+const SCREEN_NAMES = /\bSkip Allow prompts\b/g;
 
 // ---------- the real ids, from the source ----------
 function sources() {
@@ -94,19 +96,60 @@ function sources() {
   // Config switches an item's `off` can name.
   const flags = new Set([...sk.matchAll(/\bconfig\.(\w+)\b/g)].map((m) => m[1]));
 
+  // The options of the panel pages the tour goes through, by menu: the data-k of every control its function in panel.js
+  // draws. ALSO: a second control on an option's row, which its step lights with it.
+  const ALSO = { geral: { syncallow: 'syncrow', syncstop: 'syncrow', syncsetup: 'syncrow' } };
+  const PAGE_FN = { geral: 'generalPage' };
+  const options = {};
+  for (const [menu, fn] of Object.entries(PAGE_FN)) {
+    const body = panelJs.match(new RegExp(`\\n  function ${fn}\\(\\) \\{([\\s\\S]*?)\\n  \\}`))?.[1];
+    assert.ok(body, `panel.js has function ${fn}()`);
+    const ks = [...body.matchAll(/\bk: '([\w-]+)'|\b(?:toggle|picks)\([^\n]*,\s*'([\w-]+)'[,)]|'data-k': '([\w-]+)'/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+    options[menu] = new Set(ks.map((k) => ALSO[menu]?.[k] ?? k));
+  }
+
+  // The names on the screens, [English, Portuguese]: the app's own words that its windows, the icon menu and the cards use.
+  const shown = [panelHtml, panelJs, dashHtml, dashJs, sk, read('jarvis/review-card.js')].join('\n');
+  const names = Object.entries(globalThis.JARVIS_PT_BR).filter(([en, pt]) => /^\p{Lu}[^{]*[^.!{]$/u.test(en) && typeof pt === 'string' && shown.includes(en)).map(([en, pt]) => [en.replace(/§.*$/, ''), pt]);
+
   // Where a step's target must be found.
   const win = {
     panel: { html: panelHtml, js: panelJs, pages },
     dashboard: { html: dashHtml, js: dashJs, pages: dashPages },
   };
-  return { pages, dash, dashPages, tray, tools, keys, flags, win };
+  return { pages, dash, dashPages, tray, tools, keys, flags, options, names, win };
 }
 
 // ---------- the checker: returns a list of problems ----------
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Texts approved word for word with three sentences: History also says it asks before a shorter time deletes anything.
-const THREE = new Set(['item history text', 'step history text']);
+// Texts approved word for word with more than two sentences: History, and that removing the Composio key asks first.
+const LONGER = { 'item history text': 4, 'item composio text': 3 };
 const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/[.!?]+(?:\s+|$)/).filter((x) => x.trim()).length;
+
+// Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, file sizes and the places
+// that hold a page. Anything else there is taken for an option, a page or a button, and must be written as it is shown.
+const PLAIN = new Set(('I|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
+  + 'Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Português|English|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+const plainNames = [...PLAIN].sort((a, b) => b.length - a.length);
+// Problems with the names a text gives: { en, pt }; what to say to me (“…”) names nothing. path: its first word is a name too ("General > Help").
+function badNames(o, names, path) {
+  const out = [];
+  if (names.some(([en, pt]) => en === o.en && pt === o.pt)) return out;
+  for (const [lang, me, other] of [['en', 0, 1], ['pt', 1, 0]]) {
+    const text = o[lang].replace(/\{key:\w+\}/g, '⌘').replace(/“[^”]*”/g, '“”'), there = o[lang === 'en' ? 'pt' : 'en'].toLowerCase();
+    const starts = new RegExp(`${path ? '^|' : ''}(?<=[\\p{L}\\p{N}⌘,;:)] ["“(]?|> |["“(])(?=\\p{Lu})`, 'gu');
+    let end = 0;
+    for (const { index } of text.matchAll(starts)) {
+      if (index < end) continue;
+      const rest = text.slice(index), at = (n) => rest.startsWith(n) && !/^[\p{L}\p{N}]/u.test(rest.slice(n.length));
+      const plain = plainNames.find(at) ?? '', name = names.map((n) => n[me]).filter(at).sort((a, b) => b.length - a.length)[0] ?? '';
+      end = index + Math.max(plain.length, name.length, 1);
+      if (!plain && !name) out.push(`${lang}: "${rest.slice(0, 30)}" is not a name on the screen`);
+      else if (name.length > plain.length && !names.some((n) => n[me] === name && there.includes(n[other].toLowerCase()))) out.push(`${lang}: "${name}" is called something else in the other language`);
+    }
+  }
+  return out;
+}
 
 function targetFound(sel, w, src) {
   const where = src.win[w];
@@ -116,7 +159,9 @@ function targetFound(sel, w, src) {
     if (nav && where.pages.has(nav[2]) && (nav[1] === 'nav' || w === 'panel')) return true;
     return new RegExp(`\\bid="${esc(id)}"`).test(where.html) || new RegExp(`\\bid: ['\`]${esc(id)}['\`]`).test(where.js);
   }
-  m = sel.match(/^\[data-k="([\w:-]+)"\]$/);
+  m = sel.match(/^\[data-k="([\w-]+):[\w-]+"\]$/); // one choice of a group (picks): the group's name
+  if (m) return new RegExp(`\\bpicks\\([^\\n]*,\\s*'${esc(m[1])}'[,)]`).test(where.js);
+  m = sel.match(/^\[data-k="([\w-]+)"\]$/);
   if (m) {
     const k = esc(m[1]);
     return new RegExp(`\\bk: '${k}'`).test(where.js) || new RegExp(`'data-k': '${k}'`).test(where.js)
@@ -133,10 +178,11 @@ function check(T, src) {
     for (const lang of ['en', 'pt']) {
       const s = o[lang];
       if (typeof s !== 'string' || !s.trim()) { bad(`missing ${lang}: ${where}`); continue; }
-      if (FORBIDDEN.test(s)) bad(`forbidden word in ${lang}: ${where}: ${s.match(FORBIDDEN)[0]}`);
+      const word = s.replace(SCREEN_NAMES, '').match(FORBIDDEN);
+      if (word) bad(`forbidden word in ${lang}: ${where}: ${word[0]}`);
       if (s.includes('—')) bad(`em dash in ${lang}: ${where}`);
       if (/jarvis/i.test(s)) bad(`"Jarvis" in ${lang}: ${where}`);
-      if (short && sentences(s) > (THREE.has(where) ? 3 : 2)) bad(`more than ${THREE.has(where) ? 3 : 2} sentences in ${lang}: ${where}`);
+      if (short && sentences(s) > (LONGER[where] ?? 2)) bad(`more than ${LONGER[where] ?? 2} sentences in ${lang}: ${where}`);
       for (const k of s.matchAll(/\{key:(\w*)\}/g)) if (!src.keys.has(k[1])) bad(`unknown key placeholder {key:${k[1]}} in ${lang}: ${where}`);
     }
   };
@@ -208,27 +254,41 @@ function check(T, src) {
   // coverage: every real page, area, menu item and tool
   for (const k of KINDS) for (const id of src[k]) if (!covered[k].has(id)) bad(`${k} ${id} has no catalog item and no exception`);
 
-  // steps
+  // menus and steps: each menu's steps together, in the menus' order; the opening line on the first one only
+  const known = (when, w) => { for (const c of when ?? ['?']) if (!conds.has(c.replace(/^!/, ''))) bad(`${w}: unknown condition ${c}`); };
+  const menuById = new Map();
+  for (const m of T.menus ?? []) {
+    const w = `menu ${m.id}`;
+    if (!m.id || menuById.has(m.id)) bad(`duplicate or empty menu id ${m.id}`);
+    menuById.set(m.id, m);
+    bi(m.title, `${w} title`);
+    if (!WINDOWS.includes(m.window)) bad(`${w}: window must be ${WINDOWS.join(', ')}`);
+    else if (!src.win[m.window].pages.has(m.page)) bad(`${w}: page ${m.page} not found in the ${m.window}`);
+    if (!T.steps?.some((s) => s.menu === m.id)) bad(`${w} has no steps`);
+  }
   const stepById = new Map();
-  const steps = T.steps ?? [];
-  if (steps.length !== STEP_COUNT) bad(`steps: expected ${STEP_COUNT}, got ${steps.length}`);
-  steps.forEach((st, i) => {
-    const w = `step ${st.id}`;
-    if (st.n !== i + 1) bad(`${w}: n is ${st.n}, expected ${i + 1} (steps must be numbered 1..${STEP_COUNT} in order)`);
-    if (!st.id || stepById.has(st.id)) bad(`duplicate or empty step id ${st.id}`);
+  let menu = null;
+  const begun = [];
+  for (const st of T.steps ?? []) {
+    const w = `step ${st.id}`, opens = st.menu !== menu;
+    if (!/^[a-z][a-z-]*$/.test(st.id ?? '') || stepById.has(st.id)) bad(`duplicate or empty step id ${st.id}`);
     stepById.set(st.id, st);
+    if ('n' in st) bad(`${w}: a step has a name, not a number`);
+    if (!menuById.has(st.menu)) bad(`${w}: unknown menu ${st.menu}`);
+    if (opens) { if (begun.includes(st.menu)) bad(`${w}: the steps of menu ${st.menu} aren't together`); begun.push(st.menu); menu = st.menu; }
+    if (!Number.isInteger(st.rev) || st.rev < 1 || st.rev > T.REV) bad(`${w}: rev ${st.rev} must be from 1 to REV ${T.REV}`);
     bi(st.title, `${w} title`, { short: true });
-    bi(st.text, `${w} text`, { short: true });
-    if (st.say !== null) bi(st.say, `${w} say`);
-    for (const [v, o] of Object.entries(st.variants ?? {})) {
-      if (!VARIANTS.includes(v)) bad(`${w}: unknown variant ${v}`);
-      bi(o, `${w} variant ${v}`, { short: true });
+    bi(st.text, `${w} text`); // how much fits is measured in Chrome (tutorial-layout.test.mjs)
+    bi(st.example, `${w} example`, { need: false });
+    if (opens) bi(st.open, `${w} open`, { short: true }); else if (st.open != null) bad(`${w}: only the first step of a menu has open`);
+    for (const [i, v] of (st.variants ?? []).entries()) {
+      if (!v.when?.length) bad(`${w}: variant ${i} has no condition`);
+      known(v.when, `${w} variant ${i}`);
+      bi(v.text, `${w} variant ${i}`);
     }
-    for (const c of st.when ?? ['?']) if (!conds.has(c)) bad(`${w}: unknown condition ${c}`);
+    known(st.when, w);
     if (!WINDOWS.includes(st.window)) bad(`${w}: window must be ${WINDOWS.join(', ')}`);
-    else if (st.window === 'none') {
-      if (st.target !== null || st.page !== null || st.also?.length) bad(`${w}: a step without a window has no target or page`);
-    } else {
+    else {
       if (typeof st.target !== 'string') bad(`${w}: target missing`);
       for (const sel of [st.target, ...(st.also ?? [])]) if (typeof sel === 'string' && !targetFound(sel, st.window, src)) bad(`${w}: target ${sel} not found in the ${st.window}`);
       if (st.page !== null && !src.win[st.window].pages.has(st.page) && !PENDING[st.window === 'panel' ? 'pages' : 'dash'].includes(st.page)) bad(`${w}: page ${st.page} not found in the ${st.window}`);
@@ -237,35 +297,49 @@ function check(T, src) {
     for (const id of st.items ?? []) {
       const it = itemById.get(id);
       if (!it) bad(`${w}: item ${id} doesn't exist`);
-      else if (it.step !== st.id) bad(`${w}: item ${id} doesn't point back (its step is ${it.step})`);
+      // An item several steps show (Help's links) points back at one of them.
+      else if (it.step !== st.id && !T.steps.find((x) => x.id === it.step && x.menu === st.menu)?.items?.includes(id)) bad(`${w}: item ${id} doesn't point back (its step is ${it.step})`);
     }
-  });
+  }
+  if (begun.join() !== [...menuById.keys()].join()) bad(`the steps' menus are ${begun.join()}, not in the order of menus`);
   for (const it of itemById.values()) {
     if (it.step === null) continue;
     const st = stepById.get(it.step);
     if (!st) bad(`item ${it.id}: step ${it.step} doesn't exist`);
     else if (!st.items?.includes(it.id)) bad(`item ${it.id}: step ${it.step} doesn't list it in items`);
   }
+  // Every option of a menu in the tour has one step, and only one.
+  for (const [id, ks] of Object.entries(src.options)) {
+    const lit = (T.steps ?? []).filter((s) => s.menu === id).map((s) => s.target?.match(/^\[data-k="([\w-]+)/)?.[1]);
+    for (const k of ks) if (lit.filter((x) => x === k).length !== 1) bad(`menu ${id}: option ${k} has ${lit.filter((x) => x === k).length} steps`);
+    for (const k of lit) if (!ks.has(k)) bad(`menu ${id}: ${k} has a step and isn't on the page`);
+  }
 
-  // parts
-  if (T.parts?.length !== 3) bad(`parts: expected 3, got ${T.parts?.length}`);
-  const inParts = (T.parts ?? []).flatMap((p) => {
-    bi(p.title, `part ${p.id} title`);
-    for (const s of p.steps ?? []) if (stepById.get(s)?.part !== p.id) bad(`part ${p.id}: step ${s} doesn't belong to it`);
-    return p.steps ?? [];
-  });
-  if (inParts.join() !== steps.map((s) => s.id).join()) bad('parts must list every step once, in order');
+  // Options, pages and buttons are called by their exact names on the screen, in both languages; an item about an option
+  // of the tour has its name in the title or in where it is.
+  const names = [...src.names, ...['tourTitle', 'catalogTitle'].map((k) => [T.ui?.[k]?.en, T.ui?.[k]?.pt])].filter((n) => n[0] && n[1]);
+  const named = (o, w, path) => { if (o?.en && o.pt) for (const p of badNames(o, names, path)) bad(`${w}, ${p}`); };
+  for (const it of itemById.values()) {
+    const w = `item ${it.id}`, opts = (T.steps ?? []).filter((s) => s.items?.includes(it.id));
+    named(it.title, `${w} title`); named(it.text, `${w} text`); named(it.where, `${w} where`, it.where?.en?.includes(' > ')); named(it.off?.where, `${w} off.where`, true);
+    for (const lang of ['en', 'pt']) if (opts.length && !opts.some((s) => `${it.title?.[lang]} ${it.where?.[lang]} ${it.text?.[lang]}`.includes(s.title?.[lang]))) bad(`${w}: doesn't name its option in ${lang} (${opts.map((s) => s.title?.[lang]).join(', ')})`);
+  }
+  for (const st of stepById.values()) {
+    const w = `step ${st.id}`;
+    if (!names.some((n) => n[0] === st.title?.en && n[1] === st.title?.pt)) bad(`${w}: title "${st.title?.en}" / "${st.title?.pt}" is not a name on the screen`);
+    for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).map((v, i) => [`variant ${i}`, v.text])]) named(o, `${w} ${k}`);
+  }
 
   // ui strings
-  const UI = ['start', 'notNow', 'skipTour', 'skipPart', 'next', 'back', 'stepOf', 'resume', 'restart', 'seeAll', 'onlyNew', 'skip', 'later',
-    'hint', 'welcome', 'searchPlaceholder', 'noResults', 'seeInTour', 'tryIt', 'tryNoModel', 'tryOffline', 'off', 'lite', 'catalogTitle', 'tourTitle', 'newItems'];
-  for (const k of new Set([...UI, ...TOUR_UI])) if (!T.ui?.[k]) bad(`missing ui string ${k}`);
+  for (const k of TOUR_UI) if (!T.ui?.[k]) bad(`missing ui string ${k}`);
+  for (const k of Object.keys(T.ui ?? {})) if (!TOUR_UI.includes(k)) bad(`ui ${k} is never read`);
   for (const [k, o] of Object.entries(T.ui ?? {})) bi(o, `ui ${k}`, { short: true });
   return out;
 }
 
 // ---------- run it ----------
 const src = sources();
+assert.ok(src.options.geral.size >= 17, `General's options are found (${[...src.options.geral]})`);
 for (const k of KINDS) {
   assert.ok(src[k].size > 0, `found some ${k} in the source`);
   for (const id of PENDING[k]) if (!src[k].has(id)) console.log(`note: ${k} ${id} is not in the code yet (PENDING in this test)`);
@@ -279,7 +353,7 @@ assert.deepEqual(problems, [], `tutorial.js problems:\n${problems.join('\n')}`);
 // ---------- self-check: break a copy on purpose and make sure each problem is reported ----------
 const broken = (mutate, expect, label) => {
   const t = structuredClone(T);
-  const s = { ...src, ...Object.fromEntries(KINDS.map((k) => [k, new Set(src[k])])) };
+  const s = { ...src, options: structuredClone(src.options), ...Object.fromEntries(KINDS.map((k) => [k, new Set(src[k])])) };
   mutate(t, s);
   const got = check(t, s);
   assert.ok(got.some((p) => expect.test(p)), `self-check "${label}" not caught; got:\n${got.join('\n')}`);
@@ -290,7 +364,11 @@ broken((t) => { delete t.items[0].title.pt; }, /^missing pt: item tray-icon titl
 broken((t) => { t.ui.next.en = ''; }, /^missing en: ui next$/, 'an empty ui string');
 broken((t) => { delete t.ui.closeTour; }, /^missing ui string closeTour$/, 'a ui key the tour reads is gone');
 broken((t) => { t.themes[0].title.pt = ' '; }, /^missing pt: theme talk title$/, 'an empty theme title');
-broken((t) => { delete t.parts[1].title.en; }, /^missing en: part panel title$/, 'a missing part title');
+broken((t) => { delete t.menus[0].title.en; }, /^missing en: menu geral title$/, 'a missing menu title');
+broken((t) => { t.menus[0].page = 'gone'; }, /^menu geral: page gone not found in the panel$/, 'a menu whose page is gone');
+broken((t) => { t.menus.push({ ...t.menus[0], id: 'empty' }); }, /^menu empty has no steps$/, 'a menu without steps');
+broken((t, s) => { s.options.geral.add('brandnew'); }, /^menu geral: option brandnew has 0 steps$/, 'a new option without a step');
+broken((t, s) => { s.options.geral.delete('sound'); }, /^menu geral: sound has a step and isn't on the page$/, 'a step for an option that is gone');
 broken((t, s) => { s.tools.add('brand_new_tool'); }, /^tools brand_new_tool has no catalog item/, 'a new tool');
 broken((t, s) => { s.pages.add('newpage'); }, /^pages newpage has no catalog item/, 'a new panel page');
 broken((t, s) => { s.dash.add('reports'); }, /^dash reports has no catalog item/, 'a new dashboard page');
@@ -299,27 +377,38 @@ broken((t, s) => { s.tools.delete('draw'); }, /covers\.tools draw no longer exis
 broken((t, s) => { s.tray.delete('stop'); }, /covers\.tray stop no longer exists/, 'a removed menu item');
 broken((t, s) => { s.tray.delete('status'); }, /exception tray status no longer exists/, 'an exception for something removed');
 broken((t) => { item(t, 'composio').covers.dash = ['gone']; }, /covers\.dash gone no longer exists/, 'a dashboard page that is gone');
-broken((t) => { stepOf(t, 'stop').target = '#no-such-button'; }, /target #no-such-button not found/, 'a step target that is gone');
-broken((t) => { stepOf(t, 'act').target = '[data-k="nothing-here"]'; }, /target \[data-k="nothing-here"\] not found/, 'a data-k target that is gone');
-broken((t) => { stepOf(t, 'chat').also = ['#nav-reports']; }, /target #nav-reports not found/, 'an extra lit element that is gone');
+broken((t) => { stepOf(t, 'geral-sons').target = '#no-such-button'; }, /target #no-such-button not found/, 'a step target that is gone');
+broken((t) => { stepOf(t, 'geral-permitir').target = '[data-k="nothing-here"]'; }, /target \[data-k="nothing-here"\] not found/, 'a data-k target that is gone');
+broken((t) => { stepOf(t, 'geral-idioma').target = '[data-k="nogroup:pt-BR"]'; }, /target \[data-k="nogroup:pt-BR"\] not found/, 'a group of choices that is gone');
+broken((t) => { stepOf(t, 'geral-sons').also = ['#nav-reports']; }, /target #nav-reports not found/, 'an extra lit element that is gone');
 broken((t) => { item(t, 'flows').text.en = 'Plans are made through the API.'; }, /^forbidden word in en: item flows text: API$/, 'a forbidden word');
 broken((t) => { item(t, 'flows').text.pt = 'Use o prompt certo.'; }, /^forbidden word in pt/, 'a forbidden word in pt');
-broken((t) => { stepOf(t, 'end').text.pt = 'Pronto — acabou.'; }, /^em dash in pt: step end text$/, 'an em dash');
-broken((t) => { item(t, 'history').text.en = 'One. Two. Three. Four.'; }, /^more than 3 sentences in en: item history text$/, 'four sentences in History');
+broken((t) => { stepOf(t, 'geral-pular-pedidos').text.en = 'The next prompts.'; }, /^forbidden word in en: step geral-pular-pedidos text: prompts$/, 'a forbidden word that is not the name on the screen');
+broken((t) => { stepOf(t, 'geral-sons').text.pt = 'Pronto — acabou.'; }, /^em dash in pt: step geral-sons text$/, 'an em dash');
+broken((t) => { item(t, 'history').text.en = 'One. Two. Three. Four. Five.'; }, /^more than 4 sentences in en: item history text$/, 'five sentences in History');
 broken((t) => { item(t, 'quit').text.en = 'One. Two. Three.'; }, /^more than 2 sentences in en: item quit text$/, 'three sentences');
-broken((t) => { stepOf(t, 'talk').variants.live.pt = 'Um. Dois! Três?'; }, /more than 2 sentences in pt: step talk variant live/, 'three sentences in a variant');
+broken((t) => { delete stepOf(t, 'geral-permitir').variants[0].text.pt; }, /^missing pt: step geral-permitir variant 0$/, 'a variant without its Portuguese');
+broken((t) => { stepOf(t, 'geral-permitir').variants[0].when = ['tuesday']; }, /^step geral-permitir variant 0: unknown condition tuesday$/, 'a variant with an unknown condition');
+broken((t) => { stepOf(t, 'geral-sons').open = { en: 'Hi.', pt: 'Oi.' }; }, /^step geral-sons: only the first step of a menu has open$/, 'an opening line in the middle');
 broken((t) => { item(t, 'mascot').text.en = 'I am Jarvis.'; }, /"Jarvis" in en/, 'the old name');
 broken((t) => { item(t, 'composio').tryIt = true; }, /item composio: tryIt is only allowed/, 'Try it on a risky item');
 broken((t) => { item(t, 'reminders').step = 'nowhere'; }, /item reminders: step nowhere doesn't exist/, 'an item pointing at a missing step');
-broken((t) => { stepOf(t, 'memory').items = stepOf(t, 'memory').items.filter((x) => x !== 'know-me'); }, /item know-me: step memory doesn't list it/, 'a step that drops its item');
-broken((t) => { stepOf(t, 'memory').items.push('quit'); }, /step memory: item quit doesn't point back/, 'a step listing a foreign item');
-broken((t) => { [t.steps[3].n, t.steps[4].n] = [t.steps[4].n, t.steps[3].n]; }, /step type: n is 5, expected 4/, 'steps out of order');
-broken((t) => { t.steps.pop(); }, /^steps: expected 23, got 22$/, 'a missing step');
+broken((t) => { stepOf(t, 'geral-permitir').items = ['files-commands']; }, /item act-in-apps: step geral-permitir doesn't list it/, 'a step that drops its item');
+broken((t) => { stepOf(t, 'geral-permitir').items.push('quit'); }, /step geral-permitir: item quit doesn't point back/, 'a step listing a foreign item');
+broken((t) => { t.steps[3].n = 4; }, /a step has a name, not a number/, 'a numbered step');
+broken((t) => { t.steps[3].id = t.steps[2].id; }, /^duplicate or empty step id geral-onde-apareco$/, 'two steps with one name');
+broken((t) => { t.menus.push({ ...t.menus[0], id: 'other' }); t.steps[3].menu = 'other'; }, /the steps of menu geral aren't together/, "a menu's steps apart");
+broken((t) => { t.steps.pop(); }, /^menu geral: option copy-problem has 0 steps$/, 'a missing step');
 broken((t) => { item(t, 'hybrid').rev = t.REV + 1; }, /item hybrid: rev 3 > REV 2/, 'rev above REV');
 broken((t) => { t.items = t.items.filter((i) => i.id !== 'mic-silent'); }, /^pending item mic-silent is missing$/, 'a missing pending item');
 broken((t) => { item(t, 'reminders').text.en = 'Press {key:nope}.'; }, /unknown key placeholder \{key:nope\}/, 'an unknown key');
 broken((t) => { item(t, 'focus').when = ['tuesday']; }, /item focus: unknown condition tuesday/, 'an unknown condition');
 broken((t) => { item(t, 'hybrid').off.flag = 'noSuchSwitch'; }, /item hybrid: off\.flag noSuchSwitch/, 'an unknown switch');
+broken((t) => { item(t, 'skip-allow').title.en = 'Skip permission asks'; }, /^item skip-allow: doesn't name its option in en \(Skip Allow prompts\)$/, 'an option called something else');
+broken((t) => { item(t, 'mascot').text.en = 'Size can be Standard, Small or Cursor.'; }, /^item mascot text, en: "Standard, Small or Cursor\." is not a name/, 'a choice that is not on the screen');
+broken((t) => { item(t, 'pause-listening').text.pt = 'Clique em Pausar para eu parar de ouvir.'; }, /^item pause-listening text, en: "Pause listening" is called something else/, 'another button in Portuguese');
+broken((t) => { item(t, 'game-mode').where.pt = 'Ajustes > Modo jogo'; }, /^item game-mode where, pt: "Ajustes" is called something else/, 'the wrong page');
+broken((t) => { stepOf(t, 'geral-sons').title.pt = 'Sons'; }, /^step geral-sons: title "Sound effects" \/ "Sons" is not a name/, 'a step with another title');
 broken((t) => { item(t, 'quit').platforms = ['amiga']; }, /item quit: platforms must be/, 'an unknown platform');
 
-console.log(`tutorial coverage tests: passed (${T.items.length} items, ${T.steps.length} steps; ${src.pages.size} panel pages, ${src.dash.size} dashboard areas, ${src.tray.size} menu items, ${src.tools.size} tools)`);
+console.log(`tutorial coverage tests: passed (${T.items.length} items, ${T.steps.length} steps in ${T.menus.length} menu${T.menus.length > 1 ? 's' : ''}; ${src.pages.size} panel pages, ${src.dash.size} dashboard areas, ${src.tray.size} menu items, ${src.tools.size} tools)`);

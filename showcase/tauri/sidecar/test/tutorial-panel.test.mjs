@@ -1,8 +1,9 @@
 // The guided tour and "What Balu does" on the panel's side (panel/tour.js, panel.js, index.html), with the real
-// i18n/tutorial.js and, where a test needs steps of a fixed shape, a small made-up catalog that uses the real words (ui):
-// which steps and items show on each computer, the step counter, the keys in the text, the search, "Skip this part",
-// Esc, the hand-over to the big window at Expand, the panel's page and links, and that every word the tour shows is in
-// the content file in English and Portuguese.
+// i18n/tutorial.js and, where a test needs steps of a fixed shape, a small made-up catalog of three menus that uses the
+// real words (ui): which steps and items show on each computer, the counter within a menu, the keys in the text, the
+// wordings, the search, Next, Back, Skip this menu, the index, what the sidecar is told, a step whose option goes away,
+// Esc, the hand-over to the big window, the panel's page and links, and that every word the tour shows is in the content
+// file in English and Portuguese. Where the card goes and what is lit is measured in Chrome (tutorial-layout.test.mjs).
 // No browser, no app: tour.js runs in node:vm (with a linkedom page where it draws). Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,44 +18,40 @@ const tutorialJs = fs.readFileSync(new URL('../../../i18n/tutorial.js', import.m
 const realBox = {}; realBox.globalThis = realBox;
 vm.runInNewContext(tutorialJs, realBox);
 const REAL = realBox.BALU_TUTORIAL;
-assert.ok(REAL?.steps?.length === 23 && REAL.ui, 'the real tutorial.js loads');
+assert.ok(REAL?.steps?.length > 0 && REAL.ui, 'the real tutorial.js loads');
 // What comes out of the vm is from another realm: compared as plain data.
 const eq = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a ?? null)), b, msg);
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function until(f, what) { for (const end = Date.now() + 20000; Date.now() < end; await tick(5)) if (f()) return; assert.fail(`never: ${what}`); }
 
 // ---------- a made-up catalog in the shape of i18n/tutorial.js ----------
 const L = (en, pt = `${en} (pt)`) => ({ en, pt });
 const ALL = ['mac', 'windows', 'linux'];
-const step = (n, part, extra = {}) => ({ id: `s${n}`, n, part, window: 'panel', page: null, target: null, title: L(`Step title ${n}`), text: L(`Step text ${n}.`), say: null, variants: {}, when: [], items: [], ...extra });
+const MENUS = [{ id: 'one', title: L('One', 'Um'), window: 'panel', page: 'home' }, { id: 'two', title: L('Two', 'Dois'), window: 'panel', page: 'memory' }, { id: 'big', title: L('Big', 'Grande'), window: 'dashboard', page: 'chat' }];
+const step = (id, menu, extra = {}) => { const { window, page } = MENUS.find((m) => m.id === menu); return { id, menu, rev: 1, window, page, target: `#${id}`, open: null, title: L(`Title ${id}`), text: L(`Text ${id}.`), example: null, variants: [], when: [], items: [], ...extra }; };
 const steps = [
-  step(1, 'p1', { window: 'none' }), step(2, 'p1', { window: 'none' }),
-  step(3, 'p1', { text: L('Hold {key:talk}, speak and let go.', 'Segure {key:talk}, fale e solte.'), say: L('What is 15% of 230?'), items: ['ask'],
-    variants: { live: L('Tap {key:talk} to start the call.'), wake: L('Hold {key:talk}, speak and let go. Or say "Hey Balu".'), noHotkeys: L('Set the keys in your system settings.', 'Configure as teclas nas preferências do sistema.') } }),
-  step(4, 'p1'),
-  step(5, 'p2', { page: 'home', target: '#t5' }), step(6, 'p2', { items: ['remind'] }), step(7, 'p2', { when: ['notLite'] }),
-  step(8, 'p2', { when: ['claude'] }), step(9, 'p2', { when: ['snap'], platforms: ['mac', 'windows'] }), step(10, 'p2', { when: ['hands', 'notLite'] }),
-  step(11, 'p2'), step(12, 'p2'), step(13, 'p2'),
-  step(14, 'p3', { page: 'home', target: '#head-expand' }),
-  ...[15, 16, 17, 18, 19, 20, 21, 22, 23].map((n) => step(n, 'p3', { window: 'dashboard', target: `#d${n}` })),
+  step('ask', 'one', { open: L('In this menu: one.', 'Neste menu: um.'), text: L('Hold {key:talk}, speak and let go.', 'Segure {key:talk}, fale e solte.'), example: L('Say: “What is 15% of 230?”'), items: ['ask'],
+    variants: [{ when: ['!hotkeys'], text: L('Set the keys in your system settings.', 'Configure as teclas no sistema.') }, { when: ['live'], text: L('Tap {key:talk} to start the call.') }, { when: ['wake'], text: L('Hold {key:talk}, or say "Hey Balu".') }] }),
+  step('error', 'one', { when: ['problem'] }), step('quiet', 'one'),
+  step('facts', 'two', { open: L('In this menu: two.') }), step('remind', 'two', { items: ['remind'] }), step('draw', 'two', { when: ['notLite'] }), step('area', 'two', { when: ['snap'], platforms: ['mac', 'windows'] }), step('files', 'two', { when: ['hands', 'notLite'], items: ['files'] }),
+  step('chat', 'big'), step('talks', 'big'),
 ];
 const item = (id, theme, title, extra = {}) => ({ id, theme, rev: 1, title, text: L(`About ${title.en}.`, `Sobre ${title.pt}.`), where: L('Panel', 'Painel'), say: null, synonyms: { en: [], pt: [] }, platforms: ALL, when: [], off: null, step: null, tryIt: false, covers: [], ...extra });
 const CAT = {
   REV: 2,
   themes: [{ id: 'talk', title: L('Talk', 'Falar') }, { id: 'screen', title: L('Screen', 'Tela') }, { id: 'remind', title: L('Reminders', 'Lembretes') }, { id: 'bridge', title: L('OpenBot team', 'Equipe OpenBot') }],
   items: [
-    item('ask', 'talk', L('Ask by voice', 'Perguntar por voz'), { tryIt: true, step: 3 }),
-    item('area', 'screen', L('Ask about an area', 'Perguntar sobre uma área'), { platforms: ['mac', 'windows'], when: ['snap'], synonyms: { en: ['screenshot', 'print'], pt: ['print', 'captura'] }, step: 9 }),
+    item('ask', 'talk', L('Ask by voice', 'Perguntar por voz'), { tryIt: true, step: 'ask' }),
+    item('area', 'screen', L('Ask about an area', 'Perguntar sobre uma área'), { platforms: ['mac', 'windows'], when: ['snap'], synonyms: { en: ['screenshot', 'print'], pt: ['print', 'captura'] }, step: 'area' }),
     item('circle', 'screen', L('Circle while talking', 'Circular enquanto fala'), { platforms: ['mac'], when: ['circle'] }),
-    item('remind', 'remind', L('Reminders', 'Lembretes'), { tryIt: true, step: 6, rev: 2, say: L('Remind me in 10 minutes to stretch.', 'Me lembra em 10 minutos de alongar.') }),
-    item('files', 'screen', L('Work with files', 'Mexer em arquivos'), { when: ['notLite'], off: { flag: 'allowActions', where: L('General', 'Geral') }, tryIt: true, step: 10 }),
+    item('remind', 'remind', L('Reminders', 'Lembretes'), { tryIt: true, step: 'remind', rev: 2, say: L('Remind me in 10 minutes to stretch.', 'Me lembra em 10 minutos de alongar.') }),
+    item('files', 'screen', L('Work with files', 'Mexer em arquivos'), { when: ['notLite'], off: { flag: 'allowActions', where: L('General', 'Geral') }, tryIt: true, step: 'files' }),
     item('team', 'bridge', L('Your OpenBot team', 'Sua equipe OpenBot'), { when: ['bridge'], synonyms: { en: ['team'], pt: ['equipe'] } }),
   ],
-  parts: [{ id: 'p1', title: L('Talk'), steps: [1, 2, 3, 4] }, { id: 'p2', title: L('Panel'), steps: [5, 6, 7, 8, 9, 10, 11, 12, 13] }, { id: 'p3', title: L('Big window'), steps: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23] }],
-  steps,
-  ui: REAL.ui,
+  menus: MENUS, steps, ui: REAL.ui,
 };
-const conds = (o = {}) => ({ snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true, ...o });
-const stateOf = (o = {}, c = {}) => ({ os: 'mac', actions: true, providers: [{ id: 'anthropic', on: true, models: [{ id: 'm' }] }], tour: { active: false, step: null, resumeStep: null, offer: null, newCount: 0, lang: 'en', conds: conds(c), keys: { talk: '⌃⌥' }, platform: 'mac', hint: false, ...o } });
+const conds = (o = {}) => ({ snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true, problem: false, ...o });
+const stateOf = (o = {}, c = {}) => ({ os: 'mac', actions: true, providers: [{ id: 'anthropic', on: true, models: [{ id: 'm' }] }], tour: { active: false, stepId: null, resumeStep: null, seen: [], offer: null, newCount: 0, lang: 'en', conds: conds(c), keys: { talk: '⌃⌥' }, platform: 'mac', hint: false, ...o } });
 
 // ---------- the pure helpers ----------
 const box = { BALU_TUTORIAL: CAT, navigator: { onLine: true }, setTimeout, clearTimeout };
@@ -63,53 +60,64 @@ vm.runInNewContext(tourJs, box);
 const B = box.BaluTour;
 assert.ok(B && typeof B.create === 'function', 'tour.js sets globalThis.BaluTour');
 const ctx = (o, c) => B.ctxOf(stateOf(o, c));
-const ns = (list) => list.map((s) => s.n);
+const ids = (list) => list.map((s) => s.id);
+const shows = (o, c) => ids(B.visibleSteps(CAT, ctx(o, c)));
 
 // Which steps show.
-assert.equal(B.visibleSteps(CAT, ctx()).length, 23, 'a Mac with everything: all 23 steps');
-const linux = ctx({ platform: 'linux' }, { snap: false, circle: false, hands: false });
-assert.ok(!ns(B.visibleSteps(CAT, linux)).includes(9), 'Linux: no "see the screen" step');
-assert.ok(!ns(B.visibleSteps(CAT, linux)).includes(10), 'Linux without the helper: no "act in apps" step');
-assert.ok(!ns(B.visibleSteps(CAT, ctx({ platform: 'linux' }))).includes(9), 'Linux: step 9 is Mac and Windows only, even if a condition slipped');
+eq(shows(), ['ask', 'quiet', 'facts', 'remind', 'draw', 'area', 'files', 'chat', 'talks'], 'a Mac with everything, and no error to copy');
+assert.ok(shows({}, { problem: true }).includes('error'), 'with an error, its step');
+assert.ok(!shows({ platform: 'linux' }).includes('area'), 'Mac and Windows only, even if a condition slipped');
+eq(shows({ platform: 'linux' }, { snap: false, circle: false, hands: false }), ['ask', 'quiet', 'facts', 'remind', 'draw', 'chat', 'talks'], 'Linux without the helper');
+eq(shows({}, { notLite: false }).filter((x) => x === 'draw' || x === 'files'), [], 'Lite: drawings and files hidden');
 const win = ctx({ platform: 'windows' }, { circle: false });
-assert.ok(ns(B.visibleSteps(CAT, win)).includes(9), 'Windows keeps Ask about an area');
-eq(B.visibleItems(CAT, win).map((i) => i.id).filter((id) => id === 'circle'), [], 'Windows: no Mac-only item');
-assert.ok(B.visibleItems(CAT, win).some((i) => i.id === 'area'));
-const lite = ctx({}, { notLite: false });
-eq(ns(B.visibleSteps(CAT, lite)).filter((n) => n === 7 || n === 10), [], 'Lite: drawings and apps steps hidden');
-assert.ok(!B.visibleItems(CAT, lite).some((i) => i.id === 'files'), 'Lite: files item hidden');
-assert.equal(B.ctxOf({ lite: true, tour: { conds: {} } }).conds.notLite, false, 'Lite from the panel state when the sidecar sends no notLite');
-assert.ok(!B.visibleItems(CAT, ctx()).some((i) => i.id === 'team'), 'no bridge: no OpenBot item');
-assert.ok(B.visibleItems(CAT, ctx({}, { bridge: true })).some((i) => i.id === 'team'), 'with the bridge it shows');
+eq(ids(B.visibleItems(CAT, win)), ['ask', 'area', 'remind', 'files'], 'Windows: no Mac-only item, no bridge');
+assert.ok(ids(B.visibleItems(CAT, ctx({}, { bridge: true }))).includes('team'), 'with the bridge it shows');
+// The conditions: the sidecar's, but what the panel draws from its own state goes by that state, so steps match the page.
+const cond = (s, c = {}) => B.ctxOf({ ...s, tour: { conds: c } }).conds;
+assert.equal(cond({ lite: true }).notLite, false, 'Lite from the panel state');
+for (const [name, on, off] of [['problem', { problem: { code: 'E1' } }, { problem: null }], ['actions', { actions: true }, { actions: false }], ['gameMode', { gameMode: false }, { gameMode: null }], ['notch', { notch: 'off' }, { notch: null }],
+  ['login', { login: { on: false } }, { login: null }], ['sync', { sync: { dir: '' } }, { sync: null }], ['syncOn', { sync: { dir: '/x' } }, { sync: { dir: '' } }], ['syncPaused', { sync: { paused: true } }, { sync: { paused: false } }],
+  ['learnSkills', { learnSkills: false }, { learnSkills: null }], ['updateIdle', { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }]]) {
+  assert.equal(cond(on, { [name]: false })[name], true, `${name}: on by the page's state`);
+  assert.equal(cond(off, { [name]: true })[name], false, `${name}: off by the page's state`);
+  assert.equal(cond({}, { [name]: true })[name], true, `${name}: the sidecar's when the state says nothing`);
+}
 
-// The counter is over the steps that show.
-const lin = B.visibleSteps(CAT, linux);
-eq(B.counter(lin, 11), { x: 9, y: 21 }, 'Linux: step 11 is "Step 9 of 21"');
-eq(B.counter(B.visibleSteps(CAT, ctx()), 14), { x: 14, y: 23 });
-assert.equal(B.t('stepOf', 'pt', 9, 21), 'Passo 9 de 21', 'from the content file, in Portuguese');
-assert.equal(B.t('skipPart', 'pt'), 'Pular esta parte');
+// The counter runs within the menu, over the steps that show; the next menu; the nearest step for a name.
+const all = B.visibleSteps(CAT, ctx());
+eq(B.counter(all, 'ask'), { x: 1, y: 2 });
+eq(B.counter(all, 'files'), { x: 5, y: 5 }, 'its menu only');
+eq(B.counter(B.visibleSteps(CAT, ctx({}, { notLite: false })), 'area'), { x: 3, y: 3 });
+assert.equal(B.nextMenu(all, 'ask').id, 'facts');
+assert.equal(B.nextMenu(all, 'remind').id, 'chat');
+assert.equal(B.nextMenu(all, 'talks'), null, 'the last menu has none');
+assert.equal(B.nearest(CAT, all, 'draw').id, 'draw');
+assert.equal(B.nearest(CAT, all, 'error').id, 'quiet', 'one that is off now: the next that shows');
+assert.equal(B.nearest(CAT, all, 'error', -1).id, 'ask', 'or the one before, going back');
+assert.equal(B.nearest(CAT, all.slice(0, 1), 'talks').id, 'ask', 'nothing after it: the last before');
+for (const old of ['no-such', 7, '7', null, undefined]) assert.equal(B.nearest(CAT, all, old), null, `${old} is no step (a number from the old tour neither)`);
+assert.equal(B.t('stepOf', 'pt', 9, 21), '9 de 21', 'from the content file, in Portuguese');
+assert.equal(B.t('skipPart', 'pt'), 'Pular este menu');
 assert.equal(B.t('noSuchKey', 'pt'), 'noSuchKey', 'a key missing from the content shows its own name, never a hidden copy');
 REAL.ui.__onlyEn = { en: 'Only English' };
 assert.equal(B.t('__onlyEn', 'pt'), 'Only English', 'a key without pt shows its English');
 delete REAL.ui.__onlyEn;
 
-// Keys in the text.
-const s3 = CAT.steps[2];
-assert.equal(B.stepText(s3, ctx()).text, 'Hold ⌃⌥, speak and let go.', 'the person\'s keys');
-assert.equal(B.stepText(s3, ctx({ lang: 'pt' })).text, 'Segure ⌃⌥, fale e solte.', 'in Portuguese');
-assert.equal(B.stepText(s3, ctx({}, { hotkeys: false })).text, 'Set the keys in your system settings.', 'no global keys: the noHotkeys wording');
-assert.equal(B.stepText(s3, ctx({ keys: {} })).text, 'Set the keys in your system settings.', 'a key not set: the noHotkeys wording');
-assert.equal(B.stepText(s3, ctx({}, { live: true })).text, 'Tap ⌃⌥ to start the call.', 'Live call wording');
-assert.equal(B.stepText(s3, ctx({}, { wake: true })).text, 'Hold ⌃⌥, speak and let go. Or say "Hey Balu".', 'the wake word wording');
-assert.equal(B.stepText(s3, ctx({}, { live: true, wake: true })).text, 'Tap ⌃⌥ to start the call.', 'live before wake');
-assert.equal(B.stepText(s3, ctx({}, { live: true, hotkeys: false })).text, 'Set the keys in your system settings.', 'noHotkeys before live');
-assert.equal(B.stepText({ ...s3, variants: {} }, ctx({}, { hotkeys: false })).text, 'Hold your keys, speak and let go. Set the keys in your system settings (see Shortcuts).', 'no variant and no keys: ui.keys in place and ui.noHotkeysKeys after');
-assert.equal(B.stepText({ ...s3, variants: {} }, ctx({ lang: 'pt' }, { hotkeys: false })).text, 'Segure suas teclas, fale e solte. Configure as teclas nas preferências do sistema (veja Atalhos).');
-assert.ok(!/\{key:/.test(B.stepText(s3, ctx({ keys: {} })).say ?? ''));
+// The words of a step: the person's keys, and the first wording whose conditions hold.
+const [ask] = steps, text = (s, o, c) => B.stepText(s, ctx(o, c)).text;
+assert.equal(text(ask), 'Hold ⌃⌥, speak and let go.', 'the person\'s keys');
+assert.equal(text(ask, { lang: 'pt' }), 'Segure ⌃⌥, fale e solte.', 'in Portuguese');
+assert.equal(text(ask, {}, { hotkeys: false, live: true }), 'Set the keys in your system settings.', 'no global keys, the first of the list');
+assert.equal(text(ask, {}, { live: true, wake: true }), 'Tap ⌃⌥ to start the call.', 'Live before the wake word');
+assert.equal(text(ask, {}, { wake: true }), 'Hold ⌃⌥, or say "Hey Balu".');
+const plain = { ...ask, variants: [] };
+assert.equal(text(plain, {}, { hotkeys: false }), 'Hold your keys, speak and let go. Set the keys in your system settings (see Shortcuts).', 'no wording and no keys: ui.keys in place and ui.noHotkeysKeys after');
+assert.equal(text(plain, { lang: 'pt', keys: {} }), 'Segure suas teclas, fale e solte. Configure as teclas nas preferências do sistema (veja Atalhos).', 'a key not set, the same');
+eq(B.stepText(ask, ctx()), { title: 'Title ask', open: 'In this menu: one.', text: 'Hold ⌃⌥, speak and let go.', example: 'Say: “What is 15% of 230?”' });
 
 // Search: no accents, no case, synonyms, never the bridge.
 const pt = ctx({ lang: 'pt' });
-const find = (q, c = pt) => B.search(B.visibleItems(CAT, c), q, c.lang, c).map((i) => i.id);
+const find = (q, c = pt) => ids(B.search(B.visibleItems(CAT, c), q, c.lang, c));
 eq(find('lembrete'), ['remind'], '"lembrete" finds Lembretes');
 eq(find('AREA'), ['area'], 'without the accent and in capitals');
 eq(find('print'), ['area'], 'by synonym');
@@ -118,56 +126,40 @@ eq(find('equipe'), [], 'the bridge item is not found without the bridge');
 eq(find('equipe', ctx({ lang: 'pt' }, { bridge: true })), ['team']);
 eq(find('xyzzy'), []);
 
-// Skip this part: the first step that shows in the next part.
-const all = B.visibleSteps(CAT, ctx());
-assert.equal(B.skipPartTarget(all, 2).n, 5);
-assert.equal(B.skipPartTarget(all, 9).n, 14);
-assert.equal(B.skipPartTarget(all, 20), null, 'the last part has none');
-assert.equal(B.skipPartTarget(B.visibleSteps(CAT, linux), 3).n, 5);
-assert.equal(B.ownerOf(all, 0), 'panel', 'a step with no window opens where the tour is');
-assert.equal(B.ownerOf(all, 14), 'dashboard');
-
 // Off and Try it.
-assert.equal(B.isOff(CAT.items[4], B.ctxOf({ ...stateOf(), actions: false })), true, 'Allow file edits off: the item says so');
-assert.equal(B.isOff(CAT.items[4], ctx()), false);
-assert.equal(B.tryBlock(CAT.items[0], B.ctxOf({ tour: { conds: conds({ claude: false }) }, providers: [] })) != null, true, 'no model: Try it is off with a reason');
+const files = CAT.items.find((i) => i.id === 'files');
+assert.equal(B.isOff(files, B.ctxOf({ ...stateOf(), actions: false })), true, 'Allow file edits off: the item says so');
+assert.equal(B.isOff(files, ctx()), false);
+assert.ok(B.tryBlock(CAT.items[0], B.ctxOf({ tour: { conds: conds({ claude: false }) }, providers: [] })), 'no model: Try it is off with a reason');
 assert.equal(B.tryBlock(CAT.items[0], ctx()), null);
 
 // ---------- the real catalog ----------
+// General as the panel draws it: 14 options, or up to 17 with the ones that come and go.
+const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: true }, sync: { dir: '' }, actions: false, problem: null, update: { on: false, available: null } };
 {
-  const real = (o, c) => B.ctxOf(stateOf(o, c));
-  const ids = (list) => list.map((x) => x.id);
-  const mac = real(), macSteps = B.visibleSteps(REAL, mac);
-  assert.equal(macSteps.length, 23, 'real: a Mac with everything shows all 23 steps');
-  const lx = real({ platform: 'linux' }, { snap: false, circle: false, hands: false, hotkeys: false, claude: false }), lxSteps = B.visibleSteps(REAL, lx);
-  assert.ok(!ids(lxSteps).includes('screen') && !ids(lxSteps).includes('teach'), 'real Linux without Claude: no screen and no Teach me step');
-  eq(B.counter(lxSteps, 11), { x: 9, y: 21 }, 'real Linux: Memory is "Step 9 of 21"');
-  assert.ok(!B.visibleItems(REAL, lx).some((i) => i.platforms.every((p) => p !== 'linux')), 'real Linux: no Mac or Windows-only item');
-  const wn = real({ platform: 'windows' }, { circle: false });
-  assert.ok(ids(B.visibleSteps(REAL, wn)).includes('screen') && !B.visibleItems(REAL, wn).some((i) => !i.platforms.includes('windows')), 'real Windows');
-  const lt = real({}, { notLite: false }), ltSteps = ids(B.visibleSteps(REAL, lt));
-  assert.ok(!['explain', 'teach', 'screen', 'act'].some((x) => ltSteps.includes(x)), 'real Lite: the steps that need more are hidden');
-  assert.ok(!B.visibleItems(REAL, mac).some((i) => i.id === 'bridge'), 'real: no bridge item without the bridge');
-  assert.ok(B.visibleItems(REAL, real({}, { bridge: true })).some((i) => i.id === 'bridge'));
-  // Keys: the talk step in both languages, and its own wording without global keys.
-  const talk = REAL.steps.find((x) => x.id === 'talk');
-  assert.match(B.stepText(talk, mac).text, /⌃⌥/);
-  assert.match(B.stepText(talk, real({ lang: 'pt' })).text, /^Segure ⌃⌥/);
-  assert.equal(B.stepText(talk, lx).text, talk.variants.noHotkeys.en, 'real: no global keys uses the noHotkeys text');
-  for (const x of [...REAL.steps.map((st) => B.stepText(st, lx)), ...REAL.items.map((it) => B.itemText(it, lx))]) assert.ok(!/\{key:/.test(JSON.stringify(x)), 'real: never a raw key placeholder');
-  // Search: accents, case, synonyms.
-  const pc = real({ lang: 'pt' });
-  const q = (s, c = pc) => B.search(B.visibleItems(REAL, c), s, c.lang, c).map((i) => i.id);
-  assert.ok(q('lembrete').includes('reminders'), 'real: "lembrete"');
-  assert.ok(q('LEMBRETE').includes('reminders') && q('area').includes('snap-area'), 'real: no case, no accent');
-  assert.ok(q('print').includes('snap-area') && q('screenshot', mac).includes('snap-area'), 'real: synonyms in both languages');
+  const real = (s = {}, o = {}, c = {}) => B.ctxOf({ ...stateOf(o, c), ...GENERAL, ...s });
+  const run = (s, o, c) => ids(B.visibleSteps(REAL, real(s, o, c)));
+  const base = run();
+  assert.equal(base.length, 14);
+  eq([run({ update: { on: true, available: null } }), run({ actions: true }), run({ problem: { code: 'E1' } })].map((x) => x.filter((id) => !base.includes(id))),
+    [['geral-ajuda-atualizacao'], ['geral-pular-pedidos'], ['geral-ajuda-copiar-erro']], 'the three that come and go, each with its own state');
+  assert.equal(run({ update: { on: true, available: '9.9.9' } }).length, 14, 'an update waiting: the link is gone, and its step');
+  assert.equal(run({ notch: null, gameMode: null, login: null, sync: null, learnSkills: null }).length, 9, 'and what this computer has no option for');
+  eq(base.slice(0, 2), ['geral-idioma', 'geral-sons']);
+  // Every wording is one some state shows, and none shows a raw key.
+  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }], said = new Set();
+  for (const s of states) for (const st of REAL.steps) for (const c of [{}, { hands: false }]) for (const platform of ALL) said.add(B.stepText(st, real(s, { platform }, c)).text);
+  for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(v.text.en), `real: ${st.id} shows its wording ${i} in some state`);
+  const none = real({}, { keys: {} }, { hotkeys: false });
+  for (const x of [...REAL.steps.map((st) => B.stepText(st, none)), ...REAL.items.map((it) => B.itemText(it, none))]) assert.ok(!/\{key:/.test(JSON.stringify(x)), 'real: never a raw key placeholder');
+  // Items by computer, and the search.
+  const items = (o, c) => B.visibleItems(REAL, real({}, o, c));
+  assert.ok(!items({ platform: 'linux' }, { snap: false, circle: false }).some((i) => !i.platforms.includes('linux')), 'real Linux: no Mac or Windows-only item');
+  assert.ok(!ids(items()).includes('bridge') && ids(items({}, { bridge: true })).includes('bridge'), 'real: the bridge item only with the bridge');
+  const pc = real({}, { lang: 'pt' }), q = (s, c = pc) => ids(B.search(B.visibleItems(REAL, c), s, c.lang, c));
+  assert.ok(q('lembrete').includes('reminders') && q('LEMBRETE').includes('reminders') && q('area').includes('snap-area'), 'real: no case, no accent');
+  assert.ok(q('print').includes('snap-area') && q('screenshot', real()).includes('snap-area'), 'real: synonyms in both languages');
   eq(q('xyzzyq'), [], 'real: nothing found');
-  // Skip this part.
-  assert.equal(B.skipPartTarget(macSteps, 1).id, 'home');
-  assert.equal(B.skipPartTarget(macSteps, 9).id, 'expand');
-  assert.equal(B.skipPartTarget(macSteps, 20), null);
-  // Items point at steps by id: See in tutorial finds them.
-  assert.ok(REAL.items.filter((i) => i.step != null).every((i) => macSteps.some((st) => st.id === i.step) || !B.visibleItems(REAL, mac).includes(i)), 'real: every item step is a step');
 }
 
 // ---------- every word the tour shows comes from the content file ----------
@@ -186,244 +178,263 @@ assert.equal(B.tryBlock(CAT.items[0], ctx()), null);
 function page(bodyHtml) {
   const w = parseHTML(`<!doctype html><html><body>${bodyHtml}</body></html>`);
   w.window.HTMLElement.prototype.getBoundingClientRect = function () { return { left: 10, top: 10, right: 60, bottom: 30, width: 50, height: 20 }; };
-  w.window.HTMLElement.prototype.focus = function () {};
+  const doc = w.document;
+  w.window.HTMLElement.prototype.focus = function () { doc.__focus = this; };
+  Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => (doc.__focus?.isConnected ? doc.__focus : doc.body) });
   const listeners = [];
-  const view = { innerWidth: 420, innerHeight: 560, addEventListener: (type, f, cap) => listeners.push({ type, f, cap }), removeEventListener() {}, requestAnimationFrame: (f) => setTimeout(f, 0) };
-  return { doc: w.document, view, listeners };
+  const view = { innerWidth: 560, innerHeight: 560, addEventListener: (type, f, cap) => listeners.push({ type, f, cap }), removeEventListener() {}, requestAnimationFrame: (f) => setTimeout(f, 0) };
+  return { doc, view, listeners };
 }
-{
-  const { doc, view, listeners } = page('<button id="head-expand">Expand</button><div id="t5">x</div>');
-  const sent = [], pages = [];
-  const st = stateOf();
-  const tour = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage: (p) => pages.push(p), state: () => st });
+const divs = (list) => list.map((s) => `<div id="${s.id}">x</div>`).join('');
+// The tour in a window, with what it sent (sent), the pages it opened (pages) and presses on its buttons by name.
+function mount({ win = 'panel', html = divs(steps), st = stateOf(), ...opts } = {}) {
+  const p = page(html), sent = [], pages = [];
+  const tour = B.create({ win, doc: p.doc, view: p.view, send: (m) => sent.push(m), goPage: (x) => pages.push(x), openCatalog: () => pages.push('catalog'), state: () => st, ...opts });
   tour.update(st);
-  // Esc: a capture listener that stops the key there and closes only the tour.
-  const esc = listeners.find((l) => l.type === 'keydown');
-  assert.ok(esc && esc.cap === true, 'Esc is caught in the capture phase');
-  tour.startAt(14);
-  await tick(5);
-  eq(sent.shift(), { type: 'tour', action: 'start', mode: 'all', step: 14 });
-  eq(pages, ['home'], 'it opens the step\'s page');
-  const root = doc.querySelector('.bt-root');
-  assert.ok(root && !root.hidden, 'the tour is up');
-  assert.match(doc.querySelector('.bt-count').textContent, /Step 14 of 23/);
-  assert.ok(!doc.querySelector('.bt-hole').hidden, 'the target is lit');
-  // Expand: Next tells where it goes on, then does what the Expand button does.
-  doc.querySelector('[data-tour="next"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent.splice(0), [{ type: 'tour', action: 'step', step: 15 }, { type: 'dashboard', action: 'expand' }], 'the hand-over to the big window');
-  assert.match(panelJs, /\$\('head-expand'\)\.addEventListener\('click', \(\) => send\(\{ type: 'dashboard', action: 'expand' \}\)\)/, 'the same message as the Expand button');
-  assert.ok(root.hidden, 'the panel steps aside');
-  // The sidecar now says step 15 (in the big window): the panel doesn't open it again.
-  tour.update(stateOf({ active: true, step: 15 }));
-  eq(sent, [], 'no second hand-over from the state');
-  // The big window collapsed mid-tour: the tour closes here too, nothing sent.
-  tour.update(stateOf({ active: false, step: null, resumeStep: 15 }));
-  assert.equal(tour.open, false);
+  const $ = (q) => p.doc.querySelector(q), btn = (k) => $(`.bt-card [data-tour="${k}"]`), fire = (n) => n.dispatchEvent(new p.doc.defaultView.Event('click'));
+  return { ...p, tour, sent, pages, $, btn, press: (k) => fire(btn(k)), fire,
+    at: () => { const c = $('.bt-count'); return c && $('.bt-step') ? `${c.querySelector('b').textContent} ${c.querySelector('span').textContent}: ${$('.bt-title').textContent}` : null; },
+    on: (id) => until(() => tour.step === id && tour.pane === 'step', `step ${id}`), up: () => !$('.bt-root').hidden };
+}
+const start = (stepId, mode = 'all') => ({ type: 'tour', action: 'start', mode, stepId }), told = (stepId) => ({ type: 'tour', action: 'step', stepId }), saw = (menu) => ({ type: 'tour', action: 'seen', menu });
+const shut = (reason, more = {}) => ({ type: 'tour', action: 'close', reason, ...more });
+const EXPAND = { type: 'dashboard', action: 'expand' }, COLLAPSE = { type: 'dashboard', action: 'collapse' };
 
-  // Back in the panel, step 5; Esc closes the tour (and nothing else hears it).
-  tour.startAt(5); await tick(5); sent.length = 0;
+// Through the menus with Next: the counter starts again in each, the opening line is on its first step only, Back is off
+// on the very first one, the last step of a menu names the next, and each menu is told as seen on its last step.
+{
+  const m = mount();
+  m.tour.begin(); await m.on('ask');
+  assert.equal(m.at(), 'One 1 of 2: Title ask');
+  assert.equal(m.$('.bt-open').textContent, 'In this menu: one.');
+  assert.ok(m.btn('back').disabled && !m.btn('next').disabled, 'Back is off on the first step');
+  eq([...m.doc.querySelectorAll('.bt-foot button')].map((b) => b.textContent), ['Skip this menu', 'Back', 'Next']);
+  assert.equal(m.doc.activeElement, m.btn('next'));
+  assert.equal(m.$('.bt-bar i').style.width, '50%');
+  m.press('next'); await m.on('quiet');
+  assert.equal(m.at(), 'One 2 of 2: Title quiet', 'the error step, with no error, is passed over and not counted');
+  assert.ok(!m.$('.bt-open') && !m.btn('back').disabled);
+  assert.equal(m.btn('next').textContent, 'Next: Two');
+  m.press('next'); await m.on('facts');
+  assert.equal(m.at(), 'Two 1 of 5: Title facts');
+  m.press('back'); await m.on('quiet');
+  m.press('next'); await m.on('facts');
+  eq(m.sent, [start('ask'), told('quiet'), saw('one'), told('facts'), told('quiet'), told('facts')], 'told by name, and seen once');
+  eq([...new Set(m.pages)], ['home', 'memory'], 'each menu\'s page is opened');
+  // Skip this menu: the next menu's first step, with this one not seen.
+  m.sent.length = 0; m.press('skippart');
+  eq(m.sent, [told('chat'), EXPAND], 'the next menu is in the big window: told, and handed over');
+  assert.ok(!m.up(), 'the panel steps aside');
+  // The sidecar says so too: no second hand-over. The big window collapsed: closed here, nothing sent.
+  m.sent.length = 0;
+  m.tour.update(stateOf({ active: true, stepId: 'chat' })); m.tour.update(stateOf({ resumeStep: 'chat' }));
+  eq(m.sent, []); assert.equal(m.tour.open, false);
+  m.tour.destroy();
+}
+
+// The last menu: Skip goes to the index, at the same step still and with nothing seen; the last step has Finish and
+// "What Balu does" and no Skip. In the big window, picked up from the state; Back from its first step collapses.
+{
+  const m = mount({ win: 'dashboard', st: stateOf({ active: true, stepId: 'chat', seen: ['one'] }) });
+  await m.on('chat');
+  eq(m.sent, [], 'following the state, nothing is sent back');
+  assert.equal(m.at(), 'Big 1 of 2: Title chat');
+  m.press('skippart');
+  assert.equal(m.tour.pane, 'menus');
+  eq([...m.doc.querySelectorAll('.bt-menu')].map((b) => [...b.children].map((x) => x.textContent)), [['One', 'seen', '2 steps'], ['Two', '5 steps'], ['Big', '2 steps']], 'every menu, how many steps, and the ones seen');
+  assert.equal(m.btn('resume').textContent, 'Continue at Big, 1 of 2');
+  eq(m.sent, [], 'nothing told: the step is the same');
+  m.press('resume'); await m.on('chat');
+  m.press('next'); await m.on('talks');
+  eq([...m.doc.querySelectorAll('.bt-foot button')].map((b) => b.textContent), ['Back', 'Finish'], 'the last step: Skip\'s place is empty');
+  eq(m.sent.splice(0), [told('chat'), told('talks'), saw('big')]);
+  m.press('catalog');
+  eq(m.sent.splice(0), [shut('done')]); eq(m.pages.slice(-1), ['catalog'], 'Open What Balu does closes the tour and opens it');
+  m.tour.startAt('talks'); await m.on('talks'); m.press('next');
+  eq(m.sent.splice(0), [start('talks'), shut('done')], 'Finish');
+  m.tour.startAt('chat'); await m.on('chat'); m.sent.length = 0; m.press('back');
+  eq(m.sent, [told('files'), COLLAPSE], 'back to the panel\'s last step');
+  m.tour.destroy();
+}
+// The index opens by its button, and a menu there goes to its first step.
+{
+  const m = mount();
+  m.tour.startAt('quiet'); await m.on('quiet');
+  m.press('menus'); m.sent.length = 0;
+  assert.equal(m.btn('resume').textContent, 'Continue at One, 2 of 2');
+  m.fire(m.$('[data-tour="menu:two"]')); await m.on('facts');
+  eq(m.sent, [told('facts')]);
+  m.press('menus'); m.sent.length = 0; m.press('x');
+  eq(m.sent, [shut('x')], 'the index has its ×');
+  m.tour.destroy();
+}
+
+// An option that comes or goes under a step: the count is made again on the same step, with the focus where it was; the
+// step's own option gone, the nearest one that shows.
+{
+  const m = mount();
+  m.tour.startAt('quiet'); await m.on('quiet');
+  const state = (c, stepId) => m.tour.update(stateOf({ active: true, stepId }, c));
+  for (const k of ['next', 'back']) { m.btn(k).focus(); state({ problem: true }, 'quiet'); assert.equal(m.at(), 'One 3 of 3: Title quiet'); assert.equal(m.doc.activeElement?.dataset?.tour, k, `the focus stays on ${k}`); }
+  eq(m.sent.splice(0), [start('quiet'), saw('one')], 'nothing else to tell');
+  m.press('back'); await m.on('error');
+  assert.equal(m.at(), 'One 2 of 3: Title error');
+  m.sent.length = 0; state({}, 'error'); await m.on('quiet');
+  assert.equal(m.at(), 'One 2 of 2: Title quiet');
+  eq(m.sent, [told('quiet')]);
+  // Its own language, at once.
+  m.tour.update(stateOf({ active: true, stepId: 'quiet', lang: 'pt' }));
+  assert.equal(m.at(), 'Um 2 de 2: Title quiet (pt)');
+  m.tour.destroy();
+}
+
+// Where it was left: "Continue at Two, 2 of 5" or from the beginning. A number of the old tour: from the beginning.
+{
+  const m = mount({ st: stateOf({ resumeStep: 'remind' }) });
+  m.tour.begin();
+  assert.equal(m.btn('resume').textContent, 'Continue at Two, 2 of 5');
+  m.press('resume'); await m.on('remind');
+  eq(m.sent.splice(0), [start('remind')]);
+  m.tour.close('x'); m.tour.begin(); m.sent.length = 0; m.press('restart'); await m.on('ask');
+  eq(m.sent, [start('ask')]);
+  m.tour.destroy();
+  for (const resumeStep of [7, '7', 'gone', 'ask', null]) {
+    const o = mount({ st: stateOf({ resumeStep }) });
+    o.tour.begin(); await o.on('ask');
+    eq(o.sent, [start('ask')], `${resumeStep}: nothing to go back to`);
+    o.tour.destroy();
+  }
+  const old = mount({ st: stateOf({ active: true, step: 14 }) }); // a sidecar that still says a number
+  assert.ok(!old.tour.open && !old.sent.length, 'a state without a name opens nothing');
+  old.tour.destroy();
+}
+
+// Esc closes the tour only (nothing else hears it), with the hint; a step whose place is missing is passed over, both ways.
+{
+  const m = mount({ html: divs(steps.filter((s) => !['draw', 'ask'].includes(s.id))) });
+  const esc = m.listeners.find((l) => l.type === 'keydown');
+  assert.ok(esc && esc.cap === true, 'Esc is caught in the capture phase');
+  m.tour.startAt('remind'); await m.on('remind'); m.sent.length = 0;
   let stopped = 0, prevented = 0;
   esc.f({ key: 'Escape', preventDefault: () => prevented++, stopPropagation: () => stopped++, stopImmediatePropagation: () => stopped++ });
   assert.ok(prevented && stopped, 'Esc goes no further');
-  eq(sent, [{ type: 'tour', action: 'close', reason: 'esc' }]);
-  assert.ok(doc.querySelector('.bt-hint') && !doc.querySelector('.bt-hint').hidden, 'the hint about where to find it again');
-  sent.length = 0;
+  eq(m.sent.splice(0), [shut('esc')]);
+  assert.ok(m.$('.bt-hint') && !m.$('.bt-hint').hidden, 'the hint about where to find it again');
   esc.f({ key: 'Escape', preventDefault() { assert.fail('Esc with the tour closed is left alone'); }, stopPropagation() {} });
+  m.tour.startAt('remind'); await m.on('remind'); m.press('next'); await m.on('area');
+  m.press('back'); await m.on('remind');
+  eq(m.sent.splice(0), [start('remind'), told('draw'), told('area'), told('draw'), told('remind')]);
+  m.tour.startAt('quiet'); await m.on('quiet'); m.press('back'); await m.on('quiet');
+  eq(m.sent.filter((x) => x.action === 'step'), [told('ask'), told('quiet')], 'nothing before it: forward again, never round and round');
+  // Try it, on a step whose item has it, only says so.
+  m.tour.startAt('remind'); await m.on('remind'); m.sent.length = 0; m.press('try');
+  eq(m.sent, [{ type: 'tour', action: 'try', item: 'remind' }]);
+  m.tour.destroy();
+}
 
-  // A step whose place is missing is skipped, without throwing.
-  st.tour.conds = conds();
-  tour.startAt(6); await tick(5);
-  doc.querySelector('[data-tour="skippart"]').dispatchEvent(new doc.defaultView.Event('click'));
-  await tick(5);
-  eq(sent.filter((m) => m.action === 'step').map((m) => m.step), [14], 'Skip this part goes to the first step of the next part');
-  sent.length = 0;
-  const gone = { ...CAT.steps[4], target: '#nothing-here' };
-  CAT.steps[4] = gone;
-  tour.startAt(5); await tick(1200);
-  CAT.steps[4] = step(5, 'p2', { page: 'home', target: '#t5' });
-  eq(sent.map((m) => m.step), [5, 6], 'step 5 had nothing to light: on to step 6');
-  assert.equal(tour.step, 6);
-  // Try it sends 'try' only, and the opening card's Start / Not now.
-  sent.length = 0;
-  doc.querySelector('[data-tour="try"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent, [{ type: 'tour', action: 'try', item: 'remind' }]);
-  tour.close('x'); sent.length = 0;
-  tour.update(stateOf({ offer: 'welcome' }));
-  assert.ok(doc.querySelector('[data-tour="start"]') && doc.querySelector('[data-tour="notnow"]'), 'welcome: Start and Not now');
-  doc.querySelector('[data-tour="notnow"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent, [{ type: 'tour', action: 'close', reason: 'notnow' }]);
-  tour.update(stateOf({ offer: 'welcome' }));
-  assert.ok(doc.querySelector('.bt-root').hidden, 'not asked twice while the sidecar catches up');
-  tour.update(stateOf({ offer: null }));
-  tour.update(stateOf({ offer: 'update', newCount: 0 }));
-  eq(['all', 'new', 'skip', 'later'].map((k) => !!doc.querySelector(`[data-tour="${k}"]`)), [true, false, true, true], 'update: no "Only what\'s new" with nothing new');
-  tour.update(stateOf({ offer: null })); tour.update(stateOf({ offer: 'update', newCount: 2 }));
-  assert.ok(doc.querySelector('[data-tour="new"]'), 'update with new items: Only what\'s new');
-  sent.length = 0;
-  doc.querySelector('[data-tour="later"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent, [{ type: 'tour', action: 'close', reason: 'later' }]);
-  // Resume: "Continue from step N of M" or "Start from the beginning".
-  tour.update(stateOf({ offer: null, resumeStep: 7 }));
-  tour.begin('all');
-  assert.match(doc.querySelector('[data-tour="resume"]').textContent, /7 of 23/);
-  sent.length = 0;
-  doc.querySelector('[data-tour="resume"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', step: 7 });
-  tour.close('x');
-  // The catalog: themes, the Lite line, Off, See in tutorial.
-  const offState = { ...stateOf({ resumeStep: null }), actions: false };
-  tour.update(offState);
-  const cat = tour.catalog(); doc.body.append(cat);
+// The opening cards: welcome, and after an update.
+{
+  const m = mount(), offer = (o) => { m.tour.update(stateOf({ offer: null })); m.sent.length = 0; m.tour.update(stateOf(o)); };
+  offer({ offer: 'welcome' });
+  assert.ok(m.btn('start') && m.btn('notnow'), 'welcome: Start and Not now');
+  m.press('notnow'); eq(m.sent, [shut('notnow')]);
+  m.tour.update(stateOf({ offer: 'welcome' }));
+  assert.ok(!m.up(), 'not asked twice while the sidecar catches up');
+  offer({ offer: 'update', newItems: [] });
+  eq(['all', 'new', 'skip', 'later'].map((k) => !!m.btn(k)), [true, false, true, true], 'update: no "Only what\'s new" with nothing new');
+  offer({ offer: 'update', newCount: 1, newItems: ['remind'] });
+  assert.ok(m.btn('new'), 'with something new, in part of the tour');
+  m.press('later'); eq(m.sent, [shut('later')]);
+  // Only what's new: a run of its own, counted on its own.
+  offer({ offer: 'update', newCount: 1, newItems: ['remind'] });
+  m.press('new'); await m.on('remind');
+  eq(m.sent, [start('remind', 'new')]);
+  assert.equal(m.at(), 'Two 1 of 1: Title remind');
+  m.press('next'); eq(m.sent.slice(1), [shut('done')], 'and the menu isn\'t seen by it');
+  // New items no step here has: the whole tour, never one that ends before it starts.
+  m.tour.update(stateOf({ newCount: 1, newItems: ['no-such-item'] })); m.sent.length = 0;
+  m.tour.begin('new'); await m.on('ask');
+  eq(m.sent, [start('ask')]);
+  assert.equal(m.at(), 'One 1 of 2: Title ask');
+  m.tour.destroy();
+  // When everything is new, "Only what's new" would be the whole tour: not offered.
+  box.BALU_TUTORIAL = { ...CAT, steps: steps.map((s) => ({ ...s, rev: 2 })) };
+  const n = mount({ st: stateOf({ offer: 'update', newCount: 1, newItems: ['remind'] }) });
+  assert.ok(n.btn('all') && !n.btn('new'));
+  n.tour.destroy();
+  // Told to follow a step with nothing to light anywhere, before drawing anything: closed, marked blank (kept unseen).
+  box.BALU_TUTORIAL = { ...CAT, steps: [steps[0]] };
+  const f = mount({ html: '', st: stateOf({ active: true, stepId: 'ask' }) });
+  await until(() => f.sent.length, 'the close');
+  eq(f.sent, [shut('done', { blank: true })]);
+  f.tour.destroy();
+  box.BALU_TUTORIAL = CAT;
+}
+
+// The catalog: themes, the Lite line, Off, See in tutorial, the search; and the banner on Home.
+{
+  const off = { ...stateOf(), actions: false }, m = mount({ st: off }), cat = m.tour.catalog();
+  m.doc.body.append(cat);
   assert.ok(!cat.querySelector('.bt-lite'), 'no Lite line with Lite off');
   assert.ok(!cat.textContent.includes('OpenBot'), 'nothing about the bridge');
-  const files = cat.querySelector('[data-item="files"]');
-  assert.match(files.textContent, /It's off\. Turn it on in General\./);
-  assert.ok(!files.querySelector('[data-tour^="try"]'), 'off: no Try it');
-  sent.length = 0;
-  cat.querySelector('[data-tour="see:remind"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent[0], { type: 'tour', action: 'start', mode: 'all', step: 6 }, 'See in tutorial starts at the item\'s step');
-  tour.close('x');
+  const row = cat.querySelector('[data-item="files"]');
+  assert.match(row.textContent, /It's off\. Turn it on in General\./);
+  assert.ok(!row.querySelector('[data-tour^="try"]'), 'off: no Try it');
+  m.fire(cat.querySelector('[data-tour="see:remind"]')); await m.on('remind');
+  eq(m.sent, [start('remind')], 'See in tutorial starts at the item\'s step');
+  m.tour.close('x');
   const input = cat.querySelector('input');
-  input.value = 'zzz'; input.dispatchEvent(new doc.defaultView.Event('input'));
+  input.value = 'zzz'; input.dispatchEvent(new m.doc.defaultView.Event('input'));
   assert.equal(cat.querySelector('.bt-empty').textContent, REAL.ui.noResults.en);
-  tour.update({ ...offState, tour: { ...offState.tour, conds: conds({ notLite: false }) } });
-  assert.ok(tour.catalog().querySelector('.bt-lite'), 'Lite on: the Lite line');
-  // The banner on Home.
-  tour.update(stateOf({ newCount: 2 }));
-  assert.match(tour.banner().textContent, /New in the tutorial: 2 items/);
-  assert.equal((tour.update(stateOf({ newCount: 2, offer: 'update' })), tour.banner()), null, 'not with the opening card');
+  m.tour.update({ ...off, tour: { ...off.tour, conds: conds({ notLite: false }) } });
+  assert.ok(m.tour.catalog().querySelector('.bt-lite'), 'Lite on: the Lite line');
+  m.tour.update(stateOf({ newCount: 2 }));
+  assert.match(m.tour.banner().textContent, /New in the tutorial: 2 items/);
+  m.tour.update(stateOf({ newCount: 2, offer: 'update' }));
+  assert.equal(m.tour.banner(), null, 'not with the opening card');
+  m.tour.destroy();
 }
 
-// "Only what's new": the first step with a new item; a run with nothing to show is never closed as done unseen.
+// A press on the lit button that switches windows does what Next does there, once: Expand, and Collapse. A lit place of
+// any other step takes no press.
 {
-  const { doc, view } = page('<div id="t5">x</div>');
-  const sent = [], pages = [];
-  let st = stateOf({ offer: 'update', newCount: 1, newItems: ['remind'] });
-  const tour = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage: (p) => pages.push(p), openCatalog: () => pages.push('catalog'), state: () => st });
-  const click = (k) => doc.querySelector(`[data-tour="${k}"]`).dispatchEvent(new doc.defaultView.Event('click'));
-  tour.update(st);
-  click('new'); await tick(5);
-  eq(sent, [{ type: 'tour', action: 'start', mode: 'new', step: 6 }], 'Only what\'s new starts at the step with the new item, as step (main.rs owns from)');
-  assert.equal(tour.pane, 'step');
-  assert.match(doc.querySelector('.bt-count').textContent, /Step 1 of 1/);
-  sent.length = 0; tour.close('done');
-  eq(sent, [{ type: 'tour', action: 'close', reason: 'done' }], 'done after a step was drawn');
-  // New items no step here holds (the sidecar and this content disagree): the whole tour, from its first step.
-  st = stateOf({ offer: 'update', newCount: 1, newItems: ['no-such-item'] });
-  tour.update(stateOf({ offer: null })); tour.update(st);
-  sent.length = 0;
-  click('new'); await tick(5);
-  eq(sent, [{ type: 'tour', action: 'start', mode: 'all', step: 1 }], 'nothing new to show: See all instead');
-  assert.equal(tour.pane, 'step');
-  assert.match(doc.querySelector('.bt-count').textContent, /Step 1 of 23/);
-  eq(pages, [], 'no page instead');
-  tour.close('x');
-  // Told to follow a step this run doesn't have, before drawing anything: closed, marked blank (the sidecar keeps it unseen).
-  const fresh = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage() {}, state: () => st });
-  sent.length = 0;
-  fresh.update(stateOf({ active: true, step: 99, mode: 'new', newItems: ['remind'] }));
-  eq(sent, [{ type: 'tour', action: 'close', reason: 'done', blank: true }]);
-  tour.destroy(); fresh.destroy();
-}
-
-// The real step 14 (Expand) hands over to the big window the same way.
-{
-  box.BALU_TUTORIAL = REAL;
-  const { doc, view } = page('<button id="head-expand">Expand</button>');
-  const sent = [];
-  const tour = B.create({ win: 'panel', doc, view, send: (m) => sent.push(m), goPage() {}, state: () => stateOf() });
-  tour.startAt(14); await tick(5);
-  assert.match(doc.querySelector('.bt-count').textContent, /Step 14 of 23/);
-  assert.equal(doc.querySelector('.bt-title').textContent, REAL.steps[13].title.en);
-  sent.length = 0;
-  doc.querySelector('[data-tour="next"]').dispatchEvent(new doc.defaultView.Event('click'));
-  eq(sent, [{ type: 'tour', action: 'step', step: 15 }, { type: 'dashboard', action: 'expand' }], 'real: the hand-over at Expand');
-  tour.destroy();
-  box.BALU_TUTORIAL = CAT;
-}
-
-// A press on the lit button that switches windows does what Next does there, once: Expand (the real step 14), and
-// Collapse on a step made up for it. A lit place of any other step takes no press.
-{
-  const press = (doc) => doc.querySelector('.bt-hole').dispatchEvent(new doc.defaultView.Event('click'));
-  for (const [win, id, n, to, action] of [['panel', 'head-expand', 14, 15, 'expand'], ['dashboard', 'collapse', 22, 23, 'collapse']]) {
-    box.BALU_TUTORIAL = win === 'panel' ? REAL : { ...CAT, steps: CAT.steps.map((s) => (s.n === 22 ? { ...s, target: '#collapse' } : s.n === 23 ? { ...s, window: 'panel', target: null } : s)) };
-    const { doc, view } = page(`<button id="${id}">x</button><div id="d21">x</div><button id="nav-memory">x</button>`);
-    const sent = [];
-    const tour = B.create({ win, doc, view, send: (m) => sent.push(m), goPage() {}, state: () => stateOf() });
-    tour.startAt(win === 'panel' ? 11 : 21); await tick(5);
-    assert.ok(!doc.querySelector('.bt-hole').hidden);
-    sent.length = 0; press(doc);
-    eq(sent, [], `${win}: a press on any other lit place does nothing`);
-    assert.ok(!doc.querySelector('.bt-hole').classList.contains('press'));
-    tour.startAt(n); await tick(5);
-    assert.ok(doc.querySelector('.bt-hole').classList.contains('press'), `${win}: the lit ${id} takes a press`);
-    sent.length = 0; press(doc); press(doc);
-    eq(sent, [{ type: 'tour', action: 'step', step: to }, { type: 'dashboard', action }], `${win}: on to step ${to} in the other window, once`);
-    tour.destroy();
+  assert.match(panelJs, /\$\('head-expand'\)\.addEventListener\('click', \(\) => send\(\{ type: 'dashboard', action: 'expand' \}\)\)/, 'the same message as the Expand button');
+  for (const [w, target, id, to, msg] of [['panel', '#head-expand', 'files', 'chat', EXPAND], ['dashboard', '#collapse', 'chat', 'files', COLLAPSE]]) {
+    const turn = w === 'panel' ? steps : [steps[8], steps[7]]; // for Collapse, a panel step after a big-window one
+    box.BALU_TUTORIAL = { ...CAT, steps: [...(w === 'panel' ? [] : [steps[9]]), ...turn].map((s) => (s.id === id ? { ...s, target } : s)) };
+    const m = mount({ win: w, html: `${divs(steps)}<button id="${target.slice(1)}">x</button>` }), hole = () => m.$('.bt-hole');
+    const other = w === 'panel' ? 'area' : 'talks';
+    m.tour.startAt(other); await m.on(other); m.sent.length = 0;
+    m.fire(hole()); eq(m.sent, [], `${w}: a press on any other lit place does nothing`);
+    assert.ok(!hole().classList.contains('press'));
+    m.tour.startAt(id); await m.on(id); m.sent.length = 0;
+    assert.ok(hole().classList.contains('press'), `${w}: the lit ${target} takes a press`);
+    m.fire(hole()); m.fire(hole());
+    eq(m.sent, [told(to), msg], `${w}: on to ${to} in the other window, once`);
+    m.tour.destroy();
   }
   box.BALU_TUTORIAL = CAT;
 }
 
-// The page of a step with none of its own is the one its sidebar button opens (step 13 stayed on step 12's page), and
-// a state coming in (one follows every step) draws the card again with the focus on the same button.
+// Every real step's card in each language, as the sidecar sends the state: its own words, nothing missing in them.
 {
   box.BALU_TUTORIAL = REAL;
-  const { doc, view } = page('<button id="nav-model">x</button><button id="nav-abilities">x</button><button id="head-expand">x</button>');
-  doc.defaultView.HTMLElement.prototype.focus = function () { doc.__focus = this; };
-  Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => (doc.__focus?.isConnected ? doc.__focus : doc.body) });
-  const pages = [];
-  const tour = B.create({ win: 'panel', doc, view, send() {}, goPage: (p) => pages.push(p), state: () => stateOf() });
-  const navs = REAL.steps.filter((s) => s.window === 'panel' && !s.page && /^#nav-/.test(s.target ?? ''));
-  for (const s of navs) {
-    pages.length = 0;
-    tour.startAt(s.n); await tick(5);
-    eq(pages, [s.target.slice(5)], `step ${s.n} opens its button's page`);
-  }
-  tour.startAt(14); await tick(5);
-  for (const k of ['next', 'back']) {
-    doc.querySelector(`[data-tour="${k}"]`).focus();
-    tour.update(stateOf({ active: true, step: 14, mode: 'all' })); await tick(5);
-    assert.equal(doc.activeElement?.dataset?.tour, k, `a new state leaves the focus on ${k}`);
-  }
-  tour.destroy();
-  box.BALU_TUTORIAL = CAT;
-}
-
-// Every real step card, in each window and language, with the state as the sidecar sends it: no "null" or "undefined"
-// in the words (append and replaceChildren write a null child as that text: step 1 showed "nullnull", step 10 "null").
-{
-  box.BALU_TUTORIAL = REAL;
-  const targets = [...new Set(REAL.steps.map((s) => s.target).filter(Boolean))];
-  const body = targets.map((sel) => {
-    const id = sel.match(/^#([\w-]+)$/)?.[1], k = sel.match(/^\[data-k="([\w-]+)"\]$/)?.[1];
-    assert.ok(id || k, `a target this test can draw: ${sel}`);
-    return id ? `<div id="${id}">x</div>` : `<div data-k="${k}">x</div>`;
-  }).join('');
-  const keys = { talk: '⌃⌥', write: '⌥⌘', ask: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S', circle: '⌃⌘' };
-  const bad = (n) => [...n.childNodes].flatMap((c) => (c.nodeType === 3 ? (/\b(null|undefined)\b|nullnull/.test(c.data) ? [c.data] : []) : bad(c)));
-  const seen = new Set();
+  const html = REAL.steps.map((s) => { const k = s.target.match(/^\[data-k="([^"]+)"\]$/)?.[1]; assert.ok(k, `a target this test can draw: ${s.target}`); return `<div data-k="${k}">x</div>`; }).join('');
   for (const lang of ['pt', 'en']) {
-    for (const win of ['panel', 'dashboard']) {
-      const { doc, view } = page(body);
-      const st = { ...stateOf({ lang, keys, newItems: [], mode: 'all' }, { notLite: true }), lite: false };
-      const tour = B.create({ win, doc, view, send() {}, goPage() {}, state: () => st });
-      tour.update(st);
-      // Each step in the window that owns it (a step of no window stays with the one before it, as in tour.js).
-      for (const s of REAL.steps.filter((x) => (x.n >= Math.min(...REAL.steps.filter((y) => y.window === 'dashboard').map((y) => y.n))) === (win === 'dashboard'))) {
-        tour.startAt(s.n); await tick(5);
-        const card = doc.querySelector('.bt-card.bt-step');
-        if (!card || tour.pane !== 'step' || tour.step !== s.n) continue; // not on this computer (a Mac-only or off step)
-        seen.add(s.n);
-        eq(bad(card), [], `step ${s.n} (${win}, ${lang}): no "null" or "undefined" in the card`);
-        if (s.n === 10) assert.ok(card.querySelector('.bt-say') && !card.querySelector('.bt-try'), 'step 10 has Say and no Try it');
-      }
-      tour.destroy();
+    const st = { ...stateOf({ lang, newItems: [] }), ...GENERAL, actions: true, problem: { code: 'E1' }, update: { on: true, available: null } }, m = mount({ html, st });
+    for (const [i, s] of REAL.steps.entries()) {
+      m.tour.startAt(s.id); await m.on(s.id);
+      assert.equal(m.at(), `${REAL.menus[0].title[lang]} ${B.t('stepOf', lang, i + 1, REAL.steps.length)}: ${s.title[lang]}`);
+      assert.equal(m.$('.bt-say').textContent, s.example[lang]);
+      assert.ok(!/null|undefined|\{/.test(m.$('.bt-card').textContent), `${s.id} (${lang}): no word missing`);
+      assert.ok(!m.btn('try'), 'no Try it in General');
     }
+    m.tour.destroy();
   }
-  for (const n of [1, 3, 4, 10, 15, 23]) assert.ok(seen.has(n), `step ${n} was drawn`);
   box.BALU_TUTORIAL = CAT;
 }
+// Never a field called from (main.rs owns it).
+assert.ok(!/send\(\{[^}]*\bfrom\b/.test(tourJs));
 
 // ---------- the panel: page, links, scripts ----------
 const at = (s) => html.indexOf(s);

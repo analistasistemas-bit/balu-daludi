@@ -1,57 +1,85 @@
 /* The guided tour and the "What Balu does" catalog (tour.js), shared by the panel and the big window. It brings its own
    look from the app's colours (with fallbacks), so it needs no other stylesheet. The rest of the window dims; each lit
-   place stays clear with a ring around it; the card sits beside them. */
+   place stays clear with a ring around it; the card is fixed at the bottom of the page's column. */
 .bt-root {
   --bt-bg: var(--panel, #11151a); --bt-ink: var(--ink, #e6f1f0); --bt-ink-2: var(--ink-2, #b9c9c7); --bt-ink-3: var(--ink-3, #8fa3a1);
   --bt-accent: var(--accent, #00f5c4); --bt-accent-ink: var(--accent-ink, #050505); --bt-line: var(--line-hi, #2e3e4a);
-  position: fixed; inset: 0; z-index: 9000; font: 400 12px/1.45 var(--sans, system-ui, sans-serif); color: var(--bt-ink);
+  position: fixed; inset: 0; z-index: 9000; font: 400 12px/1.4 var(--sans, system-ui, sans-serif); color: var(--bt-ink);
 }
 .bt-root[hidden], .bt-root [hidden], .bt-hint[hidden] { display: none !important; }
 /* Catches clicks on the whole window, lit places too: nothing behind the tour is pressed while it's open. */
 .bt-veil { position: fixed; inset: 0; background: transparent; }
-.bt-veil.dim { background: rgba(0, 0, 0, 0.62); }
+.bt-veil.dim { background: rgba(3, 6, 8, 0.72); }
 /* The dark layer with the lit places cut out of it (tour.js draws them), however many there are. */
 .bt-dim { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.bt-dim > rect { fill: rgba(0, 0, 0, 0.62); }
+.bt-dim > rect { fill: rgba(3, 6, 8, 0.72); }
 .bt-dim mask rect { transition: x 160ms, y 160ms, width 160ms, height 160ms; }
 .bt-hole {
-  position: fixed; pointer-events: none; border-radius: 4px; box-shadow: 0 0 0 2px var(--bt-accent);
+  position: fixed; pointer-events: none; border-radius: 6px; box-shadow: 0 0 0 2.5px var(--bt-accent);
   transition: left 160ms, top 160ms, width 160ms, height 160ms;
 }
+/* The open page's name in the sidebar: where you are, not what to use. */
+.bt-hole.thin { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bt-accent) 55%, transparent); }
 /* The lit Expand (or Collapse) button: the one lit place that takes a press, and it goes on to the next step. */
 .bt-hole.press { pointer-events: auto; cursor: pointer; }
+/* While a step is up, the page that scrolls has a window's worth of empty room at its end, so its last option rises
+   over the card too. It goes with the step (tour.js). */
+.bt-room::after { content: ""; display: block; flex: none; height: var(--bt-room); }
+.bt-room > * { flex-shrink: 0; }
+
 .bt-card {
-  position: fixed; box-sizing: border-box; overflow: auto; padding: 12px 14px 10px;
-  background: var(--bt-bg); border: 2px solid var(--bt-accent); border-radius: 4px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-  display: flex; flex-direction: column; gap: 6px; animation: bt-in 160ms ease-out both;
+  position: fixed; bottom: 8px; box-sizing: border-box; overflow: auto; padding: 9px 12px 10px;
+  background: var(--bt-bg); border: 2px solid var(--bt-accent); border-radius: 6px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+  display: flex; flex-direction: column; gap: 5px; animation: bt-in 160ms ease-out both;
 }
-@keyframes bt-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes bt-in { from { opacity: 0; } to { opacity: 1; } }
 .bt-card p { margin: 0; }
-.bt-count { font-size: 11px; color: var(--bt-ink-3); padding-right: 22px; }
-.bt-title { font-weight: 700; font-size: 13px; color: var(--bt-ink); padding-right: 22px; }
-.bt-text { color: var(--bt-ink-2); }
+.bt-card > * { flex: none; }
+/* The menu, where you are in it, the index and the way out, over how far along you are. */
+.bt-count { display: flex; align-items: center; gap: 8px; color: var(--bt-ink-3); }
+.bt-count b { color: var(--bt-accent); }
+.bt-count .bt-to-menus { margin-left: auto; font-size: 12px; font-weight: 400; text-decoration: none; }
+.bt-to-menus::before { content: "\2630\00a0"; }
+.bt-count .bt-x { position: static; }
+.bt-bar { height: 2px; margin-bottom: 3px; background: var(--line, #24303a); }
+.bt-bar i { display: block; height: 100%; background: var(--bt-accent); }
+.bt-title { font-weight: 600; font-size: 14.5px; line-height: 1.3; color: var(--bt-ink); }
+.bt-open { color: var(--bt-ink-3); }
+.bt-text, .bt-card .bt-say { font-size: 13px; line-height: 1.38; }
 .bt-say { color: var(--bt-accent); font-style: italic; }
 .bt-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bt-why { font-size: 11px; color: var(--danger, #ffb4a8); }
 .bt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
 .bt-offer .bt-foot { justify-content: flex-start; }
-.bt-skips, .bt-moves { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.bt-moves { margin-left: auto; }
+.bt-offer .bt-title, .bt-menus .bt-title { padding-right: 22px; }
+/* The same widths on every step and in both languages, so the buttons stay put. */
+.bt-moves { display: flex; gap: 8px; margin-left: auto; }
+.bt-moves .bt-btn { min-width: 58px; }
+.bt-moves .bt-btn.primary { min-width: 74px; }
 .bt-btn {
-  font: 600 11px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 3px; cursor: pointer;
+  font: 600 12px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
   background: transparent; color: var(--bt-ink, #e6f1f0); border: 1px solid var(--bt-line, #2e3e4a);
 }
 .bt-btn:hover:not(:disabled) { border-color: var(--bt-accent, #00f5c4); }
 .bt-btn.primary { background: var(--bt-accent, #00f5c4); color: var(--bt-accent-ink, #050505); border-color: var(--bt-accent, #00f5c4); }
-.bt-btn.link { border: 0; padding: 4px 2px; color: var(--bt-ink-3, #8fa3a1); text-decoration: underline; text-underline-offset: 2px; }
+.bt-btn.link { border: 0; padding: 4px 0; color: var(--bt-ink-3, #8fa3a1); text-decoration: underline; text-underline-offset: 2px; }
 .bt-btn.link:hover { color: var(--bt-ink, #e6f1f0); }
 .bt-btn:disabled { opacity: 0.5; cursor: default; }
-.bt-btn:focus-visible, .bt-x:focus-visible, .bt-find:focus-visible { outline: 2px solid var(--bt-ink, #e6f1f0); outline-offset: 2px; }
+.bt-btn:focus-visible, .bt-x:focus-visible, .bt-menu:focus-visible, .bt-find:focus-visible { outline: 2px solid var(--bt-ink, #e6f1f0); outline-offset: 2px; }
 .bt-x {
   position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px;
   background: transparent; color: var(--bt-ink-3, #8fa3a1); font: 400 16px/1 system-ui, sans-serif; cursor: pointer;
 }
 .bt-x:hover { color: var(--bt-ink, #e6f1f0); }
+/* The index of menus. */
+.bt-index { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bt-menu {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--bt-line); border-radius: 4px;
+  background: transparent; color: var(--bt-ink-3); font: 400 12px/1.2 var(--sans, system-ui, sans-serif); cursor: pointer; text-align: start;
+}
+.bt-menu:hover { border-color: var(--bt-accent); }
+.bt-menu b { margin-right: auto; font-size: 13px; color: var(--bt-ink); }
+.bt-seen { color: var(--bt-accent); }
 
 /* The hint after skipping: one line at the bottom of the window, for a few seconds. */
 .bt-hint {
