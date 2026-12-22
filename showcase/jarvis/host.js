@@ -132,7 +132,7 @@
   }, true);
   addEventListener('keyup', (e) => { if (yes?.code === e.code) yes.up = true; }, true); // still held down: not a yes
   // via 'click': a mouse click on a review card's Approve, the only yes a review takes (sidekick.mjs onAnswer), sent
-  // back with the card's nonce.
+  // back with the card's nonce. via 'esc': a review refused with Esc, so its line in Recent can say so.
   const finishAsk = (text, via) => {
     if (!ask) return;
     const { id, h, label, nonce, quiet } = ask;
@@ -151,6 +151,7 @@
     const a = getAgent();
     if (!a) return;
     if (ask) finishAsk(null);
+    hideDeclined();
     if (m.review && window.BaluLive?.renderReview) { openReview(m); return; }
     if (m.bar && bar && !m.mask && !m.choices) {
       // What it's saying stays up while you type: only what's sent interrupts it.
@@ -196,7 +197,7 @@
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       e.preventDefault();
       const key = e.key.toLowerCase();
-      if (key === 'escape' || key === 'n') finishAsk(null);
+      if (key === 'escape') declinedByEsc(); else if (key === 'n') finishAsk(null);
       return;
     }
     if (ask.choices) {
@@ -264,6 +265,24 @@
       if (Date.now() > until) { clearInterval(forgotTimer); forgotEl.hidden = true; }
     }, 500);
   }
+  // A review refused with Esc says so for a moment: Esc is caught whatever app they're in, so it may not have been meant
+  // for the card. Above the notice there, if one shows; clicks go through it, and the next question takes it away.
+  const ESC_MS = 4000;
+  const escEl = document.createElement('div');
+  escEl.id = 'balu-declined'; escEl.hidden = true;
+  escEl.setAttribute('role', 'status');
+  escEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:calc(100vw - 24px);box-sizing:border-box;padding:9px 14px;border-radius:12px;background:#11151A;color:#E6F1F0;border:1px solid rgba(0,194,168,0.55);font:400 13px/1.4 "Inter",system-ui,sans-serif;pointer-events:none;';
+  document.body.appendChild(escEl);
+  let escTimer = null;
+  const hideDeclined = () => { clearTimeout(escTimer); escEl.hidden = true; };
+  function declinedByEsc() {
+    finishAsk(null, 'esc');
+    clearTimeout(escTimer);
+    escEl.textContent = $t('Declined with Esc');
+    escEl.style.bottom = `${72 + (forgotEl.hidden ? 0 : forgotEl.offsetHeight + 8)}px`;
+    escEl.hidden = false;
+    escTimer = setTimeout(hideDeclined, ESC_MS);
+  }
   // stay: it changed size (See all), so it's only kept inside the screen.
   function placeReview(stay = false) {
     const w = reviewEl.offsetWidth || 380, h = reviewEl.offsetHeight || 260;
@@ -280,7 +299,7 @@
     endTalk();
     const h = { close: () => { reviewEl.hidden = true; reviewEl.replaceChildren(); }, focus() {}, set() {}, select() {} };
     ask = { id: m.id, h, choices: null, review: true, sel: -1, label: null, nonce: typeof m.review.nonce === 'string' ? m.review.nonce : null };
-    window.BaluLive.renderReview(reviewEl, m.review, $t, (yes, how) => { if (ask?.h === h) finishAsk(yes && how === 'click' ? 'yes' : null, how === 'click' ? 'click' : undefined); });
+    window.BaluLive.renderReview(reviewEl, m.review, $t, (yes, how) => { if (ask?.h !== h) return; if (!yes && how === 'esc') declinedByEsc(); else finishAsk(yes && how === 'click' ? 'yes' : null, how === 'click' ? 'click' : undefined); });
     placeReview();
     Jarvis.sfx?.play('remind');
     focusField();
@@ -774,7 +793,7 @@
     const a = getAgent();
     // Hidden but still answering or working the Mac: the shell holds Esc then too (esc_guard), and Esc stops it.
     if (!a || !(up() || responding || handsBusy)) return;
-    if (ask) { finishAsk(null); return; }
+    if (ask) { if (ask.review) declinedByEsc(); else finishAsk(null); return; }
     if (liveOn) { send({ type: 'live_hangup', via: 'esc' }); return; }
     if (hearing) { hearing = false; send({ type: 'listen_cancel' }); return; }
     if (responding || handsBusy || Jarvis.voiceOut?.playing()) { send({ type: 'menu', id: 'stop', via: 'esc' }); Jarvis.voiceOut?.stop(); return; }

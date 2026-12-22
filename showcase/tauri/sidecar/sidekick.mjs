@@ -1747,7 +1747,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   desk.started(news);
   if (notReady) return say(notReady, 'concerned');
   // The big window's conversation and History: what they said (a retry after a usage limit isn't said again).
-  chatReview = null;
+  chatReview = lastNo = null;
   if (turnWords && !retrying && !answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
   askQueued?.closeNotice(); // an ignored notice goes with a new request
@@ -1905,7 +1905,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       } else if (e.type === 'tool_call_end') {
         if (toolNames.get(e.toolCallId) === 'send_agent') { if (e.isError) release(); else { launched = true; hold = null; hatching = false; } }
         { const n = toolNames.get(e.toolCallId); if (e.isError) learn.bad++; else if (n !== 'plan_steps' && n !== 'use_skill') learn.ok++; if (n === 'save_skill' && !e.isError) learn.saved = true; }
-        activity.end(e.toolCallId, e.isError); panel();
+        activity.end(e.toolCallId, e.isError, refusal(e)); panel();
         logLine(e.isError ? 'tool_error' : 'tool_done', { turn, id: e.toolCallId, ms: e.durationMs, result: String(e.result ?? '').replace(/\s+/g, ' ').slice(0, e.isError ? 1000 : 400) });
         if (e.isError && toolNames.get(e.toolCallId) !== 'plan_steps') trail.error(typeof e.result === 'string' ? e.result : '');
         if (process.env.JARVIS_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
@@ -2102,8 +2102,8 @@ function showAsk(opts, signal) {
   const early = review && reviewQ.find((r) => r.id === id)?.early;
   if (early) {
     const yes = early.via === 'click' && early.text === 'yes' && reviewWhole(review); // never a yes to what the card couldn't show
-    logLine('review', { kind: review.kind, via: early.via === 'click' ? 'click' : early.text == null ? 'none' : 'typed', approved: yes });
-    reviewed(review, yes, early.via === 'stop' ? 'stop' : 'answer');
+    logLine('review', { kind: review.kind, via: ['click', 'esc'].includes(early.via) ? early.via : early.text == null ? 'none' : 'typed', approved: yes });
+    reviewed(review, yes, ['stop', 'esc'].includes(early.via) ? early.via : 'answer');
     return Promise.resolve(yes ? 'yes' : null);
   }
   const shown = { kind: 'ask', id, ...opts, ...(review ? { review } : {}), ...(guide ? { nonce: guide } : {}) };
@@ -2113,8 +2113,8 @@ function showAsk(opts, signal) {
     const done = (v) => { clearTimeout(timer); resolve(v); };
     pending.set(id, review ? Object.assign((text, via) => {
       const yes = via === 'click' && text === 'yes' && reviewWhole(review);
-      logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
-      reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
+      logLine('review', { kind: review.kind, via: ['click', 'esc'].includes(via) ? via : text == null ? 'none' : 'typed', approved: yes });
+      reviewed(review, yes, ['stop', 'esc'].includes(via) ? via : 'answer');
       done(yes ? 'yes' : null);
     }, { review: true, again: () => to(shown) }) : Object.assign(guide ? (text, via) => done(via === 'click' && text === 'yes' ? 'yes' : null) : done,
       { notice: !!opts.notice, bar: !!opts.bar, ...(guide ? { guide, again: () => to(shown) } : {}) }));
@@ -2143,6 +2143,7 @@ try { if (RETENTION_CHOICES.includes(config.historyDays)) chatHistory.setRetenti
 const feed = (msg) => send({ type: 'panel', msg });
 let chatConv = { id: null, n: 0 }; // the History conversation on show (the session's), and how many entries it has
 const reviewQ = []; // [{ id, review, early }]: review cards waiting, the one on the overlay first
+let lastNo = null; // how the turn's last refused card was: 'answer' or 'esc' (one no can end several calls, forget.mjs)
 let chatReview = null; // the chat's latest review answer, for the tool call it was asked in: { approved, how }
 const toolInfo = new Map(); // tool call id → { name, args }, for its action card
 const actionLog = []; // this run's actions, oldest first (at most 200)
@@ -2212,12 +2213,14 @@ function logAction(item) {
   if (actionLog.length > 200) actionLog.shift();
   feed({ kind: 'log_add', item });
 }
-/** A review card was answered (how: 'answer', 'timeout' or 'stop'). The chat's goes on its tool call's action card;
+/** A review card was answered (how: 'answer', 'esc', 'timeout' or 'stop'). The chat's goes on its tool call's action card;
  *  a background agent's no goes in the log (its outcome is the agent's to tell). */
 function reviewed(review, approved, how) {
-  if (!review.agent) { chatReview = { approved, how }; return; }
+  if (!review.agent) { chatReview = { approved, how }; lastNo = !approved && (how === 'answer' || how === 'esc') ? how : null; return; }
   if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')).slice(0, 200), app: String(review.app || 'Mac').slice(0, 80), result: 'cancelled', approved: false, agent: review.agent });
 }
+// Whether a tool that ended was one they said no to (its error says so to the AI), and how; null: it failed, or worked.
+const refusal = (e) => (e.isError && lastNo && /said no[,;]/.test(String(e.result)) ? lastNo : null);
 // The app an action card names: the one worked in, the connection or the site, else the computer.
 function actionApp(name, args) {
   const t = String(args.target ?? '').trim();
@@ -2236,6 +2239,7 @@ function connectionWhat(args) {
 function actionReason(result, rv, stopped, name) {
   if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');
   if (rv?.how === 'timeout') return $t("No answer on the review card in time, so it wasn't done.");
+  if (rv?.how === 'esc') return $t('Declined with Esc.');
   if (rv && !rv.approved) return $t("You said no, so it wasn't done.");
   const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
   logLine('action_error', { name, why: redact(s.slice(0, 300)) });
@@ -4180,8 +4184,9 @@ function heldClick(m) {
 function onAnswer(m) {
   const id = String(m.id ?? ''), r = pending.get(id), q = r ? null : reviewQ.find((x) => x.id === id);
   const isReview = !!(r?.review || q), guide = r?.guide;
-  let via = m.via === 'click' ? 'click' : null;
-  if ((isReview || guide) && via) {
+  // 'esc': a card refused with Esc, never a yes.
+  let via = m.via === 'click' || (m.via === 'esc' && isReview && m.text == null) ? m.via : null;
+  if ((isReview || guide) && via === 'click') {
     const why = !(guide ? m.from === 'onboarding' : CARD_WINDOWS.has(m.from)) ? 'window' : !sameNonce(guide ?? reviewNonces.get(id), m.nonce) ? 'nonce' : null;
     if (why) { logLine('review_click_refused', { from: fromOf(m), why }); via = null; }
     else if (m.text === 'yes' && handsHeld()) {

@@ -23,7 +23,7 @@ const html = read('dashboard/index.html'), js = read('dashboard/dashboard.js');
 // ---------- static: one way to answer a card, and it's review-card.js's ----------
 assert.match(html, /<script src="\.\.\/jarvis\/review-card\.js"><\/script>[\s\S]*<script src="dashboard\.js"><\/script>/, 'the review card loads before the page');
 assert.equal([...js.matchAll(/type: 'answer'/g)].length, 1, 'the answer is sent in one place');
-assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? 'yes' : null, \.\.\.\(how === 'click' \? \{ via: 'click' \} : \{\}\), \.\.\.\(typeof nonce === 'string' \? \{ nonce \} : \{\}\) \}\);/, 'yes only from a click, with the card\'s nonce (security review A-F6)');
+assert.match(js, /send\(\{ type: 'answer', id, text: yes && how === 'click' \? 'yes' : null, \.\.\.\(how === 'click' \|\| \(how === 'esc' && !yes\) \? \{ via: how \} : \{\}\), \.\.\.\(typeof nonce === 'string' \? \{ nonce \} : \{\}\) \}\);/, 'yes only from a click, with the card\'s nonce (security review A-F6)');
 assert.equal([...js.matchAll(/\banswer\(/g)].length, 2, 'answer() is defined once and called once');
 assert.match(js, /window\.BaluLive\?\.renderReview\(card, first, \$t, \(yes, how\) => answer\(first\.id, yes, how, first\.nonce\)\);/, "it's called only from the card's own onAnswer");
 for (const t of ['chat_send', 'talk', 'history_list', 'history_open', 'history_remove', 'history_retention']) assert.ok(js.includes(`type: '${t}'`), `sends ${t}`);
@@ -132,9 +132,9 @@ function open(search, more = {}) {
   yes().dispatchEvent(ev('click', { isTrusted: false, detail: 1 }));
   yes().dispatchEvent(ev('click', { isTrusted: true, detail: 0 }));
   assert.equal(sent('answer').length, 0, 'only a real click on Approve says yes');
-  // Esc: no (and no "click").
+  // Esc: no (and never a "click").
   card().dispatchEvent(ev('keydown', { key: 'Escape' }));
-  assert.deepEqual(sent('answer'), [{ type: 'answer', id: 'r1', text: null }], 'Esc says no');
+  assert.deepEqual(sent('answer'), [{ type: 'answer', id: 'r1', text: null, via: 'esc' }], 'Esc says no, and that it was Esc');
   assert.equal($$('#box-wait .wait-mini').length, 0, 'the next one is in full now');
   await tick(500);
   yes().dispatchEvent(ev('click', { isTrusted: true, detail: 1 }));

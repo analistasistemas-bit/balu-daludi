@@ -50,7 +50,8 @@ export function describe(name, args = {}) {
   }
 }
 
-// The recent list: newest first, at most `max` lines. A failed tool says so.
+// The recent list: newest first, at most `max` lines. A failed tool says so, and one
+// they said no to says that instead (no: 'esc', or anything else for a no given another way).
 export function createActivity({ max = 12, now = () => Date.now() } = {}) {
   const recent = [];
   const running = new Map();
@@ -66,7 +67,13 @@ export function createActivity({ max = 12, now = () => Date.now() } = {}) {
     replaced(old, text) { add('did', $t`I updated a memory: “${short(quoted(old), 60)}” to “${short(quoted(text), 60)}”`); },
     // Every tool is tracked, even ones with no line, so stopped() can say which never finished.
     start(id, name, args) { const d = describe(name, args); running.set(id, d); return d?.[0] ?? null; },
-    end(id, isError) { const d = running.get(id); running.delete(id); if (d) add(isError ? 'bad' : 'did', isError ? $t`Couldn't finish: ${d[1].charAt(0).toLowerCase() + d[1].slice(1)}` : d[1]); },
+    end(id, isError, no = null) {
+      const d = running.get(id); running.delete(id);
+      if (!d) return;
+      const [doing, done] = d.map((s) => s.charAt(0).toLowerCase() + s.slice(1));
+      if (isError && no) add('no', no === 'esc' ? $t`Declined with Esc: ${doing}` : $t`Declined: ${doing}`);
+      else add(isError ? 'bad' : 'did', isError ? $t`Couldn't finish: ${done}` : d[1]);
+    },
     // What it's doing right now (the newest tool still running), or null.
     doing() { return [...running.values()].filter(Boolean).at(-1)?.[0] ?? null; },
     // The request ended: the ids of tools that never reported back (it was cancelled mid-call).

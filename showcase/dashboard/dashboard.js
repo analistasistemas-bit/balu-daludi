@@ -1481,7 +1481,7 @@
   }
   // The answer, as the assistant's: yes only from a click on Approve, sent back with the card's nonce; Esc and Don't say no.
   function answer(id, yes, how, nonce) {
-    send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' ? { via: 'click' } : {}), ...(typeof nonce === 'string' ? { nonce } : {}) });
+    send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' || (how === 'esc' && !yes) ? { via: how } : {}), ...(typeof nonce === 'string' ? { nonce } : {}) });
     reviews = reviews.filter((v) => v.id !== id);
     drawWait(true);
   }

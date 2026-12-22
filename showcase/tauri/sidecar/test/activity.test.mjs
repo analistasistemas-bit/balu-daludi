@@ -59,4 +59,11 @@ a.start('5', 'web_search', {}); a.stopped(); assert.equal(a.doing(), null);
   assert.deepEqual([b.recent[0].kind, b.recent[0].text], ['did', 'I updated a memory: “Ana lives in Curitiba” to “Ana lives in Recife”']);
   b.replaced('x'.repeat(200), 'y'.repeat(200)); assert.ok(b.recent[0].text.length < 160);
 }
+{ // One they said no to isn't a failure: it says so, and how when it was Esc. A real failure still says it couldn't finish.
+  const b = createActivity(), end = (...a) => { b.start('x', 'run_command', {}); b.end('x', ...a); return [b.recent[0].kind, b.recent[0].text]; };
+  assert.deepEqual(end(true, 'esc'), ['no', 'Declined with Esc: running a command']);
+  assert.deepEqual(end(true, 'answer'), ['no', 'Declined: running a command']);
+  assert.deepEqual(end(true, null), ['bad', "Couldn't finish: ran a command"]);
+  assert.deepEqual(end(false, 'esc'), ['did', 'Ran a command']);
+}
 console.log('activity tests: passed');
