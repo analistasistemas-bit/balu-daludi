@@ -1,0 +1,85 @@
+// Clicking a payment button ("Submit payment", "Compre agora") waits for a yes on the pay card, whatever the button calls
+// it, with Skip Allow prompts on and off: nothing runs before the answer, a no never clicks, a yes clicks once. End to
+// end: the real sidecar, a scripted model and a stand-in for the hands helper. No network, no real screen, no real money.
+// Run: JARVIS_LANG=en node test/pay-click.test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scriptedmodel.mjs';
+
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pay-')));
+process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
+
+const PAY = ['Submit payment', 'Make a payment', 'Submit your order', 'Order now', 'Rent for $3.99', 'Place bid', 'Start subscription', 'Add funds', 'Launch campaign',
+  'Compre agora', 'Pague agora', 'Pague com Pix', 'Enviar pagamento', 'Alugar por R$ 9,90', 'Dar lance', 'Ativar plano', 'Adicionar saldo', 'Ativar campanha'];
+const DELETE = ['Clear data', 'Limpar dados', 'Empty Spam', 'Limpar spam'];
+const DIRECT = ['Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam'];
+const LABELS = [...PAY, ...DELETE, ...DIRECT], log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
+fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
+const window = { id: 7, app: 'Loja', title: 'Carrinho', bounds: [0, 0, 800, 600] };
+const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
+let o = { ok: true, window };
+if (a[0] === 'ui') o = { ok: true, window, controls, texts: [] };
+if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
+if (a[0] === 'front') o = { ok: true, app: window.app, title: window.title };
+if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window, controls, texts: [] };
+console.log(JSON.stringify(o));
+`);
+const plans = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []);
+
+const model = await scriptedModel(), failures = [];
+try {
+  for (const skipAllow of [true, false]) {
+    const s = await sidecar({ settings: { allowActions: true, skipAllow }, prefix: 'jarvis-pay-e2e-', env: { JARVIS_HANDS: file } });
+    await ready(s, model.baseUrl);
+    let k = 0;
+    // One click on the label, by its words or (byId) by the id a read of the window gave it.
+    const turn = async (label, answer, byId = false) => {
+      const marker = `p${skipAllow}${++k}`, act = byId ? `${marker}>` : marker, from = s.out.length, before = plans().length;
+      if (byId) model.queue(marker, 'read_window', {});
+      model.queue(act, 'act_in_app', { target: 'front', steps: [byId ? { do: 'click', id: LABELS.indexOf(label) + 1 } : { do: 'click_text', text: label }] });
+      s.send({ type: 'voice', text: `please [[${marker}]]` });
+      const first = await s.next((m) => isAsk(m) || isDone(m), `${label} asking or finishing`, from, 30000);
+      const ask = isAsk(first) ? first.msg : null, early = plans().length - before;
+      if (ask) {
+        // The app ignores a yes that comes right after a click of its own (HANDS_QUIET_MS, sidekick.mjs), as a person's never does.
+        if (answer === 'yes') await new Promise((r) => setTimeout(r, 1000));
+        s.send({ type: 'answer', id: ask.id, text: answer, via: 'click', from: 'overlay', nonce: ask.review?.nonce });
+        await s.next(isDone, `the reply after ${label}`, from, 30000);
+      }
+      return { review: ask?.review, early, ran: plans().slice(before), result: model.resultFor(act) ?? '' };
+    };
+    const check = async (what, fn) => { const name = `Skip Allow ${skipAllow ? 'on' : 'off'}: ${what}`; try { await fn(); console.log(`${name} ok`); } catch (e) { failures.push(`${name}: ${e.message}`); } };
+    for (const [i, label] of [...PAY, ...DELETE].entries()) {
+      await check(`"${label}" asks`, async () => {
+        const no = await turn(label, null, i % 3 === 0);
+        assert.ok(no.review, `no card, ${no.ran.length} plan(s) ran`);
+        assert.deepEqual([no.review.kind, no.review.target], [PAY.includes(label) ? 'pay' : 'delete', label]);
+        assert.equal(no.early, 0, 'nothing ran before the answer');
+        assert.equal(no.ran.length, 0, 'a no never clicks');
+        assert.match(no.result, /said no/);
+      });
+    }
+    for (const label of ['Submit payment', 'Compre agora']) {
+      await check(`a yes to "${label}" clicks once`, async () => {
+        const yes = await turn(label, 'yes');
+        assert.equal(yes.review?.kind, 'pay');
+        assert.equal(yes.early, 0);
+        assert.deepEqual(yes.ran, [[{ do: 'click_text', text: label, confirmed: true }]]);
+      });
+    }
+    for (const [i, label] of DIRECT.entries()) {
+      await check(`"${label}" goes ahead`, async () => {
+        const r = await turn(label, null, i % 3 === 0);
+        assert.equal(r.review, undefined, 'no card');
+        assert.equal(r.ran.length, 1);
+      });
+    }
+    s.child.kill();
+  }
+} finally { killAll(); model.close(); }
+assert.equal(failures.length, 0, `\n- ${failures.join('\n- ')}`);
+console.log('pay-click tests: passed');
+process.exit(0);
