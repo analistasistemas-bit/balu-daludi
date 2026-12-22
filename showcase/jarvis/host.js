@@ -201,11 +201,13 @@
     if (!r) return false;
     return x >= r[0] - 6 && y >= r[1] - 6 && x <= r[0] + r[2] + 6 && y <= r[1] + r[3] + 6;
   }
-  function placeReview() {
+  // stay: it changed size (See all), so it's only kept inside the screen.
+  function placeReview(stay = false) {
     const w = reviewEl.offsetWidth || 380, h = reviewEl.offsetHeight || 260;
     const r = Jarvis.notch?.active ? Jarvis.notch.rect?.() : null;
     let x, y;
-    if (r) { x = r[0] + r[2] / 2 - w / 2; y = r[1] + r[3] + 12; }
+    if (stay) { x = parseFloat(reviewEl.style.left); y = parseFloat(reviewEl.style.top); }
+    else if (r) { x = r[0] + r[2] / 2 - w / 2; y = r[1] + r[3] + 12; }
     else if (cursor) { x = cursor[0] + 18; y = cursor[1] + 18; if (x + w > innerWidth - 12) x = cursor[0] - w - 18; if (y + h > innerHeight - 12) y = cursor[1] - h - 18; }
     else { x = innerWidth / 2 - w / 2; y = innerHeight / 3 - h / 2; }
     reviewEl.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - w - 12, x)))}px`;
@@ -221,6 +223,7 @@
     focusField();
   }
   addEventListener('resize', () => { if (!reviewEl.hidden) placeReview(); });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (!reviewEl.hidden) placeReview(true); }).observe(reviewEl);
 
   // ---------- agent events -> body language ----------
   let speech = null, thought = null, nextMood = null, listen = null, heard = null, responding = false;

@@ -77,7 +77,7 @@ async function run({ agent: a, model: md, content }) {
     commitmentsText: () => '', userName: a.userName || 'The user', workdir: a.dir, own: a.dir, readOnly: () => a.readOnly ?? [], pointScale: () => pointScale(md.model ?? ''),
     // Its whole job is one request (nothing here starts a new one), so a yes covers one risky click, never the rest of the run.
     rememberAllow: false,
-    // A risky step's review (safety.mjs makeReview, already cut short) goes along: the sidecar shows it on the same
+    // A risky step's review (safety.mjs makeReview, whole) goes along: the sidecar shows it on the same
     // review card as the chat's, where only a click approves. Its answer: true, false, {timedOut} (no answer in
     // time, which confirm tells the model) or {refused: why} (no card could be shown: a no, with the reason).
     ask: (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300), ...(opts?.review ? { review: opts.review } : {}) }, signal).then((v) => {

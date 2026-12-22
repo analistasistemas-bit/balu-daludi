@@ -4,6 +4,9 @@
 // The sidecar sends the review with the ask (safety.mjs makeReview, sidekick.mjs showAsk):
 //   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk?,
 //     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks) }
+// The text and the target are whole, character for character what runs: they scroll (the bar always shows) and "See all"
+// makes the card large. Characters that don't show (control, zero-width, text direction…) show as their code. With
+// targetMore or textMore (too big to show, safety.mjs REVIEW_MAX) the card says so and Approve is off.
 //   window.BaluLive.renderReview(el, review, t, onAnswer): fills el with the card (t translates, i18n.js $t) and
 //   returns it. onAnswer(approved, how): approved is true only for a real mouse click on Approve (how 'click'); Don't
 //   gives (false, 'click'), Esc (false, 'esc'). Enter, Space and typing never approve. A missing review empties el.
@@ -18,9 +21,14 @@
   const TEXTS = { message: $k('Message§review'), command: $k('Command§review'), content: $k('Content§review'), details: $k('Details§review') };
   const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review");
   const MORE = $k('+{0} more characters not shown'), WARN = $k('Check carefully: this may not be undoable.');
+  const ALL = $k('See all§review'), LESS = $k('See less§review'), CODES = $k('The marked codes are characters that normally don\'t show.');
+  const TOO_BIG = $k("This is too big to show in full, so it can't be approved. Ask for it in smaller parts.");
   const HINT = $k("Only a click on Approve says yes. Esc or Don't says no.");
   // A click this soon after the card shows is one that was already on its way: it doesn't count.
   const ARM_MS = 450;
+  // What doesn't show, or shows as a plain space: a run of one is marked together. Line breaks and tabs show as they are,
+  // and so do the joiners inside an emoji.
+  const HIDDEN = /((?:\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?\u200D)+\p{Extended_Pictographic}\uFE0F?|\p{Extended_Pictographic}\uFE0F|[#*0-9]\uFE0F\u20E3)|(?![\n\t])([\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u00A0\u1680\u2000-\u200A\u202F\u205F])\2*/gu;
   // Daludi's palette: card #11151A on #050505, text #E6F1F0, the green accents for send and other; delete (coral) and
   // pay (amber) are the warning ones. Every text and button pair passes WCAG AA on its background.
   const CSS = `
@@ -37,20 +45,34 @@
   background: var(--rv-accent); color: #050505; font: 800 13px/1 "Sora", "Inter", system-ui, sans-serif; }
 .balu-review-title { flex: 1 1 auto; min-width: 0; font: 600 14px/1.25 "Sora", "Inter", system-ui, sans-serif; color: var(--rv-accent); }
 .balu-review-action { font-weight: 600; font-size: 14px; color: #E6F1F0; margin: 2px 0 8px; overflow-wrap: anywhere; }
-.balu-review-rows { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 0 0 10px; }
+/* The details scroll, all of them together. The bar always shows (styled, so it doesn't hide as the Mac's own does). */
+.balu-review-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; margin: 0 0 10px; max-height: 240px; overflow: auto; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: auto; }
+.balu-review-rows::-webkit-scrollbar { width: 10px; height: 10px; }
+.balu-review-rows::-webkit-scrollbar-track { background: #1A2027; border-radius: 5px; }
+.balu-review-rows::-webkit-scrollbar-thumb { background: #6B7C7A; border-radius: 5px; border: 2px solid #1A2027; }
+.balu-review-rows::-webkit-scrollbar-thumb:hover { background: #9FB0AE; }
 .balu-review-rows dt { color: #9FB0AE; font-size: 12px; padding-top: 1px; white-space: nowrap; }
-.balu-review-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: #E6F1F0; }
-.balu-review-text { margin: 0; padding: 7px 9px; max-height: 150px; overflow: auto; border-radius: 8px; background: #050505;
+.balu-review-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: #E6F1F0; }
+.balu-review-text { margin: 0; padding: 7px 9px; border-radius: 8px; background: #050505;
   border: 1px solid #26323A; color: #E6F1F0; font: 400 12.5px/1.45 "Martian Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.balu-review-more { display: block; margin-top: 3px; color: #9FB0AE; font-size: 11.5px; }
+.balu-review-more, .balu-review-rows dd.balu-review-more { display: block; margin-top: 3px; color: #9FB0AE; font-size: 11.5px; }
+.balu-review-rows dd.balu-review-more { grid-column: 1 / -1; margin: 0; }
+.balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 10.5px/1.5 ui-monospace, Menlo, monospace; white-space: nowrap; }
 .balu-review-risk { margin: 0 0 10px; padding: 7px 9px; border-radius: 8px; background: var(--rv-tint); border-inline-start: 3px solid var(--rv-accent);
   color: #E6F1F0; font-size: 12.5px; }
-.balu-review-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.balu-review-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .balu-review-buttons button { appearance: none; cursor: pointer; border-radius: 9px; padding: 7px 16px; font: 600 13px/1.2 "Inter", system-ui, sans-serif; }
 .balu-review-no { background: transparent; color: #E6F1F0; border: 1px solid #3A4650; }
 .balu-review-no:hover { background: #1A2027; }
 .balu-review-yes { background: var(--rv-accent); color: #050505; border: 1px solid var(--rv-accent); }
 .balu-review-yes:hover { background: var(--rv-accent-2); }
+.balu-review-yes:disabled { background: #26323A; border-color: #26323A; color: #9FB0AE; cursor: not-allowed; }
+.balu-review-buttons .balu-review-all { margin-inline-end: auto; padding: 7px 4px; background: transparent; border: 0; color: var(--rv-accent); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.balu-review-all[hidden] { display: none; }
+/* See all: the card large, the details with all the room left. */
+.balu-review.is-open:not([hidden]) { display: flex; flex-direction: column; width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+.balu-review.is-open > * { flex: none; }
+.balu-review.is-open > .balu-review-rows { flex: 0 1 auto; min-height: 0; max-height: none; }
 .balu-review-hint { margin-top: 8px; color: #9FB0AE; font-size: 11px; }
 `;
   function styled(doc) {
@@ -70,13 +92,27 @@
     };
     const doc = el.ownerDocument || document;
     styled(doc);
-    el.classList.add('balu-review');
+    el.classList.add('balu-review'); el.classList.remove('is-open');
     const kind = review && KINDS.includes(review.kind) ? review.kind : 'other';
     for (const k of KINDS) el.classList.toggle(`is-${k}`, !!review && k === kind);
     el.hidden = !review;
     if (!review) { el.replaceChildren(); el.onkeydown = null; return el; }
-    const node = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-    const shownAt = performance.now();
+    let codes = false;
+    const fill = (n, text) => {
+      const s = String(text), out = [];
+      let at = 0;
+      for (const m of s.matchAll(HIDDEN)) {
+        if (!m[2]) continue; // an emoji
+        const c = doc.createElement('span'), times = m[0].length / m[2].length;
+        c.className = 'balu-review-code';
+        c.textContent = `U+${m[2].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}${times > 1 ? ` ×${times}` : ''}`;
+        out.push(s.slice(at, m.index), c); at = m.index + m[0].length;
+      }
+      if (out.length) { codes = true; n.append(...out, s.slice(at)); } else n.textContent = s;
+      return n;
+    };
+    const node = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) fill(n, text); return n; };
+    let shownAt = performance.now(); // or since it last changed size
     let answered = false;
     const answer = (yes, how) => { if (answered) return; answered = true; if (typeof onAnswer === 'function') onAnswer(!!yes, how); };
 
@@ -88,7 +124,7 @@
     const parts = [head];
     if (review.action) parts.push(node('div', 'balu-review-action', String(review.action)));
     const rows = node('dl', 'balu-review-rows');
-    const row = (label, value) => { rows.append(node('dt', null, label)); const dd = node('dd'); if (value instanceof Node) dd.append(value); else dd.textContent = value; rows.append(dd); return dd; };
+    const row = (label, value) => { rows.append(node('dt', null, label)); const dd = node('dd'); if (value instanceof Node) dd.append(value); else fill(dd, value); rows.append(dd); return dd; };
     if (review.agent) row(say(AGENT), String(review.agent));
     if (review.app) row(say(WHERE), String(review.app));
     if (review.target) {
@@ -101,24 +137,42 @@
       if (review.textMore > 0) box.append(node('span', 'balu-review-more', say(MORE, review.textMore)));
       row(say(TEXTS[review.textKind] ?? (kind === 'send' ? TEXTS.message : TEXTS.details)), box);
     }
+    if (codes) rows.append(node('dd', 'balu-review-more', say(CODES)));
     if (rows.childNodes.length) parts.push(rows);
     const risk = [review.risk, kind === 'delete' || kind === 'pay' ? say(WARN) : ''].filter(Boolean).join(' ');
     if (risk) parts.push(node('div', 'balu-review-risk', risk));
+    const tooBig = review.targetMore > 0 || review.textMore > 0;
+    if (tooBig) parts.push(node('div', 'balu-review-risk', say(TOO_BIG)));
     const buttons = node('div', 'balu-review-buttons');
     const no = node('button', 'balu-review-no', say(DONT));
     const yes = node('button', 'balu-review-yes', say(APPROVE));
     for (const b of [no, yes]) { b.type = 'button'; b.tabIndex = -1; } // never reached with Tab, so Enter or Space can't press them
     no.dataset.answer = 'no'; yes.dataset.answer = 'yes';
+    yes.disabled = tooBig;
+    // See all: only there when something doesn't fit. The card changes size under the mouse, so for a moment a second
+    // click (a double click) approves nothing.
+    const all = node('button', 'balu-review-all', say(ALL));
+    all.type = 'button';
+    all.setAttribute('aria-expanded', 'false');
+    const fit = () => { all.hidden = !el.classList.contains('is-open') && rows.scrollHeight <= rows.clientHeight + 1; };
+    all.addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays where it is (the overlay's keys)
+    all.addEventListener('click', () => {
+      const open = !el.classList.contains('is-open');
+      el.classList.toggle('is-open', open);
+      all.textContent = say(open ? LESS : ALL); all.setAttribute('aria-expanded', String(open));
+      shownAt = performance.now(); fit();
+    });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(rows);
     // Only a real click (mouse, touchpad, pen): one made by the keyboard has detail 0, one made by a script isn't trusted.
     const real = (e) => e.isTrusted === true && e.detail > 0;
-    yes.addEventListener('click', (e) => { e.preventDefault(); if (!real(e) || performance.now() - shownAt < ARM_MS) return; answer(true, 'click'); });
+    yes.addEventListener('click', (e) => { e.preventDefault(); if (!real(e) || performance.now() - shownAt < ARM_MS) return; if (!tooBig) answer(true, 'click'); });
     no.addEventListener('click', (e) => { e.preventDefault(); answer(false, 'click'); });
     // Keys: Esc says no; Enter and Space do nothing here.
     el.onkeydown = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); answer(false, 'esc'); }
-      else if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+      else if ((e.key === 'Enter' || e.key === ' ') && e.target !== all) e.preventDefault();
     };
-    buttons.append(no, yes);
+    buttons.append(all, no, yes);
     parts.push(buttons, node('div', 'balu-review-hint', say(HINT)));
     el.replaceChildren(...parts);
     el.setAttribute('role', 'alertdialog');

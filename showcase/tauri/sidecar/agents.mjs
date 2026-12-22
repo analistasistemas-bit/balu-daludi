@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { $k, $t, I18N } from './i18n.mjs';
 import { APP_FOLDER } from './identity.mjs';
 import { askedLine, exactWords, userWordsBlock, withWords } from './quote.mjs';
+import { clipReview } from './safety.mjs';
 import { jarvisRoot } from './store.mjs';
 import { withRole } from './subagents.mjs';
 
@@ -263,16 +264,18 @@ const GLYPH = { act_in_app: 'gear', read_window: 'eye', take_screenshot: 'eye', 
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
-// A risky step's review from an agent's process (safety.mjs makeReview there): only its known fields, as short text.
-const REVIEW_STR = { kind: 20, action: 200, app: 120, target: 200, targetKind: 20, text: 700, textKind: 20, risk: 200 };
+// A risky step's review from an agent's process (safety.mjs makeReview there): only its known fields, as text, whole
+// (clipReview counts what's past the card's limit: never cut in silence).
+const REVIEW_STR = ['action', 'app', 'target', 'text', 'risk'], REVIEW_KINDS = ['kind', 'targetKind', 'textKind'];
 // What an agent hears when its risky step has no review card to go on (nothing approves it then).
 export const NO_CARD = "The user couldn't see a review card for this step, so it counts as no and nothing was done. Don't try it again in this run: carry on without it, or say in needs_you that it needs their click on the card.";
 export function cleanReview(r) {
   if (!r || typeof r !== 'object') return null;
   const out = {};
-  for (const [k, n] of Object.entries(REVIEW_STR)) if (typeof r[k] === 'string' && r[k] !== '') out[k] = r[k].slice(0, n);
+  for (const k of REVIEW_STR) if (typeof r[k] === 'string' && r[k] !== '') out[k] = r[k];
+  for (const k of REVIEW_KINDS) if (typeof r[k] === 'string' && r[k] !== '') out[k] = r[k].slice(0, 20);
   for (const k of ['targetMore', 'textMore']) if (Number.isFinite(r[k]) && r[k] > 0) out[k] = Math.floor(r[k]);
-  return out.action || out.text || out.target ? out : null;
+  return out.action || out.text || out.target ? clipReview(out) : null;
 }
 
 /**

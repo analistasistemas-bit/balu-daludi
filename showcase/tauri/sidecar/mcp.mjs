@@ -221,17 +221,18 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
     return String(v).trim();
   };
   // A tool call's card: who or what it goes to and the words it sends, when its arguments name them (to, path, url…;
-  // text, body, message…); otherwise all its arguments, as given.
+  // text, body, message…), after any others it has (cc, subject…); otherwise all its arguments. Every one is on the card.
   const pick = (o, keys) => { for (const k of Object.keys(o)) if (keys.test(k) && o[k] != null && typeof o[k] !== 'object') return [k, String(o[k])]; return null; };
   const callReview = (server, tool, all, risk) => {
     const d = gate.describe?.(server, tool, all) ?? null, args = d?.args ?? all;
     const to = pick(args, /^(to|recipients?|recipient_email|to_email|email|emails|channel|chat|user|username|phone|number|address)$/i), file = pick(args, /^(path|file|filename|file_path|filepath)$/i), url = pick(args, /^(url|link|uri)$/i);
-    const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption|subject|status)$/i);
+    const id = pick(args, /^(id|.*_id|name|title)$/i), words = pick(args, /^(text|body|message|content|comment|caption)$/i) ?? pick(args, /^(subject|status)$/i);
     const target = to ?? file ?? url ?? id;
+    const rest = words ? Object.keys(args).filter((k) => k !== words[0] && k !== target?.[0]).map((k) => `${k}: ${typeof args[k] === 'string' ? args[k] : JSON.stringify(args[k])}`) : [];
     return {
       kind: d?.kind ?? mcpReviewKind(tool), action: d?.action ?? mcpActionText(tool, server), app: d?.app ?? server,
       ...(target ? { target: target[1], targetKind: to ? 'recipient' : file ? 'file' : url ? 'url' : 'item' } : {}),
-      ...(words ? { text: words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
+      ...(words ? { text: rest.length ? `${rest.join('\n')}\n\n${words[0]}: ${words[1]}` : words[1] } : Object.keys(args).length ? { text: JSON.stringify(args, null, 1), textKind: 'details' } : {}), risk: d?.risk ?? risk,
     };
   };
   const SOURCES = { gg: 'GG Coder', 'claude-desktop': 'Claude Desktop' };

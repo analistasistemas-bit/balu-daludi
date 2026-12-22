@@ -1254,9 +1254,9 @@ A drawing stays until the user clears it or the window changes; your next drawin
         const question = list.length === 1
           ? $t`Install the skill "${list[0].name}" from ${list[0].from}? ${cut(list[0].description, 140)}${replacing.length ? $t(' It replaces the one you have.') : ''}`
           : $t`Install ${list.length} skills from ${list[0].from.split('/').slice(0, 3).join('/')}: ${cut(list.map((k) => k.name).join(', '), 160)}?${replacing.length ? $t` It replaces ${replacing.join(', ')}.` : ''}`;
-        // Always asked, Skip Allow or not, on a review card showing the skill (only a click on Approve installs): a skill
+        // Always asked, Skip Allow or not, on a review card showing the skill and its files (only a click on Approve installs): a skill
         // is instructions the agent will follow later.
-        const review = { kind: 'other', action: list.length === 1 ? $t('Install a skill') : $t`Install ${list.length} skills`, target: list[0].from, targetKind: 'url', text: list.map((k) => k.text).join('\n\n'), textKind: 'content', ...(replacing.length ? { risk: $t(' It replaces the one you have.').trim() } : {}) };
+        const review = { kind: 'other', action: list.length === 1 ? $t('Install a skill') : $t`Install ${list.length} skills`, target: list[0].from, targetKind: 'url', text: list.flatMap((k) => [k.text, ...k.files.map((f) => `${f.path}:\n${f.text}`)]).join('\n\n'), textKind: 'content', ...(replacing.length ? { risk: $t(' It replaces the one you have.').trim() } : {}) };
         if (!(await confirm(question, ctx, review, true, true, [$t('Install'), $t("Don't install")]))) throw new Error(`${userName} said no, so nothing was installed.`);
         const done = [];
         for (const k of list) {

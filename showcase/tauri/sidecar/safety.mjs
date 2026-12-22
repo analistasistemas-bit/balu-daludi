@@ -116,19 +116,30 @@ export function reviewKind(what) {
   if (SEND.test(s) || SEND_CJK.test(s)) return 'send';
   return 'other';
 }
-// The card's text and target are cut, visibly: what's left out is counted ("+120 more characters" on the card).
-const REVIEW_TEXT = 600, REVIEW_LINE = 200;
-const cut = (s, n) => { const t = String(s ?? ''); return t.length > n ? { text: `${t.slice(0, n - 1)}…`, more: t.length - (n - 1) } : { text: t, more: 0 }; };
+// The card carries every part whole, character for character what runs after Approve. Only past REVIEW_MAX (more than
+// anyone reads, or a card can show) is a part cut: what's left out is counted, the card says so, and nothing approves it
+// (reviewWhole, checked by review-card.js and sidekick.mjs showAsk).
+export const REVIEW_MAX = 1_000_000;
+/** All of it on the card? If not, a click on Approve doesn't count. */
+export const reviewWhole = (r) => !(r?.targetMore > 0 || r?.textMore > 0);
 /**
- * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, risk } with the long parts cut.
+ * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, risk }, every part whole.
  * Only what the caller knows: a missing part is left out, never filled in.
  * targetKind: button, file, folder, recipient, url or item; textKind: message, command, content or details.
  */
 export function makeReview({ kind, action, app, target, targetKind, text, textKind, risk } = {}) {
-  const r = { kind: ['send', 'delete', 'pay', 'other'].includes(kind) ? kind : 'other', action: cut(action, REVIEW_LINE).text, app: cut(app || computerName(), 80).text };
-  if (target != null && String(target).trim()) { const c = cut(String(target).trim(), REVIEW_LINE); r.target = c.text; if (c.more) r.targetMore = c.more; if (targetKind) r.targetKind = targetKind; }
-  if (text != null && String(text) !== '') { const c = cut(text, REVIEW_TEXT); r.text = c.text; if (c.more) r.textMore = c.more; r.textKind = textKind || (r.kind === 'send' ? 'message' : 'details'); }
-  if (risk && String(risk).trim()) r.risk = cut(String(risk).trim(), REVIEW_LINE).text;
+  const r = { kind: ['send', 'delete', 'pay', 'other'].includes(kind) ? kind : 'other', action: String(action ?? ''), app: String(app || computerName()) };
+  if (target != null && String(target).trim()) { r.target = String(target); if (targetKind) r.targetKind = targetKind; }
+  if (text != null && String(text) !== '') { r.text = String(text); r.textKind = textKind || (r.kind === 'send' ? 'message' : 'details'); }
+  if (risk && String(risk).trim()) r.risk = String(risk).trim();
+  return clipReview(r);
+}
+/** Past REVIEW_MAX: cut, and counted in targetMore (the target) or textMore (any other part). Changes r. */
+export function clipReview(r) {
+  for (const k of ['action', 'app', 'target', 'text', 'risk']) {
+    const over = (r[k]?.length ?? 0) - REVIEW_MAX, more = k === 'target' ? 'targetMore' : 'textMore';
+    if (over > 0) { r[k] = r[k].slice(0, REVIEW_MAX); r[more] = (r[more] ?? 0) + over; }
+  }
   return r;
 }
 /** What the card says the step happens on when it isn't one app: this computer. */

@@ -507,11 +507,15 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .live-box h3 { display: flex; align-items: center; gap: 8px; }
 .live-box h3 .count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--warn); color: var(--bg); font: 700 11.5px/1.4 var(--sans); text-align: center; letter-spacing: 0; }
 .live .balu-review { width: 100%; padding: 12px 12px 10px; box-shadow: none; font-size: 12.5px; }
-.live .balu-review-text { max-height: 78px; font-size: 12px; }
+.live .balu-review.is-open:not([hidden]) { position: fixed; inset: 24px; z-index: 20; width: auto; max-height: none; box-shadow: 0 0 0 100vmax rgba(5, 5, 5, 0.75); }
+.live .balu-review.is-open > .balu-review-rows { flex: 1 1 auto; align-content: start; }
+.live .balu-review-text { font-size: 12px; }
 .live .balu-review-hint { margin-top: 6px; }
+.live .balu-review:not(.is-open) .balu-review-rows { max-height: 170px; }
 .live .balu-review-rows { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
 .live .balu-review-rows dt:has(+ dd > div > pre), .live .balu-review-rows dd:has(> div > pre) { grid-column: 1 / -1; }
 .live .balu-review-buttons button { padding: 8px 14px; }
+.live .balu-review-buttons .balu-review-all { padding: 8px 0; }
 .wait-rest:empty { display: none; }
 .wait-more { margin: 8px 0 5px; font-size: 12px; color: var(--ink-3); }
 .wait-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

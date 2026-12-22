@@ -8,7 +8,7 @@ import { CONFIG_PATH, DATA_DIR, JARVIS_DIR, OLD_DATA_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { codexModels, probeCodex, resolveCodex } from './codex.mjs';
-import { REVIEW_TIMED_OUT, SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, mcpActionText, toolLog } from './safety.mjs';
+import { REVIEW_TIMED_OUT, SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, mcpActionText, reviewWhole, toolLog } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, reasonShown, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -2042,7 +2042,7 @@ function showAsk(opts, signal) {
   // Answered in the big window (or emptied by Stop everything) while it waited its turn: never shown.
   const early = review && reviewQ.find((r) => r.id === id)?.early;
   if (early) {
-    const yes = early.via === 'click' && early.text === 'yes';
+    const yes = early.via === 'click' && early.text === 'yes' && reviewWhole(review); // never a yes to what the card couldn't show
     logLine('review', { kind: review.kind, via: early.via === 'click' ? 'click' : early.text == null ? 'none' : 'typed', approved: yes });
     reviewed(review, yes, early.via === 'stop' ? 'stop' : 'answer');
     return Promise.resolve(yes ? 'yes' : null);
@@ -2053,7 +2053,7 @@ function showAsk(opts, signal) {
     let timer = null;
     const done = (v) => { clearTimeout(timer); resolve(v); };
     pending.set(id, review ? Object.assign((text, via) => {
-      const yes = via === 'click' && text === 'yes';
+      const yes = via === 'click' && text === 'yes' && reviewWhole(review);
       logLine('review', { kind: review.kind, via: via === 'click' ? 'click' : text == null ? 'none' : 'typed', approved: yes });
       reviewed(review, yes, via === 'stop' ? 'stop' : 'answer');
       done(yes ? 'yes' : null);
@@ -2156,7 +2156,7 @@ function logAction(item) {
  *  a background agent's no goes in the log (its outcome is the agent's to tell). */
 function reviewed(review, approved, how) {
   if (!review.agent) { chatReview = { approved, how }; return; }
-  if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')), app: String(review.app || 'Mac'), result: 'cancelled', approved: false, agent: review.agent });
+  if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')).slice(0, 200), app: String(review.app || 'Mac').slice(0, 80), result: 'cancelled', approved: false, agent: review.agent });
 }
 // The app an action card names: the one worked in, the connection or the site, else the computer.
 function actionApp(name, args) {
