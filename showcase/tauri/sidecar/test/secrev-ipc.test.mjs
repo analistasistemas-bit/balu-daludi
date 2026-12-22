@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { createTeach, TEACH_REFUSED } from '../teach.mjs';
 import { createBridge } from '../bridge.mjs';
@@ -279,14 +280,20 @@ try {
   }
 
   // ---------- F5: a click on Approve right after a synthetic act is ignored (and the card put back) ----------
+  // The sidecar's clock stops as the act ends and only moves when told to: a loaded machine takes longer to click, and
+  // that changes nothing.
   {
     const dir = fs.mkdtempSync(path.join(tmpRoot, 'hands-'));
+    const clock = path.join(dir, 'clock'), stopped = path.join(dir, 'clock.mjs');
+    fs.writeFileSync(stopped, `import fs from 'node:fs'; const now = Date.now;
+Date.now = () => { try { return Number(fs.readFileSync(${JSON.stringify(clock)}, 'utf8')) || now(); } catch { return now(); } };
+`);
     const log = path.join(dir, 'hands.jsonl'), hands = path.join(dir, 'hands.mjs');
     fs.writeFileSync(hands, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'Shop', title: 'Cart', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
-if (a[0] === 'act') { const p = JSON.parse(a[1]); o = p.steps[0].do === 'click_text' ? { ok: false, error: 'Step 1: no visible text "Continue"', done: [] } : { ok: true, done: p.steps.map((s) => s.do), window: win }; }
+if (a[0] === 'act') { const p = JSON.parse(a[1]); o = p.steps[0].do === 'click_text' ? { ok: false, error: 'Step 1: no visible text "Continue"', done: [] } : { ok: true, done: p.steps.map((s) => s.do), window: win }; if (!fs.existsSync(${JSON.stringify(clock)})) fs.writeFileSync(${JSON.stringify(clock)}, String(Date.now())); }
 if (a[0] === 'ocr-find') o = { ok: true, matches: [{ text: 'Pay now', bounds: [100, 100, 60, 20] }] };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [] };
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Shop', title: 'Cart', frontApp: true }] };
@@ -294,7 +301,7 @@ if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
 console.log(JSON.stringify(o));
 `);
     const acts = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c[0] === 'act');
-    const s = await sidecar({ settings: { allowActions: true }, env: { JARVIS_HANDS: hands }, prefix: 'jarvis-secrev-ipc-' });
+    const s = await sidecar({ settings: { allowActions: true }, env: { JARVIS_HANDS: hands, NODE_OPTIONS: `--import=${pathToFileURL(stopped)}` }, prefix: 'jarvis-secrev-ipc-' });
     await ready(s, model.baseUrl);
     model.queue('pay', 'act_in_app', { target: 'Shop', steps: [{ do: 'click_text', text: 'Continue' }] });
     const from = s.out.length;
@@ -304,14 +311,18 @@ console.log(JSON.stringify(o));
     assert.ok(offAt >= 0 && ask.review, 'the card comes just after a synthetic act ended');
     assert.equal(acts().length, 1);
     const yes = { type: 'answer', id: ask.id, text: 'yes', via: 'click', from: 'overlay', nonce: ask.review.nonce };
-    const at = s.out.length;
-    s.send(yes);
-    const again = await s.next((m) => isAsk(m) && m.msg.id === ask.id, 'the card put back', at, 3000);
-    assert.equal(again.msg.review.nonce, ask.review.nonce, 'the same card, same nonce');
-    await settle(150);
-    assert.equal(acts().length, 1, 'F5: that click did not approve');
-    assert.ok(!s.out.slice(at).some(isCancel(ask.id)), 'nor did it close the card as a no');
-    await settle(500);
+    const at = s.out.length, ended = Number(fs.readFileSync(clock, 'utf8'));
+    for (const ms of [0, 499]) {
+      fs.writeFileSync(clock, String(ended + ms));
+      const sent = s.out.length;
+      s.send(yes);
+      const again = await s.next((m) => isAsk(m) && m.msg.id === ask.id, `the card put back, ${ms} ms after the act`, sent, 3000);
+      assert.equal(again.msg.review.nonce, ask.review.nonce, 'the same card, same nonce');
+      await settle(150);
+      assert.equal(acts().length, 1, `F5: a click ${ms} ms after the act did not approve`);
+      assert.ok(!s.out.slice(at).some(isCancel(ask.id)), 'nor did it close the card as a no');
+    }
+    fs.writeFileSync(clock, String(ended + 500));
     s.send(yes);
     await s.next(isDone, 'the reply after the real click', at, 30000);
     assert.equal(acts().length, 2, 'a click after the quiet time approves the click on "Pay now"');
