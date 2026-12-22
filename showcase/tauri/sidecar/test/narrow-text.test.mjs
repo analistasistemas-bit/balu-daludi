@@ -1,6 +1,6 @@
 // Home and Connections (and the Live column beside them) down to the smallest window: no word is broken in two and no
 // text leaves its card or is cut by it, in Portuguese and English, with and without a scroll bar taking room, with an
-// approval waiting or not. In a real Chrome, on the preview's sample data. Pictures: BALU_SHOTS=<folder>.
+// approval waiting or not, and Home's numbers up to five digits from 560 to 1280 wide. In a real Chrome, on the preview's sample data. Pictures: BALU_SHOTS=<folder>.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chrome } from './chromewindow.mjs';
@@ -46,6 +46,30 @@ await Promise.all(['pt', 'en'].map(async (lang) => {
         return out;
       }, bar);
       for (const b of bad) wrong.add(`${name} ${lang} ${w}x${h}${bar ? ' with a scroll bar' : ''}: ${b}`);
+    }
+  }
+  // Home's three numbers, with a year of use in them.
+  await page.setViewportSize({ width: 960, height: 620 });
+  await page.goto(`${new URL('../../../dashboard/index.html', import.meta.url).href}?lang=${lang}&page=home`);
+  await page.waitForSelector('.stat');
+  await page.evaluate(() => { for (const n of document.querySelectorAll('.stat-n')) n.textContent = (12345).toLocaleString(JARVIS_I18N.locale); });
+  for (let w = 560; w <= 1280; w += 20) {
+    await page.setViewportSize({ width: w, height: 620 });
+    if (process.env.BALU_SHOTS && [560, 960, 1100].includes(w)) await page.screenshot({ path: path.join(process.env.BALU_SHOTS, `numbers-${lang}-${w}.png`) });
+    for (const bar of [0, 15]) {
+      const bad = await page.evaluate((bar) => {
+        document.getElementById('center').style.paddingInlineEnd = bar ? `${36 + bar}px` : '';
+        const out = [];
+        for (const e of document.querySelectorAll('.stat-n, .stat-label, .stat-hint')) {
+          const card = e.closest('.card'), edge = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight), r = document.createRange();
+          for (const m of e.textContent.matchAll(/[\p{L}\p{N}.,]+/gu)) {
+            r.setStart(e.firstChild, m.index); r.setEnd(e.firstChild, m.index + m[0].length);
+            if (r.getBoundingClientRect().right > edge + 1) out.push(`"${m[0]}" is over its card's edge`);
+          }
+        }
+        return out;
+      }, bar);
+      for (const b of bad) wrong.add(`numbers ${lang} ${w}${bar ? ' with a scroll bar' : ''}: ${b}`);
     }
   }
   await page.close();
