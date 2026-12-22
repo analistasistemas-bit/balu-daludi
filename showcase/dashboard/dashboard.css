@@ -100,6 +100,7 @@ button { font: inherit; color: inherit; }
 }
 .live-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
 .live-title { font: 700 13px/1.2 var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+.live-sub { flex: 1 0 100%; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
 .live-status .balu-live { font-size: 12px; padding: 4px 10px 4px 9px; }
 .live-ctl { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 /* Pause or resume listening: an outlined button like Collapse, as tall as the chip. */
@@ -535,7 +536,7 @@ fieldset.field .keep-opts { align-self: flex-start; }
 /* The message shows at least 6 lines: in a short window the card takes the room of the log and, with others waiting, of Now;
    from 740 down, of Now with one card too; in a shorter one, of the small lines as well (the number of requests stays in the title). */
 @media (max-height: 920px) { .live:has(.wait-first) .live-box.log, .live:has(.wait-first.is-many) > #box-now { display: none; } }
-@media (max-height: 740px) { .live:has(.wait-first) > #box-now { display: none; } }
+@media (max-height: 740px) { .live:has(.wait-first) :is(#box-now, .live-sub) { display: none; } }
 @media (max-height: 700px) { .live:has(.wait-first) .stop-why, .live .wait-first.is-many ~ .wait-rest .wait-more, .live .wait-first.is-many:not(.is-open) .balu-review-hint { display: none; }
   .live-box.wait > .wait-rest { min-height: 40px; margin-top: 6px; } }
 /* Others came or went under an open card: it keeps its height, so the buttons don't move under the mouse. Without room for

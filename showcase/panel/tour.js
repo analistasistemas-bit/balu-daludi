@@ -13,7 +13,7 @@
 // A step is known by its fixed name (its id in the content), never by a number; the counter runs within its menu.
 // state.tour (from the sidecar): { active, stepId, resumeStep (a step's name), seen: [names of the menus gone through],
 // offer: null|'welcome'|'update', newCount, lang: 'en'|'pt', conds: { every name in the content's `conditions` },
-// keys: {talk: '⌃⌥', …}, platform: 'mac'|'windows'|'linux', hint }. Optional: mode ('all'|'new'), newItems (item ids), seenRev.
+// keys: {talk: 'Control + Option', …}, platform: 'mac'|'windows'|'linux', hint }. Optional: mode ('all'|'new'), newItems (item ids), seenRev.
 // Everything goes back as send({ type: 'tour', action, … }): start {mode, stepId}, step {stepId}, seen {menu},
 // close {reason, blank?}, try {item}, catalog. Never a field called `from`: main.rs puts the sending window's kind there
 // over anything of ours. blank: a run that ended before any step was drawn (the sidecar then doesn't count it as seen).

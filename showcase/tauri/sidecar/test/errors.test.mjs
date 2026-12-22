@@ -81,7 +81,7 @@ const planOff = Object.assign(new Error("ChatGPT plan use isn't enabled for GG C
 // What Google sends on the free tier once its daily requests are used up.
 const GEMINI_FREE = 'Gemini API error (429): {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/usage?tab=rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash\\nPlease retry in 38.418529s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"location":"global","model":"gemini-3.8-flash"},"quotaValue":"20"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"38s"}]}}';
 const CASES = [
-  ['sign-in', planOff, 'ChatGPT', "Your ChatGPT plan can't be used here. Use an API key."],
+  ['sign-in', planOff, 'ChatGPT', "ChatGPT plans can't be used here. Use an access key."],
   ['sign-in', fetchFailed, 'ChatGPT', "Can't reach ChatGPT. Check your internet."],
   ['sign-in', new Error("ChatGPT sign-in didn't come back from the browser. Try again."), 'ChatGPT', "ChatGPT didn't come back from the browser. Try again."],
   ['sign-in', new Error('Sign-in listener closed without a callback.'), 'ChatGPT', "ChatGPT didn't come back from the browser. Try again."],
@@ -93,7 +93,7 @@ const CASES = [
   ['sign-in', new Error("Claude sign-in didn't finish. Try again."), 'Claude', "Claude sign-in didn't finish. Try again."],
   ['reply', new Error('401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'), 'Anthropic', 'My Anthropic login stopped working. Sign in again.'],
   ['reply', new Error('Not logged in'), 'OpenAI', 'My OpenAI login stopped working. Sign in again.'],
-  ['reply', new Error('429 Too Many Requests: rate limit reached'), 'OpenAI', "I've hit this model's usage limit. Pick another model."],
+  ['reply', new Error('429 Too Many Requests: rate limit reached'), 'OpenAI', "I hit this AI's usage limit. Change it in Model."],
   ['reply', new Error('You exceeded your current quota (insufficient_quota)'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
   // Google's free tier: a 429 that mentions billing is a limit for now, not an empty account. OpenAI's 429 with
   // insufficient_quota, a low credit balance and a 402 still are.
@@ -101,7 +101,7 @@ const CASES = [
   ['reply', new Error('429 You exceeded your current quota, please check your plan and billing details. {"error":{"type":"insufficient_quota","code":"insufficient_quota"}}'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
   ['reply', new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), 'Anthropic', 'This account is out of credit. Top up or switch model.'],
   ['reply', new Error('402 Payment Required: insufficient balance, top up your account'), 'Kimi (Moonshot)', 'This account is out of credit. Top up or switch model.'],
-  ['reply', new Error('Gemini API error (429): {"error":{"code":429,"message":"Quota exceeded for metric: generate_content_paid_tier_input_token_count","status":"RESOURCE_EXHAUSTED"}}'), 'Gemini', "I've hit this model's usage limit. Pick another model."],
+  ['reply', new Error('Gemini API error (429): {"error":{"code":429,"message":"Quota exceeded for metric: generate_content_paid_tier_input_token_count","status":"RESOURCE_EXHAUSTED"}}'), 'Gemini', "I hit this AI's usage limit. Change it in Model."],
   ['reply', new Error('529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), 'Anthropic', 'Anthropic is having trouble right now. Try again soon.'],
   ['reply', new Error('prompt is too long: 250000 tokens > 200000 maximum'), 'Anthropic', 'This chat got too long. Start a new one.'],
   ['reply', new Error('The model `gpt-9` does not exist or you do not have access to it.'), 'OpenAI', "That model isn't available. Pick another one."],
@@ -166,6 +166,32 @@ for (const err of ['Connection closed before the server finished starting up.', 
 // Where to fix it, for the lines whose fix is on the Model page.
 assert.equal(explain('reply', new Error('Not logged in')).where, 'model');
 assert.equal(explain('reply', fetchFailed).where, null);
+// A usage limit says when it ends only if the provider's own error does, with the day when it isn't today (never a
+// guess), and where to change the AI: so nothing is added about the Model page (its `where`), in both languages.
+{
+  const real = Date.now, set = (iso) => { const t = new Date(iso).getTime(); Date.now = () => t; };
+  const at = (min) => new Date(Date.now() + min * 60e3), say = (m, extra = {}) => explain('reply', Object.assign(new Error(m), extra), { who: 'Kimi (Moonshot)' });
+  try {
+    set('2026-12-22T10:00:00'); // a Tuesday
+    const clock = (min) => at(min).toLocaleTimeString(I18N.locale, { hour: 'numeric', minute: '2-digit' });
+    for (const [l, none, today, thursday, week] of [
+      ['en', "I hit this AI's usage limit. Change it in Model.", (t) => `I hit this AI's usage limit. It is back at ${t}. Change it in Model.`, (t) => `I hit this AI's usage limit. It is back on Thursday at ${t}. Change it in Model.`, /It is back on January 11 at /],
+      ['pt-BR', 'Cheguei ao limite de uso desta IA. Troque em Modelo.', (t) => `Cheguei ao limite de uso desta IA. Volta às ${t}. Troque em Modelo.`, (t) => `Cheguei ao limite de uso desta IA. Volta na quinta às ${t}. Troque em Modelo.`, /Volta em 11 de janeiro às /],
+    ]) {
+      I18N.set(l);
+      for (const m of ['429 Too Many Requests', 'usage limit reached, resets Dec 30, 3pm', 'usage limit reached, resets soon', 'rate limit reached, try again in 2 days 3 hours']) {
+        assert.equal(say(m).text, none, `${l}, no time it can trust: ${m}`);
+      }
+      assert.equal(say('usage limit reached, resets 3pm').text, today(clock(300)), l);
+      assert.equal(say('usage limit reached. Try again in 2 hours 15 minutes.').text, today(clock(135)), `${l}: the minutes count`);
+      assert.equal(say('429 rate limit', { retryAfter: 47 * 3600 }).text, thursday(clock(47 * 60)), l);
+      assert.match(say('429 rate limit', { retryAfter: 20 * 86400 }).text, week, l);
+      assert.equal(say('429 rate limit', { retryAfter: -5 }).text, none, `${l}: a time gone by isn't said`);
+      assert.equal(say('usage limit reached, resets 3pm').where, null);
+      for (const t of [none, today('3:00'), thursday('9:00')]) assert.doesNotMatch(t, /\bmodelo?\b/, 'the page by its name, never "model"');
+    }
+  } finally { Date.now = real; I18N.set('en'); }
+}
 // Words in a stack's file paths don't pick a cause.
 const pathy = new Error('zxqv');
 pathy.stack = 'Error: zxqv\n    at f (/Users/jane/network/quota/401/keychain.mjs:1:1)';

@@ -30,6 +30,8 @@ function textOf(err) {
   return parts.join(' <- ');
 }
 
+// "2 hours 15 minutes": the minutes after the hours.
+const AND_MIN = (m, text) => (/^h/i.test(m[2]) ? Number(/^,?\s*(?:and\s+)?(\d+)\s*m(?:in|\b)/i.exec(text.slice(m.index + m[0].length))?.[1] ?? 0) * MIN : 0);
 const UNIT = (u) => (/^h/i.test(u) ? HOUR : /^m(?!s|illi)/i.test(u) ? MIN : /^(ms|milli)/i.test(u) ? 1 : 1000);
 
 /** When the platform says it resets (epoch ms), or null: a retry-after header, "try again in 20 minutes", "resets 3pm". */
@@ -43,14 +45,14 @@ export function resetAt(err, text, now = Date.now()) {
     if (Number.isFinite(d)) return d;
   }
   let m = /try again in (\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/i.exec(text);
-  if (m) return now + Number(m[1]) * UNIT(m[2]);
+  if (m) return now + Number(m[1]) * UNIT(m[2]) + AND_MIN(m, text);
   // Google: "Please retry in 38.2s." and "retryDelay": "38s".
   m = /(?:please retry in |"retryDelay"\s*:\s*")(\d+(?:\.\d+)?)s\b/i.exec(text);
   if (m) return now + Number(m[1]) * 1000;
   m = /retry[- ]after[:=\s]+(\d+)/i.exec(text);
   if (m) return now + Number(m[1]) * 1000;
   m = /resets?\s+in\s+(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?)\b/i.exec(text);
-  if (m) return now + Number(m[1]) * UNIT(m[2]);
+  if (m) return now + Number(m[1]) * UNIT(m[2]) + AND_MIN(m, text);
   m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(text);
   if (m) {
     let hr = Number(m[1]); const min = Number(m[2] ?? 0), ap = m[3]?.toLowerCase();

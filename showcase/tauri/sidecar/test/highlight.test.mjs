@@ -77,7 +77,7 @@ try {
     const page = await s.next(isPanel, 'the panel state', from);
     const h = page.msg.state.shortcuts.highlight;
     assert.equal(h.value, 'option+shift');
-    assert.match(h.note, /Control\+Command/, 'the panel says why it moved');
+    assert.match(h.note, /Control \+ Command/, 'the panel says why it moved');
 
     // Talk onto ⌥⇧ too: no pair is left, so highlight is off, and the panel says that.
     from = s.out.length;

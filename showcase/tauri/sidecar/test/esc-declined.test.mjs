@@ -51,6 +51,11 @@ try {
     // Esc with a yes in it is a typed yes: a no, as before.
     const odd = await rm(s, said({ text: 'yes', via: 'esc' }));
     assert.deepEqual([odd.recent[0].text, odd.card.reason], [w.recentNo, w.said], `${lang}: never a yes`);
+    // "Approve" and "aprovo" answer a simple question (confirm-pt.test.mjs), never a card: written there, they are a no.
+    for (const text of ['Approve', 'aprovo', 'aprovar']) {
+      const typed = await rm(s, said({ text }));
+      assert.deepEqual([typed.recent[0].text, typed.card.approved], [w.recentNo, false], `${lang}: "${text}" is no click`);
+    }
     // Something that fails by itself right after a no is still a failure.
     const both = await rm(s, said({ via: 'esc' }), ['read_file', { path: '~/not-there.txt' }]);
     assert.match(both.recent[0].text, w.failed, lang);

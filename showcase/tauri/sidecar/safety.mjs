@@ -848,8 +848,8 @@ export function checkLink(url) {
 /** A yes from the user, typed or spoken: it starts with one and nothing in it says no, stop or wait. In doubt it's a no. */
 export const isYes = (text) => { const t = String(text ?? '').normalize('NFC'); return YES.test(t) && !NO.test(t); };
 // "pode" (you may) and "go" only as the whole answer: "pode ir embora" and "go away" aren't yeses.
-const YES = /^\s*(?:(?:y|yes|yeah|yep|yup|ok|okay|sure|go ahead|go for it|do it|run it|allow|confirm|s|sim|permitir|permito|confirmar|confirmo|autorizo)(?![\p{L}\p{N}'’])|(?:go|pode(?:,?\s+(?:sim|ir|fazer))?)[\s.!…]*$)/iu;
-const NO = /(?<![\p{L}\p{N}])(?:n|n[aã]o|nunca|jamais|nada|nem|nenhum(?:a)?|p[aá]ra|pare|parar|esper[ae]|esperar|cancel\p{L}*|negativo|embora|outra coisa|no|not|nope|never|nothing|none|stop|wait|cannot|(?:do|does|did|ca|wo)nt|\p{L}+n['’‘ʼ´`]t|go (?:away|back)|something else|mas|por[eé]m|exceto|menos|deix[ae]|depois|esque[cç]\p{L}*|desist\p{L}*|but|except|unless|later|forget|hold|skip|abort)(?![\p{L}\p{N}])/iu;
+const YES = /^\s*(?:(?:y|yes|yeah|yep|yup|ok|okay|sure|go ahead|go for it|do it|run it|allow|approve|confirm|s|sim|aprovar|aprovo|permitir|permito|confirmar|confirmo|autorizo)(?![\p{L}\p{N}'’])|(?:go|pode(?:,?\s+(?:sim|ir|fazer))?)[\s.!…]*$)/iu;
+const NO = /(?<![\p{L}\p{N}])(?:n|n[aã]o|nunca|jamais|nada|nem|nenhum(?:a)?|p[aá]ra|pare|parar|esper[ae]|esperar|cancel\p{L}*|negativo|embora|outra coisa|no|not|nope|never|nothing|none|stop|wait|cannot|(?:do|does|did|ca|wo)nt|\p{L}+n['’‘ʼ´`]t|go (?:away|back)|something else|mas|por[eé]m|exceto|menos|deix[ae]|depois|esque[cç]\p{L}*|desist\p{L}*|recus\p{L}*|declin\p{L}*|but|except|unless|later|forget|hold|skip|abort)(?![\p{L}\p{N}])/iu;
 
 // ---------- drawing on screen ----------
 

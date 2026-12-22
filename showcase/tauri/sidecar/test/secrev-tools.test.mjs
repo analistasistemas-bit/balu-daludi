@@ -176,7 +176,7 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
     assert.equal(t.asked.length, 0);
   }
   { // A typed (or spoken) "sim" is no: only the card's click says yes.
-    const t = make({ answers: ['sim', 'Install', 'ok'], skills, skip: true });
+    const t = make({ answers: ['sim', 'Approve', 'aprovo'], skills, skip: true });
     await assert.rejects(t.tool('install_skill').execute({ source: 'o/r' }, ctx), /said no/);
     await assert.rejects(t.tool('install_skill').execute({ source: 'o/r' }, ctx), /said no/);
     assert.equal(readSkill('zz-secrev'), null, 'nothing installed');

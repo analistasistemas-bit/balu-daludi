@@ -4,13 +4,12 @@
 // The sidecar sends the review with the ask (safety.mjs makeReview, sidekick.mjs showAsk):
 //   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk?,
 //     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks),
-//     items? (the memories it asks to forget, forget.mjs: the first five, and See all shows every one), decline? (its no
-//     says Decline) }
+//     items? (the memories it asks to forget, forget.mjs: the first five, and See all shows every one) }
 // The text and the target are whole, character for character what runs: they scroll (the bar always shows) and "See all"
 // makes the card large. Characters that don't show (control, zero-width, text direction…) show as their code. With
 // targetMore or textMore (too big to show, safety.mjs REVIEW_MAX) the card says so and Approve is off.
 //   window.BaluLive.renderReview(el, review, t, onAnswer): fills el with the card (t translates, i18n.js $t) and
-//   returns it. onAnswer(approved, how): approved is true only for a real mouse click on Approve (how 'click'); Don't
+//   returns it. onAnswer(approved, how): approved is true only for a real mouse click on Approve (how 'click'); Decline
 //   gives (false, 'click'), Esc (false, 'esc'). Enter, Space and typing never approve. A missing review empties el.
 (function () {
   const $k = (s) => s; // marks the texts for the dictionary (i18n.test.mjs); t says them
@@ -21,11 +20,11 @@
     button: $k('Button§review'), file: $k('File§review'), folder: $k('Folder§review'), recipient: $k('To§review'), url: $k('Link§review'), item: $k('What§review'),
   };
   const TEXTS = { message: $k('Message§review'), command: $k('Command§review'), content: $k('Content§review'), details: $k('Details§review') };
-  const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DONT = $k("Don't§review"), DECLINE = $k('Decline');
+  const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DECLINE = $k('Decline');
   const MORE = $k('+{0} more characters not shown'), WARN = $k('Check carefully: this may not be undoable.');
   const ALL = $k('See all§review'), LESS = $k('See less§review'), CODES = $k('The marked codes are characters that normally don\'t show.');
   const TOO_BIG = $k("This is too big to show in full, so it can't be approved. Ask for it in smaller parts.");
-  const HINT = $k("Only a click on Approve says yes. Esc or Don't says no."), DECLINE_HINT = $k('Only a click on Approve says yes. Esc or Decline says no.');
+  const HINT = $k('Only a click on Approve confirms. To decline, click Decline or press Esc.');
   const ITEMS = 5, AND_MORE = $k('and {0} more'), ALL_ITEMS = $k('See all§memories'); // the list of memories
   // A click this soon after the card shows is one that was already on its way: it doesn't count.
   const ARM_MS = 450;
@@ -169,7 +168,7 @@
     const tooBig = review.targetMore > 0 || review.textMore > 0;
     if (tooBig || risk) parts.push(node('div', 'balu-review-risk', tooBig ? say(TOO_BIG) : risk)); // one note, so the buttons fit
     const buttons = node('div', 'balu-review-buttons');
-    const no = node('button', 'balu-review-no', say(review.decline ? DECLINE : DONT));
+    const no = node('button', 'balu-review-no', say(DECLINE));
     const yes = node('button', 'balu-review-yes', say(APPROVE));
     for (const b of [no, yes]) { b.type = 'button'; b.tabIndex = -1; } // never reached with Tab, so Enter or Space can't press them
     no.dataset.answer = 'no'; yes.dataset.answer = 'yes';
@@ -199,7 +198,7 @@
       else if ((e.key === 'Enter' || e.key === ' ') && e.target !== all) e.preventDefault();
     };
     buttons.append(all, no, yes);
-    parts.push(buttons, node('div', 'balu-review-hint', say(review.decline ? DECLINE_HINT : HINT)));
+    parts.push(buttons, node('div', 'balu-review-hint', say(HINT)));
     el.replaceChildren(...parts);
     el.setAttribute('role', 'alertdialog');
     el.setAttribute('aria-labelledby', title.id);

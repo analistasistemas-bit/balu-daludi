@@ -161,7 +161,7 @@ try {
     const review = { id: 'a9', kind: 'delete', action: 'Run a command', app: 'Linux', target: '~/notes.txt', targetKind: 'file', text: 'rm ~/notes.txt', textKind: 'command', risk: 'This deletes files.' };
     window.BaluLive.renderReview(el, review, t, (yes, via) => clicks.push([yes, via]));
     const all = el.all(), shown = el.text;
-    for (const s of ['Review before deleting', 'Run a command', 'Linux', '~/notes.txt', 'rm ~/notes.txt', 'This deletes files.', 'Approve', "Don't"]) assert.ok(shown.includes(s), `the card shows "${s}"`);
+    for (const s of ['Review before deleting', 'Run a command', 'Linux', '~/notes.txt', 'rm ~/notes.txt', 'This deletes files.', 'Approve', 'Decline']) assert.ok(shown.includes(s), `the card shows "${s}"`);
     assert.ok(/delete/.test(all.map((e) => e.className).join(' ')), 'a delete card has the warning look');
     assert.ok(head.all().some((e) => e.tagName === 'STYLE'), 'its styles are added once');
     const button = (label) => all.find((e) => e.tagName === 'BUTTON' && e.text.includes(label));
@@ -175,15 +175,15 @@ try {
     assert.deepEqual(clicks, [], 'Enter does not approve');
     fire(button('Approve'), { isTrusted: true, detail: 1 });
     assert.deepEqual(clicks, [[true, 'click']], 'a mouse click on Approve does');
-    fire(button("Don't"), { isTrusted: true, detail: 1 });
+    fire(button('Decline'), { isTrusted: true, detail: 1 });
     assert.equal(clicks.length, 1, 'one answer per card');
     const again = () => { const e = new El('div'); window.BaluLive.renderReview(e, review, t, (yes, via) => clicks.push([yes, via])); return e; };
     let card = again();
     (card.onkeydown)({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
     assert.deepEqual(clicks.at(-1), [false, 'esc'], 'Esc says no');
     card = again();
-    fire(card.all().find((e) => e.tagName === 'BUTTON' && e.text.includes("Don't")), { isTrusted: true, detail: 1 });
-    assert.deepEqual(clicks.at(-1), [false, 'click'], "Don't says no");
+    fire(card.all().find((e) => e.tagName === 'BUTTON' && e.text.includes('Decline')), { isTrusted: true, detail: 1 });
+    assert.deepEqual(clicks.at(-1), [false, 'click'], 'Decline says no');
     card = again();
     const before = clicks.length;
     fire(card.all().find((e) => e.tagName === 'BUTTON' && e.text.includes('Approve')), { isTrusted: true, detail: 1 });

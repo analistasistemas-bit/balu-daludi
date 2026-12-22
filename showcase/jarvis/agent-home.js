@@ -1,5 +1,5 @@
 // The agents' home: a small panel in the top-right corner of the overlay with a row for each background agent
-// (its mini, what it's doing, how long, Stop), Allow / Don't allow when one waits for a yes, and, when one finishes,
+// (its mini, what it's doing, how long, Stop), Approve / Decline when one waits for a yes, and, when one finishes,
 // a "made" shelf under it with what it made as tiles that open with one click. Same frame, glass and type as the
 // research card (agent-panel.js) and the ask field (ask-bar.js). Minis are drawn by minis.js.
 // The overlay is click-through, so the host asks Jarvis.homeHit(x, y) (and on Linux Jarvis.homeRects()).
@@ -200,7 +200,7 @@
     x.innerHTML = `<span class="no" aria-hidden="true">${X_SVG}</span><span class="yes" aria-hidden="true">${$t('Confirm')}</span>`;
     x.setAttribute('aria-pressed', 'false');
     const ask = mk('div', 'ah-ask'), q = mk('p', 'ah-q'), btns = mk('div', 'ah-btns');
-    const yes = mk('button', 'ah-chip yes', $t('Allow')), no = mk('button', 'ah-chip', $t("Don't allow"));
+    const yes = mk('button', 'ah-chip yes', $t('Approve')), no = mk('button', 'ah-chip', $t('Decline'));
     yes.type = no.type = 'button';
     const askIn = mk('div', 'ah-ask-in'), askPad = mk('div', 'ah-ask-pad');
     btns.append(yes, no); askPad.append(q, btns); askIn.append(askPad); ask.append(askIn);
@@ -241,7 +241,7 @@
     if (failed) row.x.disabled = false;
     const waiting = a.state === 'waiting' && !!a.ask;
     // A risky step on the review card (sidekick.mjs agentReview): only a click on the card's Approve says yes, so the
-    // row has no Allow then, just Don't allow and a pointer to the card.
+    // row has no Approve then, just Decline and a pointer to the card.
     if (waiting) { row.q.textContent = a.ask.review ? `${a.ask.question} ${$t('Approve it on the review card.')}` : a.ask.question; row.yes.disabled = row.no.disabled = false; }
     row.yes.hidden = waiting && !!a.ask.review;
     row.ask.classList.toggle('open', waiting);

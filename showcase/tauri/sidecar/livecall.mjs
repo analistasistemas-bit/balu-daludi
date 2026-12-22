@@ -12,7 +12,7 @@ import { $k, $t } from './i18n.mjs';
 import { toolLog } from './safety.mjs';
 
 const ERRORS = {
-  key: $k('Live mode needs a Gemini key. Add one on the Speaking page in Settings, or switch to Classic.'),
+  key: $k('Live mode needs a Gemini key. Add one on the Speaking page of the Balu panel, or switch to Classic.'),
   quota: $k('The Live call stopped: your Gemini key is out of quota or credit. Check your plan in Google AI Studio, or try again later.'),
   network: $k("I couldn't reach Gemini Live. Check the internet, or switch to Classic."),
   dropped: $k('The Live call dropped. Switch to Classic to keep talking?'),

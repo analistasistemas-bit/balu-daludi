@@ -77,7 +77,7 @@ import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsCl
 import { guardTools } from './loopguard.mjs';
 import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } from './teach.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
-import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
+import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, LOCATIONS as BRAIN_PLACES, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { createFlows } from './flows.mjs';
 import { createBridge } from './bridge.mjs';
@@ -400,7 +400,6 @@ const voiceKeysLoaded = retryLoad(async () => {
 
 // ---------- shortcuts ----------
 const MOD_ORDER = ['control', 'option', 'shift', 'command'];
-const MOD_SYMBOL = { control: '⌃', option: '⌥', shift: '⇧', command: '⌘' };
 const MOD_WORD = process.platform === 'darwin'
   ? { control: 'Control', option: 'Option', shift: 'Shift', command: 'Command' }
   : { control: 'Ctrl', option: 'Alt', shift: 'Shift', command: LINUX ? 'Super' : 'Win' };
@@ -413,23 +412,21 @@ const keys = () => {
   return { ...k, write, highlight: highlightChord(process.platform, k.talk, write, k.highlight) };
 };
 const sortMods = (m) => [...m].sort((a, b) => MOD_ORDER.indexOf(a) - MOD_ORDER.indexOf(b));
-const talkSymbols = () => (process.platform === 'darwin' ? sortMods(keys().talk).map((m) => MOD_SYMBOL[m]).join('') : talkWords());
-const talkWords = () => sortMods(keys().talk).map((m) => MOD_WORD[m]).join('+');
-const pairWords = (pair) => sortMods(pair).map((m) => MOD_WORD[m]).join('+');
-const pairSymbols = (pair) => (process.platform === 'darwin' ? sortMods(pair).map((m) => MOD_SYMBOL[m]).join('') : pairWords(pair));
+// Keys are always named in full, "Control + Option", never as symbols.
+const pairWords = (pair) => sortMods(pair).map((m) => MOD_WORD[m]).join(' + ');
+const talkWords = () => pairWords(keys().talk);
 // The highlight pair as words ('' when off), and the Shortcuts page's row for it: why it moved off ⌃⌘, or is off.
 const highlightWords = () => (keys().highlight ? pairWords(keys().highlight) : '');
 function highlightKeys() {
   const h = keys().highlight, want = DEFAULT_KEYS.highlight ?? ['control', 'command'];
   const taken = samePair(want, keys().talk) ? $t('talk') : samePair(want, keys().write) ? $t('type-to-ask') : '';
-  const note = !h ? $t`${pairWords(want)} and Option+Shift are both taken by your other keys, so highlighting is off.`
+  const note = !h ? $t`${pairWords(want)} and Option + Shift are both taken by your other keys, so highlighting is off.`
     : taken && samePair(h, ['option', 'shift']) ? $t`${pairWords(want)} are your ${taken} keys, so highlighting uses ${pairWords(h)}.`
       : $t`Hold ${pairWords(h)} and circle part of the screen.`;
   return { value: h ? sortMods(h).join('+') : null, words: h ? pairWords(h) : null, note };
 }
 // The type-to-ask pair; '' when its tap is off.
 const writeWords = () => (keys().write ? pairWords(keys().write) : '');
-const writeSymbols = () => (keys().write ? pairSymbols(keys().write) : '');
 const validTalk = (t) => Array.isArray(t) && t.length === 2 && new Set(t).size === 2 && t.every((m) => MOD_ORDER.includes(m));
 // Accelerators look like "Control+Alt+KeyS": at least one of Control/Alt/Command, then one key code.
 const validSummon = (a) => typeof a === 'string' && /^((Control|Alt|Option|Shift|Command)\+)+[A-Za-z0-9]+$/.test(a) && /(Control|Alt|Option|Command)\+/.test(a);
@@ -478,7 +475,7 @@ const saveKeys = (k) => { config.keys = { ...k, write: k.write ?? 'off', highlig
 const sendKeys = () => send({ type: 'keybinds', ...keys(), write: HOTKEYS_OK ? keys().write : undefined });
 // How to talk, in a sentence: hold the keys, or on Wayland (where no app can watch the keyboard) press the shortcut
 // they bound to `jarvis --talk`, which starts listening and sends on a second press or a pause.
-const talkHow = () => (HOTKEYS_OK ? $t`Hold ${talkWords().replace('+', $t(' and '))}` : $t('Press your talk shortcut'));
+const talkHow = () => (HOTKEYS_OK ? $t`Hold ${talkWords()}` : $t('Press your talk shortcut'));
 const talkHowLong = () => (HOTKEYS_OK ? $t`${talkHow()} while you talk` : $t('Press your talk shortcut, talk, then press it again (or just pause)'));
 const MAC = process.platform === 'darwin';
 // The capsule (notch.js in the overlay) on every desktop; its notch style only with a notched screen (macOS, notch_screen).
@@ -501,9 +498,9 @@ const SNAP_OK = canSnap(process.platform, process.env.JARVIS_HANDS);
 const CIRCLE_OK = canCircle(process.platform);
 const CIRCLE_SNAP = "(no clicking; it snaps shut with a click when the circle closes, loose lines don't count, and a new circle replaces the last) and you'll see what they circled";
 const circleHow = () => (MAC ? (keys().highlight ? `while holding ${highlightWords()}, moving the cursor round something circles it ${CIRCLE_SNAP}; whatever they say while holding goes with it` : 'circling part of the screen is off (its keys are taken by their other shortcuts)') : `while holding the talk keys, moving the cursor round something circles it ${CIRCLE_SNAP}`);
-// A shortcut as people on this computer say it: "Control+Option+S" on a Mac, "Ctrl+Alt+S" on Windows.
+// A shortcut as people on this computer say it: "Control + Option + S" on a Mac, "Ctrl + Alt + S" on Windows.
 const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
-  .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Option: 'Alt', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
+  .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Option: 'Alt', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join(' + ');
 const TRAY = MAC ? $k('menu bar') : $k('system tray');
 const trayShown = () => $t(TRAY); // TRAY and PANEL go in the prompts; these are what a person reads
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
@@ -933,7 +930,7 @@ const bridge = createBridge({
   changed: () => { agentStale = true; },
   review: async (card, signal) => {
     if (!uiUp || onboarding) { logLine('review', { kind: card.kind, via: 'no_card', approved: false }); return false; }
-    return (await ask({ placeholder: card.action, choices: [$t('Allow'), $t("Don't allow")], cardOnly: true, review: card }, signal)) === 'yes';
+    return (await ask({ placeholder: card.action, choices: [$t('Approve'), $t('Decline')], cardOnly: true, review: card }, signal)) === 'yes';
   },
 });
 // What a file or a connected app said: kept off Gemini, out of memory and out of the voice when Gemini speaks.
@@ -2066,7 +2063,7 @@ const NO_CARD = Symbol('no card');
 async function agentReview({ agent, question, review }, signal) {
   const refused = { refused: `${userName} couldn't see the review card for this step just now, so it counts as no and nothing was done. Don't try it again in this run: carry on without it, or say in needs_you that it needs their click on the card.` };
   if (!uiUp || onboarding) { logLine('review', { kind: review?.kind ?? 'other', via: 'no_card', approved: false, agent: true }); return refused; }
-  const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], cardOnly: true, review: { ...review, agent: String(agent ?? '').slice(0, 60) } }, signal);
+  const answer = await ask({ placeholder: question, choices: [$t('Approve'), $t('Decline')], cardOnly: true, review: { ...review, agent: String(agent ?? '').slice(0, 60) } }, signal);
   if (answer === NO_CARD) return refused;
   if (answer === REVIEW_TIMED_OUT) return { timedOut: true };
   return answer === 'yes';
@@ -2584,7 +2581,7 @@ async function apiKeyLogin(id, given) {
   if (!meta?.methods?.includes('apikey')) return;
   const variant = meta.apiKeyVariants?.find((v) => v.key === id) ?? (id === provider ? meta.apiKeyVariants?.[0] : null);
   if (variant === null) return;
-  const key = given ?? (await ask({ prompt: $t`Paste your ${PROVIDER_LABELS[provider] ?? provider} API key`, placeholder: $t('API key'), mask: true }));
+  const key = given ?? (await ask({ prompt: $t`Paste your ${PROVIDER_LABELS[provider] ?? provider} access key (a code from your AI account)`, placeholder: $t('Access key'), mask: true }));
   if (!key?.trim()) return;
   const baseUrl = variant?.baseUrl ?? meta.apiKeyBaseUrl;
   await auth.setCredentials(variant?.key ?? provider, { accessToken: key.trim(), refreshToken: '', expiresAt: Date.now() + 100 * 365 * 864e5, ...(baseUrl ? { baseUrl } : {}) });
@@ -2658,7 +2655,7 @@ async function previewVoice(voice) {
   if (previewing) return;
   await voiceKeysLoaded;
   const key = await voiceKey('gemini').then(([k]) => k, () => null);
-  if (!key) return sendAssistant({ error: $t('To hear the voices, add a Gemini key on the Speaking page in Settings.') });
+  if (!key) return sendAssistant({ error: $t('To hear the voices, add a Gemini key on the Speaking page of the Balu panel.') });
   previewing = true; sendAssistant();
   speech.stop();
   const id = `preview${++previewNo}`;
@@ -2789,7 +2786,7 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const t = TTS[provider];
   if (!t) return;
   const say = note ? (text, mood, p) => { sayOut(text, mood); note(text, mood === 'concerned', p); } : sayOut;
-  const key = (given ?? (await ask({ prompt: $t`Paste your ${t.name} API key`, placeholder: $t`${t.name} API key`, mask: true })))?.trim();
+  const key = (given ?? (await ask({ prompt: $t`Paste your ${t.name} access key (a code from your AI account)`, placeholder: $t`${t.name} access key`, mask: true })))?.trim();
   if (!key) return note?.($t`Paste your ${t.name} key first.`, true);
   if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say($t`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
   const was = tts().id;
@@ -3174,10 +3171,10 @@ function onSecondBrain(m) {
   if (m.op === 'check') return reply({ op: 'check', ...checkForm(form, HOME, { create: m.mode === 'create' }) });
   if (m.op === 'save') {
     const r = checkSecondBrain(form.root, HOME);
-    if (!r.ok) return panelNote(r.why === 'empty' ? $t('Choose the root folder first.') : $t`Root: ${r.why}`, true);
+    if (!r.ok) return panelNote(r.why === 'empty' ? $t('Choose the main folder first.') : $t`Main folder: ${r.why}`, true);
     const { status } = checkForm(form, HOME);
     const bad = BRAIN_KEYS.find((k) => status[k].status === 'bad');
-    if (bad) return panelNote(`${$t(`${bad[0].toUpperCase()}${bad.slice(1)}`)}: ${status[bad].why}`, true);
+    if (bad) return panelNote(`${$t(BRAIN_PLACES.find((l) => l.key === bad).label)}: ${status[bad].why}`, true);
     config.secondBrain = Object.fromEntries(BRAIN_KEYS.map((k) => [k, k === 'root' ? r.dir : status[k].path]));
     saveConfig(); agentStale = true; menu();
     const found = layoutFound(brainLayout(brain()));
@@ -3363,11 +3360,11 @@ function panelState() {
     work: busy ? { state: 'busy', text: doing ?? $t('Thinking') } : loggingIn ? { state: 'busy', text: loginShown() || $t`Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: $t('Ready') } : { state: 'off', text: $t('Not signed in') },
     busy, canNew: !busy && !!session?.messages.length,
     // The type-to-ask shortcut, for the Ask button's tooltip (none on Wayland).
-    askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
+    askKeys: HOTKEYS_OK ? writeWords() || null : null,
     // The Shortcuts page: the talk pairs, and the other shortcuts as people on this computer say them.
     shortcuts: HOTKEYS_OK ? {
       talk: VOICE_OK ? { value: sortMods(keys().talk).join('+'), pairs: talkChords(process.platform).map((c) => [sortMods(c).join('+'), pairWords(c)]) } : null,
-      keys: ['summon', ...(SNAP_OK ? ['snap'] : []), 'list', ...(VOICE_OK ? ['pause'] : [])].map((w) => ({ id: w, words: keys()[w] ? keyWords(keys()[w]) : $t('None') })),
+      keys: ['summon', ...(SNAP_OK ? ['snap'] : []), 'list', ...(VOICE_OK ? ['pause'] : [])].map((w) => ({ id: w, words: keys()[w] ? keyWords(keys()[w]) : $t('No keys') })),
       highlight: MAC ? highlightKeys() : null,
     } : null,
     // The Shortcuts page's type-to-ask pick: the pairs talk isn't using, or off.
@@ -3413,7 +3410,7 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkWords() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -4261,7 +4258,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }
     // What the notes can say (gg-core's words), for the dictionary.
     void [$k('Your old Claude sign-in no longer works. Sign in with Claude again to keep using your subscription.'), $k('Your old ChatGPT sign-in no longer works. Continue with ChatGPT again, or add an OpenAI API key.'), $k('Kimi sign-in was removed. Paste a Kimi Code plan key from the Kimi Code Console, or a Moonshot API key.'), $k('Grok sign-in was removed: xAI offers SuperGrok and X Premium usage only in apps it partners with. Add an xAI API key instead.'), $k('Google sign-in was removed. Add a Gemini API key from Google AI Studio instead.')];
-    retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say($t`${notes.map((x) => $t(x)).join(' ')} Do it on the Model page in ${panelShown()}.`, 'concerned'); } });
+    retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say($t`${notes.map((x) => $t(x).replaceAll('API key', 'access key')).join(' ')} Do it on the Model page in ${panelShown()}.`, 'concerned'); } });
     ui({ kind: 'sound', on: config.sound });
     notchUi();
     ui({ kind: 'lang', lang: I18N.lang });
@@ -4338,7 +4335,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'cli') onCli(String(m.action ?? '')).catch((e) => console.error('cli', e));
   else if (m.type === 'login_item_status') onLoginStatus(m);
   else if (m.type === 'notch_screen') { notchScreen = !!m.on; notchUi(); voiceConfig(); menu(); }
-  // The agents' corner: Stop, Allow / Don't allow, a file tile, Open folder, and closing a shelf or a failed row.
+  // The agents' corner: Stop, Approve / Decline, a file tile, Open folder, and closing a shelf or a failed row.
   else if (m.type === 'agent_stop') agents.stop(String(m.id));
   else if (m.type === 'agent_answer') agents.answer(String(m.id), m.allow === true);
   else if (m.type === 'agent_open') agents.openFile(String(m.id), String(m.path ?? '')).catch((e) => console.error('agent open', e));

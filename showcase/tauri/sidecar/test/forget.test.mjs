@@ -87,7 +87,7 @@ function rig(facts, o = {}) {
   assert.equal(r.asked[0].placeholder, 'Can I forget “Ana tem um gato chamado Mingau”?');
   assert.deepEqual([r.gone, r.undo], [['b'], []]);
   const q = r.asked[0];
-  assert.ok(q.cardOnly && q.review.kind === 'delete' && q.review.decline && q.review.action === q.placeholder && !q.review.items);
+  assert.ok(q.cardOnly && q.review.kind === 'delete' && q.review.action === q.placeholder && !q.review.items);
   assert.deepEqual(q.choices, ['Approve', 'Decline']);
 }
 { // No turn of theirs (a background agent, a page's or a file's words, a card's button): always the question.

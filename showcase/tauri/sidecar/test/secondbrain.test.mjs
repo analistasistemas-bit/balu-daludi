@@ -62,7 +62,7 @@ fs.mkdirSync(path.join(brain, '.agents', 'skills'), { recursive: true }); fs.wri
 let lay = B.brainLayout(brain);
 assert.deepEqual(lay.map((x) => x.key), ['raw', 'context', 'research', 'projects', 'skills', 'index', 'sourceMap', 'projectsIndex'], 'in order, only what is there (a file named wiki is no wiki)');
 assert.equal(lay.find((x) => x.key === 'projects').path, path.join(brain, 'Projects'), 'any letter case, with its real name');
-assert.deepEqual(B.layoutFound(lay), ['raw', 'context (wiki)', 'research', 'projects', 'skills'], 'no wiki folder: the context is the wiki');
+assert.deepEqual(B.layoutFound(lay), ['original documents', 'summaries', 'research', 'projects', 'skills'], 'named as on the page, with no technical name');
 block = B.secondBrainBlock(brain);
 assert.match(block, /Your second brain \(found in it\):/);
 assert.ok(block.includes(`- ${path.join(brain, '_raw')}/: raw evidence`), 'full paths with one-line roles');
@@ -71,7 +71,7 @@ assert.ok(!block.includes('the wiki: the summarised'), 'no wiki line without a w
 fs.mkdirSync(path.join(brain, '_context', 'Wiki'));
 lay = B.brainLayout(brain);
 assert.equal(lay.find((x) => x.key === 'wiki').path, path.join(brain, '_context', 'Wiki'), 'a wiki under _context');
-assert.deepEqual(B.layoutFound(lay), ['raw', 'context', 'wiki', 'research', 'projects', 'skills']);
+assert.deepEqual(B.layoutFound(lay), ['original documents', 'summaries', 'summaries by topic', 'research', 'projects', 'skills']);
 assert.ok(B.secondBrainBlock(brain).includes(`- ${path.join(brain, '_context', 'Wiki')}/: the wiki`), 'seen again on the next look (each new chat)');
 
 fs.writeFileSync(path.join(brain, 'CLAUDE.md'), 'Claude rules here.');
@@ -264,7 +264,7 @@ if (process.platform !== 'win32') assert.equal(B.checkLocation('~/out/new', HOME
 let chk = B.checkForm({ root: notes, raw: evidence, context: path.join(notes, '_context'), research: path.join(notes, 'nope'), projects: TMP, agents: '' }, HOME);
 assert.equal(chk.status.root.status, 'found');
 assert.equal(chk.status.raw.status, 'found');
-assert.match(chk.status.raw.warn, /Outside the root/, 'outside root: a warning, still allowed');
+assert.match(chk.status.raw.warn, /Outside the main folder/, 'outside root: a warning, still allowed');
 assert.equal(chk.status.context.warn, undefined);
 assert.equal(chk.status.research.status, 'missing');
 assert.equal(chk.status.projects.status, 'bad', 'outside home: refused');

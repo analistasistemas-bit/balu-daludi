@@ -378,9 +378,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // always (as mcp.mjs): asked even with Skip Allow on (risky clicks, submits, click_at, commands that ask, overwrites,
   // skills). cardOnly: the review card or nothing; never a plain yes/no (the setup guide's typed y), and only 'yes' (a
   // click on Approve) counts.
-  async function confirm(question, ctx, review = null, always = false, cardOnly = false, choices = [$t('Allow'), $t("Don't allow")]) {
+  async function confirm(question, ctx, review = null, always = false, cardOnly = false) {
     if (!always && skipAllow()) return true;
-    const answer = await ask({ placeholder: question, choices, ...(review ? { review: makeReview(review) } : {}), ...(cardOnly ? { cardOnly: true } : {}) }, ctx?.signal);
+    const answer = await ask({ placeholder: question, choices: [$t('Approve'), $t('Decline')], ...(review ? { review: makeReview(review) } : {}), ...(cardOnly ? { cardOnly: true } : {}) }, ctx?.signal);
     if (answer === REVIEW_TIMED_OUT) throw new Error(`${userName} didn't answer the review in time, so I didn't do it (no answer counts as no). Tell them in a few words; ask again only if they still want it.`);
     return cardOnly ? answer === 'yes' : isYes(answer);
   }
@@ -1585,7 +1585,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         // Always asked, Skip Allow or not, on a review card showing the skill and its files (only a click on Approve installs): a skill
         // is instructions the agent will follow later.
         const review = { kind: 'other', action: list.length === 1 ? $t('Install a skill') : $t`Install ${list.length} skills`, target: list[0].from, targetKind: 'url', text: list.flatMap((k) => [k.text, ...k.files.map((f) => `${f.path}:\n${f.text}`)]).join('\n\n'), textKind: 'content', ...(replacing.length ? { risk: $t(' It replaces the one you have.').trim() } : {}) };
-        if (!(await confirm(question, ctx, review, true, true, [$t('Install'), $t("Don't install")]))) throw new Error(`${userName} said no, so nothing was installed.`);
+        if (!(await confirm(question, ctx, review, true, true))) throw new Error(`${userName} said no, so nothing was installed.`);
         const done = [];
         for (const k of list) {
           const r = await installSkill(k);

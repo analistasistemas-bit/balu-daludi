@@ -9,8 +9,9 @@ const cases = (s) => [s, s.toUpperCase(), s.normalize('NFD')];
 
 // ---------- yes and no ----------
 const YES = ['sim', 's', 'pode', 'Pode.', 'pode sim', 'pode ir', 'pode fazer', 'Pode fazer!', 'autorizo', 'Permitir', 'permito', 'confirmo', 'Sim, pode', 'Sim, pode apagar',
-  'y', 'yes', 'Yes please', 'yeah', 'ok', 'go', 'Go!', 'go ahead', 'go for it', 'do it', 'allow', 'sure', 'run it'];
-const NO = ['sim, mas não apaga', 'sim não', 'confirmo que não', 'permitir não', 'permito nada', 'ok não', 'pode ir embora', 'pode fazer outra coisa', 'pode parar', 'pode não',
+  'y', 'yes', 'Yes please', 'yeah', 'ok', 'go', 'Go!', 'go ahead', 'go for it', 'do it', 'allow', 'sure', 'run it', 'approve', 'Approve it', 'aprovar', 'aprovo', 'Aprovo sim'];
+const NO = ['não aprovo', 'nao aprovo', 'não aprovar', "don't approve", 'don’t approve', 'do not approve', 'never approve', 'recuso', 'recusar', 'decline', 'aprovo não', 'aprovo, cancela', 'reprovo', 'aprovação', 'approved',
+  'sim, mas não apaga', 'sim não', 'confirmo que não', 'permitir não', 'permito nada', 'ok não', 'pode ir embora', 'pode fazer outra coisa', 'pode parar', 'pode não',
   'sim, nunca', 'sim, jamais', 'sim, nem pensar', 'sim, nenhum', 'sim, nenhuma', 'sim, para', 'ok, pare', 'ok, parar', 'sim, espera', 'sim, espere', 'ok cancela', 'ok cancele', 'ok cancelar', 'ok, negativo', 'ok nao',
   'yes but do not', 'go away', 'go back', 'ok, go away', 'go home', "yes, don't", 'yes, don’t', 'yes dont', "ok it doesn't", "ok I can't", "ok I won't", 'yes, never', 'ok stop', 'ok wait', 'ok cancel', 'ok no', 'ok nope', 'yes, not now',
   'não', 'no', 'nope', 'cancel', '', null, undefined, 'simular', 'sábado', "y'all", 'talvez', 'maybe'];
@@ -21,11 +22,11 @@ for (const n of NO) for (const t of n == null ? [n] : cases(n)) assert.ok(!isYes
 const host = fs.readFileSync(new URL('../../../jarvis/host.js', import.meta.url), 'utf8');
 assert.equal(host.split("finishAsk(i === 0 ? 'yes' : null)").length, 3, 'the bubble and the notch answer yes or null');
 const lang = I18N.lang;
-for (const [l, allow, dont] of [['en', 'Allow', "Don't allow"], ['pt-BR', 'Permitir', 'Não permitir']]) {
+for (const [l, allow, dont] of [['en', 'Approve', 'Decline'], ['pt-BR', 'Aprovar', 'Recusar']]) {
   I18N.set(l);
-  assert.deepEqual([$t('Allow'), $t("Don't allow")], [allow, dont], l);
-  for (const t of [...cases($t('Allow')), 'yes']) assert.ok(isYes(t), `${l}: "${t}" allows`);
-  for (const t of [...cases($t("Don't allow")), ...cases($t("Don't install")), null]) assert.ok(!isYes(t), `${l}: "${t}" refuses`);
+  assert.deepEqual([$t('Approve'), $t('Decline')], [allow, dont], l);
+  for (const t of [...cases($t('Approve')), 'yes']) assert.ok(isYes(t), `${l}: "${t}" allows`);
+  for (const t of [...cases($t('Decline')), null]) assert.ok(!isYes(t), `${l}: "${t}" refuses`);
 }
 I18N.set(lang);
 

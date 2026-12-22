@@ -3,7 +3,8 @@
 // details. Causes Jarvis doesn't recognise keep their area's code in the line, so a report can be traced.
 import { CLAUDE_LOGIN_HINT } from './claudelogin.mjs';
 import { redact } from './diagnostics.mjs';
-import { $k, $t } from './i18n.mjs';
+import { $k, $t, dateLocale } from './i18n.mjs';
+import { resetAt } from './limits.mjs';
 
 /** The longest a line may be. */
 export const MAX_LINE = 60;
@@ -29,7 +30,7 @@ const AREAS = {
     unknown: () => $t("Sign-in didn't work (E10). Try again."),
     known: [
       ['E11', /cancell?ed|AbortError/i, () => $t('Sign-in cancelled.')],
-      ['E12', (e, s) => e?.name === 'ChatGPTPlanNotEnabledError' || /plan use isn't enabled|access_denied/i.test(s), () => $t("Your ChatGPT plan can't be used here. Use an API key.")],
+      ['E12', (e, s) => e?.name === 'ChatGPTPlanNotEnabledError' || /plan use isn't enabled|access_denied/i.test(s), () => $t("ChatGPT plans can't be used here. Use an access key.")],
       ['E13', /invalid_grant/i, (c) => $t`${c.who} sign-in didn't finish. Try again.`, true],
       ['E14', /invalid_client|different app registration|didn't finish registering/i, (c) => $t`${c.who} setup didn't finish. Try again.`, true],
       ['E15', /didn't come back from the browser|closed without a callback|No callback URL|Could not complete the sign-in|local sign-in listener/i, (c) => $t`${c.who} didn't come back from the browser. Try again.`],
@@ -51,7 +52,7 @@ const AREAS = {
       // Google's free tier says "check your plan and billing details" on a 429: a limit for now, not an empty account.
       ['E24', (e, s) => FREE_TIER.test(s) && !NO_CREDIT.test(s), () => $t("Google's free limit ran out. Use Claude or try again later."), false, 'model'],
       ['E23', (e, s) => NO_CREDIT.test(s) || (/billing/i.test(s) && !QUOTA_HIT.test(s)), () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],
-      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, () => $t("I've hit this model's usage limit. Pick another model."), false, 'model'],
+      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, (c) => (c.back ? $t`I hit this AI's usage limit. ${c.back} Change it in Model.` : $t("I hit this AI's usage limit. Change it in Model."))], // it says where, so no 'model'
       ['E25', /context.{0,20}(?:length|window)|prompt is too long|too many tokens|maximum context|exceeds the available context/i, () => $t('This chat got too long. Start a new one.')],
       ['E26', /model_not_found|model.{0,40}(?:not found|does not exist|not available|not supported)/i, () => $t("That model isn't available. Pick another one."), false, 'model'],
       // A model on this computer (Ollama, LM Studio) that didn't load or ran out of memory (#107). Before E28: Ollama's
@@ -132,11 +133,22 @@ const name = (v, fallback) => (typeof v === 'string' && /^[A-Za-z][\w .()-]{0,23
 const THE_AI = $k('the AI');
 const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// When a usage limit ends, only if the provider's own error says so (never a guess): "It is back at 15:30.", with the
+// day when it isn't today. '' when it isn't known.
+const DAYS = [$k('on Sunday'), $k('on Monday'), $k('on Tuesday'), $k('on Wednesday'), $k('on Thursday'), $k('on Friday'), $k('on Saturday')];
+function backWords(at, now = Date.now()) {
+  if (!Number.isFinite(at) || at <= now) return '';
+  const d = new Date(at), time = d.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === new Date(now).toDateString()) return $t`It is back at ${time}.`;
+  const day = at - now < 6 * 864e5 ? $t(DAYS[d.getDay()]) : $t`on ${d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long' })}`;
+  return $t`It is back ${day} at ${time}.`;
+}
+
 // A long name would wrap the row: say the line without one.
 const limit = (a, copy) => (!a.guide ? MAX_LINE : copy ? GUIDE_LINKED : GUIDE_LINE);
 const fitter = (ctx) => {
   const c = { who: name(ctx.who, $t(THE_AI)), store: $t(name(ctx.store, '')) };
-  return (line, max) => { const t = line(c); return upper(t.length <= max ? t : line({ who: $t(THE_AI), store: '' })); };
+  return (line, max, back = '') => { const t = line({ ...c, back }); return upper(back || t.length <= max ? t : line({ who: $t(THE_AI), store: '' })); };
 };
 
 const FIELDS = ['code', 'reason', 'status', 'detail', 'returning', 'retried', 'callbackToExchangeMs'];
@@ -159,14 +171,14 @@ function describe(err) {
 /**
  * The line to show for an error. area: one of AREA_NAMES. ctx: { who: the provider's name, store: where keys are kept }.
  * Returns { code, text, known, copy, where, raw }: text is one line of at most MAX_LINE characters (fewer where the
- * setup guide shows it) built only from the table above; copy says whether to offer Copy details; raw is the full error, for the log and Copy details.
+ * setup guide shows it, more only for when a usage limit ends) built only from the table above; copy says whether to offer Copy details; raw is the full error, for the log and Copy details.
  */
 export function explain(area, err, ctx = {}) {
   const a = AREAS[area] ?? AREAS.reply;
   const { summary, raw } = describe(err);
   const fit = fitter(ctx);
   for (const [code, spot, line, copy = false, where = null] of a.known) {
-    if (typeof spot === 'function' ? spot(err, summary) : spot.test(summary)) return { code, text: fit(line, limit(a, copy)), known: true, copy, where, raw };
+    if (typeof spot === 'function' ? spot(err, summary) : spot.test(summary)) return { code, text: fit(line, limit(a, copy), code === 'E24' ? backWords(resetAt(err, summary)) : ''), known: true, copy, where, raw };
   }
   return { code: a.code, text: fit(a.unknown, limit(a, true)), known: false, copy: true, where: null, raw };
 }

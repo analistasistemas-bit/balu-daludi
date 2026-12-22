@@ -29,7 +29,7 @@
           <div class="chords" id="langs" role="radiogroup" aria-labelledby="lang-h"></div>
         </div>
         <div class="kline stack">
-          <div><h2 id="look-h">My look</h2><p>Each has its own voice. Change it in Settings.</p></div>
+          <div><h2 id="look-h">My look</h2><p>Each has its own voice. Change it in the Balu panel.</p></div>
           <div class="chords" id="looks" role="radiogroup" aria-labelledby="look-h"></div>
         </div>
         <div class="kline">
@@ -46,8 +46,8 @@
       <p class="note">When you ask about your screen, screenshots and window text go to the AI you connect. Nothing goes to the developer.</p>
     </section>
 
-    <section class="step" id="step-brain" data-name="Not a chatbot" aria-labelledby="h-brain" hidden>
-      <h1 id="h-brain">I'm not a chatbot</h1>
+    <section class="step" id="step-brain" data-name="I do things, not just answer" aria-labelledby="h-brain" hidden>
+      <h1 id="h-brain">I do things, not just answer</h1>
       <p class="lead">I see your screen, work in your apps and draw to explain. That takes a sharp AI model.</p>
       <ul class="rows">
         <li class="px row"><div><h2>I see your screen</h2><p>A weak model misreads it and points at the wrong spot.</p></div></li>
@@ -75,15 +75,15 @@
       </form>
       <form class="inline" id="key-form" hidden>
         <div class="label-row">
-          <label for="key-input" id="key-label">API key</label>
+          <label for="key-input" id="key-label">Access key</label>
           <button class="link" type="button" id="key-link" hidden>Get a key</button>
         </div>
         <div class="field-row">
-          <span class="px field"><input id="key-input" type="password" placeholder="Paste API key" autocomplete="off" spellcheck="false" maxlength="1000"></span>
+          <span class="px field"><input id="key-input" type="password" placeholder="Paste access key" autocomplete="off" spellcheck="false" maxlength="1000"></span>
           <button class="px btn primary" type="submit" id="key-save">Save</button>
         </div>
       </form>
-      <button class="link" type="button" id="key-toggle">Use an API key instead</button>
+      <button class="link" type="button" id="key-toggle">Use an access key (a code from your AI account)</button>
       <p class="note" id="claude-skip" hidden>Without Claude, answers come from Gemini.</p>
       <p class="error" id="login-error" role="alert" hidden></p>
       <p class="note">Your messages, and screenshots when you ask about the screen, go to the AI provider you pick, under its privacy policy.</p>
@@ -108,7 +108,7 @@
       <button class="link" type="button" id="fish-change" aria-controls="fish-form" aria-expanded="false" hidden>Change key</button>
       <form class="inline" id="fish-form" hidden>
         <div class="label-row">
-          <label for="fish-input" id="fish-label">Fish Audio API key</label>
+          <label for="fish-input" id="fish-label">Access key</label>
           <button class="link" type="button" id="fish-link">Get a free key (affiliate link)</button>
         </div>
         <div class="field-row">
@@ -138,12 +138,18 @@
       <h1 id="h-3">Your shortcuts</h1>
       <p class="lead" id="keys-lead">These work from anywhere. Change them if you like.</p>
       <div class="px keyrow" id="talk-row">
-        <div class="keyrow-head">
-          <h2>Talk to me</h2>
-          <p id="talk-hint">Hold to talk. Tap to listen hands-free.</p>
-          <p id="draw-tip" hidden>Hold and circle something to mark it.</p>
+        <div class="kline keyrow-head">
+          <div>
+            <h2>Talk to me</h2>
+            <p id="talk-hint">Hold to talk. Tap to listen hands-free.</p>
+            <p id="draw-tip" hidden>Hold and circle something to mark it.</p>
+          </div>
+          <div class="summon" id="talk-now">
+            <span class="caps" id="talk-caps"></span>
+            <button class="px btn ghost" type="button" id="talk-change" aria-label="Change the talk shortcut" aria-expanded="false" aria-controls="chords">Change</button>
+          </div>
         </div>
-        <div class="chords" id="chords" role="radiogroup" aria-label="Talk shortcut"></div>
+        <div class="chords" id="chords" role="radiogroup" aria-label="Talk shortcut" hidden></div>
         <div class="try" id="try">
           <span class="try-label" id="try-label"></span>
           <span class="meter" id="meter" aria-hidden="true"></span>
@@ -153,7 +159,11 @@
       <div class="px keyrow" id="hotkey-row">
         <div class="kline">
           <div><h2 id="write-h">Type to me</h2><p>Tap, then type.</p></div>
-          <div class="chords" id="write-chords" role="radiogroup" aria-labelledby="write-h"></div>
+          <div class="summon">
+            <span class="caps" id="write-caps"></span>
+            <button class="px btn ghost" type="button" id="write-change" aria-label="Change the type to me shortcut" aria-expanded="false" aria-controls="write-chords">Change</button>
+          </div>
+          <div class="chords" id="write-chords" role="radiogroup" aria-labelledby="write-h" hidden></div>
         </div>
         <div class="kline">
           <div><h2>Show or hide me</h2><p>Bring me back any time.</p></div>

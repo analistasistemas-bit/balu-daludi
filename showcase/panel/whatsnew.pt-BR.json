@@ -67,10 +67,10 @@
       "version": "0.2.7",
       "date": "2026-11-26",
       "items": [
-        { "kind": "new", "title": "Destacar tem tecla própria", "text": "Segure ⌃⌘ e circule uma parte da tela. Eu escuto enquanto isso." },
+        { "kind": "new", "title": "Destacar tem tecla própria", "text": "Segure Control + Command e circule uma parte da tela. Eu escuto enquanto isso." },
         { "kind": "new", "title": "Circule, depois fale", "text": "Se você soltar sem dizer nada, continuo ouvindo até você perguntar." },
-        { "kind": "improved", "title": "⌃⌥ é só para falar", "text": "⌃⌥ serve só para falar e fazer chamadas. Não desenha mais." },
-        { "kind": "fixed", "title": "Atalhos com ⌃⌘ ficam em paz", "text": "⌃⌘Q, ⌃⌘F, ⌃⌘Espaço e cliques com ⌃⌘ não abrem mais chamada nem pausam sua música." },
+        { "kind": "improved", "title": "Control + Option é só para falar", "text": "Control + Option serve só para falar e fazer chamadas. Não desenha mais." },
+        { "kind": "fixed", "title": "Control + Command em paz", "text": "Control + Command com Q, F, Espaço ou clique não abre mais chamada nem pausa a música." },
         { "kind": "fixed", "title": "Só o último círculo", "text": "Só o seu círculo mais recente é enviado, mesmo que ele se feche quando você solta." },
         { "kind": "new", "title": "Segundo cérebro na configuração", "text": "A configuração pergunta onde ficam suas notas. Posso criar uma pasta para elas na Mesa." },
         { "kind": "improved", "title": "Com o seu nome", "text": "Um segundo cérebro novo leva o seu nome, com OS no fim, como EricTech OS." },
@@ -86,8 +86,8 @@
         { "kind": "fixed", "title": "Codex para de escrever", "text": "Sem Permitir ações, o Construtor do Codex para de mudar arquivos na próxima rodada." },
         { "kind": "fixed", "title": "Sua Mesa de verdade", "text": "O novo segundo cérebro vai para a sua Mesa real, mesmo com OneDrive ou em outro idioma." },
         { "kind": "fixed", "title": "Tchau não abre chamada", "text": "Depois que você desliga no Ao vivo, minhas últimas palavras não abrem outra chamada." },
-        { "kind": "new", "title": "Círculo na chamada", "text": "No Ao vivo, segure ⌃⌘ e circule parte da tela para me mostrar, como no Clássico." },
-        { "kind": "fixed", "title": "Uma voz por vez", "text": "No Ao vivo, um círculo ou ⌃⌥A cala a resposta digitada antes. Assim não falamos juntos." },
+        { "kind": "new", "title": "Círculo na chamada", "text": "No Ao vivo, segure Control + Command e circule parte da tela para me mostrar." },
+        { "kind": "fixed", "title": "Uma voz por vez", "text": "No Ao vivo, um círculo ou Control + Option + A cala antes a resposta digitada." },
         { "kind": "fixed", "title": "Paro antes se um passo falha", "text": "No Ao vivo, se o mesmo passo no app segue falhando, paro e olho em vez de insistir." },
         { "kind": "fixed", "title": "Só digo se começou", "text": "Só digo que meu operador está cuidando disso depois que ele começou de verdade." },
         { "kind": "fixed", "title": "Cliques em janelas pop-up", "text": "Clicar pelo nome agora escolhe o que está na janela aberta, como Público." },
@@ -362,7 +362,7 @@
       "version": "0.1.35",
       "date": "2026-11-11",
       "items": [
-        { "kind": "new", "title": "Digite para perguntar", "text": "Toque ⌥⌘ (Ctrl+Shift no PC) e abre uma caixa de texto no cursor. As teclas você escolhe." }
+        { "kind": "new", "title": "Digite para perguntar", "text": "Toque Option + Command (Ctrl + Shift no PC) e digite no cursor. As teclas você escolhe." }
       ]
     },
     {

@@ -1,5 +1,5 @@
 // The big window's base (showcase/dashboard, v2.0 part 3): the menu (Home, Conversation, History, Flows, Files, Connections, Assistant,
-// Collapse), the "Live" column (status chip, Now, Waiting for you, Session log, Stop everything), Daludi's dark theme
+// Collapse), the "Live" column (status chip, Now, Waiting for you, What just happened, Stop everything), Daludi's dark theme
 // with no pink, Sora and Inter bundled with the app, no "Jarvis" on screen, and every text in the dictionary.
 // Run: npm test
 import assert from 'node:assert/strict';
@@ -114,7 +114,7 @@ for (const k of keys) {
 const pt = (k) => DICT[k];
 assert.deepEqual(PAGES.map(([, l]) => pt(l)), ['Início', 'Conversa', 'Histórico', 'Fluxos', 'Arquivos', 'Conexões', 'Assistente'], 'the menu in Portuguese');
 assert.equal(pt('Collapse'), 'Recolher'); assert.equal(pt('Stop everything'), 'Parar tudo'); assert.equal(pt('Live§dashboard'), 'Ao vivo');
-assert.equal(pt('Now§live'), 'Agora'); assert.equal(pt('Waiting for you'), 'Aguardando você'); assert.equal(pt('Session log'), 'Log da sessão');
+assert.equal(pt('Now§live'), 'Agora'); assert.equal(pt('Waiting for you'), 'Aguardando você'); assert.equal(pt('What just happened'), 'O que aconteceu agora');
 // The status chip's own texts.
 for (const k of ['Listening§status', 'Paused§status', 'Controlling the Mac', 'Voice off']) assert.ok(Object.hasOwn(DICT, k), `chip: ${k}`);
 

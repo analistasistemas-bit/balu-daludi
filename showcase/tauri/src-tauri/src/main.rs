@@ -1165,7 +1165,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .skip_taskbar(true)
-            // macOS: a click on its bubbles and buttons (Allow, Don't allow) acts even while another app is active,
+            // macOS: a click on its bubbles and buttons (Approve, Decline) acts even while another app is active,
             // instead of only activating Jarvis. It stays unfocusable: set_typing decides when it takes the keyboard.
             .accept_first_mouse(true)
             .focused(false)

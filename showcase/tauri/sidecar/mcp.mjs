@@ -231,7 +231,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
   // time is a no the model is told about.
   const confirm = async (question, ctx, always = false, review = null) => {
     if (!always && skipAllow()) return true;
-    const answer = await ask({ placeholder: question, choices: [$t('Allow'), $t("Don't allow")], ...(review ? { review: makeReview(review) } : {}) }, ctx?.signal);
+    const answer = await ask({ placeholder: question, choices: [$t('Approve'), $t('Decline')], ...(review ? { review: makeReview(review) } : {}) }, ctx?.signal);
     if (answer === REVIEW_TIMED_OUT) throw new Error(`${userName} didn't answer the review in time, so nothing was done (no answer counts as no). Tell them in a few words; ask again only if they still want it.`);
     return isYes(answer);
   };

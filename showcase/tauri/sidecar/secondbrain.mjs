@@ -54,9 +54,9 @@ export function rulesOf(dir) {
 // Each place the setting names, with its default folder name (looked for in root in any letter case, and made by
 // "Create a new one") and the one-line role the prompt gives it.
 export const LOCATIONS = [
-  { key: 'root', label: $k('Root') },
-  { key: 'raw', label: $k('Raw evidence'), name: '_raw', role: 'raw evidence, unedited: the proof. Read and cite it; never change it' },
-  { key: 'context', label: $k('Context (wiki)'), name: '_context', also: ['wiki'], role: 'memory and the wiki: summarised context, notes and decisions. Memory, not proof' },
+  { key: 'root', label: $k('Main folder') },
+  { key: 'raw', label: $k('Original documents'), name: '_raw', role: 'raw evidence, unedited: the proof. Read and cite it; never change it' },
+  { key: 'context', label: $k('Summaries'), name: '_context', also: ['wiki'], role: 'memory and the wiki: summarised context, notes and decisions. Memory, not proof' },
   { key: 'research', label: $k('Research'), name: '_research', role: 'research write-ups built from the context' },
   { key: 'projects', label: $k('Projects'), name: 'projects', role: 'projects, each self-contained with its own rules' },
   { key: 'agents', label: $k('Agents folder'), name: '.agents', role: 'agent files; its skills/ folder holds skills (how-tos), listed beside your own' },
@@ -156,7 +156,7 @@ export function checkForm(form = {}, home, { create = false } = {}) {
     let there = false;
     try { there = statSync(c.dir).isDirectory(); } catch {}
     out[k] = { path: c.dir, status: there ? 'found' : create ? 'will create' : 'missing' };
-    if (k !== 'root' && root && !inside(c.dir, root) && c.dir !== root) out[k].warn = $t("Outside the root folder. That's fine while it's in your home folder.");
+    if (k !== 'root' && root && !inside(c.dir, root) && c.dir !== root) out[k].warn = $t("Outside the main folder. That's fine while it's in your home folder.");
   }
   if (!create && out.root.status === 'found' && root) { const r = checkSecondBrain(root, home); if (!r.ok) out.root = { path: root, status: 'bad', why: r.why }; }
   return { status: out, found };
@@ -308,10 +308,10 @@ export function brainLayout(b) {
   const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
   const out = [];
   const add = (key, label, p, role) => { if (p && isDir(p)) out.push({ key, label, path: p, dir: true, role }); };
-  add('raw', $k('raw'), l.raw, LOC.raw.role);
-  add('context', $k('context'), l.context, LOC.context.role);
+  add('raw', $k('original documents'), l.raw, LOC.raw.role);
+  add('context', $k('summaries'), l.context, LOC.context.role);
   const wiki = l.context ? finder(l.context)('wiki', true) : null;
-  if (wiki && wiki !== l.context) add('wiki', $k('wiki'), wiki, 'the wiki: the summarised context, by topic');
+  if (wiki && wiki !== l.context) add('wiki', $k('summaries by topic'), wiki, 'the wiki: the summarised context, by topic');
   add('research', $k('research'), l.research, LOC.research.role);
   add('projects', $k('projects'), l.projects, LOC.projects.role);
   const skills = l.skills || (l.agents ? finder(l.agents)('skills', true) : null);
@@ -321,8 +321,7 @@ export function brainLayout(b) {
   for (const f of FILES) { const hit = l[f.in] ? finder(l[f.in])(f.at, false) : null; if (hit) out.push({ key: f.key, path: hit, dir: false, role: f.role }); }
   // No wiki folder of its own: the context is the wiki (that's what its owner calls it).
   const ctx = out.find((x) => x.key === 'context');
-  if (ctx && !out.some((x) => x.key === 'wiki')) ctx.label = $k('context (wiki)');
-  else if (ctx) ctx.role = 'memory: summarised context, notes and decisions. Memory, not proof';
+  if (ctx && out.some((x) => x.key === 'wiki')) ctx.role = 'memory: summarised context, notes and decisions. Memory, not proof';
   return out;
 }
 /** The panel's short line of what was found: the folders' labels. */

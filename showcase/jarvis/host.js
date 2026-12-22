@@ -85,7 +85,7 @@
   const getAgent = () => (agent ??= Jarvis.tiles?.find((t) => t.creature?.agent)?.creature.agent ?? null);
 
   // ---------- typing: an input bubble, or the field beside the cursor ----------
-  // The bubble (API keys, Allow/Decline, the area follow-up): a real (invisible) input collects keys, so paste, IME
+  // The bubble (API keys, Approve/Decline, the area follow-up): a real (invisible) input collects keys, so paste, IME
   // and key repeat all just work. Type to ask (m.bar) shows its own field beside the cursor instead (ask-bar.js).
   const field = document.createElement('input');
   Object.assign(field.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
@@ -166,9 +166,9 @@
     endTalk();
     field.value = '';
     field.type = m.mask ? 'password' : 'text';
-    // The question goes in the placeholder, so the bubble reads "Paste your API key…" until you type.
+    // The question goes in the placeholder, so the bubble reads "Paste your access key…" until you type.
     const question = m.prompt || m.placeholder || '';
-    // A yes/no: Allow answers yes, any other button no. The field only takes keys then (N, Esc, Tab, arrows, Enter, Space).
+    // A yes/no: the first button answers yes, any other button no. The field only takes keys then (N, Esc, Tab, arrows, Enter, Space).
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
     // A notice (listening is paused, Live's two questions) whose bubble goes any other way (replaced, hidden) closes
     // too, as a no. clickOnly (listening is paused): no key says yes, only a click on its first button. quiet (it came
@@ -222,7 +222,7 @@
 
   // ---------- the review card (review-card.js): a risky step's details before it happens ----------
   // Send, delete, pay and the other steps that need a yes show what exactly will happen, where, on what and the exact
-  // text. Only a mouse click on Approve says yes; Don't, Esc, typing, talking or no answer in two minutes (the
+  // text. Only a mouse click on Approve says yes; Decline, Esc, typing, talking or no answer in two minutes (the
   // sidecar's timer) say no. It stays where it opened (beside the cursor, or under the capsule) so it can be clicked.
   const reviewEl = document.createElement('div');
   reviewEl.id = 'balu-review-card';

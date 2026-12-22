@@ -16,7 +16,7 @@ const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The pause shortcut set to Control+Alt+KeyP, as this computer says it (keyWords in sidekick.mjs).
-const KEY = process.platform === 'darwin' ? 'Control+Option+P' : 'Ctrl+Alt+P';
+const KEY = process.platform === 'darwin' ? 'Control + Option + P' : 'Ctrl + Alt + P';
 const EN_KEY = `Listening is paused. Press ${KEY} or click Resume.`;
 const EN_NOKEY = 'Listening is paused. Click Resume to turn it back on.';
 const PT_KEY = `A escuta está pausada. Aperte ${KEY} ou clique em Retomar.`;

@@ -187,7 +187,7 @@
     return new Date(at).toLocaleDateString(JARVIS_I18N.locale, { day: 'numeric', month: 'short' });
   };
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
-  const tokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  const tokens = (n) => (n >= 1000 ? $t`${(n / 1000).toLocaleString(JARVIS_I18N.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k` : String(n));
   // Why pick each voice model: a line under the choice, and more in its tooltip with the cost.
   const WHY = { 'drama-3': $t('More emotion. Slower, and costs more.'), 's2.1-pro': $t('Natural pace. Less emotion, costs less.') };
   const WHY_LONG = {
@@ -387,20 +387,23 @@
           btn($t('Ask'), () => act('ask', true), { kind: u.available ? 'ghost' : 'primary', k: 'ask', disabled: state.busy,
             aria: state.askKeys ? $t`Ask ${state.name}, or tap ${state.askKeys} anywhere` : $t`Ask ${state.name}`, title: state.askKeys ? $t`Or tap ${state.askKeys} anywhere` : null }),
           btn($t('Show list'), () => act('list', true), { k: 'list' }),
-          state.snap ?? mac ? btn($t('Ask about an area§button'), () => act('snap', true), { k: 'snap' }) : null,
+          state.snap ?? mac ? btn($t('Ask about an area§button'), () => act('snap', true), { k: 'snap', title: $t('Select a piece of the screen and ask about it.') }) : null,
           state.busy ? btn($t('Stop'), () => act('stop'), { k: 'stop' }) : btn($t('New chat'), () => act('new'), { k: 'new', disabled: !state.canNew, aria: $t('Start a new conversation') }),
           mac ? null : btn($t`Show ${state.name}`, () => act('show', true), { k: 'show' }))),
       recentList(),
     ].flat();
   }
+  // What each sign beside a recent line means: its tooltip, and its name for a screen reader.
+  const SIGNS = { ask: $t('You asked'), did: $t('I did it'), bad: $t('It did not work'), no: $t('Declined§sign') };
   function recentList() {
     const { box, nav } = paged('recent', state.recent, (r) => el('li', { className: `item ${r.kind}` },
-      el('span', { className: 'mark', 'aria-hidden': 'true' }),
+      el('span', { className: 'mark', role: 'img', 'aria-label': SIGNS[r.kind] ?? '', 'data-tip': SIGNS[r.kind] ?? null }),
       el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text, title: r.text }),
       el('span', { className: 'meta', textContent: ago(r.at) })), { label: $t('Recent') });
     return [
       el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('h2', { textContent: $t('Recent') })), box),
-      foot(state.usage ? el('p', { className: 'usage', textContent: $n(state.usage.requests, 'Today: {0} request · {1} tokens', 'Today: {0} requests · {1} tokens', tokens(state.usage.tokens)) }) : null, nav),
+      foot(state.usage ? el('p', { className: 'usage', textContent: $n(state.usage.requests, 'Today: {0} request', 'Today: {0} requests'),
+        'data-tip': $t`${tokens(state.usage.tokens)} tokens. These are pieces of words the AI read and wrote.` }) : null, nav),
     ];
   }
 
@@ -528,7 +531,7 @@
   function keyForm(id, label, onsave, kinds = null) {
     const kind = kinds?.find((x) => x.id === ui.kind[id]) ?? kinds?.[0];
     const name = kind?.label ?? label;
-    const input = el('input', { type: 'password', id: `key-${id}`, autocomplete: 'off', spellcheck: false, placeholder: $t`${name} key`, 'aria-label': $t`${name} API key`, maxLength: 1000 });
+    const input = el('input', { type: 'password', id: `key-${id}`, autocomplete: 'off', spellcheck: false, placeholder: $t`${name} key`, 'aria-label': $t`${name} access key`, maxLength: 1000 });
     const save = () => { const v = input.value.trim(); if (!v) return input.focus(); onsave(v, kind?.id); input.value = ''; closeKey(); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
     const row = el('div', { className: 'keyform', hidden: ui.key !== id, 'data-anim': `key-${id}` }, el('span', { className: 'px field' }, input), btn($t('Save'), save, { k: `save:${id}` }));
@@ -542,11 +545,11 @@
 
   const signIn = (p) => link($t('Sign in'), () => act(`login:${p.id}`), { k: `login:${p.id}`, aria: $t`Sign in to ${p.label}`, disabled: !!state.loggingIn });
   const connect = (s) => link($t('Connect'), () => act(`local:connect:${s.id}`), { k: `local:connect:${s.id}`, aria: $t`Connect ${s.label}` });
-  const addKey = (p) => link(ui.key === p.id ? $t('Cancel') : $t('Add key'), () => toggleKey(p.id), { k: `addkey:${p.id}`, aria: $t`Add ${p.label} API key` });
+  const addKey = (p) => link(ui.key === p.id ? $t('Cancel') : $t('Add key'), () => toggleKey(p.id), { k: `addkey:${p.id}`, aria: $t`Add ${p.label} access key` });
 
   // A connected account's key: replace it (saving under the same kind overwrites it), or add one next to a sign-in.
   const changeKey = (p) => link(ui.key === p.id ? $t('Cancel') : p.keySaved ? $t('Change key') : $t('Add key'), () => toggleKey(p.id),
-    { k: `addkey:${p.id}`, aria: p.keySaved ? $t`Change the ${p.label} API key` : $t`Add a ${p.label} API key` });
+    { k: `addkey:${p.id}`, aria: p.keySaved ? $t`Change the ${p.label} access key` : $t`Add ${p.label} access key` });
 
   // Settings, one page per concern.
   const SIZE_TIPS = { default: $t('My full size.'), small: $t('Half my size, so I take less of your screen.'), cursor: $t('I become a little arrow pointer, like your cursor.') };
@@ -742,7 +745,7 @@
         el('span', { className: 'row-btns' }, link(open ? $t('Cancel') : $t('Add server'), () => toggleKey(ADD), { k: `addkey:${ADD}`, aria: open ? $t('Cancel adding a server') : $t('Add a server') }))),
       open ? el('div', { className: 'addserver', 'data-anim': `key-${ADD}` },
         el('div', { className: 'keyform' }, field(`key-${ADD}`, 'label', $t('Server name'), { placeholder: $t('Name'), max: 40 }), field(`${ADD}-url`, 'url', $t('Server address'), { placeholder: 'http://127.0.0.1:8080', max: 500 })),
-        el('div', { className: 'keyform' }, field(`${ADD}-key`, 'key', $t('API key (optional)'), { type: 'password', max: 1000 }), btn($t('Save'), save, { k: `save:${ADD}` })),
+        el('div', { className: 'keyform' }, field(`${ADD}-key`, 'key', $t('Access key (optional)'), { type: 'password', max: 1000 }), btn($t('Save'), save, { k: `save:${ADD}` })),
         toggle($t('Its models can see images'), $t('Most servers don\'t say, so tell me.'), a.images, () => { a.images = !a.images; render(`img:${ADD}`); }, `img:${ADD}`)) : null);
   }
   function appearancePage() {
@@ -809,7 +812,8 @@
     return [
       group($t('Voice mode'), $t('How I talk with you.'), null,
         picks($t('Voice mode'), [['classic', $t('Classic')], ['live', $t('Live')]], state.voiceMode ?? 'classic', (x) => act(`voicemode_${x}`), 'voicemode',
-          { classic: $t('I listen, think, then speak, one sentence at a time.'), live: $t('A hands-free Gemini Live call: talk over me any time.') })),
+          { classic: $t('I listen, think, then speak, one sentence at a time.'), live: $t('Voice chat in real time.') }),
+        el('p', { className: 'why', textContent: state.voiceMode === 'live' ? $t('Voice chat in real time.') : $t('I listen, think, then speak, one sentence at a time.') })),
       group($t('Spoken replies'), $t('Hear me as well as read me.'), null,
         picks($t('Replies'), [['text', $t('Text only')], ['voice', $t('Voice and text')]], state.replies, (x) => {
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note($t`Add a ${T} key to hear me talk.`); return; }
@@ -932,7 +936,7 @@
         picks($t('Talk keys'), sc.talk.pairs, sc.talk.value, (x) => act(`talk:${x}`), 'talk',
           Object.fromEntries(sc.talk.pairs.map(([id, keys]) => [id, $t`Hold ${keys} to talk. If they’re your typing keys, the two swap.`])))) : null,
       sc.highlight ? group($t('Highlight'), $t('Hold two keys and move the cursor round something to show me.'), null,
-        el('div', { className: 'setting' }, el('span', {}, sc.highlight.words ?? $t('Off§keys'),
+        el('div', { className: 'setting' }, el('span', {}, sc.highlight.words ?? $t('No keys'),
           el('small', { className: 'wrap', textContent: sc.highlight.note })))) : null,
       w ? group($t('Type to me'), $t('Tap two keys together to open a text box by the cursor.'), null,
         picks($t('Type-to-ask keys'), [...w.pairs, ['off', $t('Off§keys')]], w.value, (x) => act(`write:${x}`), 'write',
@@ -996,7 +1000,7 @@
         link($t('Copy details'), () => act(`mcp:details:${x.name}`), { k: `mcp:details:${x.name}`, aria: $t`Copy the error details of ${x.name}` })) : null);
     }, { label: $t('Connections'), empty: $t('No apps connected yet.'), pin: list.findIndex((x) => x.name === ui.conn) });
     return {
-      body: [group(null, $t('Apps like Linear and Notion I can use for you.'), null), el('div', { className: 'group paged' }, box)],
+      body: [group(null, $t('Apps linked straight to me, like Linear and Notion. Gmail, Calendar and other Google apps are in the big window, under Connections.'), null), el('div', { className: 'group paged' }, box)],
       foot: foot(btn($t('Connect an app'), () => act('askconnect', true), { k: 'askconnect' }), nav),
     };
   }
@@ -1080,10 +1084,11 @@
   // A folder of their notes the chat works from (secondbrain.mjs): an existing one, its locations found by name and
   // any of them chosen by hand, or a new one made from a parent folder and a name. The sidecar checks every path
   // (inside the home folder) and says what's there; folders are chosen in the system's dialog (pick_folder, main.rs).
+  // [key, name, what it's for, its default folder name, its technical name when that isn't the folder's]
   const SB_LOCS = [
-    ['root', $t('Root'), $t('Its rules (AGENTS.md); relative file paths start here')],
-    ['raw', $t('Raw evidence'), $t('Unedited proof: I read it, never change it'), '_raw'],
-    ['context', $t('Context (wiki)'), $t('Summarised memory, words only'), '_context'],
+    ['root', $t('Main folder'), $t('Holds the other folders and the rules'), null, 'AGENTS.md'],
+    ['raw', $t('Original documents'), $t('I only read them, never change them'), '_raw'],
+    ['context', $t('Summaries'), $t('Short texts I look at first'), '_context', '_context, wiki'],
     ['research', $t('Research'), $t('Write-ups built from the context'), '_research'],
     ['projects', $t('Projects'), $t('Each one self-contained'), 'projects'],
     ['agents', $t('Agents folder'), $t('Its skills/ folder is listed beside your skills'), '.agents'],
@@ -1122,7 +1127,7 @@
   const pickFor = (title, start) => invoke('pick_folder', { title, start: start || state.secondBrain?.using?.root || null }).catch(() => null);
   async function sbChoose(k) {
     const sb = ui.sb, label = SB_LOCS.find(([x]) => x === k)[1];
-    const dir = await pickFor(k === 'root' ? $t('Choose your second brain folder') : $t`Choose the ${label.toLowerCase()} folder`, sb.form[k] || sb.form.root);
+    const dir = await pickFor(k === 'root' ? $t('Choose your second brain folder') : $t`Choose the folder: ${label}`, sb.form[k] || sb.form.root);
     if (!dir) return;
     sb.form[k] = dir;
     if (k === 'root') { for (const [x] of SB_LOCS) if (x !== 'root' && !sb.over.has(x)) sb.form[x] = ''; } else sb.over.add(k);
@@ -1133,7 +1138,7 @@
     if (!dir) return;
     ui.sb.parent = dir; sbDefaults(); render('sbparent'); sbCheck();
   }
-  // Back to what's found in the root (existing) or the default name (create).
+  // Back to what's found in the main folder (existing) or the default name (create).
   function sbAuto(k) {
     const sb = ui.sb;
     sb.over.delete(k);
@@ -1154,19 +1159,20 @@
     }
     if (tab === 'secondbrain') render();
   }
-  function sbRow(k, label, hint) {
+  // The technical name (AGENTS.md, wiki) is only in the name's tooltip.
+  function sbRow(k, label, hint, name, tech = name) {
     const sb = ui.sb, st = sb.status?.[k], p = sb.form[k];
     const create = sb.mode === 'create', over = sb.over.has(k);
-    const line = !p ? (k === 'root' ? (create ? $t('Choose a parent folder and a name') : $t('Choose a folder')) : create ? $t('Not made') : $t('None found in the root. I look again at each new chat.'))
+    const line = !p ? (k === 'root' ? (create ? $t('Choose a parent folder and a name') : $t('Choose a folder')) : create ? $t('Not made') : $t('None found in the main folder. I look again at each new chat.'))
       : st ? (st.status === 'bad' ? st.why : `${SB_STATUS[st.status] ?? ''}${over ? $t(' · chosen by hand') : ''}`) : $t('Checking…');
     const bad = st && p && (st.status === 'bad' || st.status === 'missing');
     return el('div', { className: 'setting' },
-      el('span', { id: `lbl-sb-${k}` }, label, el('small', { title: p || hint, textContent: p || hint }),
+      el('span', { id: `lbl-sb-${k}` }, el('span', { textContent: label, 'data-tip': $t`${hint}. On disk: ${tech}` }), el('small', { title: p || hint, textContent: p || hint }),
         el('small', { className: `wrap${bad ? ' late' : st?.status === 'found' || st?.status === 'will create' ? ' ok' : ''}`, textContent: line }),
         st?.warn && p ? el('small', { className: 'wrap late', textContent: st.warn }) : null),
       el('span', { className: 'links' },
-        over ? link(create ? $t('Default') : $t('Auto'), () => sbAuto(k), { k: `sbauto:${k}`, aria: create ? $t`${label}: back to the default name` : $t`${label}: back to what is found in the root` }) : null,
-        create && k === 'root' ? null : link($t('Choose folder…'), () => sbChoose(k), { k: `sbpick:${k}`, aria: $t`Choose the ${label} folder` })));
+        over ? link(create ? $t('Default') : $t('Auto'), () => sbAuto(k), { k: `sbauto:${k}`, aria: create ? $t`${label}: back to the default name` : $t`${label}: back to what is found in the main folder` }) : null,
+        create && k === 'root' ? null : link($t('Choose folder…'), () => sbChoose(k), { k: `sbpick:${k}`, aria: $t`Choose the folder: ${label}` })));
   }
   function secondBrainPage() {
     // Saved, cleared or made (the saved setting changed): start again from it.
@@ -1185,12 +1191,12 @@
           b.saved ? link($t('Clear'), () => act('secondbrainclear'), { k: 'secondbrainclear', aria: $t('Stop using the second brain folder') }) : null),
         picks($t('How to start'), [['existing', $t('Use an existing folder')], ['create', $t('Create a new one')]], sb.mode, sbMode, 'sbmode',
           { existing: $t('Choose its folder; I find the rest by name.'), create: $t('Pick where and a name; I make the folders and starter files.') })),
-      create ? group($t('New one'), $t('Made with AGENTS.md and the index files. Nothing there already is written over.'), null,
+      create ? group($t('New one'), $t('Made with the rules and the starter files. Nothing there already is written over.'), null,
         el('div', { className: 'setting' },
           el('span', {}, $t('Parent folder'), el('small', { title: sb.parent, textContent: sb.parent || $t('Where to make it') })),
           link($t('Choose folder…'), sbParent, { k: 'sbparent', aria: $t('Choose the folder to make the second brain in') })),
         el('div', { className: 'keyform' }, nameField)) : null,
-      group($t('Locations'), $t('Outside the root is fine while it is in your home folder.'), null, SB_LOCS.map(([k, label, hint]) => sbRow(k, label, hint))),
+      group($t('Locations'), $t('Outside the main folder is fine while it is in your home folder.'), null, SB_LOCS.map((l) => sbRow(...l))),
       foot(el('span', { className: 'links' },
         btn(create ? $t('Create') : $t('Save'), save, { k: 'sbsave', kind: 'primary', disabled: !sb.form.root || SB_LOCS.some(([k]) => sb.status?.[k]?.status === 'bad') })), null),
     ];
@@ -1506,7 +1512,7 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control+Option+M', keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control + Option + M', keys: 'Control + Option', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : 'off', notchReal: q.has('notch'), gameMode: true,
       // ?allow: file edits and commands on (?allow=skip: Skip Allow prompts too).
       actions: q.has('allow'), skipAllow: q.get('allow') === 'skip', login: { on: true },
@@ -1516,7 +1522,7 @@
       // The guided tour: ?tour=welcome or ?tour=update shows the opening card, ?resume (or ?resume=<step>) offers to go on from a step, ?tournew has 2 new items.
       tour: { active: false, stepId: null, resumeStep: q.has('resume') ? q.get('resume') || 'geral-permitir' : null, seen: [], offer: q.get('tour') || null, newCount: q.has('tournew') ? 2 : 0, lang: JARVIS_I18N.lang === 'en' ? 'en' : 'pt',
         conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, notLite: true, bridge: false, updater: false, live: false, claude: true },
-        keys: { talk: '⌃⌥', write: '⌥⌘', ask: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S', circle: '⌃⌘' }, platform: 'mac', hint: false },
+        keys: { talk: 'Control + Option', write: 'Option + Command', ask: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S', circle: 'Control + Command' }, platform: 'mac', hint: false },
     };
     if (q.has('busy')) Object.assign(s, { busy: true, work: { state: 'busy', text: $t('Reading notes.md') } });
     if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
@@ -1565,7 +1571,7 @@
         setTimeout(() => window.__panel({ kind: 'brain', op: 'check', seq: sbm.seq, status, found }), 80);
       }
       if (sbm?.type === 'secondbrain' && (sbm.op === 'save' || sbm.op === 'create')) {
-        s.secondBrain = { saved: { ...sbm.form }, using: { ...sbm.form }, missing: false, found: ['raw', $t('context (wiki)'), 'projects', 'skills'] };
+        s.secondBrain = { saved: { ...sbm.form }, using: { ...sbm.form }, missing: false, found: [$t('original documents'), $t('summaries'), $t('projects'), $t('skills')] };
         setTimeout(() => window.__panel({ kind: 'state', state: s }), 120);
       }
       // The tour's messages, kept as the sidecar would: where it is, and closed with the opening card gone.

@@ -67,10 +67,10 @@
       "version": "0.2.7",
       "date": "2026-11-26",
       "items": [
-        { "kind": "new", "title": "Highlight has its own key", "text": "Hold ⌃⌘ and circle part of the screen. I listen while you do." },
+        { "kind": "new", "title": "Highlight has its own key", "text": "Hold Control + Command and circle part of the screen. I listen while you do." },
         { "kind": "new", "title": "Circle, then talk", "text": "Let go with nothing said and I keep listening for your question." },
-        { "kind": "improved", "title": "⌃⌥ just talks", "text": "⌃⌥ is for talking and calls only. It no longer draws." },
-        { "kind": "fixed", "title": "⌃⌘ shortcuts left alone", "text": "⌃⌘Q, ⌃⌘F, ⌃⌘Space and ⌃⌘-clicks no longer open a call or pause your music." },
+        { "kind": "improved", "title": "Control + Option just talks", "text": "Control + Option is for talking and calls only. It no longer draws." },
+        { "kind": "fixed", "title": "Control + Command left alone", "text": "Control + Command with Q, F, Space or a click no longer open a call or pause your music." },
         { "kind": "fixed", "title": "Newest circle only", "text": "Only your newest circle goes out, even one that closes as you let go." },
         { "kind": "new", "title": "Second brain in setup", "text": "Setup asks where your notes live. I can make a folder for them on your Desktop." },
         { "kind": "improved", "title": "Named after you", "text": "A new second brain is named after you, with OS on the end, like EricTech OS." },
@@ -86,8 +86,8 @@
         { "kind": "fixed", "title": "Codex stops writing", "text": "Turn Allow actions off and a Codex Builder stops changing files on its next turn." },
         { "kind": "fixed", "title": "Your real Desktop", "text": "The new second brain goes on your real Desktop, even with OneDrive or another language." },
         { "kind": "fixed", "title": "No call from a goodbye", "text": "After you hang up in Live, my last words can't wake me and start a new call." },
-        { "kind": "new", "title": "Circle in a call", "text": "In Live, hold ⌃⌘ and circle part of the screen to show it to me, just like in Classic." },
-        { "kind": "fixed", "title": "One voice at a time", "text": "In Live, a circle or ⌃⌥A stops a typed reply first, so we don't talk over each other." },
+        { "kind": "new", "title": "Circle in a call", "text": "In Live, hold Control + Command and circle part of the screen to show it to me." },
+        { "kind": "fixed", "title": "One voice at a time", "text": "In Live, a circle or Control + Option + A stops a typed reply first." },
         { "kind": "fixed", "title": "Stops failing steps sooner", "text": "In Live, when the same app step keeps failing, I stop and look instead of retrying." },
         { "kind": "fixed", "title": "Honest handoffs", "text": "I only say my operator is on it once it has really started." },
         { "kind": "fixed", "title": "Clicks in pop-ups", "text": "Clicking by name now picks what's in the open dialog, like Public." },
@@ -362,7 +362,7 @@
       "version": "0.1.35",
       "date": "2026-11-11",
       "items": [
-        { "kind": "new", "title": "Type to ask", "text": "Tap ⌥⌘ (Ctrl+Shift on PC) and a text box pops up by your cursor. You can pick the keys." }
+        { "kind": "new", "title": "Type to ask", "text": "Tap Option + Command (Ctrl + Shift on PC) to type by your cursor. You can pick the keys." }
       ]
     },
     {

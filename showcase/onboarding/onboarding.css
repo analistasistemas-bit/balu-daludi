@@ -308,7 +308,7 @@ input:focus-visible { outline: none; }
 .keyrow { padding: 13px 16px; margin-bottom: 9px; }
 .keyrow-head { margin-bottom: 10px; }
 .keyrow-head p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
-.caps { display: inline-flex; gap: 4px; }
+.caps { display: inline-flex; align-items: center; gap: 4px; }
 /* Keycaps: thicker bottom edge, like a key you could press. */
 .cap {
   --bc: #2e3e4a; --fill: #1a1f24; --bw: 2px 2px 4px 2px;
@@ -335,11 +335,9 @@ input:focus-visible { outline: none; }
 .summon.recording .caps { color: var(--accent); font: 700 12px/1.25 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0.35; } }
 
-/* Type to me: five pairs beside the label, so its keys are the small ones (as in the "Try it" line), set close. */
-#write-chords { gap: 4px; }
-#write-chords .chord { padding: 2px; }
-#write-chords .caps { gap: 2px; }
-#write-chords .cap { min-width: 22px; height: 22px; padding: 0 5px 2px; font-size: 11px; }
+/* The other pairs, under the row once Change opens them: the small keys (as in the "Try it" line), set close. */
+.kline > .chords { grid-column: 1 / -1; }
+.chord .cap { min-width: 22px; height: 22px; padding: 0 5px 2px; font-size: 11px; }
 /* The window is a fixed 540 px tall and this step holds the most (the talk card and three shortcut lines), so it
    runs a notch tighter than the others to fit without scrolling. */
 #step-keys .lead { margin-bottom: 12px; }
@@ -461,7 +459,7 @@ input:focus-visible { outline: none; }
 @keyframes pen-snap { 50% { filter: drop-shadow(0 0 12px rgb(120, 255, 226)); } }
 .pen-demo .arrow { fill: #ffffff; stroke: #000000; stroke-width: 1.1; stroke-linejoin: round; }
 /* The talk keys, held down while the cursor moves: they ride along beside it. */
-.pen-keys { position: absolute; left: 0; top: 0; display: inline-flex; gap: 3px; }
+.pen-keys { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .pen-keys .cap { --bc: var(--line-hot); --fill: #1a1f24; min-width: 24px; height: 24px; padding: 0 5px 2px; font-size: 12px; transition: transform .08s steps(2); }
 /* Held down: the thick bottom edge goes (the key sinks) and it lights up, like the real keys while drawing. */
 .pen-keys.down .cap { --bc: var(--accent); --fill: #0b3a30; --bw: 2px; transform: translateY(2px); color: var(--accent); filter: drop-shadow(0 0 5px rgba(0, 245, 196, 0.55)); }

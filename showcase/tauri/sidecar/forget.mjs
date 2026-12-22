@@ -104,7 +104,7 @@ export function createForget({ ask, facts, forget, userName, turn = () => null, 
   async function approve(question, more, keys, signal) {
     const where = conv(), { items, ...parts } = more;
     // Asked with Skip Allow on too, and only a click on Approve counts (cardOnly).
-    const review = { ...makeReview({ kind: 'delete', action: question, ...parts }), ...(items ? { items } : {}), decline: true };
+    const review = { ...makeReview({ kind: 'delete', action: question, ...parts }), ...(items ? { items } : {}) };
     delete review.app; // a memory or a skill isn't in one app or on one computer
     const answer = await ask({ placeholder: question, choices: [$t('Approve'), $t('Decline')], review, cardOnly: true }, signal);
     if (answer === 'yes') return;

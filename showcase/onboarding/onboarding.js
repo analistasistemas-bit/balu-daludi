@@ -150,8 +150,8 @@
   const MODE = new URLSearchParams(location.search).get('mode');
   const at = (name) => STEPS[cur]?.name === name;
 
-  // Keycaps for shortcuts: Apple's symbols and order on a Mac, the key names on Windows and Linux.
-  const MAC_MOD = { control: '⌃', option: '⌥', shift: '⇧', command: '⌘' };
+  // Keycaps for shortcuts: the key names in full, in Apple's order, never a symbol alone.
+  const MAC_MOD = { control: 'Control', option: 'Option', shift: 'Shift', command: 'Command' };
   const PC_MOD = { control: 'Ctrl', option: 'Alt', shift: 'Shift', command: 'Win' };
   const LINUX_MOD = { ...PC_MOD, command: 'Super' };
   const MOD = new Proxy({}, { get: (_, k) => (isMac() ? MAC_MOD : isLinux() ? LINUX_MOD : PC_MOD)[k] });
@@ -161,8 +161,8 @@
   const capsFor = (mods, key) => [...[...mods].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((x) => MOD[x]), ...(key ? [keyLabel(key)] : [])];
   const accelCaps = (accel) => { const parts = accel.split('+'); return capsFor(parts.slice(0, -1).map((p) => ACC_MOD[p]), parts.at(-1)); };
   const TRAY_SVG = '<svg class="trayicon" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor"><rect x="30" y="3" width="2" height="2"/><rect x="27" y="6" width="2" height="2"/><rect x="30" y="6" width="2" height="2"/><rect x="33" y="6" width="2" height="2"/><rect x="30" y="9" width="2" height="2"/><rect x="6" y="12" width="2" height="2"/><rect x="9" y="12" width="2" height="2"/><rect x="12" y="12" width="2" height="2"/><rect x="15" y="12" width="2" height="2"/><rect x="3" y="15" width="2" height="2"/><rect x="6" y="15" width="2" height="2"/><rect x="9" y="15" width="2" height="2"/><rect x="12" y="15" width="2" height="2"/><rect x="15" y="15" width="2" height="2"/><rect x="18" y="15" width="2" height="2"/><rect x="0" y="18" width="2" height="2"/><rect x="3" y="18" width="2" height="2"/><rect x="9" y="18" width="2" height="2"/><rect x="12" y="18" width="2" height="2"/><rect x="18" y="18" width="2" height="2"/><rect x="21" y="18" width="2" height="2"/><rect x="0" y="21" width="2" height="2"/><rect x="3" y="21" width="2" height="2"/><rect x="9" y="21" width="2" height="2"/><rect x="12" y="21" width="2" height="2"/><rect x="18" y="21" width="2" height="2"/><rect x="21" y="21" width="2" height="2"/><rect x="0" y="24" width="2" height="2"/><rect x="3" y="24" width="2" height="2"/><rect x="6" y="24" width="2" height="2"/><rect x="9" y="24" width="2" height="2"/><rect x="12" y="24" width="2" height="2"/><rect x="15" y="24" width="2" height="2"/><rect x="18" y="24" width="2" height="2"/><rect x="21" y="24" width="2" height="2"/><rect x="3" y="27" width="2" height="2"/><rect x="6" y="27" width="2" height="2"/><rect x="9" y="27" width="2" height="2"/><rect x="12" y="27" width="2" height="2"/><rect x="15" y="27" width="2" height="2"/><rect x="18" y="27" width="2" height="2"/><rect x="6" y="30" width="2" height="2"/><rect x="9" y="30" width="2" height="2"/><rect x="12" y="30" width="2" height="2"/><rect x="15" y="30" width="2" height="2"/></svg>';
-  const capsEl = (caps) => { const s = el('span', { className: 'caps' }); for (const c of caps) s.append(el('kbd', { className: 'px cap', textContent: c })); return s; };
-  const fillCaps = (node, caps) => { node.replaceChildren(...caps.map((c) => el('kbd', { className: 'px cap', textContent: c }))); };
+  const fillCaps = (node, caps) => { node.replaceChildren(...caps.flatMap((c, i) => [...(i ? [' + '] : []), el('kbd', { className: 'px cap', textContent: c })])); };
+  const capsEl = (caps) => { const s = el('span', { className: 'caps' }); fillCaps(s, caps); return s; };
 
   // ---------------------------------------------------------------- step 1: permissions
   const perms = {
@@ -399,7 +399,7 @@
       $('claude-skip').hidden = !live || claudeOn;
       $('key-providers').hidden = live || ai.mode !== 'key';
       $('key-toggle').hidden = live;
-      $('key-toggle').textContent = ai.mode === 'key' ? $t('Sign in instead') : $t('Use an API key instead');
+      $('key-toggle').textContent = ai.mode === 'key' ? $t('Sign in instead') : $t('Use an access key (a code from your AI account)');
       const gem = (state?.apikey ?? []).find((p) => p.id === 'gemini');
       const signIn = (p, name = p.name, sub = p.company) => {
         const busy = ai.busy === p.id;
@@ -424,14 +424,14 @@
         return b;
       }));
       const k = (state?.apikey ?? []).find((p) => p.id === ai.key);
-      // The key field: Live's Gemini key, the Gemini card's, or the one picked under Use an API key instead.
+      // The key field: Live's Gemini key, the Gemini card's, or the one picked under Use an access key.
       $('key-form').hidden = !k || !(live || ai.mode === 'key' || ai.key === 'gemini') || (live && !$('code-form').hidden); // Claude's code field takes its place
       if (k) {
         const on = k.connected || (k.id === 'gemini' && ai.geminiOn());
-        $('key-label').textContent = on ? (live ? $t('Gemini saved. Paste another to swap') : $t`${k.name} is connected. Paste a new key to replace it`) : $t`Paste your ${k.name} API key`;
+        $('key-label').textContent = on ? (live ? $t('Gemini saved. Paste another to swap') : $t`${k.name} is connected. Paste a new key to replace it`) : $t`Paste your ${k.name} access key (a code from your AI account)`;
         $('key-link').hidden = !k.link;
         $('key-link').textContent = k.id === 'gemini' ? $t('Get a free key') : $t('Get a key');
-        $('key-link').setAttribute('aria-label', k.id === 'gemini' ? $t`Get a free ${k.name} API key (opens your browser)` : $t`Get a ${k.name} API key (opens your browser)`);
+        $('key-link').setAttribute('aria-label', k.id === 'gemini' ? $t`Get a free ${k.name} access key (opens your browser)` : $t`Get a ${k.name} access key (opens your browser)`);
         $('key-save').disabled = !!ai.keyBusy;
       }
       nav();
@@ -539,6 +539,7 @@
       Object.assign(notice, { id: msg.id, nonce: msg.nonce, at: performance.now() });
       $('notice-text').textContent = msg.placeholder;
       [$('notice-yes').textContent, $('notice-no').textContent] = msg.choices;
+      $('notice-hint').textContent = msg.choices[0] === $t('Approve') ? $t('Only a click on Approve confirms. To decline, click Decline or press Esc.') : $t('Only a mouse click says yes. Esc says no.');
       $('notice').hidden = false;
       // Read out, buttons too, without taking the focus from a field.
       $('notice-say').textContent = `${msg.placeholder} ${msg.choices.join(', ')}. ${$('notice-hint').textContent}`;
@@ -659,7 +660,7 @@
       showRow($('fish-change'), saved && mode === 'voice' && !t.local);
       // Gemini can already be speaking with the key added for the AI in the step before.
       $('fish-change').textContent = replies.changing ? $t('Keep my current key') : replies.tts() === 'gemini' && state?.geminiShared ? $t('Using your Gemini AI key. Use a different one') : $t('Change key');
-      $('fish-label').textContent = replies.changing ? $t`New ${t.name} API key` : $t`${t.name} API key`;
+      $('fish-label').textContent = replies.changing ? $t`New ${t.name} access key (a code from your AI account)` : $t`${t.name} access key (a code from your AI account)`;
       $('fish-change').setAttribute('aria-expanded', String(replies.changing));
       $('fish-save').disabled = replies.saving;
       $('fish-save').textContent = replies.saving ? $t('Checking…') : $t('Save');
@@ -750,7 +751,6 @@
   // Windows: no Win key (letting go of it opens Start) and no Alt+Shift (it switches keyboard layout).
   const PC_CHORDS = [['control', 'option'], ['control', 'shift']];
   const chords = () => (isMac() ? MAC_CHORDS : PC_CHORDS);
-  const keyName = (x) => (isMac() ? x[0].toUpperCase() + x.slice(1) : PC_MOD[x]);
   const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
   const voice = {
     level: 0, target: 0, bars: [], listening: false,
@@ -792,31 +792,40 @@
   // Recorder for the two letter-key shortcuts: 'summon' (show/hide) and 'snap' (ask about an area).
   const keys = {
     recording: null, heard: false, drew: false,
+    // The two pairs show only the keys in use; Change opens the other ones under them ('talk' or 'write'), one list at a time.
+    open: null,
+    pairs(which, row, cur, label, done) {
+      const box = $(row), at = [...box.children].indexOf(document.activeElement), open = keys.open === which;
+      if (cur) fillCaps($(`${which}-caps`), capsFor(cur)); else $(`${which}-caps`).textContent = $t('No keys');
+      $(`${which}-change`).textContent = open ? $t('Cancel') : $t('Change');
+      $(`${which}-change`).setAttribute('aria-expanded', String(open));
+      box.hidden = !open;
+      box.replaceChildren(...chords().map((c, i) => {
+        const on = !!cur && same(c, cur);
+        const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on || (!cur && !i) ? 0 : -1 }, capsEl(capsFor(c)));
+        b.setAttribute('aria-checked', String(on));
+        b.setAttribute('aria-label', label(...c.map((x) => MOD[x])));
+        b.onclick = () => { if (!on) { send({ type: 'set_keys', [which]: c }); quip(done); } keys.show(null); $(`${which}-change`).focus(); };
+        return b;
+      }));
+      if (at >= 0 && open) box.children[at]?.focus(); // drawn again under the keyboard: it stays where it was
+    },
+    show(which) {
+      if (which && keys.recording) keys.stop();
+      keys.open = which; keys.render();
+      if (which) $(which === 'talk' ? 'chords' : 'write-chords').querySelector('[tabindex="0"]')?.focus();
+    },
     render() {
       const k = state?.keys; if (!k) return;
       $('talk-row').hidden = !state.voice;
       const b = bind();
-      $('bind-row').hidden = !b; $('hotkey-row').hidden = !!b; $('chords').hidden = !!b;
+      $('bind-row').hidden = !b; $('hotkey-row').hidden = !!b; $('talk-now').hidden = !!b;
       $('talk-hint').textContent = b ? $t('Press your talk key, talk, then press it again (or pause) to send.') : $t('Hold to talk. Tap to listen hands-free.');
       $('keys-lead').textContent = b ? $t('Pick keys for these, and they work from anywhere.') : $t('These work from anywhere. Change them if you like.');
       if (b) keys.renderBind(b);
-      $('chords').replaceChildren(...chords().map((c) => {
-        const on = same(c, k.talk);
-        const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, capsEl(capsFor(c)));
-        b.setAttribute('aria-checked', String(on));
-        b.setAttribute('aria-label', $t`Hold ${keyName(c[0])} and ${keyName(c[1])}`);
-        b.onclick = () => { if (!on) { send({ type: 'set_keys', talk: c }); quip($t('Ooh, fancy.')); } };
-        return b;
-      }));
+      keys.pairs('talk', 'chords', k.talk, (x, y) => $t`Hold ${x} and ${y}`, $t('Ooh, fancy.'));
       // Type to me: a quick tap of a pair. Picking the pair the other shortcut has swaps the two (the sidecar does it).
-      $('write-chords').replaceChildren(...chords().map((c) => {
-        const on = !!k.write && same(c, k.write);
-        const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, capsEl(capsFor(c)));
-        b.setAttribute('aria-checked', String(on));
-        b.setAttribute('aria-label', $t`Tap ${keyName(c[0])} and ${keyName(c[1])}`);
-        b.onclick = () => { if (!on) { send({ type: 'set_keys', write: c }); quip($t('Tap, tap.')); } };
-        return b;
-      }));
+      keys.pairs('write', 'write-chords', k.write, (x, y) => $t`Tap ${x} and ${y}`, $t('Tap, tap.'));
       keys.tryLabel();
       $('snap-line').hidden = !canSnap() || !k.snap;
       $('draw-tip').hidden = !canCircle();
@@ -849,6 +858,7 @@
     },
     record(which) {
       if (keys.recording) keys.stop();
+      if (keys.open) keys.show(null);
       keys.recording = which;
       $('keys-error').hidden = true;
       $(`${which}-caps`).textContent = $t('Press keys…');
@@ -863,7 +873,7 @@
       poseFn = null;
       keys.render();
     },
-    enter() { keys.render(); aim($('chords')); setTimeout(() => at('keys') && quip(state?.voice ? $t('Try talking to me!') : $t('Your shortcuts')), 700); },
+    enter() { keys.open = null; keys.render(); aim($('talk-now')); setTimeout(() => at('keys') && quip(state?.voice ? $t('Try talking to me!') : $t('Your shortcuts')), 700); },
     leave() { if (keys.recording) keys.stop(); poseFn = null; voice.listening = false; },
   };
   // Drawing, shown not told: a cursor holding the talk keys circles Jarvis and the loop snaps shut, like the
@@ -902,7 +912,7 @@
       const snapped = f >= 1;
       $('pen-stroke').classList.toggle('snapped', snapped);
       // The cursor leads the ink, then drifts off after the snap; everything fades before the next go.
-      // Outward from Jarvis, so the cursor and keys never cover it.
+      // Outward from Jarvis, so the cursor never covers it.
       const head = shown.at(-1), drift = snapped ? Math.min(1, (t - penDemo.START - penDemo.DRAW) / 1.2) : 0;
       const len = Math.hypot(head[0], head[1]) || 1, ux = head[0] / len, uy = head[1] / len;
       const cx = head[0] + ux * drift * 24, cy = head[1] + uy * drift * 24;
@@ -913,8 +923,8 @@
       $('pen-cursor').setAttribute('transform', `translate(${cx.toFixed(1)} ${cy.toFixed(1)})`);
       $('pen-cursor').style.opacity = still ? '0' : String(fade);
       const k = $('pen-keys');
-      const kx = (still ? pts[0][0] : cx) + ux * 38 - 26, ky = (still ? pts[0][1] : cy) + uy * 32 - 12;
-      k.style.transform = `translate(${(m.x + kx).toFixed(1)}px, ${(m.y + ky).toFixed(1)}px)`;
+      const ky = Math.max(...pts.map((q) => q[1])) + 16; // under the loop: their full names don't fit beside it
+      k.style.transform = `translate(${m.x.toFixed(1)}px, ${(m.y + ky).toFixed(1)}px) translateX(-50%)`;
       k.style.opacity = String(fade);
       k.classList.toggle('down', held);
       box.querySelector('svg').style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
@@ -925,10 +935,13 @@
   for (const id of ['chords', 'write-chords', 'looks', 'sizes', 'ai-version']) $(id).addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
-    const btns = [...$(id).children], i = btns.findIndex((b) => b.getAttribute('aria-checked') === 'true');
+    const list = id.endsWith('chords'); // its options close when one is picked: the arrows only move, Enter or Space picks
+    const btns = [...$(id).children], i = btns.findIndex((b) => (list ? b === document.activeElement : b.getAttribute('aria-checked') === 'true'));
     const n = (i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+    if (list) { btns[n].focus(); return; }
     btns[n].click(); requestAnimationFrame(() => $(id).children[n]?.focus());
   });
+  for (const w of ['talk', 'write']) $(`${w}-change`).addEventListener('click', () => keys.show(keys.open === w ? null : w));
   for (const w of ['summon', 'snap']) $(`${w}-change`).addEventListener('click', () => (keys.recording === w ? keys.stop() : keys.record(w)));
   addEventListener('keydown', (e) => {
     if (!keys.recording) return;
@@ -1291,7 +1304,7 @@
     ready: () => !brain.saving && (brain.choice !== 'existing' || !!brain.folder),
     sub(id) {
       if (id === 'desktop') return state?.brain?.desktop ? state.brain.desktop.replace(/^\/(Users|home)\/[^/]+/, '~') : $t('A new folder on your Desktop');
-      return id === 'existing' ? $t('An Obsidian vault or notes folder') : $t('Set one up later in the Balu panel');
+      return id === 'existing' ? $t('An Obsidian notes folder, or another one') : $t('Set one up later in the Balu panel');
     },
     render() {
       $('brain-choices').replaceChildren(...BRAIN_CHOICES.map(([id, name]) => {
@@ -1435,7 +1448,7 @@
     if (MODE === 'chat') return invoke('guide_close');
     send({ type: 'ob_done' });
     const canTalk = state?.voice && state.keys && (isMac() || state.voiceModel?.status === 'ready');
-    const talk = canTalk ? capsFor(state.keys.talk).join(isMac() ? '' : '+') : null;
+    const talk = canTalk ? capsFor(state.keys.talk).join(' + ') : null;
     const where = isMac() ? $t('click my icon up here') : isLinux() ? $t("open my tray icon's menu") : $t('click my icon down here');
     const how = bind() ? $t('Press your talk shortcut to talk') : $t`Hold ${talk} to talk`;
     invoke('onboarding_finish', { text: talk ? $t`Here I am! ${how}, or ${where} anytime.` : $t`Here I am! ${where[0].toUpperCase()}${where.slice(1)} anytime.` });

@@ -230,7 +230,7 @@ try {
     assert.ok(!fs.existsSync(files[1]), 'the second file is gone');
     await s.next((m) => isAgents('update')(m) && m.msg.e.agent.id === id && m.msg.e.agent.state === 'working', 'the row working again', at);
 
-    // 3. Don't allow on its row: the card comes down and the agent hears no.
+    // 3. Decline on its row: the card comes down and the agent hears no.
     at = s.out.length;
     const second = ask.id;
     ask = (await s.next((m) => isAsk(m) && m.msg.review && m.msg.id !== first && m.msg.id !== second, 'the third card', from, 30000)).msg;

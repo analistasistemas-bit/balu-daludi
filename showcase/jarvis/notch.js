@@ -209,7 +209,7 @@
 
   const el = document.createElement('div');
   el.className = 'nc drop'; // the capsule is the default; 'spread' is the alternative
-  // Screen readers hear the reply once it's whole (and Allow questions, and errors), not every streamed word.
+  // Screen readers hear the reply once it's whole (and questions, and errors), not every streamed word.
   const sr = document.createElement('p');
   sr.className = 'nc-sr';
   sr.setAttribute('role', 'status');
@@ -731,7 +731,7 @@
     // The drop card hangs below the pill, outside its box.
     return within(el.getBoundingClientRect(), x, y) || (drop() && shape === 'full' && within($('.nc-body').getBoundingClientRect(), x, y));
   };
-  // Clicks go to the app below unless there's something to act on: Allow buttons, or a reply to fold or open.
+  // Clicks go to the app below unless there's something to act on: Approve and Decline, or a reply to fold or open.
   const takes = () => !!st.prompt || !!st.text;
   R.notchHit = (x, y, sample = true) => {
     if (!sample) return inside(x, y) && takes();
@@ -858,7 +858,7 @@
     get telling() { return st.open && !!st.lingerAt && !!st.notice; },
     // The reply moved to the research card: the capsule stops showing it.
     reset() { cover(); st.text = ''; st.heard = ''; render(); },
-    // Allow / Don't allow. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Tab, Enter, N, Esc.
+    // Approve / Decline. onChoose(i): the first answers yes. onGone(): it went without an answer. The host's hidden field still takes Tab, Enter, N, Esc.
     // clickOnly: the first button takes only a real click (one made by the keyboard has detail 0), and no key is offered.
     prompt(question, choices, onChoose, onGone, clickOnly = false) {
       if (closing()) fresh();

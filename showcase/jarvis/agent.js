@@ -1323,7 +1323,7 @@
       quiet: () => !b && !dying.length && !tool,
       over: (ctx, env) => {
         if (!stage()) return;
-        // The tag goes under every bubble, so it can never cover the words or the Allow and Don't allow buttons of the
+        // The tag goes under every bubble, so it can never cover the words or the Approve and Decline buttons of the
         // open one, nor sit on one that's fading out (the tag takes its usual spot back as soon as a bubble closes).
         if (tool) drawTag(ctx, tool);
         for (const bb of dying) { drawBubble(ctx, bb); drawText(ctx, env, bb); }

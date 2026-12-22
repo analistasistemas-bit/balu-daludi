@@ -80,7 +80,7 @@
     history: { label: $k('History'), lead: $k('Your conversations stay on this computer, in the app\'s folder.') },
     flows: { label: $k('Flows'), lead: $k('Tasks of a few steps that Balu does for you, now or on a schedule. Each one waits for your click before it turns on.') },
     files: { label: $k('Files'), lead: $k('Add a file and ask Balu about it.') },
-    connections: { label: $k('Connections'), lead: $k('Connect your apps with your own Composio key. You sign in on each service\'s own page; Balu never sees your passwords.') },
+    connections: { label: $k('Connections'), lead: $k('Your apps come through Composio, a service that bridges them. You sign in on each one\'s page, and I never see your passwords. Linear and Notion can also be linked in the panel, under Abilities.') },
     assistant: { label: $k('Assistant'), lead: $k('How Balu sounds and talks to you. Changes apply from the next reply, no restart.') },
   };
   const q = new URLSearchParams(location.search);
@@ -1389,7 +1389,7 @@
   // ---------------------------------------------------------------- the "Live" column
   const box = (id, title, empty) => $(id).replaceChildren(el('h3', { id: `h-${id.slice(4)}`, textContent: $t(title) }), el('p', { className: 'empty', textContent: $t(empty) }));
   function drawLive() {
-    $('live-title').textContent = $t('Live§dashboard');
+    $('live-title').textContent = $t('Live§dashboard'); $('live-sub').textContent = $t('What I am doing now.');
     drawNow(); drawWait(true); drawLog();
     $('stop').replaceChildren(el('span', { className: 'sq', 'aria-hidden': 'true' }), el('span', { textContent: $t('Stop everything') }));
     $('stop-why').textContent = $t('Cancels the current action, empties the queue and pauses listening.');
@@ -1415,8 +1415,8 @@
     $('box-now').replaceChildren(el('h3', { id: 'h-now', textContent: $t('Now§live') }),
       el('p', { className: 'now' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: String(now) })));
   }
-  // Waiting for you: the first card in full (review-card.js: only a mouse click on Approve says yes; Esc or Don't says
-  // no), the others below it, short, with how many there are. The number is of all of them, always. While the first card
+  // Waiting for you: the first card in full (review-card.js: only a mouse click on Approve says yes; Esc or Decline
+  // says no), the others below it, short, with how many there are. The number is of all of them, always. While the first card
   // stays, others coming or going never redraw it, and its buttons stay where they are (holdCard).
   const waitSaid = el('p', { className: 'sr-only', id: 'wait-said', role: 'status' }); // the new number, for screen readers
   $('live').append(waitSaid);
@@ -1479,18 +1479,18 @@
         el('span', { className: 'mini-sub', textContent: [v.agent ? $t('Agent: {0}', v.agent) : null, v.app].filter(Boolean).join(' · ') })))),
     ] : []));
   }
-  // The answer, as the assistant's: yes only from a click on Approve, sent back with the card's nonce; Esc and Don't say no.
+  // The answer, as the assistant's: yes only from a click on Approve, sent back with the card's nonce; Esc and Decline say no.
   function answer(id, yes, how, nonce) {
     send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' || (how === 'esc' && !yes) ? { via: how } : {}), ...(typeof nonce === 'string' ? { nonce } : {}) });
     reviews = reviews.filter((v) => v.id !== id);
     drawWait(true);
   }
 
-  // The session log, newest first: when, what, where, how it went and whether you approved it.
+  // What just happened, newest first: when, what, where, how it went and whether you approved it.
   const LOG_RESULTS = { ok: $k('Done§action'), error: $k("Didn't work"), cancelled: $k('Cancelled§action') };
   function drawLog() {
-    if (!log.length) { box('box-log', $k('Session log'), $k('No actions in this session yet.')); return; }
-    $('box-log').replaceChildren(el('h3', { id: 'h-log', textContent: $t('Session log') }),
+    if (!log.length) { box('box-log', $k('What just happened'), $k('Nothing yet in this session.')); return; }
+    $('box-log').replaceChildren(el('h3', { id: 'h-log', textContent: $t('What just happened') }),
       el('ol', { className: 'log-list', reversed: true }, [...log].reverse().map((l) => {
         const res = Object.hasOwn(LOG_RESULTS, l.result) ? l.result : 'ok';
         return el('li', { className: `log-row is-${res}` },
@@ -1647,7 +1647,7 @@
       // ?tour=<step>: the guided tour going on here at that step, as handed over by the panel.
       tour: { active: p.has('tour'), stepId: p.get('tour'), resumeStep: null, seen: [], offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
         conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
-        keys: { talk: '⌃⌥', write: '⌥⌘', list: '⌃⌥L', snap: '⌃⌥A', pause: '⌃⌥M', summon: '⌃⌥S' }, platform: 'mac', hint: false },
+        keys: { talk: 'Control + Option', write: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S' }, platform: 'mac', hint: false },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);

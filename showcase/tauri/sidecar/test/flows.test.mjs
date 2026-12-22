@@ -422,7 +422,7 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   const s = harness({ route: async () => null });
   s.queryHook = () => { throw new Error('no query without a sign-in'); };
   await s.flows.handle({ type: 'flow_plan', text: 'lê meus e-mails' });
-  assert.equal(s.last().error, "Claude isn't connected. Sign in with Claude on the Model page in Settings.");
+  assert.equal(s.last().error, "Claude isn't connected. Sign in with Claude on the Model page of the Balu panel.");
   assert.equal(s.last().error, SIGNED_OUT); assert.equal(s.flows.list().length, 0); assert.equal(s.last().busy, undefined);
   await assert.rejects(s.call('flow_create', { text: 'lê meus e-mails' }), /Claude isn't connected/);
   assert.equal(s.claude.runs.length, 0, 'no Claude asked, no other model either');
