@@ -38,19 +38,23 @@
   box-shadow: 0 0 0 1px rgba(5, 5, 5, 0.9), 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 22px var(--rv-tint);
   font-family: "Inter", "Sora", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; line-height: 1.4; text-align: start; }
 .balu-review[hidden] { display: none; }
+/* Never taller than the screen: the details give way and scroll, the buttons stay whole. */
+.balu-review:not([hidden]) { display: flex; flex-direction: column; max-height: calc(100vh - 24px); }
+.balu-review > * { flex: none; }
 .balu-review.is-delete { --rv-accent: #FF6B6B; --rv-accent-2: #FF8A80; --rv-edge: rgba(255, 107, 107, 0.6); --rv-tint: rgba(255, 107, 107, 0.12); }
 .balu-review.is-pay { --rv-accent: #FFB547; --rv-accent-2: #FFC870; --rv-edge: rgba(255, 181, 71, 0.6); --rv-tint: rgba(255, 181, 71, 0.12); }
 .balu-review-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .balu-review-mark { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
   background: var(--rv-accent); color: #050505; font: 800 13px/1 "Sora", "Inter", system-ui, sans-serif; }
 .balu-review-title { flex: 1 1 auto; min-width: 0; font: 600 14px/1.25 "Sora", "Inter", system-ui, sans-serif; color: var(--rv-accent); }
-.balu-review-action { font-weight: 600; font-size: 14px; color: #E6F1F0; margin: 2px 0 8px; overflow-wrap: anywhere; }
-/* The details scroll, all of them together. The bar always shows (styled, so it doesn't hide as the Mac's own does). */
+.balu-review-action { font-weight: 600; font-size: 14px; color: #E6F1F0; margin: 2px 0 8px; max-height: 58px; overflow: auto; overflow-wrap: anywhere; }
+/* The details scroll, all of them together (a very long title or warning, on its own). The bar always shows (styled, so it doesn't hide as the Mac's own does). */
+.balu-review > .balu-review-rows { flex: 0 1 auto; min-height: 56px; }
 .balu-review-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; margin: 0 0 10px; max-height: 240px; overflow: auto; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: auto; }
-.balu-review-rows::-webkit-scrollbar { width: 10px; height: 10px; }
-.balu-review-rows::-webkit-scrollbar-track { background: #1A2027; border-radius: 5px; }
-.balu-review-rows::-webkit-scrollbar-thumb { background: #6B7C7A; border-radius: 5px; border: 2px solid #1A2027; }
-.balu-review-rows::-webkit-scrollbar-thumb:hover { background: #9FB0AE; }
+:is(.balu-review-rows, .balu-review-action, .balu-review-risk)::-webkit-scrollbar { width: 10px; height: 10px; }
+:is(.balu-review-rows, .balu-review-action, .balu-review-risk)::-webkit-scrollbar-track { background: #1A2027; border-radius: 5px; }
+:is(.balu-review-rows, .balu-review-action, .balu-review-risk)::-webkit-scrollbar-thumb { background: #6B7C7A; border-radius: 5px; border: 2px solid #1A2027; }
+:is(.balu-review-rows, .balu-review-action, .balu-review-risk)::-webkit-scrollbar-thumb:hover { background: #9FB0AE; }
 .balu-review-rows dt { color: #9FB0AE; font-size: 12px; padding-top: 1px; white-space: nowrap; }
 .balu-review-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: #E6F1F0; }
 .balu-review-text { margin: 0; padding: 7px 9px; border-radius: 8px; background: #050505;
@@ -59,7 +63,7 @@
 .balu-review-rows dd.balu-review-more { grid-column: 1 / -1; margin: 0; }
 .balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 10.5px/1.5 ui-monospace, Menlo, monospace; white-space: nowrap; }
 .balu-review-risk { margin: 0 0 10px; padding: 7px 9px; border-radius: 8px; background: var(--rv-tint); border-inline-start: 3px solid var(--rv-accent);
-  color: #E6F1F0; font-size: 12.5px; }
+  color: #E6F1F0; font-size: 12.5px; max-height: 72px; overflow: auto; }
 .balu-review-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .balu-review-buttons button { appearance: none; cursor: pointer; border-radius: 9px; padding: 7px 16px; font: 600 13px/1.2 "Inter", system-ui, sans-serif; }
 .balu-review-no { background: transparent; color: #E6F1F0; border: 1px solid #3A4650; }
@@ -70,9 +74,9 @@
 .balu-review-buttons .balu-review-all { margin-inline-end: auto; padding: 7px 4px; background: transparent; border: 0; color: var(--rv-accent); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .balu-review-all[hidden] { display: none; }
 /* See all: the card large, the details with all the room left. */
-.balu-review.is-open:not([hidden]) { display: flex; flex-direction: column; width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
-.balu-review.is-open > * { flex: none; }
-.balu-review.is-open > .balu-review-rows { flex: 0 1 auto; min-height: 0; max-height: none; }
+.balu-review.is-open:not([hidden]) { width: min(860px, calc(100vw - 24px)); }
+.balu-review.is-open > .balu-review-rows { max-height: none; }
+.balu-review.is-open > :is(.balu-review-action, .balu-review-risk) { max-height: 22vh; }
 .balu-review-hint { margin-top: 8px; color: #9FB0AE; font-size: 11px; }
 `;
   function styled(doc) {
@@ -140,9 +144,8 @@
     if (codes) rows.append(node('dd', 'balu-review-more', say(CODES)));
     if (rows.childNodes.length) parts.push(rows);
     const risk = [review.risk, kind === 'delete' || kind === 'pay' ? say(WARN) : ''].filter(Boolean).join(' ');
-    if (risk) parts.push(node('div', 'balu-review-risk', risk));
     const tooBig = review.targetMore > 0 || review.textMore > 0;
-    if (tooBig) parts.push(node('div', 'balu-review-risk', say(TOO_BIG)));
+    if (tooBig || risk) parts.push(node('div', 'balu-review-risk', tooBig ? say(TOO_BIG) : risk)); // one note, so the buttons fit
     const buttons = node('div', 'balu-review-buttons');
     const no = node('button', 'balu-review-no', say(DONT));
     const yes = node('button', 'balu-review-yes', say(APPROVE));
@@ -154,7 +157,7 @@
     const all = node('button', 'balu-review-all', say(ALL));
     all.type = 'button';
     all.setAttribute('aria-expanded', 'false');
-    const fit = () => { all.hidden = !el.classList.contains('is-open') && rows.scrollHeight <= rows.clientHeight + 1; };
+    const fit = () => { all.hidden = !el.classList.contains('is-open') && ![...el.children].some((c) => c.scrollHeight > c.clientHeight + 1); };
     all.addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays where it is (the overlay's keys)
     all.addEventListener('click', () => {
       const open = !el.classList.contains('is-open');
