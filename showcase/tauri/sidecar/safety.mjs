@@ -159,6 +159,23 @@ export function reviewKind(what) {
 export const REVIEW_MAX = 1_000_000;
 /** All of it on the card? If not, a click on Approve doesn't count. */
 export const reviewWhole = (r) => !(r?.targetMore > 0 || r?.textMore > 0);
+// What the card calls a key ("cmd+return" → "Cmd+Enter"). One it doesn't know stays as it came.
+const KEYS = {
+  space: () => $t('Space§key'), enter: () => $t('Enter§key'), tab: () => $t('Tab§key'), delete: () => $t('Delete§key'), esc: () => $t('Esc§key'),
+  up: () => $t('Up Arrow§key'), down: () => $t('Down Arrow§key'), left: () => $t('Left Arrow§key'), right: () => $t('Right Arrow§key'), home: () => $t('Home§key'), end: () => $t('End§key'),
+  pageup: () => $t('Page Up§key'), pagedown: () => $t('Page Down§key'),
+};
+const KEY_SAME = { return: 'enter', spacebar: 'space', del: 'delete', forwarddelete: 'delete', backspace: 'delete', back: 'delete', escape: 'esc', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', page_up: 'pageup', pgup: 'pageup', page_down: 'pagedown', pgdn: 'pagedown' };
+const KEY_MODS = { cmd: 'Cmd', command: 'Cmd', ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', opt: 'Option', option: 'Option', shift: 'Shift', win: 'Win', super: 'Super', meta: 'Meta', fn: 'Fn' };
+export function keyLabel(key) {
+  const parts = String(key).split('+').map((x) => x.trim().toLowerCase());
+  const names = parts.map((p, i) => {
+    if (i < parts.length - 1) return Object.hasOwn(KEY_MODS, p) ? KEY_MODS[p] : null;
+    const k = Object.hasOwn(KEY_SAME, p) ? KEY_SAME[p] : p;
+    return Object.hasOwn(KEYS, k) ? KEYS[k]() : /^(?:[a-z0-9]|f\d{1,2})$/.test(k) && i > 0 ? k.toUpperCase() : null;
+  });
+  return names.includes(null) ? String(key) : names.join('+');
+}
 /**
  * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, risk }, every part whole.
  * Only what the caller knows: a missing part is left out, never filled in.
@@ -167,6 +184,8 @@ export const reviewWhole = (r) => !(r?.targetMore > 0 || r?.textMore > 0);
 export function makeReview({ kind, action, app, target, targetKind, text, textKind, risk } = {}) {
   const r = { kind: ['send', 'delete', 'pay', 'other'].includes(kind) ? kind : 'other', action: String(action ?? ''), app: String(app || computerName()) };
   if (target != null && String(target).trim()) { r.target = String(target); if (targetKind) r.targetKind = targetKind; }
+  // A card about a key ("Press space"): the key's own name. An item that isn't one never has these exact words.
+  if (r.targetKind === 'item' && r.action === $t`Press ${r.target}`) { r.target = keyLabel(r.target); r.action = $t`Press ${r.target}`; }
   if (text != null && String(text) !== '') { r.text = String(text); r.textKind = textKind || (r.kind === 'send' ? 'message' : 'details'); }
   if (risk && String(risk).trim()) r.risk = String(risk).trim();
   return clipReview(r);

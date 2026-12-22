@@ -11,10 +11,10 @@ const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-plain-
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 
-const { I18N } = await import('../i18n.mjs');
+const { $t, I18N } = await import('../i18n.mjs');
 const { describeCall } = await import('../composio.mjs');
 const { createMcpTools } = await import('../mcp.mjs');
-const { checkMcpCall, isYes, mcpActionText } = await import('../safety.mjs');
+const { checkMcpCall, isYes, keyLabel, makeReview, mcpActionText } = await import('../safety.mjs');
 const { toolErrorText } = await import('../errors.mjs');
 
 const MULTI = 'COMPOSIO_MULTI_EXECUTE_TOOL';
@@ -45,6 +45,16 @@ for (const [lang, col] of [['en', 2], ['pt-BR', 3]]) {
   }
   // a connected server that isn't Composio: its tool's name never reaches the card either
   assert.equal(mcpActionText('send_message', 'notes'), lang === 'en' ? 'Send a message in notes' : 'Enviar mensagem no notes');
+  // A key's name on the card; what isn't a card about a key keeps its words.
+  for (const [k, en, pt] of [['space', 'Space', 'Espaço'], ['return', 'Enter', 'Enter'], ['enter', 'Enter', 'Enter'], ['tab', 'Tab', 'Tab'], ['delete', 'Delete', 'Apagar'], ['backspace', 'Delete', 'Apagar'], ['escape', 'Esc', 'Esc'], ['up', 'Up Arrow', 'Seta para cima'],
+    ['arrowdown', 'Down Arrow', 'Seta para baixo'], ['left', 'Left Arrow', 'Seta para a esquerda'], ['right', 'Right Arrow', 'Seta para a direita'], ['home', 'Home', 'Home'], ['end', 'End', 'End'], ['pageup', 'Page Up', 'Page Up'], ['page_down', 'Page Down', 'Page Down'],
+    ['cmd+enter', 'Cmd+Enter', 'Cmd+Enter'], ['Cmd + Backspace', 'Cmd+Delete', 'Cmd+Apagar'], ['ctrl+shift+delete', 'Ctrl+Shift+Delete', 'Ctrl+Shift+Apagar'], ['cmd+a', 'Cmd+A', 'Cmd+A'], ['kp enter', 'kp enter', 'kp enter'], ['constructor', 'constructor', 'constructor'], ['cmd++', 'cmd++', 'cmd++']]) {
+    const want = lang === 'en' ? en : pt, r = makeReview({ kind: 'other', action: $t`Press ${k}`, app: 'Safari', target: k, targetKind: 'item', text: 'space' });
+    assert.deepEqual([keyLabel(k), r.action, r.target, r.text], [want, lang === 'en' ? `Press ${want}` : `Apertar ${want}`, want, 'space'], `${lang}: ${k}`);
+    assert.equal(makeReview(r).action, r.action, 'made twice, the same');
+  }
+  assert.equal(makeReview({ action: 'Click "space"', target: 'space', targetKind: 'button' }).target, 'space', "a button's label stays");
+  assert.equal(makeReview({ action: 'x', target: 'delete', targetKind: 'item' }).target, 'delete', "an item's name stays");
   assert.equal(mcpActionText('doSomethingOdd', 'notes'), lang === 'en' ? 'Change something in notes' : 'Alterar algo no notes');
 }
 
