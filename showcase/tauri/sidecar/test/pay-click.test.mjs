@@ -11,7 +11,7 @@ import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scripte
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pay-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
-const PAY = ['Autorizar Pix', 'Aprovar uma TED', 'Liberar DOC', 'Repetir a transferência', 'Aceitar novo saque', 'Autorizar débito automático', 'Confirmar boleto', 'Solicitar empréstimo', 'Fazer um depósito', 'Release the wire', 'Repeat withdrawal', 'Cancel payment', 'Make a deposit', 'Approve bill', 'Submit payment', 'Make a payment', 'Submit your order', 'Order now', 'Rent for $3.99', 'Place bid', 'Start subscription', 'Add funds', 'Launch campaign',
+const PAY = ['Confirmar resgate', 'Realizar um investimento', 'Autorizar empréstimo', 'Enviar dinheiro', 'Autorizar fatura', 'Send money', 'Accept loan', 'Confirm investment', 'Move money', 'Solicitar TED', 'Autorizar Pix', 'Aprovar uma TED', 'Liberar DOC', 'Repetir a transferência', 'Aceitar novo saque', 'Autorizar débito automático', 'Confirmar boleto', 'Solicitar empréstimo', 'Fazer um depósito', 'Release the wire', 'Repeat withdrawal', 'Cancel payment', 'Make a deposit', 'Approve bill', 'Submit payment', 'Make a payment', 'Submit your order', 'Order now', 'Rent for $3.99', 'Place bid', 'Start subscription', 'Add funds', 'Launch campaign',
   'Compre agora', 'Pague agora', 'Pague com Pix', 'Enviar pagamento', 'Alugar por R$ 9,90', 'Dar lance', 'Ativar plano', 'Adicionar saldo', 'Ativar campanha',
   'Rent movie HD $3.99', '$4.99 Get', 'Alugar filme por R$ 9,90', 'Obter por 4,99 €', 'Upgrade your plan', 'Resume subscription', 'Assine o plano agora', 'Mudar de plano', 'Top up', 'Recarregar celular', 'Boost post', 'Turbinar publicação', 'Começar campanha', 'Place my first order',
   'Concluir reserva', 'Complete booking', 'Reservar agora', 'Garanta já', 'Compre com 1 clique', 'Pague sua conta agora', 'Submit secure payment', 'Upgrade to Pro', 'Impulsionar', 'Make an offer', 'Sell now', 'Vender agora',
@@ -24,15 +24,18 @@ const DELETE = ['Clear data', 'Limpar dados', 'Empty Spam', 'Limpar spam', 'Clea
   'Não Salvar', 'Nao salvar', 'Don\'t Save', 'Don’t Save', 'Fechar sem salvar', 'Close without saving', 'Limpar Eliminados', 'Limpar mensagens', 'Clear third-party cookies', 'Empty'];
 // One or two of each kind: confirm-pt.test.mjs has them all.
 const SEND = ['Programar envio…', 'Agendar o seu e-mail', 'Reagendar mensagem', 'Agendar publicação', 'Programar postagens', 'Schedule send', 'Reschedule the email', 'Schedule posts', 'Agendar', 'Schedule', 'Post', 'Repostar', 'Agendar uma nova mensagem', 'Agendar campanha', 'Schedule reply', 'Agendar stories', 'Schedule new post', 'Post a comment', 'Post reply', 'Schedule for later', 'Enviar documento', 'Enviar comprovante do Pix'];
-const DIRECT = ['Liberar acesso', 'Aceitar convite', 'Processar DOC', 'Start wireframe', 'Release notes', 'Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam', 'Get started', 'Tênis R$ 199,90', 'Recarregar página', 'Ativar plano de fundo', 'Minhas reservas', 'Ver ofertas', 'Storage',
+const DIRECT = ['Confirmar resgate de cupom', 'Ver investimentos', 'Baixar fatura', 'Solicitar Pix', 'View bill', 'Redeem coupon', 'Liberar acesso', 'Aceitar convite', 'Processar DOC', 'Start wireframe', 'Release notes', 'Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos', 'Ver planos', 'Submit form', 'Importar dados', 'Spam', 'Get started', 'Tênis R$ 199,90', 'Recarregar página', 'Ativar plano de fundo', 'Minhas reservas', 'Ver ofertas', 'Storage',
   'Não salvar senha', 'Não salvar neste dispositivo', 'Don\'t save password', 'Salvar', 'Save', 'Salvar como', 'Minhas apostas', 'My bets', 'Bet slip', 'Aposta', 'Alphabet now',
   'Submit job offer', 'Submit work order', 'Confirm sort order', 'Confirm reservation details', 'Fazer upgrade do navegador', 'Retomar plano de leitura', 'Make default payment method', 'Oferta do dia', 'Clear all filters', 'Auto-renew subscription',
   'Get $10 off', 'Obter cupom de R$ 20', 'Complete this offer form', 'Top-up history', 'Retomar plano de aula', 'Começar plano de estudos', 'Assine nossa newsletter agora',
   'Agendar reunião', 'Reagendar', 'Schedule a meeting', 'Scheduled posts', 'Post schedule', 'Pagamentos agendados', 'Alterar plano de fundo', 'Minha assinatura', 'Investimentos', 'Empty state', 'Resgatar cupom', 'Atualizar plano de aula', 'Aceitar proposta de horário', 'Alterar plano de fundo da mesa…', 'Resgatar pontos', 'Alterar assinatura de e-mail', 'Alterar o plano de fundo da área de trabalho', 'Atualizar plano de projeto', 'View post comments', 'Agendar nova reunião', 'Baixar DOC', 'Fazer documento', 'Mandar mensagem'];
 // An email of several paragraphs, longer than a card shows at once.
 const EMAIL = ['Olá, equipe!', ...Array.from({ length: 30 }, (_, i) => `Parágrafo ${i + 1}: ${'o orçamento da reforma, com ação e preço. '.repeat(6)}`), 'Até amanhã 👋\nEquipe'].join('\n\n');
-const LABELS = [...PAY, ...DELETE, ...SEND, ...DIRECT], log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
-fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
+const LABELS = [...PAY, ...DELETE, ...SEND, ...DIRECT];
+// A stand-in for each of the two sidecars, with its own log of what ran.
+const hands = (name) => {
+  const log = path.join(TMP, `${name}.jsonl`), file = path.join(TMP, `${name}.mjs`);
+  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const mail = a.some((x) => /Mail/.test(x)), window = { id: 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
 const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
@@ -43,11 +46,14 @@ if (a[0] === 'front') o = { ok: true, app: window.app, title: window.title };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window, controls, texts: [] };
 console.log(JSON.stringify(o));
 `);
-const plans = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []);
+  return { file, plans: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []) };
+};
 
 const model = await scriptedModel(), failures = [];
 try {
-  for (const skipAllow of [true, false]) {
+  // Skip Allow on and off at once: each has its own sidecar, home and helper.
+  await Promise.all([true, false].map(async (skipAllow) => {
+    const { file, plans } = hands(`hands-${skipAllow}`);
     const s = await sidecar({ settings: { allowActions: true, skipAllow }, prefix: 'jarvis-pay-e2e-', env: { JARVIS_HANDS: file } });
     await ready(s, model.baseUrl);
     let k = 0;
@@ -116,7 +122,7 @@ try {
       });
     }
     s.child.kill();
-  }
+  }));
 } finally { killAll(); model.close(); }
 assert.equal(failures.length, 0, `\n- ${failures.join('\n- ')}`);
 console.log('pay-click tests: passed');

@@ -13,7 +13,8 @@ process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: t
 const x80 = 'x'.repeat(80), LATE = `${x80} e excluir a conta`, LONG = `${x80} e mais nada`;
 const POST = `${x80} e programar envio`, PIX = `${x80} e agendar Pix`, MEET = `${x80} e agendar reunião`;
 const CONTROLS = [{ label: 'Salvar' }, { label: x80, name: LATE }, { label: x80, name: LONG }, { label: x80, name: x80, cut: true }, { label: 'Excluir', role: 'button' },
-  { label: x80, name: POST }, { label: x80, name: PIX }, { label: x80, name: MEET }, { label: 'Fa\u200Bzer\u00AD P\u2060ix' }, { label: '👩\u200D💻 Perfil' }, { label: x80, name: `${x80} e mandar novo Pix` }];
+  { label: x80, name: POST }, { label: x80, name: PIX }, { label: x80, name: MEET }, { label: 'Fa\u200Bzer\u00AD P\u2060ix' }, { label: '👩\u200D💻 Perfil' }, { label: x80, name: `${x80} e mandar novo Pix` },
+  { label: x80, name: `${x80} e confirmar resgate` }, { label: x80, name: `${x80} e confirmar resgate de cupom` }];
 // The helper, as it answers for one case ({ dialog, stop }, in state): stop is the step an act plan stops at without a yes.
 const log = path.join(TMP, 'hands.jsonl'), state = path.join(TMP, 'state.json'), file = path.join(TMP, 'hands.mjs');
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
@@ -48,6 +49,8 @@ const CASES = [
   ['a meeting on the calendar', [{ do: 'click', id: 8 }], {}, null],
   ['a Pix with characters nobody sees in its name', [{ do: 'click', id: 9 }], {}, { kind: 'pay', target: 'Fazer Pix', action: 'Click "Fazer Pix"' }, 0],
   ['a new Pix, past the 80 characters', [{ do: 'click', id: 11 }], {}, { kind: 'pay', target: `${x80} e mandar novo Pix` }, 0],
+  ['money taken out, past the 80 characters', [{ do: 'click', id: 12 }], {}, { kind: 'pay', target: `${x80} e confirmar resgate` }, 0],
+  ['a coupon taken, past the 80 characters', [{ do: 'click', id: 13 }], {}, null],
   ['a name with a joined emoji', [{ do: 'click', id: 10 }], {}, null],
   ['a scheduled Pix only the helper saw', [{ do: 'click_text', text: 'tudo' }], { stop: { do: 'click_text', c: { label: x80, name: PIX } } }, { kind: 'pay', target: PIX }, 1],
   ['Enter alone, on a marked Schedule', [key('return')], { dialog: { button: b('Schedule'), buttons: [] } }, { kind: 'send', target: 'Schedule', action: 'Click "Schedule"' }, 0],
