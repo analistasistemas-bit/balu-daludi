@@ -65,10 +65,10 @@
 .bt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
 .bt-offer .bt-foot { justify-content: flex-start; }
 .bt-offer .bt-title, .bt-menus .bt-title { padding-right: 22px; }
-/* The same widths on every step and in both languages, so the buttons stay put. */
+/* The same widths on every step and in both languages, so the buttons stay put: Next has room for "Next: <menu>". */
 .bt-moves { display: flex; gap: 8px; margin-left: auto; }
 .bt-moves .bt-btn { min-width: 58px; }
-.bt-moves .bt-btn.primary { min-width: 74px; }
+.bt-moves .bt-btn.primary { min-width: 120px; }
 .bt-btn {
   font: 600 12px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
   background: transparent; color: var(--bt-ink, #e6f1f0); border: 1px solid var(--bt-line, #2e3e4a);

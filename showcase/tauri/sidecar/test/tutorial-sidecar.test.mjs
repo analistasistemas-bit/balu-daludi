@@ -55,7 +55,11 @@ function panelEngine(s, from) {
   const box = { BALU_TUTORIAL: T, navigator: { onLine: true }, setTimeout, clearTimeout };
   box.globalThis = box;
   vm.runInNewContext(tourJs, box);
-  const places = T.steps.map((x) => x.target).filter(Boolean).map((q) => (q.startsWith('#') ? `<div id="${q.slice(1)}">x</div>` : `<div data-k="${q.match(/"(.+)"/)[1]}">x</div>`));
+  // "#id", '[data-k="x"]', '[data-k^="x:"]' (any that starts so) and '#pane-page [...]' (inside that page).
+  const places = T.steps.map((x) => x.target).filter(Boolean).map((q) => {
+    const [, id, any, k] = q.match(/^(?:#([\w-]+))?(?:\s*\[data-k(\^?)="([^"]+)"\])?$/), option = k ? `<div data-k="${k}${any ? 'x' : ''}">x</div>` : 'x';
+    return id ? `<div id="${id}">${option}</div>` : option;
+  });
   const w = parseHTML(`<!doctype html><html><body>${places.join('')}</body></html>`);
   w.window.HTMLElement.prototype.getBoundingClientRect = function () { return { left: 10, top: 10, right: 60, bottom: 30, width: 50, height: 20 }; };
   w.window.HTMLElement.prototype.focus = function () {};
@@ -102,6 +106,8 @@ try {
     assert.equal(st.bridge, false, 'state.bridge without openbotBridge');
     assert.deepEqual(Object.keys(st.tour.conds).sort(), [...T.conditions].sort(), 'every condition tutorial.js names');
     assert.equal(st.tour.conds.bridge, false);
+    // A fresh install of Speaking: Classic, Text only, Fish Audio, and no key.
+    assert.deepEqual(['live', 'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices'].filter((k) => st.tour.conds[k]), ['fish']);
     assert.ok(['mac', 'windows', 'linux'].includes(st.tour.platform));
     for (const k of Object.keys(st.tour.keys)) assert.ok(T.keys.includes(k), `key ${k} is one tutorial.js documents`);
     // Not now: seen, the hint once.
@@ -216,7 +222,7 @@ try {
       assert.ok(on.active && on.mode === 'new' && on.stepId === want[0], `still open, on step ${want[0]}: ${JSON.stringify({ active: on.active, stepId: on.stepId, mode: on.mode })}`);
       assert.equal(p.engine.pane, 'step', 'a step is up');
       assert.equal(p.engine.step, want[0]);
-      assert.equal(p.doc.querySelector('.bt-count span').textContent, `1 of ${want.length}`);
+      assert.equal(p.doc.querySelector('.bt-count span').textContent, `1 of ${want.filter((id) => step(id).menu === step(want[0]).menu).length}`, 'counted in its menu');
       assert.equal(settings(s).tour.seenRev, seenRev ?? 0, 'not seen yet');
       assert.ok(!/ tour \{"action":"close"/.test(logs(s)), 'nothing closed it');
       // Next through the new steps one by one, then the end: seen.

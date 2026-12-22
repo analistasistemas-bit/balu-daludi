@@ -3232,6 +3232,11 @@ function tourConds() {
     updater: UPDATES_ON && !update.result?.off, live: voiceModeOf(config) === 'live', claude: claudeOn(),
     actions: !!config.allowActions, problem: !!lastProblem, login: login.supported, learnSkills: true, sync: true, syncOn: !!config.syncDir, syncPaused: !!syncInfo.paused,
     updateIdle: UPDATES_ON && !update.result?.off && !update.available, notchReal: notchScreen, mac: MAC,
+    // The Speaking page, as panelState gives it.
+    geminiKey: hasVoiceKey('gemini'), speaks: VOICE_ON(), fish: tts().id === 'fish', gemini: tts().id === 'gemini', studio: !!tts().local,
+    voiceKey: !!tts().local || hasVoiceKey(tts().id), voiceShared: tts().id === 'gemini' && hasVoiceKey('gemini') && ttsKeys.gemini === 'shared',
+    fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
+    studioOk: !!(tts().local && speech.local?.ok), studioBusy: !!tts().local && !speech.local, studioVoices: !!(tts().local && speech.local?.voices?.length),
   };
 }
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.

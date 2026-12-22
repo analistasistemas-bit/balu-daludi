@@ -58,6 +58,11 @@
       notLite: ['lite', (v) => !v], gameMode: ['gameMode', (v) => v != null], notch: ['notch', (v) => v != null], notchReal: ['notchReal', (v) => !!v],
       actions: ['actions', (v) => !!v], problem: ['problem', (v) => !!v], login: ['login', (v) => v != null], learnSkills: ['learnSkills', (v) => v != null],
       sync: ['sync', (v) => !!v], syncOn: ['sync', (v) => !!v?.dir], syncPaused: ['sync', (v) => !!v?.paused], updateIdle: ['update', (v) => !!v?.on && !v.available],
+      // The Speaking page: the voice provider, and its key or its app.
+      live: ['voiceMode', (v) => v === 'live'], geminiKey: ['geminiKey', (v) => !!v], speaks: ['replies', (v) => v === 'voice'],
+      fish: ['tts', (v) => v !== 'gemini' && v !== 'voicestudio'], gemini: ['tts', (v) => v === 'gemini'], studio: ['tts', (v) => v === 'voicestudio'],
+      voiceKey: ['tts', (v) => v === 'voicestudio' || !!s[v === 'gemini' ? 'geminiKey' : 'fishKey']], voiceShared: ['tts', (v) => v === 'gemini' && !!(s.geminiKey && s.geminiShared)],
+      fishFree: ['fishFree', (v) => !!v], studioOk: ['studio', (v) => !!v?.ok && !v.checking], studioBusy: ['tts', (v) => v === 'voicestudio' && (!s.studio || !!s.studio.checking)], studioVoices: ['studio', (v) => !!v?.voices?.length],
     };
     const conds = { ...guess, mac: os === 'mac', ...c };
     for (const [name, [key, is]] of Object.entries(drawn)) if (key in s) conds[name] = is(s[key]);
@@ -118,11 +123,11 @@
     const out = fillKeys(str, keys, lang);
     return missingKeys(str, keys) ? `${out} ${t('noHotkeysKeys', lang)}` : out;
   }
-  // The step's text, or its first variant whose conditions hold.
+  // The step's words, or those of its first variant whose conditions hold. {name} in a title: mine, as the page writes it.
   function stepText(step, ctx) {
     const { lang, conds } = ctx, keys = conds.hotkeys ? ctx.keys : {}, say = (v) => fillKeys(pick(v, lang), keys, lang);
-    const text = (step.variants ?? []).find((v) => whenOk(v.when, conds))?.text ?? step.text;
-    return { title: say(step.title), open: say(step.open), text: fillText(pick(text, lang), keys, lang), example: say(step.example) };
+    const v = (step.variants ?? []).find((x) => whenOk(x.when, conds)), text = v?.text ?? step.text;
+    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), open: say(step.open), text: fillText(pick(text, lang), keys, lang), example: say(step.example) };
   }
   function itemText(item, ctx) {
     const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {};
@@ -384,9 +389,9 @@
           if (a.matches('.group, .reveal, section, fieldset') || (!option && out === a)) break;
         }
       }
-      // Its name on a line above it, in a group of several (the panel's .sub).
+      // Its name above it, in a group of several (the panel's .sub, or the group's own heading for its first option).
       const name = out === n && option ? (n.closest('.px.field') ?? n).previousElementSibling : null;
-      return name?.matches('.sub') ? [name, n.closest('.px.field') ?? n] : [out];
+      return name?.matches('.sub, .ghead') ? [name, n.closest('.px.field') ?? n] : [out];
     }
     // Every place a step lights, its target's first: the target's row and those of `also` that are on screen.
     function litOf(step) {
