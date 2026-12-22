@@ -1322,6 +1322,7 @@
     }
     $('pane-' + name).closest('.body').scrollTop = 0;
     if (name === 'catalog' && changed) send({ type: 'tour', action: 'catalog' });
+    if (name === 'speaking' && changed) act('speaking_open');
     render(null, changed);
     const t = navi(name);
     if (changed && t) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
@@ -1389,6 +1390,7 @@
     // Jarvis switches on with the panel, and waves if it's been a while.
     if (avatar) { avatar.kit.vanish(null, true); setTimeout(() => { avatar.appear(); if (Date.now() - seen.opened > 10 * 60e3) setTimeout(() => avatar.act('wave'), 500); seen.opened = Date.now(); }, REDUCED.matches ? 0 : 120); }
     body.classList.toggle('from-bottom', !!fromBottom);
+    if (tab === 'speaking') act('speaking_open'); // back on the page it was left on
     if (REDUCED.matches) return render(null, false);
     void body.offsetWidth;
     body.classList.add('opening');

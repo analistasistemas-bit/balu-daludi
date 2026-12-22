@@ -129,9 +129,11 @@ async function brightness(page, boxes) {
     return list.map((q) => sum(A, q) / Math.max(1, sum(B, q)));
   }, [on, off, boxes]);
 }
-// What a page sends, as its preview writes it to the console, goes in page.sent.
+// What a page sends, as its preview writes it to the console, goes in page.sent; but not the panel's word that the Speaking
+// page opened, which changes nothing (speaking_open in sidekick.mjs, tested in fish-credit.test.mjs).
+const OPENED = JSON.stringify({ type: 'menu', id: 'speaking_open' });
 function listenTo(page) {
-  page.on('console', (m) => { const x = /^\[preview\] would send (\{.*)$/.exec(m.text()); if (x) page.sent.push(JSON.parse(x[1])); });
+  page.on('console', (m) => { const x = /^\[preview\] would send (\{.*)$/.exec(m.text()); if (x && x[1] !== OPENED) page.sent.push(JSON.parse(x[1])); });
   page.on('pageerror', (e) => bad.push(`error in the page: ${e.message}`));
 }
 const bad = [];

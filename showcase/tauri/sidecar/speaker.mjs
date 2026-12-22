@@ -60,6 +60,7 @@ export const STUDIO_CAPS = { short: 160, medium: 320, full: 0 };
 // until 30 minutes pass with no real reply. Prewarm (talking or typing) pings only when the last request is older than 60 s.
 const KEEP_WARM_MS = 4 * 60_000, KEEP_WARM_IDLE_MS = 30 * 60_000, STUDIO_QUIET_MS = 60_000;
 const STUDIO_PING = 'Hm.';
+const CREDIT_EVERY_MS = 60_000; // creditAgain
 
 // The beats shipped with the app (beats/make.mjs), next to this file or the bundle: (voice, model) → Map of phrase →
 // { rate, pcm } (base64), or null for a voice or model not recorded. The free tier uses the S2.1 Pro takes.
@@ -87,8 +88,9 @@ export function voiceProblemText(what, name) {
   return why ? $t`My voice isn't working right now: ${why}. Replies are text for now.` : $t("My voice isn't working right now, so replies are text for now.");
 }
 
+// onModel(): the account check changed the model in use (to the free tier or back).
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = null, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = null, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
@@ -156,14 +158,27 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     if (checking) return checking;
     const p = P;
     const mine = checking = p.account(key).then((a) => {
-      if (P !== p) return a; // the service was changed while this was out: its answer is about the old one
-      // No credit: the free tier. Credit again: back to the best model, else keep the paid one that worked.
-      if (a.ok) model = a.credit != null && a.credit <= 0.01 && p.freeModel ? p.freeModel : model === p.freeModel ? pref : model;
+      if (checking !== mine) return a; // the service or the key was changed while this was out: its answer is about the old one
+      // No credit: the free tier. Credit again: back to the pick, else keep the paid one that worked. Not told: as it was.
+      const next = !a.ok || a.credit == null || !p.freeModel ? model : a.credit <= 0.01 ? p.freeModel : model === p.freeModel ? pref : model;
+      const moved = next !== model;
+      if (moved) { model = next; beats = new Map(); } // the beats were the old model's
       log(`${p.id}_account`, { ok: a.ok, reason: a.reason, model });
       if (a.ok) warm();
+      if (moved) onModel();
       return a;
     }).finally(() => { if (checking === mine) checking = null; });
     return mine;
+  }
+
+  // The account asked again while on the free tier: credit may have been added since. Once a minute at most, and never
+  // when it's on a paid model or another service. True when the model changed.
+  let askedAt = -Infinity;
+  async function creditAgain() {
+    if (localOn || !key || !P.freeModel || model !== P.freeModel || now() - askedAt < CREDIT_EVERY_MS) return false;
+    askedAt = now();
+    await check().catch(() => {});
+    return model !== P.freeModel;
   }
 
   function stopAll() {
@@ -381,7 +396,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
   }
 
   return {
-    setKey(k) { if (localOn) return; if ((k || null) !== key) { beats = new Map(); dropPrewarm(); if (!k) stopAll(); } key = k || null; if (key) check(); },
+    setKey(k) { if (localOn) return; if ((k || null) !== key) { beats = new Map(); checking = null; dropPrewarm(); if (!k) stopAll(); } key = k || null; if (key) check(); },
     // The user's pick. Beats are remade in it; with no credit it stays on the free tier until there is some.
     setModel(m) {
       if (!P.models.includes(m) || m === P.freeModel || m === pref) return;
@@ -434,6 +449,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     get model() { return model; },
     get on() { return localOn || !!key; },
     check,
+    creditAgain,
     start,
     prewarm,
     stop: stopAll,

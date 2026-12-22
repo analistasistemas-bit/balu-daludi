@@ -349,6 +349,7 @@ const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
   emit: keepLiveVoice(() => liveCall.open, (m) => ui(m), (kind, data) => logLine(kind, data)),
   log: (kind, data) => logLine(kind, data),
+  onModel: () => panel(), // the Speaking page says which one is in use
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
     // VoiceStudio: said once a minute at most (it's local, so the reason is something they can fix now).
@@ -3648,6 +3649,8 @@ async function onMenu(id, via) {
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'tour') tourFromMenu();
+  // The Speaking page opened: on Fish's free model, credit may have been added since (creditAgain in speaker.mjs).
+  else if (id === 'speaking_open') await speech.creditAgain();
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
   else if (id === 'forgetall:yes') { const n = await clearFacts(); undo.clear(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }

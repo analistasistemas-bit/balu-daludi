@@ -221,6 +221,47 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.equal(sp.model, PROVIDERS.gemini.pick, 'not the Fish free tier');
   assert.deepEqual(await sp.check(), { ok: true, credit: null }, 'and the next check asks Gemini');
 }
+{ // The key changed while the old one's account check is out: the new one is asked about, and the old answer isn't applied.
+  const asks = [];
+  const sp = createSpeaker({ emit: () => {}, FishVoiceImpl: FakeVoice, account: (k) => new Promise((r) => { asks.push([k, r]); }), beatPhrases: [], bundled: () => null });
+  sp.setKey('old-key'); sp.setKey('new-key');
+  assert.deepEqual(asks.map(([k]) => k), ['old-key', 'new-key']);
+  asks[1][1]({ ok: true, credit: 0 }); await tick(); await tick();
+  assert.equal(sp.model, 's2.1-pro-free');
+  asks[0][1]({ ok: true, credit: 9 }); await tick(); await tick();
+  assert.equal(sp.model, 's2.1-pro-free', "the old key's credit is not this one's");
+  // The same service again, by way of another: an answer from before isn't applied either.
+  sp.setProvider('gemini'); sp.setProvider('fish'); sp.setKey('new-key'); await tick();
+  asks[2][1]({ ok: true, credit: 0 }); await tick(); await tick();
+  const again = sp.creditAgain();
+  sp.setProvider('gemini');
+  asks[3][1]({ ok: true, credit: 9 }); await again;
+  assert.equal(sp.model, PROVIDERS.gemini.pick, 'nothing of Fish on Gemini');
+}
+{ // creditAgain: asks only on the free tier, once a minute at most, and credit brings the pick back.
+  let acct = { ok: true, credit: 0 }, asked = 0, at = 1e6;
+  const logs = [];
+  const sp = createSpeaker({ emit: () => {}, log: (...a) => logs.push(a), FishVoiceImpl: FakeVoice, now: () => at, account: async () => { asked++; if (acct instanceof Error) throw acct; return acct; },
+    providers: { gemini: { ...PROVIDERS.gemini, Voice: FakeVoice, account: async () => { asked += 100; return { ok: true, credit: null }; } } }, localStatus: async () => ({ ok: false }), beatPhrases: [], bundled: () => null });
+  assert.equal(await sp.creditAgain(), false); assert.equal(asked, 0, 'no key');
+  sp.setModel('s2.1-pro'); sp.setKey('secret-fish-key'); await tick(); await tick();
+  assert.deepEqual([sp.model, asked], ['s2.1-pro-free', 1]);
+  assert.equal(await sp.creditAgain(), false); assert.deepEqual([sp.model, asked], ['s2.1-pro-free', 2], 'still none');
+  acct = { ok: true, credit: 3 };
+  at += 59_999; assert.equal(await sp.creditAgain(), false); assert.deepEqual([sp.model, asked], ['s2.1-pro-free', 2], 'the same minute');
+  for (const a of [{ ok: false, reason: 'network' }, { ok: false, reason: 'key' }, { ok: true, credit: null }, new Error('odd')]) {
+    acct = a; at += 60_000; const n = asked;
+    assert.equal(await sp.creditAgain(), false); assert.deepEqual([sp.model, sp.on, asked], ['s2.1-pro-free', true, n + 1], `${JSON.stringify(a)}: as it was`);
+  }
+  acct = { ok: true, credit: 3 }; at += 60_000; asked = 0;
+  assert.equal(await sp.creditAgain(), true); assert.deepEqual([sp.model, asked], ['s2.1-pro', 1], 'the pick, not the priciest');
+  at += 600_000; assert.equal(await sp.creditAgain(), false); assert.equal(asked, 1, 'with credit: never');
+  sp.setProvider('gemini'); sp.setKey('g-key'); await tick(); asked = 0; at += 600_000;
+  assert.equal(await sp.creditAgain(), false); assert.equal(asked, 0, 'Gemini: never');
+  sp.setProvider('voicestudio'); at += 600_000;
+  assert.equal(await sp.creditAgain(), false); assert.equal(asked, 0, 'VoiceStudio: never');
+  assert.doesNotMatch(JSON.stringify(logs), /secret-fish-key/);
+}
 // Silence at both ends of a beat is cut (a little is kept), so it starts the moment it plays.
 {
   const pcm = Buffer.from(new Int16Array([...Array(2000).fill(0), 9000, -9000, 9000, ...Array(3000).fill(3)]).buffer);
