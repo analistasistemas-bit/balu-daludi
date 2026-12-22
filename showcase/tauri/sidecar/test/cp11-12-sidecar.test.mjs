@@ -13,8 +13,9 @@ const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-setup-'));
 const data = path.join(home, 'data');
 
+const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // Live is a Mac's: this sidecar takes itself for one
 function start() {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: data };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: data, NODE_OPTIONS: liveMac };
   for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$/.test(k)) delete env[k];
   const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const out = [], waiters = [];

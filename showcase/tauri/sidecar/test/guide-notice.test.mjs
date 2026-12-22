@@ -46,12 +46,13 @@ const failed = [], browser = await chrome(), model = await scriptedModel();
 const isLive = (m) => m.type === 'ui' && m.msg?.kind === 'live' && m.msg.state === 'connecting';
 const isNotice = (m) => m.type === 'onboard' && m.msg?.kind === 'ask';
 const SCREEN = LIVE_SCREEN_NOTICE, MIC = liveErrorText('mic');
+const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // Live is a Mac's: this sidecar takes itself for one
 /** The sidecar with the guide open at the shortcuts step (or step), in Live. box: with the scripted model instead of the key. */
 async function scenario(name, f, { lang = 'en', step = KEYS, box: scripted = false, env = {} } = {}) {
   if (!browser) return;
   let s, ctx;
   try {
-    s = await sidecar({ prefix: 'balu-guide-notice-', settings: { voiceMode: 'live', appLang: lang, onboardStep: step, allowActions: true }, env: { JARVIS_SESSION: 'x11', JARVIS_LANG: lang, NODE_OPTIONS: `--import ${pathToFileURL(preload)}`, ...(scripted ? { NO_KEY: '1' } : {}), ...env } });
+    s = await sidecar({ prefix: 'balu-guide-notice-', settings: { voiceMode: 'live', appLang: lang, onboardStep: step, allowActions: true }, env: { JARVIS_SESSION: 'x11', JARVIS_LANG: lang, NODE_OPTIONS: `--import=${pathToFileURL(preload)} ${liveMac}`, ...(scripted ? { NO_KEY: '1' } : {}), ...env } });
     if (scripted) await ready(s, model.baseUrl);
     else { s.send({ type: 'ui_ready' }); await s.next((m) => m.type === 'mic_pause' && m.on === false, 'the start', 0); }
     ctx = await browser.newContext({ viewport: { width: W, height: H }, reducedMotion: 'reduce' });

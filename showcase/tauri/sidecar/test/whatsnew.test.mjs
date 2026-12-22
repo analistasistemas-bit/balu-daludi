@@ -16,18 +16,21 @@ assert.equal(whatsNewOnStart({ seen: '0.1.35', version: '0.0.0', onboarded: true
 // The shipped file follows its rules (the commit command adds to it).
 const data = JSON.parse(fs.readFileSync(new URL('../../../panel/whatsnew.json', import.meta.url), 'utf8'));
 assert.deepEqual(checkWhatsNew(data), []);
+// Live is a Mac's: elsewhere the page leaves out what it changed there. (The deck's name isn't about our Live.)
+for (const { items } of data.updates) for (const it of items) assert.equal(it.mac === true, /\bLive\b/.test(`${it.title} ${it.text}`.replace('Gemini Live Agents deck', '')), `only a Mac has Live: ${it.title}`);
 // And the rules catch what they should.
 const one = (it, u = {}) => checkWhatsNew({ updates: [{ version: '0.1.0', date: '2026-01-01', items: [{ kind: 'new', title: 'Hi', text: 'Hello.', ...it }], ...u }] });
 assert.match(one({ kind: 'feature' })[0], /kind/);
 assert.match(one({ title: 'x'.repeat(33) })[0], /keep it to 32/);
 assert.match(one({ text: 'x'.repeat(89) })[0], /keep it to 88/);
 assert.match(one({ text: 'Fast — really' })[0], /dash/);
+assert.match(one({ mac: false })[0], /mac is true/); assert.deepEqual(one({ mac: true }), []);
 assert.match(one({}, { version: 'v1' })[0], /x\.y\.z/);
 assert.match(checkWhatsNew({ updates: [{ version: '0.1.0', date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] }, { version: null, date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] }] })[0], /unreleased/);
 assert.match(checkWhatsNew({ updates: Array.from({ length: 51 }, () => ({ version: '0.1.0', date: '2026-01-01', items: [{ kind: 'new', title: 'a', text: 'b' }] })) })[0], /newest 50/);
 // The Portuguese page lists the same changes, in the same order.
 const pt = JSON.parse(fs.readFileSync(new URL('../../../panel/whatsnew.pt-BR.json', import.meta.url), 'utf8'));
-const shape = (d) => d.updates.map((u) => [u.version, u.date, u.items.map((i) => i.kind).join()]);
+const shape = (d) => d.updates.map((u) => [u.version, u.date, u.items.map((i) => i.kind + (i.mac ? ' mac' : '')).join()]);
 assert.deepEqual(shape(pt), shape(data));
 assert.deepEqual(checkWhatsNew(pt), []);
 assert.ok(pt.updates.every((u) => u.items.every((i) => i.title && i.text && !/—/.test(i.title + i.text))));

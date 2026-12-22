@@ -491,18 +491,18 @@ await cp('CP-10 Live gets the look and the mic; switching to Classic hangs up an
   liveCall.pcm('AQACAA==');
   assert.deepEqual(sess.sent.at(-1), { realtime: { audio: { data: 'AQACAA==', mimeType: 'audio/pcm;rate=16000' } } }, 'mic PCM goes into the call');
   // Settings flips the mode (sidekick.mjs: a changed voiceMode hangs up the call).
-  const was = voiceModeOf(config);
+  const was = voiceModeOf(config, 'darwin');
   assert.equal(was, 'live');
-  assert.equal(setVoiceMode(config, 'classic'), true);
-  if (voiceModeOf(config) !== was) liveCall.hangUp('switch');
+  assert.equal(setVoiceMode(config, 'classic', 'darwin'), true);
+  if (voiceModeOf(config, 'darwin') !== was) liveCall.hangUp('switch');
   assert.equal(liveCall.open, false);
   assert.equal(sess.closed, true);
   const count = sess.sent.length;
   liveCall.pcm('AQACAA==');
   assert.equal(sess.sent.length, count, 'Classic: no audio goes to Gemini');
-  assert.equal(setVoiceMode(config, 'bogus'), false);
-  assert.equal(voiceModeOf(config), 'classic');
-  assert.equal(setVoiceMode(config, 'live'), true);
+  assert.equal(setVoiceMode(config, 'bogus', 'darwin'), false);
+  assert.equal(voiceModeOf(config, 'darwin'), 'classic');
+  assert.equal(setVoiceMode(config, 'live', 'darwin'), true);
   const next = await openCall();
   assert.notEqual(next, sess, 'back in Live, a tap opens a fresh call');
   assert.match((await call('read_file', { path: '_context/goals.md' })).output, /Friday/, 'with the same tools');

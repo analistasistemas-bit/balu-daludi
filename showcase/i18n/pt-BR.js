@@ -1538,6 +1538,7 @@ globalThis.JARVIS_PT_BR = {
   "Where should I keep notes?": "Onde guardo as notas?",
   "Where to make it": "Onde criar",
   "Where§review": "Onde",
+  "Which AI do you use?": "Qual IA você usa?",
   "Which AI answers you.": "Qual IA responde a você.",
   "Which version of Balu": "Versão do Balu",
   "Will create": "Será criada",

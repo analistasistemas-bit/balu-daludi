@@ -17,7 +17,7 @@
 //   gameMode  the app reports Game mode (panel state.gameMode != null)
 //   notch     the app reports "Where I appear" (panel state.notch != null)
 //   updater   in-app updates are on (panel state.update.on)
-//   live      the voice mode is Live (config.voiceMode === 'live')
+//   live      the voice mode is Live (voiceModeOf in voicemode.mjs: never off a Mac)
 //   claude    Claude is connected (a providers[] entry with id 'anthropic' and .on true)
 // and these, for options that come and go in the panel (its state decides, so a step matches what is drawn):
 //   actions   Allow file edits and commands is on (state.actions)
@@ -50,7 +50,7 @@
 // target is a CSS selector of a real element there: '#id' or '[data-k="x"]'; '[data-k^="x:"]' for a group whose choices
 // the app names itself (the first one drawn), after '#pane-page ' when another page has the same; `also` lists more
 // elements lit with it. title is the option's name on the screen, letter by letter ({name}: my name, as the page writes
-// it); open is the menu's opening line, on its first step.
+// it); open is the menu's opening line, on its first step here and on the first one that shows there.
 // variants: [{ when, text }], the first whose conditions hold replaces the text, and the title when it has its own (an
 // option whose name follows what is picked). A key it can't fill in (or no global keys) reads ui.keys and adds ui.noHotkeysKeys. A step whose option isn't on this computer needs the same `when` as it.
 // Items have no variants: without global keys the runtime adds ui.noHotkeysKeys.
@@ -102,7 +102,7 @@
       covers: { pages: ['listening'] },
     }),
     item({
-      id: 'live-call', theme: 'talk', step: 'fala-modo',
+      id: 'live-call', theme: 'talk', platforms: ['mac'], step: 'fala-modo',
       title: T('Live call', 'Chamada Ao vivo'),
       text: T('A call where you talk without holding keys and can interrupt me anytime: tap {key:talk} to start and again to hang up. In this call, if I look at your screen, the image goes to Google Gemini.',
         'Uma chamada em que você fala sem segurar teclas e pode me interromper quando quiser: toque em {key:talk} para começar e de novo para desligar. Nessa chamada, se eu olhar sua tela, a imagem vai ao Google Gemini.'),
@@ -112,7 +112,7 @@
       covers: { pages: ['speaking'], tools: ['ask_claude', 'cancel_claude', 'ask_claude_apps'] },
     }),
     item({
-      id: 'gemini-quota', theme: 'talk', rev: 2, step: 'fala-modo',
+      id: 'gemini-quota', theme: 'talk', rev: 2, platforms: ['mac'], step: 'fala-modo',
       title: T('Gemini out of credit notice', 'Aviso de crédito do Gemini'),
       text: T('If your Gemini key runs out of quota or credit, the Live call stops and I say so aloud and on its card. Check your plan in Google AI Studio, or try again later.',
         'Se a chave do Gemini ficar sem cota ou crédito, a chamada Ao vivo para e eu aviso em voz e no cartão. Veja seu plano no Google AI Studio ou tente mais tarde.'),
@@ -536,10 +536,19 @@
     item({
       id: 'assistant', theme: 'bigwindow',
       title: T('Assistant', 'Assistente'),
-      text: T('Choose my voice (with Listen to hear it), the language I speak, my personality and whether I say hi when the app opens.',
-        'Escolha minha voz (com Ouvir para escutar), o idioma em que eu falo, minha personalidade e se eu digo oi ao abrir.'),
+      text: T('Choose the language I speak, my personality and whether I say hi when the app opens.',
+        'Escolha o idioma em que eu falo, minha personalidade e se eu digo oi ao abrir.'),
       where: T('Big window > Assistant', 'Janela grande > Assistente'),
-      synonyms: { en: ['voice', 'personality', 'greeting', 'language'], pt: ['voz', 'personalidade', 'saudação', 'idioma'] },
+      synonyms: { en: ['personality', 'greeting', 'language'], pt: ['personalidade', 'saudação', 'idioma'] },
+      covers: { dash: ['assistant'] },
+    }),
+    item({
+      id: 'assistant-voice', theme: 'bigwindow', platforms: ['mac'],
+      title: T('Voice for the Live call', 'Voz da chamada Ao vivo'),
+      text: T('Choose the voice I use in the Live call. Listen plays it first, with your Gemini key, and may be charged.',
+        'Escolha a voz que eu uso na chamada Ao vivo. Ouvir toca essa voz antes, com a sua chave do Gemini, e pode ser cobrado.'),
+      where: T('Big window > Assistant > Voice', 'Janela grande > Assistente > Voz'),
+      synonyms: { en: ['google', 'access key', 'sound'], pt: ['google', 'chave de acesso', 'som'] },
       covers: { dash: ['assistant'] },
     }),
 
@@ -563,8 +572,8 @@
     item({
       id: 'paused-notice', theme: 'safety', rev: 2,
       title: T('Listening is paused notice', 'Aviso de escuta pausada'),
-      text: T('While listening is paused, using the talk keys, the wake word or Live makes me say so once, aloud and in the bubble, or only in the bubble after an open card. Press {key:pause} or click Resume to turn listening back on.',
-        'Com a escuta pausada, ao usar as teclas de falar, a palavra de ativação ou o Ao vivo, eu aviso uma vez, em voz e no balão, ou só no balão depois de um cartão aberto. Aperte {key:pause} ou clique em Retomar para ligar a escuta de novo.'),
+      text: T('While listening is paused, using the talk keys or the wake word makes me say so once, aloud and in the bubble, or only in the bubble after an open card. Press {key:pause} or click Resume to turn listening back on.',
+        'Com a escuta pausada, ao usar as teclas de falar ou a palavra de ativação, eu aviso uma vez, em voz e no balão, ou só no balão depois de um cartão aberto. Aperte {key:pause} ou clique em Retomar para ligar a escuta de novo.'),
       where: T('Big window > Resume listening', 'Janela grande > Retomar a escuta'),
       synonyms: { en: ['paused', 'resume', 'not listening', 'notice'], pt: ['pausado', 'retomar', 'não ouve', 'aviso'] },
     }),
@@ -784,7 +793,7 @@
   const steps = [
     // Speaking
     step({
-      id: 'fala-modo', menu: 'fala', rev: 2, target: '[data-k="voicemode:classic"]',
+      id: 'fala-modo', menu: 'fala', rev: 2, platforms: ['mac'], target: '[data-k="voicemode:classic"]',
       title: T('Voice mode', 'Modo de voz'),
       open: T('In this menu: how I talk, and in which voice.', 'Neste menu: como eu converso e com qual voz.'),
       text: T('Classic: I listen, think and answer. Live: we talk in real time through Google’s Gemini, with an access key from there. It comes set to Classic.',

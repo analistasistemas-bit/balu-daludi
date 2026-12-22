@@ -18,7 +18,7 @@
       "items": [
         { "kind": "new", "title": "Primeira versão Balu - Daludi", "text": "Nossa própria linha de versões começa aqui, baseada no Jarvis 0.2.12 de EricTechPro." },
         { "kind": "new", "title": "Em português", "text": "Painel, guia de configuração, menus e minhas respostas em português do Brasil." },
-        { "kind": "fixed", "title": "Áudio corrigido", "text": "No Live, um barulho não corta mais a resposta falada: a voz pausa e continua." },
+        { "mac": true, "kind": "fixed", "title": "Áudio corrigido", "text": "No Live, um barulho não corta mais a resposta falada: a voz pausa e continua." },
         { "kind": "improved", "title": "Mais segurança", "text": "Confirmo em português e pergunto antes de clicar em botões de uma lista de risco." }
       ]
     },
@@ -59,7 +59,7 @@
       "version": "0.2.8",
       "date": "2026-11-26",
       "items": [
-        { "kind": "fixed", "title": "Chamadas Ao vivo lembram de você", "text": "No fim da chamada Ao vivo, guardo o que você contou sobre você, como no chat por texto." },
+        { "mac": true, "kind": "fixed", "title": "Chamadas Ao vivo lembram de você", "text": "No fim da chamada Ao vivo, guardo o que você contou sobre você, como no chat por texto." },
         { "kind": "improved", "title": "Suas notas primeiro", "text": "Sobre você ou seus canais, consulto seu segundo cérebro antes de dizer que não sei." }
       ]
     },
@@ -76,7 +76,7 @@
         { "kind": "improved", "title": "Com o seu nome", "text": "Um segundo cérebro novo leva o seu nome, com OS no fim, como EricTech OS." },
         { "kind": "improved", "title": "Segundo cérebro novo mais rápido", "text": "Criar uma nova agora já começa na sua Mesa, com esse nome." },
         { "kind": "fixed", "title": "Suas pastas continuam lá", "text": "Refazer a configuração no mesmo segundo cérebro mantém as pastas que você escolheu." },
-        { "kind": "new", "title": "Ei Balu no Ao vivo", "text": "Com a palavra de ativação ligada, Ei Balu abre a chamada no Ao vivo, como as teclas." },
+        { "mac": true, "kind": "new", "title": "Ei Balu no Ao vivo", "text": "Com a palavra de ativação ligada, Ei Balu abre a chamada no Ao vivo, como as teclas." },
         { "kind": "fixed", "title": "Sem pensamentos soltos", "text": "As notas de planejamento do Gemini não aparecem nem são lidas antes da minha resposta." },
         { "kind": "fixed", "title": "Construtor Codex cria arquivos", "text": "Um Construtor do Codex agora pode criar arquivos, só na própria pasta." },
         { "kind": "fixed", "title": "Modelos Codex que funcionam", "text": "Os modelos Codex oferecidos são os que a sua conta pode usar." },
@@ -85,14 +85,14 @@
         { "kind": "fixed", "title": "Respostas com título ao vivo", "text": "Essas respostas agora aparecem e são faladas conforme chegam, não só no fim." },
         { "kind": "fixed", "title": "Codex para de escrever", "text": "Sem Permitir ações, o Construtor do Codex para de mudar arquivos na próxima rodada." },
         { "kind": "fixed", "title": "Sua Mesa de verdade", "text": "O novo segundo cérebro vai para a sua Mesa real, mesmo com OneDrive ou em outro idioma." },
-        { "kind": "fixed", "title": "Tchau não abre chamada", "text": "Depois que você desliga no Ao vivo, minhas últimas palavras não abrem outra chamada." },
-        { "kind": "new", "title": "Círculo na chamada", "text": "No Ao vivo, segure Control + Command e circule parte da tela para me mostrar." },
-        { "kind": "fixed", "title": "Uma voz por vez", "text": "No Ao vivo, um círculo ou Control + Option + A cala antes a resposta digitada." },
-        { "kind": "fixed", "title": "Paro antes se um passo falha", "text": "No Ao vivo, se o mesmo passo no app segue falhando, paro e olho em vez de insistir." },
+        { "mac": true, "kind": "fixed", "title": "Tchau não abre chamada", "text": "Depois que você desliga no Ao vivo, minhas últimas palavras não abrem outra chamada." },
+        { "mac": true, "kind": "new", "title": "Círculo na chamada", "text": "No Ao vivo, segure Control + Command e circule parte da tela para me mostrar." },
+        { "mac": true, "kind": "fixed", "title": "Uma voz por vez", "text": "No Ao vivo, um círculo ou Control + Option + A cala antes a resposta digitada." },
+        { "mac": true, "kind": "fixed", "title": "Paro antes se um passo falha", "text": "No Ao vivo, se o mesmo passo no app segue falhando, paro e olho em vez de insistir." },
         { "kind": "fixed", "title": "Só digo se começou", "text": "Só digo que meu operador está cuidando disso depois que ele começou de verdade." },
         { "kind": "fixed", "title": "Cliques em janelas pop-up", "text": "Clicar pelo nome agora escolhe o que está na janela aberta, como Público." },
-        { "kind": "fixed", "title": "Sem resposta em dobro", "text": "No Ao vivo, respondo uma vez só depois de fazer várias coisas ao mesmo tempo." },
-        { "kind": "fixed", "title": "Resposta rápida continua rápida", "text": "No Ao vivo, uma tarefa lenta em um app não segura mais minhas outras respostas." },
+        { "mac": true, "kind": "fixed", "title": "Sem resposta em dobro", "text": "No Ao vivo, respondo uma vez só depois de fazer várias coisas ao mesmo tempo." },
+        { "mac": true, "kind": "fixed", "title": "Resposta rápida continua rápida", "text": "No Ao vivo, uma tarefa lenta em um app não segura mais minhas outras respostas." },
         { "kind": "fixed", "title": "Formulários seguem em frente", "text": "Um passo que falhou uma vez em uma página do formulário não me trava mais na seguinte." },
         { "kind": "fixed", "title": "O botão certo, não a caixa", "text": "Clicar em um botão pelo nome não marca mais uma caixa que começa com as mesmas palavras." }
       ]
@@ -103,7 +103,7 @@
       "items": [
         { "kind": "fixed", "title": "Vejo com as ações desligadas", "text": "Com as ações desligadas, ainda consigo olhar a sua tela." },
         { "kind": "fixed", "title": "Chega de repetição", "text": "Se um passo não muda nada três vezes, paro e olho em vez de repetir." },
-        { "kind": "improved", "title": "Tarefa longa vai para um agente", "text": "No Ao vivo, tarefas longas entre apps vão para um agente operador enquanto conversamos." },
+        { "mac": true, "kind": "improved", "title": "Tarefa longa vai para um agente", "text": "No Ao vivo, tarefas longas entre apps vão para um agente operador enquanto conversamos." },
         { "kind": "fixed", "title": "Atualizações limpas", "text": "O instalador agora reinicia o Balu por completo ao atualizar." }
       ]
     },
@@ -111,16 +111,16 @@
       "version": "0.2.5",
       "date": "2026-11-26",
       "items": [
-        { "kind": "fixed", "title": "Ao vivo responde no seu idioma", "text": "O Ao vivo responde no idioma que você fala com ele." },
-        { "kind": "improved", "title": "Esc desliga", "text": "Aperte Esc para encerrar uma chamada Ao vivo." },
-        { "kind": "improved", "title": "Todas as suas habilidades", "text": "Vejo cada habilidade do seu segundo cérebro, e o Ao vivo registra as ferramentas usadas." }
+        { "mac": true, "kind": "fixed", "title": "Ao vivo responde no seu idioma", "text": "O Ao vivo responde no idioma que você fala com ele." },
+        { "mac": true, "kind": "improved", "title": "Esc desliga", "text": "Aperte Esc para encerrar uma chamada Ao vivo." },
+        { "mac": true, "kind": "improved", "title": "Todas as suas habilidades", "text": "Vejo cada habilidade do seu segundo cérebro, e o Ao vivo registra as ferramentas usadas." }
       ]
     },
     {
       "version": "0.2.4",
       "date": "2026-11-25",
       "items": [
-        { "kind": "fixed", "title": "Ao vivo pede o microfone", "text": "Após atualizar, o Ao vivo dizia não poder usar o microfone. Agora pede, como o Clássico." },
+        { "mac": true, "kind": "fixed", "title": "Ao vivo pede o microfone", "text": "Após atualizar, o Ao vivo dizia não poder usar o microfone. Agora pede, como o Clássico." },
         { "kind": "improved", "title": "As permissões ficam", "text": "Microfone, Tela e Acessibilidade ficam ao atualizar. Só permita mais uma vez após esta." }
       ]
     },
@@ -128,14 +128,14 @@
       "version": "0.2.3",
       "date": "2026-11-25",
       "items": [
-        { "kind": "improved", "title": "Voz do Ao vivo na configuração", "text": "No Ao vivo, a etapa de resposta pula Texto e Voz. É só escolher minha voz do Gemini." }
+        { "mac": true, "kind": "improved", "title": "Voz do Ao vivo na configuração", "text": "No Ao vivo, a etapa de resposta pula Texto e Voz. É só escolher minha voz do Gemini." }
       ]
     },
     {
       "version": "0.2.2",
       "date": "2026-11-25",
       "items": [
-        { "kind": "new", "title": "Clássico ou Ao vivo no início", "text": "A configuração pergunta Clássico ou Ao vivo. Ao vivo vai direto à sua chave do Gemini." },
+        { "mac": true, "kind": "new", "title": "Clássico ou Ao vivo no início", "text": "A configuração pergunta Clássico ou Ao vivo. Ao vivo vai direto à sua chave do Gemini." },
         { "kind": "new", "title": "Gemini na etapa de login", "text": "O Gemini agora fica ao lado do Claude e do ChatGPT. Toque e cole sua chave grátis." }
       ]
     },

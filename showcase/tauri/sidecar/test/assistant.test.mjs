@@ -62,6 +62,7 @@ const start = async (s) => {
   await settle(300);
 };
 
+const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // the voice is a Live call's, a Mac's: this sidecar takes itself for one
 try {
   // Greeting off: no wave on open.
   {
@@ -71,7 +72,7 @@ try {
     killAll();
   }
 
-  const s = await sidecar({ prefix: 'jarvis-assist-' });
+  const s = await sidecar({ prefix: 'jarvis-assist-', env: { NODE_OPTIONS: liveMac } });
   await start(s);
   assert.ok(s.out.some(isGreet), 'greeting on by default');
   s.send({ type: 'panel_local_add', label: 'Fake box', baseUrl, images: true });

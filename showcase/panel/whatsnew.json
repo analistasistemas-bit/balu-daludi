@@ -18,7 +18,7 @@
       "items": [
         { "kind": "new", "title": "First Balu - Daludi version", "text": "Our own version line starts here, based on Jarvis 0.2.12 by EricTechPro." },
         { "kind": "new", "title": "In Portuguese", "text": "The panel, setup guide, menus and my replies are in Brazilian Portuguese." },
-        { "kind": "fixed", "title": "Audio fixed", "text": "In Live, a noise no longer cuts off a spoken reply: the voice pauses and goes on." },
+        { "mac": true, "kind": "fixed", "title": "Audio fixed", "text": "In Live, a noise no longer cuts off a spoken reply: the voice pauses and goes on." },
         { "kind": "improved", "title": "Safer actions", "text": "I confirm in Portuguese and ask first before clicks on a list of risky buttons." }
       ]
     },
@@ -59,7 +59,7 @@
       "version": "0.2.8",
       "date": "2026-11-26",
       "items": [
-        { "kind": "fixed", "title": "Live calls remember you", "text": "When a Live call ends, I keep what you told me about yourself, like after a typed chat." },
+        { "mac": true, "kind": "fixed", "title": "Live calls remember you", "text": "When a Live call ends, I keep what you told me about yourself, like after a typed chat." },
         { "kind": "improved", "title": "Your notes first", "text": "Asked about you or your channels, I check your second brain before saying I don't know." }
       ]
     },
@@ -76,7 +76,7 @@
         { "kind": "improved", "title": "Named after you", "text": "A new second brain is named after you, with OS on the end, like EricTech OS." },
         { "kind": "improved", "title": "Quicker new second brain", "text": "Create a New One now starts on your Desktop, with that name." },
         { "kind": "fixed", "title": "Setup keeps your folders", "text": "Running setup again on the same second brain keeps the folders you picked." },
-        { "kind": "new", "title": "Hey Balu in Live", "text": "With the wake word on, saying Hey Balu in Live opens a call, like a tap of the keys." },
+        { "mac": true, "kind": "new", "title": "Hey Balu in Live", "text": "With the wake word on, saying Hey Balu in Live opens a call, like a tap of the keys." },
         { "kind": "fixed", "title": "No stray thinking", "text": "Gemini's planning notes no longer show up or get read out before my answer." },
         { "kind": "fixed", "title": "Codex builders can write", "text": "A Codex Builder can now make files, in its own folder only." },
         { "kind": "fixed", "title": "Codex models that work", "text": "The Codex models offered are the ones your account can use." },
@@ -85,14 +85,14 @@
         { "kind": "fixed", "title": "Headed answers stream", "text": "Those answers now show and speak as they come, not only at the end." },
         { "kind": "fixed", "title": "Codex stops writing", "text": "Turn Allow actions off and a Codex Builder stops changing files on its next turn." },
         { "kind": "fixed", "title": "Your real Desktop", "text": "The new second brain goes on your real Desktop, even with OneDrive or another language." },
-        { "kind": "fixed", "title": "No call from a goodbye", "text": "After you hang up in Live, my last words can't wake me and start a new call." },
-        { "kind": "new", "title": "Circle in a call", "text": "In Live, hold Control + Command and circle part of the screen to show it to me." },
-        { "kind": "fixed", "title": "One voice at a time", "text": "In Live, a circle or Control + Option + A stops a typed reply first." },
-        { "kind": "fixed", "title": "Stops failing steps sooner", "text": "In Live, when the same app step keeps failing, I stop and look instead of retrying." },
+        { "mac": true, "kind": "fixed", "title": "No call from a goodbye", "text": "After you hang up in Live, my last words can't wake me and start a new call." },
+        { "mac": true, "kind": "new", "title": "Circle in a call", "text": "In Live, hold Control + Command and circle part of the screen to show it to me." },
+        { "mac": true, "kind": "fixed", "title": "One voice at a time", "text": "In Live, a circle or Control + Option + A stops a typed reply first." },
+        { "mac": true, "kind": "fixed", "title": "Stops failing steps sooner", "text": "In Live, when the same app step keeps failing, I stop and look instead of retrying." },
         { "kind": "fixed", "title": "Honest handoffs", "text": "I only say my operator is on it once it has really started." },
         { "kind": "fixed", "title": "Clicks in pop-ups", "text": "Clicking by name now picks what's in the open dialog, like Public." },
-        { "kind": "fixed", "title": "No double answers", "text": "In Live, I answer once after doing several things at the same time." },
-        { "kind": "fixed", "title": "Quick answers stay quick", "text": "In Live, a slow task in an app no longer holds up my other answers." },
+        { "mac": true, "kind": "fixed", "title": "No double answers", "text": "In Live, I answer once after doing several things at the same time." },
+        { "mac": true, "kind": "fixed", "title": "Quick answers stay quick", "text": "In Live, a slow task in an app no longer holds up my other answers." },
         { "kind": "fixed", "title": "Forms keep going", "text": "A step that failed once on one page of a form no longer stops me on the next one." },
         { "kind": "fixed", "title": "Right button, not a checkbox", "text": "Clicking a button by name no longer ticks a checkbox that starts with the same words." }
       ]
@@ -103,7 +103,7 @@
       "items": [
         { "kind": "fixed", "title": "Sees with actions off", "text": "With actions off, I can still look at your screen." },
         { "kind": "fixed", "title": "No more loops", "text": "If a step changes nothing three times, I stop and look instead of repeating it." },
-        { "kind": "improved", "title": "Long app tasks handed off", "text": "In Live, long tasks across apps go to an operator agent while we keep talking." },
+        { "mac": true, "kind": "improved", "title": "Long app tasks handed off", "text": "In Live, long tasks across apps go to an operator agent while we keep talking." },
         { "kind": "fixed", "title": "Clean updates", "text": "The installer now fully restarts Balu on update." }
       ]
     },
@@ -111,16 +111,16 @@
       "version": "0.2.5",
       "date": "2026-11-26",
       "items": [
-        { "kind": "fixed", "title": "Live answers in your language", "text": "Live replies in the language you speak to it." },
-        { "kind": "improved", "title": "Esc hangs up", "text": "Press Esc to end a Live call." },
-        { "kind": "improved", "title": "All your skills", "text": "I can see every skill in your second brain, and Live logs its tool calls." }
+        { "mac": true, "kind": "fixed", "title": "Live answers in your language", "text": "Live replies in the language you speak to it." },
+        { "mac": true, "kind": "improved", "title": "Esc hangs up", "text": "Press Esc to end a Live call." },
+        { "mac": true, "kind": "improved", "title": "All your skills", "text": "I can see every skill in your second brain, and Live logs its tool calls." }
       ]
     },
     {
       "version": "0.2.4",
       "date": "2026-11-25",
       "items": [
-        { "kind": "fixed", "title": "Live asks for the mic", "text": "After an update, Live said it couldn't use the mic. Now it asks, like Classic does." },
+        { "mac": true, "kind": "fixed", "title": "Live asks for the mic", "text": "After an update, Live said it couldn't use the mic. Now it asks, like Classic does." },
         { "kind": "improved", "title": "Permissions stick", "text": "Updates now keep your Mic, Screen and Accessibility OKs. Give them once more after this." }
       ]
     },
@@ -128,14 +128,14 @@
       "version": "0.2.3",
       "date": "2026-11-25",
       "items": [
-        { "kind": "improved", "title": "Live voice in setup", "text": "In Live, the reply step skips Text and Voice. Just pick the Gemini voice I talk in." }
+        { "mac": true, "kind": "improved", "title": "Live voice in setup", "text": "In Live, the reply step skips Text and Voice. Just pick the Gemini voice I talk in." }
       ]
     },
     {
       "version": "0.2.2",
       "date": "2026-11-25",
       "items": [
-        { "kind": "new", "title": "Pick Classic or Live in setup", "text": "Setup asks Classic or Live first. Live goes straight to your Gemini key." },
+        { "mac": true, "kind": "new", "title": "Pick Classic or Live in setup", "text": "Setup asks Classic or Live first. Live goes straight to your Gemini key." },
         { "kind": "new", "title": "Gemini on the sign-in step", "text": "Gemini sits next to Claude and ChatGPT now. Tap it and paste your free key." }
       ]
     },

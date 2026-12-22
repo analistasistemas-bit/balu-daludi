@@ -85,6 +85,10 @@ export const needsVoiceModel = (platform) => platform === 'win32' || platform ==
 /** The wake word ("Ei Balu", "Hey Balu"): Apple's speech on macOS, the Parakeet helper on Windows and Linux. */
 export const hasWakeWord = (platform) => platform === 'darwin' || needsVoiceModel(platform);
 
+/** Whether a Live call works here (the mic, the player and the shortcuts of a call are the Mac app's). Elsewhere the
+ *  voice mode is always Classic (voicemode.mjs) and no screen offers Live. */
+export const hasLive = (platform) => platform === 'darwin';
+
 /** Whether the hands helper's tools are on: always on macOS (they explain what's missing), elsewhere when the
  *  helper is there (Jarvis sets JARVIS_HANDS to it). */
 export const hasHands = (platform, hands) => platform === 'darwin' || !!hands;

@@ -34,6 +34,7 @@ export function checkWhatsNew(data) {
     if (!Array.isArray(u.items) || !u.items.length) bad.push(`${at}.items must list at least one change`);
     (u.items ?? []).forEach((it, j) => {
       const w = `${at}.items[${j}]`;
+      if ('mac' in it && it.mac !== true) bad.push(`${w}.mac is true (a change only a Mac has, like Live) or left out`);
       if (!KINDS.includes(it.kind)) bad.push(`${w}.kind must be one of ${KINDS.join(', ')}`);
       for (const [k, max] of [['title', LIMITS.title], ['text', LIMITS.text]]) {
         const s = String(it[k] ?? '');

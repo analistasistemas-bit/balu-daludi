@@ -514,6 +514,13 @@ const KEY = 'fake-composio-test-key-0000-wxyz'; // made up: never a real key
   assert.equal($('#as-error').textContent, 'Add a Gemini key to hear a voice.');
   assert.ok(!$('#as-error').hidden);
   assert.ok($('#as-voice').disabled || $$('#as-voice option').length === 1, 'no voices to pick from');
+  // No list at all (no Live call on this computer): no such field, and Save says nothing of a voice.
+  page.__dashboard({ kind: 'assistant', lang: 'en', personality: '', greeting: true, maxPersonality: 2000 });
+  assert.ok(!$('#as-voice') && !$('#as-listen') && $('#as-form').children[0].id === 'as-lang', 'it starts at the language');
+  const t3 = $('#as-personality'); t3.value = 'Dry.'; t3.dispatchEvent(ev('input'));
+  $('#as-save').dispatchEvent(ev('click'));
+  assert.deepEqual(sent('assistant_save').at(-1), { type: 'assistant_save', lang: 'en', personality: 'Dry.', greeting: true });
+  await tick(400);
   // Even if the sidecar allowed more, the page keeps 2,000.
   page.__dashboard({ kind: 'assistant', voices: [{ id: 'Kore', label: 'Kore' }], voice: 'Kore', lang: 'en', personality: 'b'.repeat(2500), greeting: true, maxPersonality: 5000 });
   assert.equal($('#as-personality').value.length, 2000, 'never more than 2,000');

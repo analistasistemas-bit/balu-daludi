@@ -31,8 +31,8 @@ for (const [name, c] of [['classic', classic], ['live', live]]) {
   assert.equal(c.allowActions, false, `${name} example keeps actions off`);
 }
 
-assert.equal(voiceModeOf(classic), 'classic');
-assert.equal(voiceModeOf(live), 'live');
+assert.equal(voiceModeOf(classic, 'darwin'), 'classic');
+assert.equal(voiceModeOf(live, 'darwin'), 'live');
 assert.equal(live.liveModel, 'gemini-live-1');
 assert.equal(live.speechLang, 'pt-BR');
 assert.equal(live.liveVoice, 'Charon');

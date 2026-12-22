@@ -211,7 +211,7 @@ try {
     for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
     const p = panelEngine(s, from);
     try {
-      const all = T.steps.filter((x) => (x.when ?? []).every((c) => (c.startsWith('!') ? !st.tour.conds[c.slice(1)] : st.tour.conds[c]))).length;
+      const all = T.steps.filter((x) => (!x.platforms?.length || x.platforms.includes(st.tour.platform)) && (x.when ?? []).every((c) => (c.startsWith('!') ? !st.tour.conds[c.slice(1)] : st.tour.conds[c]))).length;
       assert.equal(!!p.doc.querySelector('[data-tour="new"]'), want.length < all, "the offer has Only what's new, unless that is the whole tour");
       if (want.length < all) p.click('new'); else p.engine.begin('new');
       await until(() => settings(s).tour.stepId === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);

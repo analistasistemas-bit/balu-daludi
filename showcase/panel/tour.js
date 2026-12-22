@@ -123,11 +123,13 @@
     const out = fillKeys(str, keys, lang);
     return missingKeys(str, keys) ? `${out} ${t('noHotkeysKeys', lang)}` : out;
   }
+  // The line that opens a menu, written on its first step: it goes on the first one that shows, whichever that is.
+  const menuOpen = (cat, step, { lang, conds, keys }) => fillKeys(pick(cat.steps.find((s) => s.menu === step.menu && s.open)?.open, lang), conds.hotkeys ? keys : {}, lang);
   // The step's words, or those of its first variant whose conditions hold. {name} in a title: mine, as the page writes it.
   function stepText(step, ctx) {
     const { lang, conds } = ctx, keys = conds.hotkeys ? ctx.keys : {}, say = (v) => fillKeys(pick(v, lang), keys, lang);
     const v = (step.variants ?? []).find((x) => whenOk(x.when, conds)), text = v?.text ?? step.text;
-    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), open: say(step.open), text: fillText(pick(text, lang), keys, lang), example: say(step.example) };
+    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), text: fillText(pick(text, lang), keys, lang), example: say(step.example) };
   }
   function itemText(item, ctx) {
     const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {};
@@ -306,7 +308,7 @@
     // ---- a step
     function stepCard(step) {
       const c = ctx(), list = run(), i = list.findIndex((s) => s.id === step.id), { x, y } = counter(list, step.id);
-      const words = stepText(step, c);
+      const words = stepText(step, c), opening = x === 1 ? menuOpen(CAT(), step, c) : '';
       const items = (step.items ?? []).map((id) => (CAT()?.items ?? []).find((it) => it.id === id)).filter((it) => it && shows(it, c));
       const tryItem = items.find((it) => it.tryIt && !isOff(it, c));
       const why = tryItem ? tryBlock(tryItem, c) : null;
@@ -318,7 +320,7 @@
           button(T('menus'), openMenus, { kind: 'link bt-to-menus', k: 'menus' }), closeX(() => close('x'))),
         h('div', { className: 'bt-bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${(x / y) * 100}%` } })),
         title(words.title),
-        x === 1 && words.open ? h('p', { className: 'bt-open', textContent: words.open }) : null,
+        opening ? h('p', { className: 'bt-open', textContent: opening }) : null,
         words.text ? h('p', { className: 'bt-text', textContent: words.text }) : null,
         say && intro === step.id ? say : null,
         // The example (on the first card, that nothing changes here) and, in the same place, what a press on the lit option
@@ -697,7 +699,7 @@
   }
 
   G.BaluTour = {
-    create, t, pick, normLang, ctxOf, visibleSteps, visibleItems, runSteps, newIds, counter, nextMenu, nearest, stepText, itemText, fillKeys, fillText, norm, search, isOff, tryBlock,
+    create, t, pick, normLang, ctxOf, visibleSteps, visibleItems, runSteps, newIds, counter, nextMenu, nearest, menuOpen, stepText, itemText, fillKeys, fillText, norm, search, isOff, tryBlock,
     UI_KEYS,
   };
 })();

@@ -101,10 +101,11 @@ fs.writeFileSync(slowHands, `const a = process.argv[2], window = { id: 7, app: '
 if (a === 'act') await new Promise((r) => setTimeout(r, 2000));
 console.log(JSON.stringify(a === 'windows' ? { ok: true, windows: [{ ...window, frontApp: true }] } : { ok: true, app: 'WhatsApp', title: 'Ana', window, done: ['click_text'], controls: [], texts: ['Ana'] }));
 `);
+const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // Live is a Mac's: this sidecar takes itself for one
 let n = 0;
 async function scenario(name, f, { settings = {}, env = {} } = {}) {
   await check(name, async () => {
-    const s = await sidecar({ settings: { allowActions: true, voiceMode: 'live', ...settings }, prefix: 'balu-live-notice-', env: { JARVIS_SESSION: 'x11', ...env } });
+    const s = await sidecar({ settings: { allowActions: true, voiceMode: 'live', ...settings }, prefix: 'balu-live-notice-', env: { JARVIS_SESSION: 'x11', NODE_OPTIONS: liveMac, ...env } });
     try {
       await ready(s, model.baseUrl);
       await f({

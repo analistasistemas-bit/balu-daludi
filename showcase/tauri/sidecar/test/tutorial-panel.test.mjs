@@ -126,7 +126,11 @@ const named = { ...ask, title: L('Voice for {name}', 'Voz do {name}'), variants:
 const titled = (s, c) => B.stepText(named, B.ctxOf({ ...stateOf({}, c), ...s })).title;
 assert.equal(titled({ name: 'Bit' }), 'Voice for Bit'); assert.equal(titled({}), 'Voice for Balu', 'before the state names it');
 assert.equal(titled({ name: 'Bit' }, { live: true }), 'The other key', 'the wording\'s title'); assert.equal(titled({ name: 'Bit' }, { wake: true }), 'Voice for Bit', 'a wording with none: the step\'s');
-eq(B.stepText(ask, ctx()), { title: 'Title ask', open: 'In this menu: one.', text: 'Hold ⌃⌥, speak and let go.', example: 'Say: “What is 15% of 230?”' });
+eq(B.stepText(ask, ctx()), { title: 'Title ask', text: 'Hold ⌃⌥, speak and let go.', example: 'Say: “What is 15% of 230?”' });
+
+// A menu's opening line is written on its first step, and goes on the first one that shows.
+eq([ask, steps[1], steps.find((s) => s.id === 'facts')].map((s) => B.menuOpen(CAT, s, ctx())), ['In this menu: one.', 'In this menu: one.', 'In this menu: two.']);
+assert.equal(B.menuOpen({ steps: [{ menu: 'x', open: L('With {key:talk}.', 'Com {key:talk}.') }] }, { menu: 'x' }, ctx({ lang: 'pt' })), 'Com ⌃⌥.', 'the person\'s keys there too');
 
 // Search: no accents, no case, synonyms, never the bridge.
 const pt = ctx({ lang: 'pt' });
@@ -174,7 +178,7 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   const whole = (s, o, c) => ids(B.visibleSteps(REAL, real(s, o, c))), run = (...a) => whole(...a).filter((id) => id.startsWith('geral-'));
   const base = run();
   eq(REAL.menus.map((m) => m.id), ['fala', 'geral'], 'the menus, in the sidebar\'s order');
-  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...want, ...run({}, { platform })], `${what}: exactly its options, then General's (${platform})`);
+  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform })], `${what}: exactly its options, then General's (${platform})`);
   assert.equal(base.length, 14);
   eq([run({ update: { on: true, available: null } }), run({ actions: true }), run({ problem: { code: 'E1' } })].map((x) => x.filter((id) => !base.includes(id))),
     [['geral-ajuda-atualizacao'], ['geral-pular-pedidos'], ['geral-ajuda-copiar-erro']], 'the three that come and go, each with its own state');
@@ -194,6 +198,16 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   // Items by computer, and the search.
   const items = (o, c) => B.visibleItems(REAL, real({}, o, c));
   assert.ok(!items({ platform: 'linux' }, { snap: false, circle: false }).some((i) => !i.platforms.includes('linux')), 'real Linux: no Mac or Windows-only item');
+  // Live is a Mac's: elsewhere no step, no item and no word of it.
+  for (const platform of ALL) {
+    const x = { ...FRESH, voiceMode: platform === 'mac' ? 'live' : 'classic' }, here = B.visibleItems(REAL, real(x, { platform })), mac = platform === 'mac';
+    eq(['live-call', 'gemini-quota', 'assistant-voice'].map((id) => ids(here).includes(id)), [mac, mac, mac], `real: the items of Live (${platform})`);
+    assert.ok(!/\bvoz\b|\bvoice\b/i.test(JSON.stringify(here.find((i) => i.id === 'assistant'))), `real: the Assistant item has no voice in it (${platform})`);
+    if (!mac) for (const lang of ['pt', 'en']) for (const [s] of VOICES) {
+      const c = real({ ...s, voiceMode: 'classic' }, { platform, lang }), said = JSON.stringify([...B.visibleSteps(REAL, c).map((st) => [B.stepText(st, c), B.menuOpen(REAL, st, c)]), ...B.visibleItems(REAL, c).map((it) => B.itemText(it, c))]);
+      assert.doesNotMatch(said.replace(/Live column|Coluna Ao vivo/g, ''), /\bLive\b|Ao vivo/, `real: nothing of Live (${platform}, ${lang})`);
+    }
+  }
   assert.ok(!ids(items()).includes('bridge') && ids(items({}, { bridge: true })).includes('bridge'), 'real: the bridge item only with the bridge');
   const pc = real({}, { lang: 'pt' }), q = (s, c = pc) => ids(B.search(B.visibleItems(REAL, c), s, c.lang, c));
   assert.ok(q('lembrete').includes('reminders') && q('LEMBRETE').includes('reminders') && q('area').includes('snap-area'), 'real: no case, no accent');
@@ -611,6 +625,19 @@ const realPage = () => REAL.steps.map((s) => {
         o.tour.destroy();
       }
     }
+  }
+  // Off a Mac there is no Voice mode: the menu opens at Spoken replies, with the menu's line there and only there, and so
+  // does a tour that had stopped at Voice mode (a config from a Mac).
+  for (const platform of ['windows', 'linux']) for (const lang of ['pt', 'en']) {
+    const st = { ...stateOf({ lang, platform }), ...GENERAL, ...FRESH }, m = mount({ html, st }), line = REAL.steps[0].open[lang];
+    m.tour.begin(); await m.on('fala-respostas');
+    assert.equal(m.at(), `${REAL.menus[0].title[lang]} ${B.t('stepOf', lang, 1, 3)}: ${B.stepText(REAL.steps[1], B.ctxOf(st)).title}`);
+    assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, line, `${platform} (${lang}): the menu's line on the first step that shows`);
+    m.press('next'); await m.on('fala-servico'); assert.equal(m.$('.bt-open'), null, 'and on no other');
+    m.tour.destroy();
+    const o = mount({ html, st: { ...st, tour: { ...st.tour, resumeStep: 'fala-modo' } } });
+    o.tour.begin(); await o.on('fala-respostas'); assert.ok(o.at().includes(B.t('stepOf', lang, 1, 3)), 'the first step there is: it starts, with nothing to resume');
+    o.tour.destroy();
   }
   // A voice changed under a step (a key removed, another service picked): the same step with its new words, or the next that shows.
   const st = (s) => ({ ...stateOf({ active: true, stepId: s.at }), ...GENERAL, ...FRESH, ...s }), m = mount({ html, st: st({ at: 'fala-chave', replies: 'voice', fishKey: true }) });

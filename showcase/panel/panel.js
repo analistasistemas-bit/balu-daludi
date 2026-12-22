@@ -810,10 +810,11 @@
     // Gemini can speak with the key the AI already has (the Model page), until the voice gets one of its own.
     const shared = tts === 'gemini' && hasKey && !!state.geminiShared;
     return [
-      group($t('Voice mode'), $t('How I talk with you.'), null,
+      // Live works on a Mac only: elsewhere there is nothing to pick.
+      ...(state.os !== 'mac' ? [] : [group($t('Voice mode'), $t('How I talk with you.'), null,
         picks($t('Voice mode'), [['classic', $t('Classic')], ['live', $t('Live')]], state.voiceMode ?? 'classic', (x) => act(`voicemode_${x}`), 'voicemode',
           { classic: $t('I listen, think, then speak, one sentence at a time.'), live: $t('Voice chat in real time.') }),
-        el('p', { className: 'why', textContent: state.voiceMode === 'live' ? $t('Voice chat in real time.') : $t('I listen, think, then speak, one sentence at a time.') })),
+        el('p', { className: 'why', textContent: state.voiceMode === 'live' ? $t('Voice chat in real time.') : $t('I listen, think, then speak, one sentence at a time.') }))]),
       group($t('Spoken replies'), $t('Hear me as well as read me.'), null,
         picks($t('Replies'), [['text', $t('Text only')], ['voice', $t('Voice and text')]], state.replies, (x) => {
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note($t`Add a ${T} key to hear me talk.`); return; }
@@ -1217,7 +1218,7 @@
     if (!news) return [];
     const from = state.whatsNewFrom, now = state.version;
     const fresh = (u) => u.version == null || (from ? later(u.version, from) && !later(u.version, now) : u.version === now);
-    const all = news.flatMap((u) => (u.items ?? []).map((it) => ({ ...it, version: u.version, date: u.date, fresh: fresh(u) })));
+    const all = news.flatMap((u) => (u.items ?? []).filter((it) => !it.mac || state.os === 'mac').map((it) => ({ ...it, version: u.version, date: u.date, fresh: fresh(u) })));
     all.sort((a, b) => b.fresh - a.fresh);
     const lit = all.filter((r) => r.fresh).length;
     const day = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(JARVIS_I18N.locale, { day: 'numeric', month: 'short', year: 'numeric' });

@@ -135,10 +135,11 @@ if (process.platform !== 'win32') {
 } else console.log('CP-14 browser open: skipped on Windows (opens through the shell, not PATH)');
 
 // ---------- CP-14 voice config and computer control: the real sidecar, its stdin protocol, a throwaway HOME ----------
+const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // Live is a Mac's: this sidecar takes itself for one
 function startSidekick(home) {
   // JARVIS_DATA_DIR keeps keys in a test file (never the real keychain, keyring or DPAPI), and no hands helper or
   // real API key from the runner's environment reaches it.
-  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data') };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), NODE_OPTIONS: liveMac };
   for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$/.test(k)) delete env[k];
   const p = spawn(process.execPath, [path.join(SIDECAR, 'sidekick.mjs')], { cwd: SIDECAR, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const seen = [];

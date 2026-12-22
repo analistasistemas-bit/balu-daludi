@@ -799,7 +799,8 @@
   }
 
   // ---------------------------------------------------------------- Assistant
-  // The voice (from the list the sidecar sends, never one written here) with Listen, the language Balu speaks, the
+  // The voice of the Live call (from the list the sidecar sends, never one written here; no list, no Live on this
+  // computer: no such field) with Listen, the language Balu speaks, the
   // personality in your own words (up to 2,000 characters), the greeting when the app opens. Save sends it all; Discard
   // goes back to what the sidecar last sent. Both wait until something changed.
   const CAP = 2000;
@@ -812,7 +813,7 @@
   const changed = () => !!asst && !!form && !same(form, fromAsst(asst));
   function assistantPage(sec) {
     if (!asst || !form) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
-    const voices = (Array.isArray(asst.voices) ? asst.voices : []).filter((v) => v && v.id != null);
+    const voices = (asst.voices ?? []).filter((v) => v && v.id != null);
     const known = voices.some((v) => String(v.id) === form.voice);
     const select = el('select', { className: 'as-select', id: 'as-voice', disabled: !voices.length, on: { change: () => { form.voice = select.value; syncAssistant(); } } },
       !known && form.voice ? el('option', { value: form.voice, textContent: form.voice, selected: true }) : null,
@@ -823,7 +824,7 @@
     sec.append(
       el('p', { className: 'form-error', id: 'as-error', role: 'alert', hidden: !asst.error, textContent: asst.error ? String(asst.error) : '' }),
       el('section', { className: 'card as-form', id: 'as-form', 'aria-label': $t('Assistant') },
-        el('div', { className: 'field' },
+        asst.voices && el('div', { className: 'field' },
           el('label', { className: 'field-label', for: 'as-voice', textContent: $t('Voice') }),
           el('div', { className: 'voice-row' }, select,
             el('button', { className: 'btn ghost', id: 'as-listen', type: 'button', disabled: !form.voice || !!asst.previewing, 'aria-busy': asst.previewing ? 'true' : null, on: { click: () => send({ type: 'assistant_preview', voice: form.voice }) } },
@@ -862,7 +863,7 @@
   function saveAssistant() {
     if (!changed() || asstSaving) return;
     const { voice, lang, greeting } = form;
-    send({ type: 'assistant_save', voice, lang, personality: form.personality.slice(0, capOf()), greeting });
+    send({ type: 'assistant_save', ...(asst.voices ? { voice } : {}), lang, personality: form.personality.slice(0, capOf()), greeting });
     asstSaving = true; asstNote = '';
     const b = $('as-save');
     if (b) b.replaceChildren(el('span', { textContent: $t('Saving…') }));
@@ -872,12 +873,12 @@
     if (!asst) return;
     form = fromAsst(asst); asstNote = $k('Changes discarded.');
     redraw('assistant');
-    $('as-voice')?.focus();
+    ($('as-voice') ?? $('as-personality'))?.focus();
   }
   // What the sidecar sent: it becomes what Discard goes back to. Your unsaved changes stay unless it's the answer to Save.
   function gotAssistant(m) {
     const before = asst ? fromAsst(asst) : null, keep = !!form && !!before && !same(form, before) && !asstSaving;
-    asst = { voices: Array.isArray(m.voices) ? m.voices : [], voice: m.voice, lang: m.lang, personality: m.personality, greeting: m.greeting, maxPersonality: m.maxPersonality, previewing: !!m.previewing, error: m.error ?? null };
+    asst = { voices: Array.isArray(m.voices) ? m.voices : null, voice: m.voice, lang: m.lang, personality: m.personality, greeting: m.greeting, maxPersonality: m.maxPersonality, previewing: !!m.previewing, error: m.error ?? null };
     if (asstSaving) { asstSaving = false; asstNote = m.error ? '' : $k('Saved. It applies from the next reply.'); }
     if (!keep) form = fromAsst(asst);
     redraw('assistant');

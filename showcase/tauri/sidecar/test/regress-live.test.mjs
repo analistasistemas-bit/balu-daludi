@@ -176,12 +176,12 @@ await cp('CP-9 Live draw: the overlay is held until her voice after the answer, 
 
 await cp('CP-10 Live mode switch, crop and mic: voiceMode flips, a look opens the call and lands once listening, mic PCM reaches the session', async () => {
   const config = {};
-  assert.equal(voiceModeOf(config), 'classic');
-  assert.equal(setVoiceMode(config, 'live'), true);
-  assert.equal(voiceModeOf(config), 'live');
-  assert.equal(setVoiceMode(config, 'classic'), true);
-  assert.equal(voiceModeOf(config), 'classic');
-  setVoiceMode(config, 'live');
+  assert.equal(voiceModeOf(config, 'darwin'), 'classic');
+  assert.equal(setVoiceMode(config, 'live', 'darwin'), true);
+  assert.equal(voiceModeOf(config, 'darwin'), 'live');
+  assert.equal(setVoiceMode(config, 'classic', 'darwin'), true);
+  assert.equal(voiceModeOf(config, 'darwin'), 'classic');
+  setVoiceMode(config, 'live', 'darwin');
   // A crop with no call open opens one, and the crop goes in once it's up (not lost while connecting).
   const { t, call, sends } = liveCall();
   await call.look('CROPDATA', 'image/jpeg');
@@ -199,7 +199,7 @@ await cp('CP-10 Live mode switch, crop and mic: voiceMode flips, a look opens th
   call.hangUp();
   call.pcm(frame); // after hang-up: dropped, no throw
   assert.equal(s.sent.filter((m) => m.realtime?.audio).length, 1);
-  assert.equal(setVoiceMode(config, 'classic'), true, 'and back to Classic');
+  assert.equal(setVoiceMode(config, 'classic', 'darwin'), true, 'and back to Classic');
 });
 
 // ---------- live.mjs ----------
@@ -479,18 +479,18 @@ const callSetup = ({ makeBrain, answer = null, tools = [], holdMs } = {}) => {
 // ---------- voicemode.mjs ----------
 
 { // Only 'live' is Live; anything else (missing, hand-edited, wrong case) is Classic.
-  assert.equal(voiceModeOf({ voiceMode: 'live' }), 'live');
-  for (const c of [undefined, null, {}, { voiceMode: 'LIVE' }, { voiceMode: 'speech' }]) assert.equal(voiceModeOf(c), DEFAULT_VOICE_MODE);
+  assert.equal(voiceModeOf({ voiceMode: 'live' }, 'darwin'), 'live');
+  for (const c of [undefined, null, {}, { voiceMode: 'LIVE' }, { voiceMode: 'speech' }]) assert.equal(voiceModeOf(c, 'darwin'), DEFAULT_VOICE_MODE);
   const config = { voiceMode: 'live' };
-  assert.equal(setVoiceMode(config, 'bogus'), false);
+  assert.equal(setVoiceMode(config, 'bogus', 'darwin'), false);
   assert.equal(config.voiceMode, 'live', 'a bad value changes nothing');
-  assert.equal(setVoiceMode(config, 'classic'), true);
-  assert.equal(voiceModeOf(config), 'classic');
+  assert.equal(setVoiceMode(config, 'classic', 'darwin'), true);
+  assert.equal(voiceModeOf(config, 'darwin'), 'classic');
   const voices = [{ id: 'Puck' }, { id: 'Charon' }];
   assert.equal(liveVoiceOf({}, 'Puck'), 'Puck', 'falls back to the look voice');
-  assert.equal(setLiveVoice(config, 'Nobody', voices), false);
+  assert.equal(setLiveVoice(config, 'Nobody', voices, 'darwin'), false);
   assert.equal(liveVoiceOf(config, 'Puck'), 'Puck');
-  assert.equal(setLiveVoice(config, 'Charon', voices), true);
+  assert.equal(setLiveVoice(config, 'Charon', voices, 'darwin'), true);
   assert.equal(liveVoiceOf(config, 'Puck'), 'Charon');
 }
 

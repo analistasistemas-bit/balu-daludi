@@ -35,7 +35,7 @@ import { createUndo } from './forget.mjs';
 import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions, startBlock } from './focus.mjs';
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
-import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
+import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, assistantVoice, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
 import { cancelHighlightOpen, createLiveCall, keepLiveVoice, liveScreenNotice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, revive, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
@@ -2631,8 +2631,8 @@ function openUrl(url) {
 // changes count from the next request (the prompt is made again) or the next Live call.
 let previewing = false, previewNo = 0;
 const assistantState = (extra = {}) => ({
-  type: 'assistant', voices: GEMINI_VOICES.map((v) => ({ id: v.id, label: v.id, note: $t(VOICE_NOTES[v.style] ?? v.style) })),
-  voice: liveVoiceOf(config, geminiVoice()), lang: assistantLang(speechLangId()), personality: personalityOf(config), greeting: config.greeting !== false,
+  type: 'assistant', ...assistantVoice(config, geminiVoice(), GEMINI_VOICES.map((v) => ({ id: v.id, label: v.id, note: $t(VOICE_NOTES[v.style] ?? v.style) }))),
+  lang: assistantLang(speechLangId()), personality: personalityOf(config), greeting: config.greeting !== false,
   maxPersonality: MAX_PERSONALITY, ...(previewing ? { previewing: true } : {}), ...extra,
 });
 const sendAssistant = (extra) => feed(assistantState(extra));

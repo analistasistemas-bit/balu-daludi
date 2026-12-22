@@ -2,26 +2,38 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_VOICE_MODE, DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, voiceModeOf, setVoiceMode, liveVoiceOf, setLiveVoice } from '../voicemode.mjs';
+import { DEFAULT_VOICE_MODE, DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, voiceModeOf, setVoiceMode, assistantVoice, liveVoiceOf, setLiveVoice } from '../voicemode.mjs';
 import { GEMINI_VOICES } from '../gemini.mjs';
 
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 
 // A fresh config, an old config with no field, or a hand-edited bad value is Classic.
 assert.equal(DEFAULT_VOICE_MODE, 'classic');
-assert.equal(voiceModeOf({}), 'classic');
-assert.equal(voiceModeOf({ voiceMode: 'banana' }), 'classic');
-assert.equal(voiceModeOf({ voiceMode: 'live' }), 'live');
+assert.equal(voiceModeOf({}, 'darwin'), 'classic');
+assert.equal(voiceModeOf({ voiceMode: 'banana' }, 'darwin'), 'classic');
+assert.equal(voiceModeOf({ voiceMode: 'live' }, 'darwin'), 'live');
 assert.equal(DEFAULT_LIVE_MODEL, 'gemini-live-1');
 
 // Picking a mode sets it; a bad pick changes nothing and says so.
 const c = {};
-assert.equal(setVoiceMode(c, 'live'), true);
+assert.equal(setVoiceMode(c, 'live', 'darwin'), true);
 assert.equal(c.voiceMode, 'live');
-assert.equal(setVoiceMode(c, 'classic'), true);
+assert.equal(setVoiceMode(c, 'classic', 'darwin'), true);
 assert.equal(c.voiceMode, 'classic');
-assert.equal(setVoiceMode(c, 'nope'), false);
+assert.equal(setVoiceMode(c, 'nope', 'darwin'), false);
 assert.equal(c.voiceMode, 'classic');
+
+// Live works on a Mac only. Elsewhere the mode is always Classic, and a pick (there is none on screen) changes nothing:
+// a 'live' that came from a Mac stays saved as it was.
+for (const os of ['win32', 'linux', 'freebsd']) {
+  const saved = { voiceMode: 'live' }, none = {};
+  assert.equal(voiceModeOf(saved, os), 'classic', os);
+  for (const mode of ['live', 'classic', 'nope']) { assert.equal(setVoiceMode(saved, mode, os), false); assert.equal(setVoiceMode(none, mode, os), false); }
+  assert.deepEqual([saved, none], [{ voiceMode: 'live' }, {}], os);
+}
+// Left out, the platform is this computer's; and nobody reads the saved value on their own.
+assert.equal(voiceModeOf({ voiceMode: 'live' }), voiceModeOf({ voiceMode: 'live' }, process.platform));
+for (const f of ['../sidekick.mjs', '../livecall.mjs', '../speaker.mjs', '../tools.mjs']) assert.doesNotMatch(src(f), /config\??\.voiceMode\b/, `${f} asks voiceModeOf`);
 
 // The Live voice: the configured one, else the one closest to the current look's voice.
 assert.equal(liveVoiceOf({ liveVoice: 'Kore' }, 'Charon'), 'Kore');
@@ -29,10 +41,17 @@ assert.equal(liveVoiceOf({ liveVoice: null }, 'Charon'), 'Charon');
 assert.equal(liveVoiceOf({}, 'Puck'), 'Puck');
 // Picking the Live voice saves a prebuilt one to liveVoice (what a Live call reads); anything else changes nothing.
 const lv = {};
-assert.equal(setLiveVoice(lv, 'Puck', GEMINI_VOICES), true);
+assert.equal(setLiveVoice(lv, 'Puck', GEMINI_VOICES, 'darwin'), true);
 assert.equal(liveVoiceOf(lv, 'Charon'), 'Puck');
-assert.equal(setLiveVoice(lv, 'Nobody', GEMINI_VOICES), false);
+assert.equal(setLiveVoice(lv, 'Nobody', GEMINI_VOICES, 'darwin'), false);
 assert.equal(lv.liveVoice, 'Puck');
+// Where a Live call doesn't work there is no voice to pick for it, and the saved one stays.
+for (const os of ['win32', 'linux']) {
+  assert.equal(setLiveVoice(lv, 'Kore', GEMINI_VOICES, os), false, os);
+  assert.equal(lv.liveVoice, 'Puck', os);
+  assert.deepEqual(assistantVoice(lv, 'Charon', GEMINI_VOICES, os), {}, `${os}: the Assistant page gets no voices`);
+}
+assert.deepEqual(assistantVoice(lv, 'Charon', GEMINI_VOICES, 'darwin'), { voices: GEMINI_VOICES, voice: 'Puck' });
 
 // Wiring (sidekick.mjs runs at import, so it is read as text): defaults, menu pick that saves, panel state, panel row.
 const side = src('../sidekick.mjs'), panel = src('../../../panel/panel.js');
@@ -63,7 +82,7 @@ assert.match(page, /id="ai-version" role="radiogroup"/);
 assert.match(page, /class="providers" id="providers"/, 'three sign-in cards a row, not two');
 assert.match(guide, /send\(\{ type: 'ob_voicemode', mode: id \}\)/);
 assert.match(guide, /\['classic', \$t\('Classic'\), \$t\('Type or talk, any AI you have'\)\], \['live', \$t\('Live'\), \$t\('Talk out loud in real time, uses Gemini'\)\]/);
-assert.match(guide, /ver: \(\) => ai\.version \?\? \(state\?\.voiceMode === 'live' \? 'live' : 'classic'\)/, 'Classic unless Live was saved');
+assert.match(guide, /ver: \(\) => \(!isMac\(\) \? 'classic' : ai\.version \?\? \(state\?\.voiceMode === 'live' \? 'live' : 'classic'\)\)/, 'Classic unless Live was saved, on a Mac');
 assert.match(guide, /ready: \(\) => \(ai\.ver\(\) === 'live' \? ai\.geminiOn\(\) : !!state\?\.connected\)/, 'Live continues on a Gemini key');
 assert.match(guide, /if \(live\) ai\.key = 'gemini';/, 'Live shows the Gemini key field straight away');
 assert.match(guide, /\.\.\.\(gem \? \[ai\.geminiCard\(gem\)\] : \[\]\)/, 'Classic lists a Gemini card after the sign-ins');
