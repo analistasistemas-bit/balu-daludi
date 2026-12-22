@@ -1048,7 +1048,7 @@
           picks($t('Where I appear'), [['off', $t('Beside the cursor')], ['drop', $t('Capsule')], ...(state.notchReal ? [['spread', $t('Notch')]] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
             { off: $t('Everything beside your cursor, as usual.'), spread: $t('Everything in the notch, widening sideways.'), drop: state.notchReal ? $t('Everything in a capsule that drops from the notch.') : $t('Everything in a capsule at the top of the screen.') })) : null,
         state.gameMode != null ? toggle($t('Game mode'), $t('In a fullscreen game, I move to a panel at the edge of the screen.'), state.gameMode, () => act('gamemode'), 'gamemode') : null,
-        toggle($t('Allow file edits and commands'), $t('Change files and run commands'), state.actions, () => act('actions'), 'actions'),
+        toggle($t('Allow file edits and commands'), $t('Change files, run commands and use other apps'), state.actions, () => act('actions'), 'actions'),
         state.actions ? toggle($t('Skip Allow prompts'), $t('I do simple steps without asking. Sending, paying and deleting still need your click.'), state.skipAllow, skipFlip, 'skipallow') : null,
         skipAsked() ? skipQuestion() : null,
         state.learnSkills != null ? toggle($t('Learn skills'), $t('After a long task that worked, I keep the how-to for next time.'), state.learnSkills, () => act('learnskills'), 'learnskills') : null,
@@ -1058,7 +1058,7 @@
           state.sync.dir ? [state.sync.paused && !syncAsk ? link($t('Sync anyway'), () => { ui.sync.asked = true; act('syncallow'); }, { k: 'syncallow', danger: true, aria: $t('Sync anyway, removing those items on every computer') }) : null,
             link($t('Stop'), () => act('syncstop'), { k: 'syncstop', aria: $t('Stop syncing memory') })] : link($t('Set up'), () => act('syncsetup'), { k: 'syncsetup', aria: $t('Set up memory sync') })) : null,
         syncAsk ? syncQuestion(syncAsk) : null),
-      // Help (it was on the About page): the setup guide, the logs and a diagnostics file to send.
+      // Help (it was on the About page): the setup guide, the support files (logs) and a diagnostics file to send.
       group($t('Help'), null, null,
         el('div', { className: 'links' },
           link($t('Setup guide'), () => act('setup', true), { k: 'setup' }),
@@ -1067,7 +1067,7 @@
           tour ? link(tourT('catalogTitle'), () => show('catalog'), { k: 'catalog' }) : null,
           // With in-app updates on: the manual check, as the header's button goes after a check that worked.
           state.update?.on && !state.update.available ? link($t('Check for updates'), () => act('update'), { k: 'update', disabled: state.update.checking || state.update.installing }) : null,
-          link($t('Show logs'), () => act('logs'), { k: 'logs' }),
+          link($t('Open support files'), () => act('logs'), { k: 'logs' }),
           link($t('Save diagnostics'), () => act('diagnostics'), { k: 'diagnostics', aria: $t('Save a diagnostics file to send when something goes wrong') }),
           // AGPL-3.0: where this app's source code is, opened in the browser like the other links (open_link).
           link($t('Source code'), () => send({ type: 'open_link', url: 'https://github.com/analistasistemas-bit/balu-daludi' }), { k: 'source' }),
