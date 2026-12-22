@@ -81,11 +81,14 @@ await check('Composio: known reads run, only by exact name and only there', asyn
 
 // ---------- typing and keys ----------
 const log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs'), scene = path.join(TMP, 'scene.json');
-// The helper's window is whatever the scene says; after an act, the control in `then` has the focus.
+// The helper's window is whatever the scene says; after an act, the control in `then` has the focus and, with `keeps`,
+// the field has what it typed.
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const s = JSON.parse(fs.readFileSync(${JSON.stringify(scene)}, 'utf8')), window = { id: 7, app: s.app, title: s.title ?? '', bounds: [0, 0, 800, 600] };
-const list = (focus) => [{ role: 'text field', label: 'Nome' }, { role: 'button', label: 'Enviar' }, { role: 'button', label: '' }, { role: 'button', label: 'Cancelar' }].map((c, i) => ({ ...c, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(focus === i + 1 ? { focused: true } : {}) }));
+let list = (focus) => [{ role: 'text field', label: 'Nome' }, { role: 'button', label: 'Enviar' }, { role: 'button', label: '' }, { role: 'button', label: 'Cancelar' }].map((c, i) => ({ ...c, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(focus === i + 1 ? { focused: true } : {}) }));
+const acts = s.keeps ? fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act') : [], last = acts.length ? JSON.parse(acts.at(-1)[1]).steps.at(-1) : {};
+if (last.do === 'type') { const plain = list; list = (focus) => plain(focus).map((c) => (c.label === 'Nome' ? { ...c, value: last.text } : c)); }
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list(s.focus), texts: [] };
 if (a[0] === 'find-text') o = { ok: true, window, matches: [{ text: 'Nome', label: 'Nome', role: 'text field', rect: [10, 10, 180, 24], bounds: [10, 10, 180, 24] }] };
@@ -107,7 +110,7 @@ const CASES = [
   ...[['\\r', '\r'], ['\\u2028', '\u2028'], ['\\u2029', '\u2029'], ['the keypad Enter', '\u0003']].map(([n, c]) => [`${n} in a chat`, { app: 'WhatsApp', title: 'Ana' }, '', [[type(`oi${c}`)]], [['send', `oi${c}`]]]),
   ['text split in two steps shows it all', { app: 'Telegram', title: 'Ana' }, 'Telegram', [[type('Oi'), type('\n')]], [['send', 'Oi\n\n']]],
   ['a Return after it asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', TWO]]],
-  ['a Return in the next call asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO)], [key('return')]], [['send', TWO], ['send', TWO]]],
+  ['a Return in the next call asks again', { app: 'WhatsApp', title: 'Ana', keeps: true }, '', [[type(TWO)], [key('return')]], [['send', TWO], ['send', TWO]]],
   ['a Send after it asks again', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO), { do: 'click_text', text: 'Enviar' }]], [['send', TWO], ['send', TWO]]],
   ['a chat in a browser, by its title', { app: 'Google Chrome', title: '(2) WhatsApp' }, 'browser', [[fill(TWO)]], [['send', TWO]]],
   ['a chat in a browser, by its address', { app: 'Google Chrome', title: 'Ana', url: 'https://chat.google.com/dm/1' }, '', [[fill(TWO)]], [['send', TWO]]],

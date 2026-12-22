@@ -39,6 +39,7 @@ const hands = (name) => {
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const mail = a.some((x) => /Mail/.test(x)), window = { id: 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
 const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
+if (mail) controls.push({ id: 901, role: 'text field', label: 'Para', bounds: [300, 10, 400, 24] }, { id: 902, role: 'text area', label: 'Corpo da mensagem', bounds: [300, 40, 400, 300], focused: true });
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls, texts: [] };
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };

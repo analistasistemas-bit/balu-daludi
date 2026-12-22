@@ -18,7 +18,7 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
-import { joinTyped, markTyped, readTyped } from './typedbefore.mjs';
+import { markTyped, readTyped } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -480,13 +480,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const SENT_KEY = /^(?:(?:cmd|command|ctrl|control)\+(?:return|enter)|(?:cmd|command)\+shift\+d|shift\+(?:cmd|command)\+d|alt\+s)$/i;
   const OPENS_SEND = /(?:^|[^\p{L}])(?:envi[oa]r?|send)(?!\p{L})/iu;
   const SENT_LABEL = /^\s*(?:enviar|send)(?: (?:agora|now|e-?mail|mensagem|message))?\s*$/i;
-  const mailItem = (s) => {
+  // to: the field typing lands in, when the plan put the cursor there. all: over everything the field has (select all before it).
+  const mailItem = (s, to = '', all = false) => {
     const text = String(s?.text ?? '');
     if (!['type', 'fill', 'set'].includes(s?.do) || text === '') return null;
     const field = s.do === 'type' ? '' : String(s.do === 'fill' ? s.field ?? s.label ?? '' : s.label ?? s.id ?? '').trim().toLowerCase();
-    return mailFieldKind(field) === 'search' ? null : { field, text };
+    return mailFieldKind(field) === 'search' ? null : { field, text, ...(to && !field ? { to } : {}), ...(all && s.do === 'type' ? { all } : {}) };
   };
-  const addMail = (items, s) => { const x = mailItem(s); return x ? [...items.filter((y) => !x.field || y.field !== x.field), x] : items; };
+  const addMail = (items, s, to, all) => { const x = mailItem(s, to, all); return x ? [...items.filter((y) => !x.field || y.field !== x.field), x] : items; };
   const mailText = (items) => items.map((x) => x.text).join('\n');
   // A desktop e-mail app has a window for each message: in a later request only the same one goes on with its text.
   const draftFor = (place) => (mailDraft && place.app && mailDraft.app === place.app && (mailDraft.turn === turn || isBrowserApp(place.app) || mailDraft.win === place.win) ? mailDraft.items : []);
@@ -516,26 +517,40 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
     return { kind: reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX)), action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
   };
-  // What an earlier request typed goes on the card of a Send only as the window has it now; when that can't be told for
-  // sure, the card says so (typedbefore.mjs). Changes the review. draft: an e-mail's items, this request's among them.
-  // own: a card of this plan came before, and showed it. moved: a step before this one may change what the window shows.
+  // The card of a Send shows the text only as the window has it now, with what the plan types before the Send; when that
+  // can't be told for sure, it says so (typedbefore.mjs). Changes the review. draft: an e-mail's items; wrote: what the
+  // plan typed since its last card; ran: what it typed already, when it has stopped in the middle. own: a card of this
+  // plan came before, and showed the rest. moved: a step before this one may change what the window shows. kind: where
+  // (placeKind), looked up when not given. typing: the card is for typing, not for a step after it.
   const thisTurn = (x) => x.turn == null || x.turn === turn;
-  async function addEarlier(review, spec, { app = '', draft = [], own = false, key = false, moved = false } = {}) {
+  async function addEarlier(review, spec, { app = '', draft = [], wrote = [], ran = [], own = false, key = false, moved = false, kind = '', typing = false } = {}) {
     if (['delete', 'pay'].includes(review.kind) || (review.kind === 'other' && review.targetKind === 'button')) return; // sends nothing ("Sign out")
-    const old = draft.filter((x) => !thisTurn(x)), rest = draft.filter(thisTurn), a = app.toLowerCase();
+    const sends = review.kind === 'send', a = app.toLowerCase();
+    if (!kind || (sends && isBrowserApp(app) && !['message', 'email', 'page'].includes(kind))) kind = isBrowserApp(app) ? (await placeOf(app, true)).kind : placeKind(app);
+    const mail = kind === 'email' || draft.length > 0, messaging = mail || kind === 'message' || (!isBrowserApp(app) && MESSAGING.test(app));
     const near = (x) => !a || a.includes(x.app.toLowerCase()) || x.app.toLowerCase().includes(a);
-    const kept = old.length ? [{ app: mailDraft?.app ?? app, mail: true, items: old }]
-      : own || review.text ? [] : [mailDraft && { ...mailDraft, mail: true }, lastTyped].filter((x) => x && near(x)).map((x) => ({ ...x, items: x.items.filter((y) => !thisTurn(y)) })).filter((x) => x.items.length);
-    if (!kept.length) return;
+    // A terminal's text is all it ever printed: only one typed in an earlier request is looked for there.
+    const old = (x) => x.turn != null && (kind !== 'terminal' || !thisTurn(x));
+    const next = (draft.length ? draft : wrote).filter((x) => x.turn == null);
+    const kept = [...(ran.length ? [{ app, items: ran.map((x) => ({ ...x, here: true })) }] : []),
+      ...(draft.length ? [{ app: mailDraft?.app ?? app, mail: true, items: draft }] : own || typing ? [] : [mailDraft && { ...mailDraft, mail: true }, lastTyped].filter((x) => x && near(x))),
+    ].map((x) => ({ ...x, items: x.items.filter((y) => y.here || old(y)) })).filter((x) => x.items.length);
+    // Nothing of a message and nothing typed at a cursor: the plan's own words are what goes.
+    if (!kept.length && !(messaging && (sends || next.length)) && (kind === 'terminal' || !next.some((x) => !x.field))) return;
     const signal = handsSignal();
     const got = await readTyped(async (args, ms) => {
       const r = await runHands(args, { timeout: ms, ...(signal ? { signal } : {}) });
       return JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
-    }, spec, kept, { key, moved });
+    }, spec, { kept, next, kind: mail ? 'mail' : messaging ? 'chat' : 'page', sends: sends && messaging, key: key && review.targetKind !== 'button', moved, typing, ms: Number(process.env.JARVIS_TYPED_MS) || undefined });
     if (signal?.aborted) throw new Error('Stopped by the user.');
-    if (got?.parts) review.text = joinTyped(got.parts, rest);
-    else if ((got || old.length) && !(got?.elsewhere && rest.length)) review.risk = [$t("I couldn't read the text. Check it in the window before approving."), review.risk].filter(Boolean).join(' ');
+    if (got?.parts) review.text = got.parts.map((p) => p.text).join('\n');
+    else if (got || (review.text && !next.length && !typing)) {
+      delete review.text;
+      review.risk = [$t("I couldn't read the text. Check it in the window before approving."), review.risk].filter(Boolean).join(' ');
+    }
   }
+  // What a plan that stopped at step i typed before it (before: in the plan it goes on from), in the window as it is now.
+  const ranItems = (plan, i, before) => plan.steps.slice(0, i).reduce((items, s) => addMail(items, s), before ? [{ field: '', text: before, turn }] : []).map((x) => ({ ...x, turn }));
   // A key that presses something nobody can name.
   const blindReview = (key, app, text) => ({ kind: 'other', action: $t`Press ${key}`, app, target: key, targetKind: 'item', text, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") });
   // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
@@ -741,7 +756,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const words = String(hits[0].text ?? q).trim() || q;
       const askIt = async () => {
         const review = clickReview(words, planApp(plan), typedSoFar(plan, i, before));
-        await addEarlier(review, where, { app: planApp(plan) });
+        await addEarlier(review, where, { app: planApp(plan), ran: ranItems(plan, i, before) });
         return confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true);
       };
       const asked = () => askIt().catch((e) => { throw Object.assign(e, { partial: i > 0 }); });
@@ -763,7 +778,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
     const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
     const review = known ? clickReview(c, app, text) : blindReview(s.key, app, text);
-    await addEarlier(review, win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front', { app, key: s.do === 'key' && !known });
+    await addEarlier(review, win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front', { app, ran: ranItems(plan, i, before), key: s.do === 'key' && !known });
     const yes = await confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`,
       ctx, review, true).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
     if (!yes) throw Object.assign(new Error(`${userName} said no, so I didn't ${s.do === 'key' ? `press ${s.key}` : `click "${shortName(c)}"`} (nothing after it ran either).`), { partial: i > 0, done: err.done });
@@ -1146,12 +1161,15 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const mail = place.kind === 'email' || (browser && !place.url && ['message', 'unknown'].includes(place.kind) && draftFor(place).length > 0), webMail = mail && browser;
           const had = mail ? draftFor(place) : [];
           let draft = had, free = false, carded = false;
-          let wrote = [], moved = false; // typed since the plan's last card, by field; did a step before change the window?
+          let wrote = [], moved = false, spot = ''; // typed since the plan's last card, by field; did a step before change the window? where is the cursor?
           if (focused?.turn !== turn || (focused.app && here && focused.app !== here)) focused = null;
           // Return, Space or Cmd+D before anything the plan clicks answers the dialog that's open, if there is one: it's
           // the click on its button. (For one that a step opens, the helper looks, and stops: goOn.)
           const presses = (x) => (x.do === 'key' ? String(x.key ?? '') : ['type', 'fill', 'set'].includes(x.do) && /[\n\r]/.test(String(x.text ?? '')) ? 'return' : '');
           const changes = (x) => ['click', 'click_text', 'press_button', 'click_at', 'choose', 'key'].includes(x.do);
+          // Ctrl+A on a Mac only goes to the start of the line.
+          const selectsAll = (x) => x.do === 'key' && (process.platform === 'darwin' ? /^(?:cmd|command)\+a$/i : /^(?:ctrl|control)\+a$/i).test(plainKey(x.key));
+          const inField = (x, name) => !!name && x.do !== 'choose' && (FIELD_ROLE.test(x.role ?? '') || mailFieldKind(name) === 'mail');
           const first = mapped.findIndex((x) => changes(x) || presses(x)), looked = first >= 0 && dialogKey(presses(mapped[first])) !== 'other';
           let dialog = looked ? (await hands('dialog', spec).catch(() => null))?.dialog ?? null : null;
           let land = !mail ? {} : focused && !focused.label && !(place.controls ?? []).some((x) => x.focused) ? { odd: true } : mailFocus(place);
@@ -1161,8 +1179,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             const where = appName === 'front' ? '' : $t` in ${appName}`;
             // Another message started in a later request: the text left in the one before isn't part of it.
             if (mail && draft === had && mailDraft?.turn !== turn && !/mensagem|message/i.test(label ?? '') && isComposeClick(label)) draft = [];
-            if (mail) draft = addMail(draft, s);
-            wrote = addMail(wrote, s);
+            const over = i > 0 && selectsAll(mapped[i - 1]);
+            if (mail) draft = addMail(draft, s, spot, over);
+            wrote = addMail(wrote, s, spot, over);
             const all = mailText(draft.filter(thisTurn)); // of an e-mail, everything typed since its last Send (before this request: addEarlier)
             const words = String(s.text ?? ''), earlier = own ? '' : typedEarlier(appOf(appName)) || (browser || /^front$/i.test(asked) ? typedEarlier(here) : '');
             // Typing onto a button presses it: Space or a line break in the text, right after Tab or in the middle of it.
@@ -1208,7 +1227,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
             if (review) {
               const what = typing ? 'type that' : label ? `click "${shortName(s.do === 'click' ? s : label)}"` : s.do === 'key' ? `press ${s.key}` : 'click at that spot';
-              if (!typing) await addEarlier(review, spec, { app: here, draft, own, key: s.do === 'key', moved });
+              if (!typing || review.kind === 'send') await addEarlier(review, spec, { app: here, draft, wrote, own, key: s.do === 'key', moved, kind: kind === 'unknown' ? place.kind : kind, typing });
               if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`);
               // A yes to typed text covers only the typing: a Return or a Send after it still asks, with that text.
               carded = true;
@@ -1239,7 +1258,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               || (label && MESSAGING.test(label) && !(webMail && isComposeClick(label))) || (s.do === 'type' && ADDRESS.test(words.trim())))) kind = 'unknown';
             if (changes(s) || presses(s)) dialog = null;
             // Opening a menu of ways to send, or clicking in a field, leaves the text as it is.
-            if (changes(s) && !(label && s.do !== 'choose' && (OPENS_SEND.test(label) || FIELD_ROLE.test(s.role ?? '') || mailFieldKind(label) === 'mail'))) moved = true;
+            if (changes(s) && !selectsAll(s) && !inField(s, label) && !(label && s.do !== 'choose' && OPENS_SEND.test(label))) moved = true;
+            if (['fill', 'set', 'focus'].includes(s.do) || inField(s, label)) spot = String((s.do === 'fill' ? s.field ?? s.label : s.label ?? s.text) ?? '');
+            else if (changes(s) && !selectsAll(s)) spot = '';
             delete s.label; delete s.role; delete s.name; delete s.cut;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };

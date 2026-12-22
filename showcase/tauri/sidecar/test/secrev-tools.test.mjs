@@ -23,7 +23,7 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = fs.existsSync(${JSON.stringify(front)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(front)}, 'utf8')) : { id: 7, app: 'TextEdit', title: 'notes.txt', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') { const p = JSON.parse(a[1]); o = { ok: true, done: p.steps.map((s) => s.do), window: win }; }
-if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: '' };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp/.test(a[1]) ? [{ id: 1, role: 'text area', label: 'Message', bounds: [10, 10, 300, 24], focused: true }] : [], texts: [], note: '' };
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: win.id, app: win.app, title: win.title }] };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 console.log(JSON.stringify(o));

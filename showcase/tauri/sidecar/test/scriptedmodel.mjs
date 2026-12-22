@@ -82,13 +82,14 @@ export function fakeHands(dir) {
   fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
+const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }, { id: 2, role: 'text area', label: 'Message', bounds: [10, 40, 300, 24], focused: true }];
 let o = { ok: true, window: win };
 if (a[0] === 'act') {
   const p = JSON.parse(a[1]);
   if (p.steps.some((s) => /hang/.test(s.text ?? ''))) { fs.writeFileSync(${JSON.stringify(log)} + '.hung', String(process.pid)); process.stderr.write('@' + JSON.stringify({ ev: 'step', bounds: [10, 10, 50, 20] }) + '\\n'); await new Promise((r) => setTimeout(r, 60000)); }
-  o = { ok: true, done: p.steps.map((s) => s.do), window: win, controls: [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }], texts: ['Ana'] };
+  o = { ok: true, done: p.steps.map((s) => s.do), window: win, controls, texts: ['Ana'] };
 }
-if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }], texts: ['Ana'] };
+if (a[0] === 'ui') o = { ok: true, window: win, controls, texts: ['Ana'] };
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'WhatsApp', title: 'Ana', frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
 console.log(JSON.stringify(o));
@@ -102,7 +103,7 @@ export const killAll = () => { for (const p of procs) { try { p.kill(); } catch 
 /** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send), and its home folder. */
 export async function sidecar({ settings = {}, env: more = {}, prefix = 'jarvis-review-' } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), JARVIS_LANG: 'en' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), JARVIS_LANG: 'en', JARVIS_TYPED_MS: '15000' }; // a loaded machine doesn't change what a card says
   for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$|^JARVIS_UPDATES$|^JARVIS_REVIEW_MS$|^LOCALAPPDATA$/.test(k)) delete env[k];
   Object.assign(env, more);
   const dir = path.join(env.JARVIS_DATA_DIR, APP_FOLDER, 'Data'), config = path.join(dir, 'settings.json');

@@ -40,7 +40,7 @@ await check('the kind of an app goes by its bundle id or program, then its name'
 const file = path.join(TMP, 'hands.mjs');
 // The window is whatever the scene says; `swap` takes over once the window was read, `failAct` when an act found no
 // window; `focus` is the control with the focus, `extra` one more control, `front` another window in front of it. What an
-// act types stays in the fields (typing goes to the message) until a click on Enviar.
+// act types stays in the fields (typing goes to the message) until a click on Enviar, or on Escrever (a new message).
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), file = process.env.SCENE + '.json';
 fs.appendFileSync(process.env.SCENE + '.jsonl', JSON.stringify(a) + '\\n');
 let s = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -50,7 +50,7 @@ const vals = process.env.SCENE + '.vals'; let v = {}; try { v = JSON.parse(fs.re
 if (a[0] === 'act') {
   for (const x of JSON.parse(a[1]).steps) {
     const f = x.do === 'set' ? x.id : /^para/i.test(x.field) ? 1 : /^assunto/i.test(x.field) ? 2 : 3;
-    if (x.do === 'type') v[3] = (v[3] ?? '') + x.text; else if (['fill', 'set'].includes(x.do)) v[f] = x.text; else if (x.text === 'Enviar') v = {};
+    if (x.do === 'type') v[3] = (v[3] ?? '') + x.text; else if (['fill', 'set'].includes(x.do)) v[f] = x.text; else if (/^(?:Enviar|Escrever)$/.test(x.text)) v = {};
   }
   fs.writeFileSync(vals, JSON.stringify(v));
 }
@@ -86,7 +86,7 @@ const CASES = [
   // sending it asks, with all of it
   ['Send in the same call', MAIL, 'Mail', [[fill('Corpo', BODY), click('Enviar')]], [['send', BODY]]],
   ['Send in the next call', GMAIL, 'Google Chrome', [[fill('Corpo', BODY)], [click('Enviar')]], [['send', BODY]]],
-  ['Send after several calls', MAIL, 'Mail', [[type('Oi, Ana!\n')], [type('Segue o resumo.\n')], [type('Abraço')], [click('Send')]], [['send', 'Oi, Ana!\n\nSegue o resumo.\n\nAbraço']]],
+  ['Send after several calls', MAIL, 'Mail', [[type('Oi, Ana!\n')], [type('Segue o resumo.\n')], [type('Abraço')], [click('Send')]], [['send', 'Oi, Ana!\nSegue o resumo.\nAbraço']]], // as the window has it
   ['Send in a later request', GMAIL, '', [[fill('Assunto', 'Resumo')], [fill('Corpo', BODY)], 'turn', [click('Enviar')]], [['send', `Resumo\n${BODY}`]]],
   ['Command+Return after several requests', MAIL, 'Mail', [[type('Um\n')], 'turn', [type('Dois\n')], 'turn', [key('cmd+return')]], [['send', 'Um\nDois\n']]], // as the window has it
   ['Ctrl+Enter in Outlook on Windows', OUTLOOK, 'Outlook', [[type(BODY)], [key('ctrl+enter')]], [['send', BODY]]],
@@ -152,6 +152,7 @@ try {
     };
     const run = async (what, sc, target, calls, answer) => {
       fs.writeFileSync(scene, JSON.stringify(sc));
+      fs.rmSync(`${base}.vals`, { force: true });
       const out = { cards: [], result: '', from: acts().length }, to = target ? { target } : {};
       let queue = [];
       const go = async () => { if (!queue.length) return; const r = await turn(what, queue, answer); out.cards.push(...r.cards); out.result = r.result; queue = []; };
