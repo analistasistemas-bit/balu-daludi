@@ -148,9 +148,13 @@ const cardText = () => p.$eval('.wait-first', (e) => e.innerText.replace(/\s+/g,
   assert.match(skill.said, /Removed the skill/); assert.ok(!fs.existsSync(skillFile()));
 }
 { // The memory's own text is in no log and in no saved conversation.
-  const files = fs.readdirSync(a.data, { recursive: true }).map(String).filter((f) => !/memory\.json/.test(f) && fs.statSync(path.join(a.data, f)).isFile() && fs.statSync(path.join(a.data, f)).size < 5e6);
-  assert.ok(files.some((f) => /\.log$/.test(f)));
-  for (const f of files) for (const x of FACTS.slice(0, 3)) assert.ok(!fs.readFileSync(path.join(a.data, f), 'utf8').includes(x.text), `${f} has "${x.text}"`);
+  // Read all of it again when one goes meanwhile: the app writes a .tmp and renames it, and its text is in the other name.
+  const readAll = () => fs.readdirSync(a.data, { recursive: true }).map(String).filter((f) => !/memory\.json/.test(f)).map((f) => [f, path.join(a.data, f)])
+    .filter(([, p]) => { const st = fs.statSync(p); return st.isFile() && st.size < 5e6; }).map(([f, p]) => [f, fs.readFileSync(p, 'utf8')]);
+  let files = null;
+  for (let n = 1; !files; n++) try { files = readAll(); } catch (e) { if (e.code !== 'ENOENT' || n === 50) throw e; await new Promise((r) => setTimeout(r, 20)); }
+  assert.ok(files.some(([f]) => /\.log$/.test(f)));
+  for (const [f, text] of files) for (const x of FACTS.slice(0, 3)) assert.ok(!text.includes(x.text), `${f} has "${x.text}"`);
 }
 assert.deepEqual(w.errors, []);
 await w.close();
