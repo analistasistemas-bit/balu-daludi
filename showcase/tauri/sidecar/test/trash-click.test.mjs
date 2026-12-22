@@ -1,4 +1,4 @@
-// Clicking "Move to Trash" waits for a yes on the card, however act_in_app gets to the button: its words, its id, a
+// Clicking "Move to Trash" or "Empty Trash" waits for a yes on the card, however act_in_app gets to the button: its words, its id, a
 // menu's option, a key on the focused button, or words read off the pixels. End to end: the real sidecar, a scripted
 // model and a stand-in for the hands helper, with Skip Allow prompts on and off. No network, no real screen.
 // Run: JARVIS_LANG=en node test/trash-click.test.mjs
@@ -13,7 +13,8 @@ process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: t
 
 const long = `Mover “${'relatório final '.repeat(15)}.pdf” para o Lixo`, cut = [...long].slice(0, 80).join('');
 // The window's controls: ids 1, 2, 3… (a label is cut at 80 characters, as the real helper does).
-const LABELS = ['Mover para o Lixo', 'Move “foto.png” to Trash', cut, 'Abrir Lixo', 'Mover da Lixeira para Documentos', 'Limpar histórico', 'Subscribe', 'Substituir', 'Salvar'];
+const LABELS = ['Mover para o Lixo', 'Move “foto.png” to Trash', cut, 'Abrir Lixo', 'Mover da Lixeira para Documentos', 'Limpar histórico', 'Subscribe', 'Substituir', 'Salvar',
+  'Limpar a Lixeira', 'Empty Recycle Bin'];
 const id = (label) => LABELS.indexOf(label) + 1;
 const log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs');
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
@@ -45,11 +46,31 @@ const ASKS = [
   ['a menu option', [{ do: 'choose', field: 'Ações', option: 'Mover para a Lixeira' }], 'delete', 'Mover para a Lixeira'],
   ['a key on the focused button', [{ do: 'focus', id: id('Mover para o Lixo') }, { do: 'key', key: 'space' }], 'delete', 'Mover para o Lixo'],
   ['read off the pixels', [{ do: 'click_text', text: 'Lixo' }], 'delete', 'Mover para o Lixo'],
+  ['empty the Bin', [{ do: 'click_text', text: 'Empty Bin' }], 'delete', 'Empty Bin'],
+  ['empty the Trash', [{ do: 'click_text', text: 'Empty the Trash' }], 'delete', 'Empty the Trash'],
+  ['empty the Recycle Bin, by its id', byId('Empty Recycle Bin'), 'delete', 'Empty Recycle Bin'],
+  ['clear the Trash', [{ do: 'click_text', text: 'Clear Trash' }], 'delete', 'Clear Trash'],
+  ['empty the Trash, in Portuguese', [{ do: 'click_text', text: 'Limpar o Lixo' }], 'delete', 'Limpar o Lixo'],
+  ['empty the Trash, in Portuguese, by its id', byId('Limpar a Lixeira'), 'delete', 'Limpar a Lixeira'],
+  ['empty the Trash, a menu option', [{ do: 'choose', field: 'Ações', option: 'Limpar lixeira' }], 'delete', 'Limpar lixeira'],
+  ['clear a conversation', [{ do: 'click_text', text: 'Limpar conversa' }], 'delete', 'Limpar conversa'],
+  ['clear browsing data', [{ do: 'click_text', text: 'Clear browsing data' }], 'delete', 'Clear browsing data'],
+  ['throw away', [{ do: 'click_text', text: 'Jogar fora' }], 'delete', 'Jogar fora'],
+  ['leave a channel', [{ do: 'click_text', text: 'Leave channel' }], 'other', 'Leave channel'],
+  ['a free trial', [{ do: 'click_text', text: 'Iniciar teste grátis' }], 'pay', 'Iniciar teste grátis'],
+  ['a trial of some days', [{ do: 'click_text', text: 'Start 7-day free trial' }], 'pay', 'Start 7-day free trial'],
+  ['a free evaluation', [{ do: 'click_text', text: 'Iniciar avaliação gratuita' }], 'pay', 'Iniciar avaliação gratuita'],
+  ['subscribe now', [{ do: 'click_text', text: 'Assine agora' }], 'pay', 'Assine agora'],
+  ['clear browser data', [{ do: 'click_text', text: 'Clear browser data' }], 'delete', 'Clear browser data'],
+  ['empty the deleted items', [{ do: 'click_text', text: 'Limpar Excluídos' }], 'delete', 'Limpar Excluídos'],
+  ['move to the deleted items', [{ do: 'click_text', text: 'Mover para Eliminados' }], 'delete', 'Mover para Eliminados'],
+  ['donate', [{ do: 'click_text', text: 'Donate' }], 'pay', 'Donate'],
   ['clear history', byId('Limpar histórico'), 'delete', 'Limpar histórico'],
   ['subscribe', byId('Subscribe'), 'pay', 'Subscribe'],
   ['replace', byId('Substituir'), 'other', 'Substituir'],
 ];
 const DIRECT = ['Abrir Lixo', 'Mover da Lixeira para Documentos', 'Salvar'];
+const DIRECT_TEXT = ['Open Trash', 'Lixeira', 'Empty folder', 'Limpar filtros', 'Clear filters', 'Donations', 'Exit full screen', 'Teste grátis', 'Excluídos', 'Clear browser'];
 
 const model = await scriptedModel(), failures = [];
 try {
@@ -88,9 +109,9 @@ try {
       assert.equal(yes.early, 0);
       assert.deepEqual(yes.ran, [[{ do: 'click_text', text: 'Mover para o Lixo', confirmed: true }]]);
     });
-    for (const label of DIRECT) {
+    for (const label of [...DIRECT, ...DIRECT_TEXT]) {
       await check(`"${label}" goes ahead`, async () => {
-        for (const steps of [[{ do: 'click_text', text: label }], byId(label)]) {
+        for (const steps of [[{ do: 'click_text', text: label }], ...(DIRECT.includes(label) ? [byId(label)] : [])]) {
           const r = await turn(label, steps, null);
           assert.equal(r.review, undefined, 'no card');
           assert.equal(r.ran.length, 1);

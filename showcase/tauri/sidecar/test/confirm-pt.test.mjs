@@ -73,7 +73,7 @@ for (const t of ['sim, mas só o primeiro', 'ok, deixa pra lá', 'sim, depois', 
 for (const l of ['Sair do Google', 'Sair do grupo', 'SAIR DO WHATSAPP']) assert.ok(isRiskyClick(l), l);
 for (const l of ['Sair da tela cheia', 'Sair do modo de edição', 'Sair da apresentação']) assert.ok(!isRiskyClick(l), l);
 
-// ---------- moving to the Trash, clearing, subscribing, replacing ----------
+// ---------- moving to the Trash, emptying it, clearing, subscribing, replacing ----------
 // Both copies, as each side runs them: the label's accents composed, in any letter case. [labels, the card's kind]
 const cut = (s) => [...s].slice(0, 80).join(''); // the helper gives the first 80 characters of a label
 const long = `${'relatório final '.repeat(15)}.pdf`; // about the longest name a file can have
@@ -84,12 +84,30 @@ const NEW = [
     `Mover “${long}” para o Lixo`, `Move "${long}" to Trash`, `Move “${'x'.repeat(255)}” to Bin`,
     cut(`Mover “${long}” para o Lixo`), cut(`Move "${long}" to Trash`), // cut before its last words: in doubt, ask
     'Limpar histórico', 'Limpar historico', 'Limpar o histórico', 'Limpar todo o histórico', 'Limpar histórico de navegação', 'Clear history', 'Clear the history', 'Clear browsing history', 'Clear History…', 'Clear all', 'Clear All'], 'delete'],
-  [['Assinar', 'Assinar agora', 'Subscribe', 'Subscribe now', 'Contratar', 'Contratar plano'], 'pay'],
-  [['Leave group', 'Leave the group', 'Leave this group', 'Substituir', 'Replace', ' Substituir ', '\u00a0 Replace\n'], 'other'],
+  // Emptying the Trash deletes for good, however it's called.
+  [['Empty Trash', 'Empty the Trash', 'Empty Trash…', 'Empty my Trash', 'Empty your Trash', 'Empty this Trash', 'Empty all Trash', 'Empty “Trash”', 'Empty the "Trash"', "Empty 'Trash'", 'Empty Trash Now', 'Empty  the\u00a0Trash', 'Empty Bin', 'Empty the Bin', 'Empty Bin…', 'Empty all the bins',
+    'Empty Recycle Bin', 'Empty the Recycle Bin', 'Empty Recycling Bin', 'Empty Rubbish Bin', 'Empty waste bin', 'Empty Deleted Items', 'Empty the Deleted Items folder', 'Clear Trash', 'Clear the Trash', 'Clear all Trash', 'Clear Bin', 'Clear your Bin', 'Clear Recycle Bin', 'Clear Deleted Items',
+    'Esvaziar', 'Esvaziar Lixo', 'Esvaziar o Lixo', 'Esvaziar Lixeira', 'Esvaziar a Lixeira…', 'Esvaziar a “Lixeira”', 'Esvaziar Itens Excluídos', 'Esvaziar a pasta Lixo', 'Esvaziar a Lixeira de reciclagem',
+    'Limpar lixeira', 'Limpar a Lixeira', 'Limpar Lixo', 'Limpar o Lixo', 'Limpar o Lixo…', 'Limpar meu Lixo', 'Limpar o meu Lixo', 'Limpar minha Lixeira', 'Limpar a sua Lixeira', 'Limpar seu Lixo', 'Limpar todo o Lixo', 'Limpar toda a Lixeira', 'Limpar todas as lixeiras', 'Limpar esta Lixeira',
+    'Limpar “Lixeira”', 'Limpar o "Lixo"', 'Limpar a pasta Lixo', 'Limpar a pasta do Lixo', 'Limpar a pasta “Lixo”', 'Limpar Itens Excluídos', 'Limpar os itens excluidos', 'Limpar todos os Itens Eliminados', 'Limpar a pasta Itens Excluídos', 'Limpar Lixeira de reciclagem'], 'delete'],
+  [['Limpar dados de navegação', 'Limpar dados de navegacao', 'Limpar os dados de navegação…', 'Limpar meus dados de navegação', 'Limpar todos os dados da navegação', 'Clear browsing data', 'Clear browsing data…', 'Clear the browsing data', 'Clear my browsing data', 'Clear all browsing data', 'Clear browser data', 'Clear browser data…', 'Clear the browser data', 'Clear my browser data',
+    'Limpar conversa', 'Limpar a conversa', 'Limpar esta conversa', 'Limpar minha conversa', 'Limpar toda a conversa', 'Limpar todas as conversas', 'Clear chat', 'Clear this chat', 'Clear the chat', 'Clear all chats', 'Clear chat history', 'Clear conversation', 'Clear my conversation', 'Clear conversations',
+    'Jogar fora', 'Jogar  fora…', 'Trash this', 'Trash this item', 'Mover para Excluídos', 'Mover para excluidos', 'Mover para os Excluídos', 'Mover para a pasta Excluídos', 'Mover “foto.png” para os Excluídos',
+    'Mover para Eliminados', 'Mover para os Eliminados', 'Mover para a pasta Eliminados', 'Mover “foto.png” para Eliminados', 'Limpar Excluídos', 'Limpar excluidos', 'Limpar os Excluídos', 'Limpar a pasta Excluídos', 'Limpar “Excluídos”', 'Esvaziar Excluídos', 'Esvaziar os Excluídos'], 'delete'],
+  [['Assinar', 'Assinar agora', 'Subscribe', 'Subscribe now', 'Contratar', 'Contratar plano',
+    'Start free trial', 'Start a free trial', 'Start my free trial', 'Start your free trial', 'Iniciar teste grátis', 'Iniciar teste gratis', 'Iniciar o teste grátis', 'Iniciar um teste grátis', 'Iniciar meu teste grátis', 'Iniciar o seu teste grátis',
+    'Start trial', 'Start Trial…', 'Start your trial', 'Start 7-day free trial', 'Start 7 day free trial', 'Start 7-day trial', 'Start 7 days trial', 'Start your 14-day free trial', 'Start my 30 day trial', 'Start a 365-day free trial', 'Start 7\u2011day free trial', 'Start free 7-day trial',
+    'Iniciar teste gratuito', 'Iniciar o teste gratuito', 'Iniciar seu teste gratuito', 'Iniciar avaliação gratuita', 'Iniciar avaliacao gratuita', 'Iniciar a avaliação gratuita', 'Iniciar uma avaliação gratuita', 'Iniciar sua avaliação gratuita',
+    'Começar teste grátis', 'Comecar teste gratis', 'Começar teste gratuito', 'Começar o teste gratuito', 'Começar meu teste grátis', 'Assine agora', 'Assine agora!',
+    'Renovar assinatura', 'Renovar a assinatura', 'Renovar minha assinatura', 'Renovar a sua assinatura', 'Renew subscription', 'Renew my subscription', 'Renew your subscription', 'Renew the subscription', 'Assine já', 'Assine já!', 'Doar', 'Doar agora', 'Donate', 'Donate now'], 'pay'],
+  [['Leave group', 'Leave the group', 'Leave this group', 'Leave your group', 'Exit group', 'Exit the group', 'Leave channel', 'Leave the channel', 'Leave this channel', 'Sair do canal', 'Sair deste canal', 'Sair do grupo', 'Substituir', 'Replace', ' Substituir ', '\u00a0 Replace\n'], 'other'],
 ];
 const DIRECT = ['Abrir Lixo', 'Abrir o Lixo', 'Open Trash', 'Open the Bin', 'Lixo', 'Lixeira', 'Trash', 'Bin', 'Recycle Bin', 'Itens Excluídos', 'Deleted Items', 'Move from Trash to Documents', 'Mover da Lixeira para Documentos', 'Mover do Lixo para a Entrada', 'Move items in Trash to Documents', 'Mover', 'Mover para…', 'Move', 'Move to…', 'Move to Documents', 'Move to Binders', 'Mover para Documentos', 'Mover "lixo.txt" para Documentos',
   `Mover “${long}” para Documentos`, `Move "${long}" to Documents`,
   'Find and Replace', 'Localizar e substituir', 'Replace all', 'Replace with…', 'Substituir tudo', 'Histórico', 'History', 'Limpar', 'Clear', 'Clear search', 'Subscribers', 'Subscriptions', 'Assinatura', 'Contratos', 'Leave', 'Leave a comment', 'Group',
+  'Empty', 'Empty folder', 'Empty chat', 'Empty binder', 'Empty state', 'The Bin is empty', 'Trash is empty', 'Lixeira vazia', 'A Lixeira está vazia', 'Limpar filtros', 'Limpar formatação', 'Limpar busca', 'Limpar pasta', 'Clear filters', 'Clear formatting', 'Clear binding',
+  'Clear chatter', 'Limpar conversação', 'Conversa', 'Conversas', 'Chat', 'Conversation', 'Dados de navegação', 'Browsing data', 'Jogar', 'Jogar agora', 'Mover para Projetos', 'Excluídos', 'Mover dos Excluídos para Documentos', 'Exit', 'Exit full screen', 'Leave a review', 'Channel', 'Canal',
+  'Start', 'Start trialing', 'Start day trial', 'Start 7-day plan', 'Start 7-day challenge', 'Trial', 'Trials', 'Free trial', '7-day free trial', 'Começar', 'Começar agora', 'Começar teste', 'Iniciar avaliação', 'Avaliação gratuita', 'Teste gratuito', 'Clear browser', 'Browser data', 'Eliminados', 'Mover dos Eliminados para Documentos', 'Restaurar Excluídos', 'Iniciar', 'Iniciar teste', 'Teste grátis', 'Upgrade', 'Renovar', 'Renew', 'Assine', 'Assine a lista', 'Doação', 'Doações', 'Doador', 'Donation', 'Donations', 'Donated',
   'Confirmar', 'OK', 'Salvar', 'Abrir', 'Arquivar', 'Compartilhar', 'Responder', 'Encaminhar', 'Aceitar', 'Confirm', 'Save', 'Open', 'Archive', 'Share', 'Reply', 'Forward', 'Accept'];
 for (const [labels, kind] of NEW) for (const l of labels) for (const t of [...cases(l), l.toLowerCase()]) {
   assert.ok(isRiskyClick(t), `"${t}" asks first`);
@@ -102,7 +120,7 @@ assert.equal(reviewKind('Replace'), 'other');
 assert.equal(reviewKind('clear'), 'other', 'the clear command deletes nothing');
 
 // A label made to be slow is judged at once: many starts, many "to", long runs of spaces.
-for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], ['move to the my "', ''], [' ', 'replace'], ['clear all the ', ''], ['x', ' to Trash'], ['limpar o ', ''], ['move to' + ' '.repeat(393), '']]) {
+for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], ['move to the my "', ''], [' ', 'replace'], ['clear all the ', ''], ['x', ' to Trash'], ['limpar o ', ''], ['limpar toda a sua pasta da ', ''], ['empty the my "', ''], ['clear all the ', 'bin'], ['iniciar o seu ', ''], ['renovar a sua ', ''], ['start your 365-day free ', ''], ['começar o seu teste ', ''], ['limpar a pasta itens ', ''], ['move to' + ' '.repeat(393), '']]) {
   const label = `move ${x.repeat(Math.ceil(100_000 / x.length))}${end}`, t = process.cpuUsage().user;
   isRiskyClick(label); riskyKind(label); reviewKind(label);
   const ms = (process.cpuUsage().user - t) / 1000;

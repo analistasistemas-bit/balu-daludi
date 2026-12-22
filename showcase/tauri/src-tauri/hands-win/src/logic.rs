@@ -305,13 +305,19 @@ pub fn whole_match(m: &str, text: &str, q: &str) -> bool {
 // RISKY_CLICK in sidecar/safety.mjs, word for word, minus its lookarounds, checked in code (this crate has no
 // regex). risky() reads it itself: groups, [classes], ?, {0,2}, \s+ and |. A test holds the two equal.
 const RISKY_RE: &str = concat!(
-    r"mover?|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:browsing|browser|search)\s+)?history|clear\s+all|",
-    r"leave\s+(?:(?:the|this|my)\s+)?group|assinar|subscribe|contratar|",
+    r"mover?|limpar\s+(?:todo\s+)?(?:o\s+)?(?:(?:meu|seu)\s+)?hist[oó]rico|clear\s+(?:(?:the|my|your|this|all)\s+){0,2}(?:(?:(?:browsing|browser|search)\s+)?history|(?:browsing|browser)\s+data|chats?|conversations?)|",
+    r#"(?:empty|clear)\s+(?:(?:the|my|your|this|all)\s+){0,2}[“”‘’'"]?(?:trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bins?|deleted\s+items)|"#,
+    r#"(?:esvaziar|limpar)\s+(?:tod[oa]s?\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:(?:pasta\s+(?:d[aeo]s?\s+)?)?[“”‘’'"]?(?:lixos?|lixeiras?|itens\s+eliminados|(?:itens\s+)?exclu[ií]dos)|conversas?|dados\s+d[ae]\s+navega[cç][aã]o)|"#,
+    r"jogar\s+fora|trash\s+this|clear\s+all|",
+    r"(?:leave|exit)\s+(?:(?:the|this|my|your)\s+)?(?:group|channel)|",
+    r"start\s+(?:(?:a|the|my|your|this)\s+)?(?:free\s+)?(?:[0123456789]{0,2}[0123456789](?:[-‑–]|\s+)days?\s+)?(?:free\s+)?trial|(?:iniciar|come[cç]ar)\s+(?:(?:o|um)\s+)?(?:(?:meu|seu)\s+)?teste\s+(?:gr[aá]tis|gratuito)|iniciar\s+(?:(?:a|uma)\s+)?(?:(?:minha|sua)\s+)?avalia[cç][aã]o\s+gratuita|",
+    r"renovar\s+(?:as?\s+)?(?:(?:minhas?|suas?)\s+)?assinaturas?|renew\s+(?:(?:the|my|your|this)\s+)?subscriptions?|assine\s+(?:j[aá]|agora)|doar|donate|",
+    r"assinar|subscribe|contratar|",
     r"delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|",
     r"unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|",
-    r"send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|",
+    r"send|transfer|withdraw|uninstall|discard|sign out|log out|logout|format|revoke|publish|(?:excluir|apagar|deletar|remover|eliminar|desativar|cancelar|encerrar|finalizar|terminar|fechar|sair\s+d[ae]s?)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:contas?|sess(?:[aã]o|[oõ]es)|dispositivos)|",
     r"(?:cancelar|encerrar|confirmar|finalizar|concluir|fechar|fazer|efetuar|realizar)\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?(?:assinaturas?|planos?|inscri[cç](?:[aã]o|[oõ]es)|pedidos?|compras?|pagamentos?|transfer[eê]ncias?|saques?|pix)|",
-    r"confirmar\s+(?:a\s+)?exclus[aã]o|esvaziar\s+(?:tod[oa]s\s+)?(?:[oa]s?\s+)?(?:(?:minhas?|meus?|suas?|seus?|outr[oa]s|est[ea]|ess[ea])\s+)?lix(?:o|eira)|",
+    r"confirmar\s+(?:a\s+)?exclus[aã]o|",
     r"limpar\s+tudo|sair|formatar|deletar|remover|publicar|postar|transferir|sacar|desinstalar|esvaziar|descartar|",
     r"redefinir|desativar|revogar|desconectar|deslogar|desinscrever|descadastrar|eliminar|borrar|pagar|comprar|",
     r"enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|",
@@ -323,7 +329,7 @@ const RISKY_RE: &str = concat!(
 const TO_TRASH: &str = concat!(
     r"(?:(?:mover|enviar|mandar|move|send)~(?:para|pra|pro|ao|à|to|into)|(?:colocar|jogar|put|throw)~(?:para|pra|pro|ao|à|n[oa]|to|into|in))\s+",
     r#"(?:(?:[oa]s?|meus?|minha|seus?|sua|the|my|your|this)\s+){0,2}(?:pasta\s+(?:d[aeo]\s+)?)?[“”‘’'"]?"#,
-    r"(?:lixo|lixeira|itens\s+(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)",
+    r"(?:lixo|lixeira|(?:itens\s+)?(?:exclu[ií]dos|eliminados)|trash|(?:(?:recycle|recycling|rubbish|waste)\s+)?bin|deleted\s+items)",
 );
 // Risky only as the whole label.
 const RISKY_WHOLE: &str = "substituir|replace";
@@ -995,6 +1001,18 @@ mod tests {
         "Move to Recycle Bin", "Move to my \"Trash\"", "Put Back in the Trash", "Throw into the bin", "Move to Deleted Items",
         "Limpar histórico", "Limpar todo o meu histórico", "Clear history", "Clear all my browsing history", "Clear all", "Leave group", "Leave the group",
         "Assinar", "Assinar agora", "Subscribe", "Contratar", "Substituir", " Replace ",
+        "Empty the Trash", "Empty “Trash”", "Empty my \"Trash\"", "Empty Bin", "Empty the Bin\u{2026}", "Empty all the bins", "Empty Recycle Bin", "Empty Recycling Bin", "Empty Rubbish Bin",
+        "Empty waste bin", "Empty Deleted Items", "Clear Trash", "Clear the Trash", "Clear your Bin", "Clear Recycle Bin", "Clear Deleted Items",
+        "Esvaziar Itens Excluídos", "Esvaziar a pasta Lixo", "Limpar lixeira", "Limpar a Lixeira", "Limpar o Lixo", "Limpar o meu Lixo", "Limpar toda a sua Lixeira", "Limpar todas as lixeiras",
+        "Limpar “Lixeira”", "Limpar o \"Lixo\"", "Limpar a pasta do Lixo", "Limpar Itens Excluídos", "Limpar todos os Itens Eliminados", "Limpar Lixeira de reciclagem",
+        "Limpar dados de navegação", "Limpar os meus dados de navegação", "Clear browsing data", "Clear my browsing data", "Limpar conversa", "Limpar a conversa", "Limpar todas as conversas",
+        "Clear chat", "Clear this chat", "Clear conversation", "Jogar fora", "Trash this", "Mover para Excluídos", "Mover para os Excluídos",
+        "Exit group", "Exit the group", "Leave channel", "Leave the channel", "Sair do canal",
+        "Start free trial", "Start your free trial", "Iniciar teste grátis", "Iniciar o seu teste grátis", "Renovar assinatura", "Renovar a sua assinatura", "Renew subscription", "Renew my subscription",
+        "Assine já", "Doar", "Donate",
+        "Start trial", "Start your trial", "Start 7-day free trial", "Start 7 day free trial", "Start 7-day trial", "Start your 14\u{2011}day free trial", "Start a 365 days trial", "Start free 7-day trial",
+        "Iniciar teste gratuito", "Iniciar avaliação gratuita", "Iniciar a sua avaliação gratuita", "Começar teste grátis", "Começar o seu teste gratuito", "Assine agora",
+        "Clear browser data", "Clear my browser data", "Limpar Excluídos", "Limpar a pasta Excluídos", "Esvaziar Excluídos", "Mover para Eliminados", "Mover para os Eliminados",
     ];
     const SAFE: &[&str] = &[
         "Formatar texto", "Formatar o texto", "Sair da tela cheia", "Salvar e sair", "Publicações", "Publicação", "Remetente", "Transferências", "Cancelar",
@@ -1003,6 +1021,10 @@ mod tests {
         "Abrir Lixo", "Open Trash", "Lixo", "Trash", "OK", "Salvar", "Save", "Mover", "Move", "Mover para Projetos", "Move to Projects", "Mover da Lixeira para Documentos",
         "Put Back", "Mover para lixo@casa.com", "Mover para Lixões", "Localizar e substituir", "Substituir tudo", "Find and Replace", "Replace all",
         "Clear", "Clear the my your history", "Limpar", "Histórico", "Assinado", "Subscribers", "Leave",
+        "Lixeira", "Bin", "Recycle Bin", "Itens Excluídos", "Empty", "Empty folder", "Empty chat", "Empty binder", "The Bin is empty", "Clear the my your Trash", "Limpar filtros", "Limpar formatação",
+        "Limpar pasta", "Clear filters", "Clear search", "Conversa", "Dados de navegação", "Jogar", "Exit", "Exit full screen", "Channel", "Start", "Iniciar", "Teste grátis", "Upgrade", "Renovar", "Renew",
+        "Trial", "Start day trial", "Start 7-day plan", "Começar", "Começar teste", "Iniciar teste", "Iniciar avaliação", "Clear browser", "Excluídos", "Eliminados",
+        "Assine", "Doação", "Doações", "Donations", "Arquivar", "Compartilhar", "Responder", "Encaminhar", "Aceitar",
     ];
 
     #[test]
@@ -1052,8 +1074,9 @@ mod tests {
     fn risky_pattern_is_the_sidecars() {
         let js = include_str!("../../../sidecar/safety.mjs");
         let line = js.lines().find_map(|l| l.strip_prefix("export const RISKY_CLICK = /")).expect("RISKY_CLICK in safety.mjs");
-        let trash = super::TO_TRASH.replace('~', r"\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?").replace('"', r"\x22");
+        let trash = super::TO_TRASH.replace('~', r"\s(?:[\s\S]{0,300}?[^\p{L}](?=[ptaàin]))?");
         let ours = format!("{trash}(?!@)|{}", super::RISKY_RE)
+            .replace('"', r"\x22")
             .replace("|mover?|", r"|mover?(?<=^mover?)(?=[\s\S]{74,90}$)|")
             .replace("|sair|", &format!("|sair(?<!\\p{{L}}[^\\p{{L}}]sair)(?!{}(?!\\p{{L}}))|", super::SAIR_NOT))
             .replace("|formatar|", &format!("|formatar(?!{}(?!\\p{{L}}))|", super::FORMATAR_NOT));
