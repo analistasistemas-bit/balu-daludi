@@ -766,6 +766,205 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
   return verdict(level, reason);
 }
 
+// ---------- what a command deletes (for its card) ----------
+// Only the card's look and words come from here, never whether it's asked about: that is classifyCommand's.
+
+/** The simple commands of a shell text: { words, out: [files a > writes over], subs: [the text of each $(…)], here }. */
+function shellParts(cmd, win = process.platform === 'win32') {
+  const s = String(cmd ?? ''), parts = [], heres = [];
+  let p = null, w = null, redir = null, i = 0;
+  const part = () => (p ??= { words: [], out: [], subs: [], here: '' });
+  const endWord = () => {
+    if (w != null) {
+      if (redir === 'over') { if (!/^(?:\d+-?|-)$/.test(w)) part().out.push(w); } else if (redir === 'here') heres.push([part(), w]); else if (redir === 'text') part().here += `${w}\n`; else if (!redir) part().words.push(w);
+      redir = null;
+    }
+    w = null;
+  };
+  const end = () => { endWord(); redir = null; if (p) parts.push(p); p = null; };
+  // The text up to the closing bracket, past quotes and brackets inside it; i is left on it.
+  const inside = () => {
+    const from = i; let deep = 1, q = null;
+    for (; i < s.length; i++) {
+      const c = s[i];
+      if (c === '\\' && q !== "'") i++;
+      else if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; else if (c === '(') deep++; else if (c === ')' && --deep === 0) break;
+    }
+    return s.slice(from, i);
+  };
+  const sub = () => { // at $( or `
+    let t;
+    if (s[i] === '`') { const j = s.indexOf('`', i + 1); t = s.slice(i + 1, j < 0 ? s.length : j); w = `${w ?? ''}\`${t}\``; i = j < 0 ? s.length : j; } else { i += 2; t = inside(); w = `${w ?? ''}$(${t})`; }
+    part().subs.push(t);
+  };
+  for (; i < s.length; i++) {
+    const c = s[i], next = s[i + 1];
+    if (c === '\\' && !win) { if (next !== '\n') w = (w ?? '') + (next ?? ''); i++; }
+    else if (c === "'") { const j = s.indexOf("'", i + 1), to = j < 0 ? s.length : j; w = (w ?? '') + s.slice(i + 1, to); i = to; }
+    else if (c === '"') {
+      w ??= '';
+      for (i++; i < s.length && s[i] !== '"'; i++) {
+        if (s[i] === '\\' && !win && '"\\$`\n'.includes(s[i + 1])) { if (s[++i] !== '\n') w += s[i]; } else if (s[i] === '`' || (s[i] === '$' && s[i + 1] === '(')) sub(); else w += s[i];
+      }
+    } else if (c === '`' || (c === '$' && next === '(')) sub();
+    else if (c === '#' && w == null) { while (i + 1 < s.length && s[i + 1] !== '\n') i++; }
+    else if (c === '\n') {
+      end();
+      for (const [at, stop] of heres.splice(0)) {
+        const lines = s.slice(i + 1).split('\n'), n = lines.findIndex((l) => l.trim() === stop), body = lines.slice(0, n < 0 ? lines.length : n);
+        at.here += body.join('\n'); i += [...body, ...(n < 0 ? [] : [lines[n]])].join('\n').length + 1;
+      }
+    } else if (/\s/.test(c)) endWord();
+    else if (c === '&' && next === '>') { endWord(); }
+    else if (c === '<' || c === '>') {
+      if (next === '(') { endWord(); i += 2; part().subs.push(inside()); continue; }
+      if (w != null && /^\d+$/.test(w)) w = null; // 2>
+      endWord();
+      if (s.startsWith('<<<', i)) { redir = 'text'; i += 2; }
+      else if (s.startsWith('<<', i)) { redir = 'here'; i += s[i + 2] === '-' ? 2 : 1; }
+      else if (c === '<') { redir = 'in'; if (next === '&') i++; }
+      else if (next === '>') { redir = 'add'; i++; }
+      else { redir = 'over'; if (next === '|' || next === '&') i++; }
+      part();
+    } else if (';&|()'.includes(c)) { end(); if (c === '|' && next !== '|' && s[i - 1] !== '|') { p = null; parts.push(null); } }
+    else w = (w ?? '') + c;
+  }
+  end();
+  // piped: it reads what the one before it says.
+  return parts.flatMap((x, k) => (x ? [parts[k - 1] === null ? { ...x, from: parts.slice(0, k).findLast(Boolean) } : x] : []));
+}
+
+const SHELL_WORDS = new Set(['!', '{', '}', 'if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time']);
+const RUNS_ANOTHER = new Set(['sudo', 'doas', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'ionice', 'caffeinate', 'env', 'xargs', 'parallel', 'stdbuf', 'timeout', 'gtimeout', 'setsid', 'busybox', 'npx', 'bunx', 'pnpx']);
+const ERASERS = new Set(['rm', 'rmdir', 'unlink', 'trash', 'trash-put', 'rimraf', 'srm', 'shred', 'del', 'erase', 'rd', 'ri', 'remove-item']);
+const COPIERS = new Set(['mv', 'cp', 'install', 'ln', 'ditto', 'rsync']);
+const PLAIN_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'pwsh', 'powershell', 'cmd']);
+const OTHER_ERASERS = new Set(['find', 'fd', 'git', 'gio', 'tar', 'gtar', 'bsdtar', 'truncate', 'tee', 'eval', 'ssh']);
+const CODE_DELETES = /\b(?:unlink(?:Sync)?|rm(?:Sync|dir|dirSync|tree|_rf?|_f)?)\s*\(|\bos\.remove(?:dirs)?\b|\bsend2trash\b|\bFile\.delete\b|\bFileUtils\.(?:rm|remove)|\bremoveItem\b|\btrashItem\b|\bunlink\b|["'`(\s;]rm\s+[-~/\w."']/;
+const SCRIPT_DELETES = /\bdelete\b|\bempty\s+(?:the\s+)?trash\b|\bmove\b[^\n]*\bto\s+(?:the\s+)?trash\b|\bdo shell script\b[^\n]*\b(?:rm|rmdir|unlink|trash)\s/i;
+const TRASH_DIR = /(?:^|\/)\.Trash(?:es)?(?:\/|$)|\/share\/Trash(?:\/|$)/;
+const baseName = (x) => slash(x).split('/').pop().replace(/\.(?:exe|com|bat|cmd)$/i, '').toLowerCase();
+
+/**
+ * What a command deletes, moves to the Trash or writes over: { how: 'delete' | 'trash' | 'replace', files, folders }, or
+ * null. files: as they were typed, a relative one with its folder when that's known; folders: where it deletes things it
+ * doesn't name (find -delete, git clean, code). cwd: the folder it starts in.
+ */
+export function commandErases(command, home, { cwd: start = home, depth = 0 } = {}) {
+  const got = { delete: false, trash: false, replace: false, files: [], folders: [] }, vars = { HOME: ['~'] }, made = new Set();
+  const h = slash(home), short = (p) => (p === h ? '~' : p.startsWith(`${h}/`) ? `~/${p.slice(h.length + 1)}` : p);
+  let cwd = norm(start, home);
+  if (depth > 4) return null;
+  // Every value a loop or an assignment before it gives a name.
+  const fill = (x) => {
+    let all = [x];
+    for (const [k, vals] of Object.entries(vars)) {
+      const re = new RegExp(`\\$(?:${k}(?!\\w)|\\{${k}\\})`, 'g');
+      if (re.test(x)) all = all.slice(0, 200).flatMap((a) => vals.slice(0, 200).map((v) => (a.length + v.length > 4000 ? a : a.replace(re, () => v))));
+    }
+    return all;
+  };
+  const full = (x) => (/^(?:[~$`]|[a-z]:[\\/])/i.test(x) || isAbs(slash(x)) || cwd == null ? x : short(nodePath.posix.join(cwd, slash(x))));
+  const abs = (x) => norm(/^~/.test(x) || isAbs(slash(x)) || cwd == null ? x : nodePath.posix.join(cwd, slash(x)), home);
+  // Names only the moment it runs tells ({}, "$1").
+  const named = (list) => list.flatMap(fill).filter((x) => x && !/\{\}|^\$(?:[\d@*]|\{[\d@*]\})$/.test(x));
+  const add = (how, files, folders = []) => {
+    got[how] = true;
+    got.files = got.files.concat(files.map(full)); got.folders = got.folders.concat(folders.map(full));
+    if (!files.length && !folders.length) got.folders.push(cwd == null ? '…' : short(cwd));
+  };
+  const stat = (x) => { try { return fs.statSync(abs(x)); } catch { return made.has(abs(x)) ? { isFile: () => true, isDirectory: () => false } : null; } };
+  const over = (x, from = null) => { const a = stat(x), b = from && stat(from); return !!a?.isFile() && !(b?.ino && b.ino === a.ino && b.dev === a.dev); };
+  const deeper = (text, folders = null, at = cwd) => {
+    const r = commandErases(text, home, { cwd: at ?? home, depth: depth + 1 });
+    if (!r) return false;
+    got[r.how] = true; got.files = got.files.concat(r.files); got.folders = got.folders.concat(folders && r.how !== 'replace' ? (r.files.length ? [] : folders.map(full)) : r.folders);
+    return true;
+  };
+
+  for (const p of shellParts(command)) {
+    for (const t of p.subs) deeper(t);
+    for (const f of p.out.flatMap(fill)) { if (over(f)) add('replace', [f]); made.add(abs(f)); }
+    let ws = p.words;
+    while (ws.length && SHELL_WORDS.has(ws[0])) ws = ws.slice(1);
+    if (ws[0] === 'for' && ws[2] === 'in' && /^\w+$/.test(ws[1])) { vars[ws[1]] = ws.slice(3).flatMap(fill); continue; }
+    const set = ws.map((x) => /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(x));
+    if (ws.length && set.every(Boolean)) { for (const [, k, v] of set) vars[k] = fill(v); continue; }
+    ws = ws.slice(Math.max(0, set.findIndex((m) => !m)));
+    // sudo, env, xargs… run another program: the first one here that's known, past their options and those options' values.
+    let piped = false;
+    for (let n = 0; n < 6 && ws.length && RUNS_ANOTHER.has(baseName(ws[0])); n++) {
+      piped ||= ['xargs', 'parallel'].includes(baseName(ws[0]));
+      let at = -1;
+      for (let k = 1; k < ws.length; k++) {
+        if (/^-|^[A-Za-z_]\w*=/.test(ws[k])) continue;
+        const b = baseName(ws[k]);
+        if (at < 0) at = k;
+        if ([ERASERS, COPIERS, PLAIN_SHELLS, OTHER_ERASERS, RUNS_ANOTHER].some((x) => x.has(b)) || SHELLS.has(b)) { at = k; break; }
+        if (!ws[k - 1].startsWith('-') && !/^\d/.test(ws[k])) break;
+      }
+      ws = at < 0 ? [] : ws.slice(at);
+    }
+    if (!ws.length) continue;
+    const name = baseName(ws[0]), args = ws.slice(1), stop = args.indexOf('--'), has = (re) => args.some((a, k) => (stop < 0 || k < stop) && re.test(a));
+    let plain = args.filter((a, k) => (stop >= 0 && k > stop) || (!a.startsWith('-') && !(process.platform === 'win32' && /^\/[a-z]$/i.test(a))));
+    // find … | xargs rm: what is found, in these folders.
+    const roots = (list) => { const k = list.findIndex((a) => /^[-(!]/.test(a)); const r = named(k < 0 ? list : list.slice(0, k)); return r.length ? r : ['.']; };
+    const source = piped && p.from && baseName(p.from.words[0] ?? '') === 'find' ? roots(p.from.words.slice(1)) : [];
+
+    if (name === 'cd') {
+      const t = fill(plain[0] ?? '~')[0];
+      cwd = /[$`*?]/.test(t) || args[0] === '-' || (cwd == null && !/^~/.test(t) && !isAbs(slash(t))) ? null : abs(t);
+    } else if (ERASERS.has(name) || (name === 'gio' && plain[0] === 'trash')) {
+      if (name === 'gio') plain = plain.slice(1);
+      const files = named(plain);
+      add(['trash', 'trash-put', 'gio'].includes(name) ? 'trash' : 'delete', files, files.length ? [] : source);
+    } else if (name === 'find' || name === 'fd') {
+      const k = args.findIndex((a) => (name === 'find' ? /^-(?:exec|execdir|ok|okdir)$/ : /^(?:-x|-X|--exec|--exec-batch)$/).test(a)), where = name === 'find' ? roots(args) : ['.'];
+      if (name === 'find' && args.includes('-delete')) add('delete', [], where);
+      if (k >= 0) { const e = args.findIndex((a, j) => j > k && (a === ';' || a === '+')); deeper(args.slice(k + 1, e < 0 ? args.length : e).map(quoted).join(' '), where); }
+    } else if (name === 'git') {
+      let k = 0, at = '.';
+      while (k < args.length && args[k].startsWith('-')) { if (args[k] === '-C') at = args[k + 1] ?? '.'; k += /^-[Cc]$/.test(args[k]) ? 2 : 1; }
+      const rest = args.slice(k + 1), paths = named(rest.filter((a) => !a.startsWith('-')).map((x) => (at === '.' || /^[~/$]/.test(x) ? x : nodePath.posix.join(slash(at), x))));
+      if (args[k] === 'clean' && !rest.some((a) => a === '--dry-run' || /^-[a-z]*n/.test(a))) add('delete', [], paths.length ? paths : [at]);
+      if (args[k] === 'rm' && !rest.some((a) => a === '--cached' || a === '--dry-run' || a === '-n')) add('delete', paths);
+    } else if (COPIERS.has(name)) {
+      const t = args.findIndex((a) => /^(?:-t|--target-directory)(?:=|$)/.test(a)), dir = t < 0 ? null : args[t].includes('=') ? args[t].slice(args[t].indexOf('=') + 1) : args[t + 1];
+      const all = named(plain).filter((x) => t < 0 || x !== dir), to = dir ?? (all.length > 1 || piped ? all.pop() : null);
+      if (to == null) continue;
+      if (name === 'mv' && TRASH_DIR.test(slash(to))) { add('trash', all, all.length ? [] : source); continue; }
+      if (name === 'rsync' && has(/^--del(?:ete.*)?$/)) add('delete', [], [to]);
+      if (name === 'rsync' && has(/^--remove-source-files$/)) add('delete', all);
+      if (has(/^(?:--no-clobber|--ignore-existing|--dry-run|-[A-Za-mo-z]*n[A-Za-z]*)$/) || (name === 'ln' && !has(/^(?:--force|-[A-Za-z]*f[A-Za-z]*)$/))) continue;
+      const into = dir != null || /\/$/.test(to) || !!stat(to)?.isDirectory();
+      for (const x of all.flatMap((a) => (/[*?[]/.test(a) && cwd != null ? globHits(a, home, cwd) ?? [a] : [a]))) {
+        const f = into ? nodePath.posix.join(slash(to), nodePath.posix.basename(slash(x))) : to;
+        if (over(f, x)) add('replace', [f]);
+        made.add(abs(f));
+      }
+    } else if (['tar', 'gtar', 'bsdtar'].includes(name)) { if (has(/^--remove-files$/)) add('delete', []); }
+    else if (name === 'truncate' || (name === 'tee' && !has(/^(?:-[a-z]*a[a-z]*|--append)$/))) {
+      const files = named(plain).filter((x) => over(x));
+      if (files.length) add('replace', files);
+    } else if (name === 'eval') deeper(args.join(' '));
+    else if (name === 'ssh') { // on another computer: its files aren't this one's
+      const k = args.findIndex((a, j) => !a.startsWith('-') && !/^-[bcDEeFIiJLlmOopQRSWw]$/.test(args[j - 1] ?? '')), r = k < 0 ? null : commandErases(args.slice(k + 1).join(' '), home, { cwd: start, depth: depth + 1 });
+      if (r && r.how !== 'replace') { got[r.how] = true; got.folders.push(args[k]); }
+    } else if (PLAIN_SHELLS.has(name)) {
+      const k = args.findIndex((a) => (name === 'cmd' ? /^\/[ck]$/i : /powershell|pwsh/.test(name) ? /^-c(?:ommand)?$/i : /^-[a-zA-Z]*c$/).test(a));
+      if (k >= 0) deeper(name === 'cmd' || /powershell|pwsh/.test(name) ? args.slice(k + 1).join(' ') : args[k + 1] ?? '');
+      if (p.here) deeper(p.here);
+    } else if (SHELLS.has(name)) {
+      const code = [...(has(/^(?:-\w*[ce]|-p|--eval|--print|eval)$/) || name === 'php' ? args : []), p.here].join('\n');
+      if ((name === 'osascript' ? SCRIPT_DELETES : CODE_DELETES).test(code)) add('delete', [], name === 'osascript' && /\bempty\s+(?:the\s+)?trash\b/i.test(code) ? ['~/.Trash'] : []);
+    }
+  }
+  const how = ['delete', 'trash', 'replace'].find((k) => got[k]);
+  return how ? { how, files: [...new Set(got.files)], folders: [...new Set(got.folders)] } : null;
+}
+const quoted = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
+
 // ---------- opening things and fetching pages ----------
 
 const RUNNABLE = /\.(app|command|sh|bash|zsh|tool|terminal|scpt|scptd|applescript|workflow|action|pkg|mpkg|dmg|jar|py|rb|pl|js|mjs|exe|bat|cmd|ps1|shortcut|mobileconfig|kext|plugin|prefPane|saver|desktop|appimage|deb|rpm|run|flatpakref|flatpak|snap)\/?$/i;

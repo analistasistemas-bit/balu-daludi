@@ -26,6 +26,15 @@ const only = (list) => (list.length === 1 ? list[0] : null);
 const filled = (c) => !!bare(c.value);
 // A search box or a browser's address bar: what it has never goes in a message.
 const aside = (c) => /search/i.test(c.role) || mailFieldKind(c.label) === 'search' || /address bar|enter address|barra de endere[çc]o|(?:digite|insira|introduza) (?:o |um )?endere[çc]o/i.test(c.label ?? '');
+/**
+ * Typing `text` failed and it isn't there: does its field (label; '' for the one with the cursor, or the only one) have
+ * something else than `old`, the text it had (undefined or null: nobody could tell)? A letter that stayed, for one.
+ */
+export function leftover(controls, label, old) {
+  const all = (controls ?? []).filter((c) => isField(c) && !aside(c)), its = label ? all.filter((c) => name(c.label) === name(label)) : [];
+  const c = only(its) ?? all.find((c) => c.focused) ?? only(all), v = bare(c?.value), was = bare(old);
+  return !!v && !(was && (v === was || ([...String(c.value)].length >= SHOWN && was.startsWith(v))));
+}
 /** Which part of an e-mail a field is: to, cc, bcc, subject, body or '' (none of it). */
 const partOf = (c) => {
   const l = name(c.label), kind = mailFieldKind(l);

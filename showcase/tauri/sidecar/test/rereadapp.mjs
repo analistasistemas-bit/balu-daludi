@@ -15,7 +15,8 @@ const file = path.join(TMP, 'hands.mjs');
 // id } }, untitled (the window's title has no name), header (the chat's name is at the top of the window; a text: that one
 // instead), extra (more texts at the top), sidebar (the list of chats is plain text, not buttons), hide (no list), fail (what
 // can't be read), sel (all the text is selected), second ({ label, text, focused }: another field), box (the message
-// field's label), half (typing stops after this many letters, with an error), delay (ms, for ui and find-text), at (what changes
+// field's label), half (typing stops after this many letters, with an error), tail (this many times, typing or filling leaves
+// only the last letter, with the Mac helper's error, as Chrome did), delay (ms, for ui and find-text), at (what changes
 // by itself: { call, n, open (which one opens), set: { key: what changes in it } }, before the n-th such call), app (the app's
 // name), rows ({ key: how the list shows it }), tops ([text, y]: texts at the top), stuck (this many clicks on a name do nothing) }.
 // A line break typed sends, as Return does. The log has each call, and what was sent.
@@ -47,6 +48,7 @@ if (a[0] === 'act') {
   for (const [i, x] of steps.entries()) {
     const key = x.do === 'key' ? x.key.toLowerCase() : '';
     if (s.half != null && x.do === 'type') { box().text += x.text.slice(0, s.half); save(); console.log(JSON.stringify({ ok: false, error: 'Typing stopped.', done })); process.exit(1); }
+    if (s.tail > 0 && ['type', 'fill'].includes(x.do)) { s.tail--; box().text = x.text.slice(-1); save(); console.log(JSON.stringify({ ok: false, error: 'Step ' + (i + 1) + ': typed into "Digite uma mensagem" but it shows "' + box().text + '".', done })); process.exit(1); }
     if (x.text === 'Pronto' && x.do === 'click_text' && !x.confirmed) { stopped = { step: i, window: window().id, label: 'Enviar' }; break; }
     if (/^(ctrl|cmd)\\+a$|shift\\+/.test(key)) s.sel = true;
     else if (/^(end|home|left|right|cmd\\+(left|right))$/.test(key)) s.sel = false;

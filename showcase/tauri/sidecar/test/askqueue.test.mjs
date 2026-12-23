@@ -104,4 +104,50 @@ const note = (placeholder, log, o = {}) => ({ placeholder, choices: ['Resume', '
   await tick(); stop.abort(); o.answer('a', 'yes');
   assert.deepEqual([await a, await n, o.log], ['yes', null, ['show a']]);
 }
+// ---------- cancelled questions: always a no, and never in the way of the next ones ----------
+const soon = (p) => Promise.race([p, new Promise((r) => { setTimeout(() => r('stuck'), 50); })]);
+{ // Cancelled before it was even asked (Stop, then the step's card): it never shows, and the next ones do.
+  const o = sidecarAsk(), ask = oneYesNoAtATime(o.ask), gone = AbortSignal.abort();
+  assert.equal(await soon(ask(card('dead'), gone)), null, 'already cancelled: a no, at once');
+  const b = ask(card('b')); await tick();
+  assert.deepEqual(o.log, ['show b'], 'the next one shows');
+  // Several more of them while one is up: they answer without waiting, and the one after still waits its turn.
+  assert.deepEqual(await soon(Promise.all([ask(card('dead2'), gone), ask(card('dead3'), gone)])), [null, null]);
+  const c = ask(card('c')); await tick();
+  assert.deepEqual(o.log, ['show b'], 'one at a time, still');
+  o.answer('b', 'yes'); await tick(); o.answer('c', 'yes');
+  assert.deepEqual([await soon(b), await soon(c), o.log], ['yes', 'yes', ['show b', 'show c']]);
+}
+{ // It covers nothing, so a notice up stays up, and one asked right after it shows.
+  const o = sidecarAsk(), ask = oneYesNoAtATime(o.ask);
+  const n = ask(note('n', o.log));
+  assert.equal(await soon(ask(card('dead'), AbortSignal.abort())), null);
+  assert.deepEqual(o.log, ['show n', 'shown n'], 'the notice is not covered');
+  o.answer('n', 'yes'); assert.equal(await soon(n), 'yes');
+  const m = ask(note('m', o.log)); await tick();
+  assert.equal(o.log.at(-1), 'shown m'); o.answer('m', null); assert.equal(await soon(m), null);
+}
+{ // Cancelled with its card up, and again: closed, a no (a late yes changes nothing), and the next one shows.
+  const o = sidecarAsk(), ask = oneYesNoAtATime(o.ask), stop = new AbortController();
+  const a = ask(card('a'), stop.signal), b = ask(card('b')); await tick();
+  stop.abort(); stop.abort(); o.answer('a', 'yes');
+  assert.equal(await soon(a), null); await tick();
+  assert.deepEqual(o.log, ['show a', 'close a', 'show b']);
+  o.answer('b', 'yes'); assert.equal(await soon(b), 'yes');
+}
+{ // Cancelled while waiting, twice, then the same step asks again with the same (gone) signal: nothing gets stuck.
+  const o = sidecarAsk(), ask = oneYesNoAtATime(o.ask), stop = new AbortController();
+  const a = ask(card('a')), b = ask(card('b'), stop.signal), c = ask(card('c')); await tick();
+  stop.abort(); stop.abort();
+  assert.equal(await soon(b), null); assert.equal(await soon(ask(card('b2'), stop.signal)), null);
+  assert.deepEqual(o.log, ['show a']);
+  o.answer('a', 'yes'); await tick(); o.answer('c', 'yes');
+  assert.deepEqual([await soon(a), await soon(c), o.log], ['yes', 'yes', ['show a', 'show c']]);
+}
+{ // A card that can't be put up fails its own question only.
+  let bad = true;
+  const ask = oneYesNoAtATime((opts) => { if (bad) { bad = false; throw new Error('no window'); } return Promise.resolve('yes'); });
+  assert.equal(await soon(ask(card('a')).catch((e) => e.message)), 'no window');
+  assert.equal(await soon(ask(card('b'))), 'yes');
+}
 console.log('askqueue: ok');

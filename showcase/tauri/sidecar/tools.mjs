@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, computerName, dialogAsks, dialogKey, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -18,7 +18,7 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
-import { READ_MS, SECRET, asSeen, inField as typedIn, landed, loses, markTyped, readTyped, sameSend, unnamed } from './typedbefore.mjs';
+import { READ_MS, SECRET, asSeen, inField as typedIn, landed, leftover, loses, markTyped, readTyped, sameSend, unnamed } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -266,13 +266,15 @@ export function oneYesNoAtATime(ask) {
   const queued = (opts, signal) => {
     if (!opts?.choices) return ask(opts, signal);
     if (opts.notice) return notice(opts, signal);
+    if (signal?.aborted) return Promise.resolve(null); // cancelled before it was asked: a no, and it takes no turn
     open++;
     closeNotice()?.onCovered?.();
     const prev = last;
-    const mine = new Promise((resolve) => {
+    const mine = new Promise((resolve, reject) => {
       const gone = () => resolve(null);
       signal?.addEventListener('abort', gone, { once: true });
-      prev.then(() => { signal?.removeEventListener('abort', gone); if (!signal?.aborted) resolve(ask(opts, signal)); });
+      // Always settles, whatever happens to it: one left open would hold up every card after it.
+      prev.then(() => { signal?.removeEventListener('abort', gone); resolve(signal?.aborted ? null : ask(opts, signal)); }).catch(reject);
     });
     const done = () => { open--; };
     last = prev.then(() => mine).then(done, done);
@@ -645,7 +647,16 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const blindReview = (key, app, text) => ({ kind: 'other', action: $t`Press ${key}`, app, target: key, targetKind: 'item', text, textKind: 'message', risk: $t("I can't tell what has the focus; it could send, pay or delete.") });
   // A command that needs a yes: deleting (rm, trash…) shows the files it names; anything else, the folder it runs in.
   // The kind goes by the programs it runs, never their arguments (cp post.txt isn't sending anything).
+  // One that deletes files, moves them to the Trash or writes over one says so, and which ones, however it's written.
   const commandReview = (command, cwd, reason) => {
+    let gone = null;
+    try { gone = commandErases(command, HOME, { cwd }); } catch {} // the card below still asks
+    if (gone) {
+      const [action, risk] = { delete: [$t('Delete files'), $t('This deletes files.')], trash: [$t('Move files to the Trash'), $t('These files go to the Trash.')], replace: [$t('Overwrite a file'), $t('What the file has now is replaced.')] }[gone.how];
+      const said = [$t('This deletes files.'), $t('This deletes folders and everything inside them.')].includes(reason);
+      const risks = said ? [gone.how === 'delete' ? reason : risk] : [risk, reason];
+      return { kind: 'delete', action, target: [...gone.files, ...gone.folders].join('\n'), targetKind: gone.files.length ? 'file' : 'folder', text: command, textKind: 'command', risk: [...new Set(risks)].filter(Boolean).join(' ') };
+    }
     const parts = (splitCommand(command) ?? [{ text: command }]).map((p) => String(p.text ?? '').trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, '$2')));
     const progs = parts.map((w) => w.find((x) => !/^\w+=/.test(x) && x !== 'sudo') ?? '');
     const kinds = progs.map((x) => reviewKind(x.split(/[\\/]/).pop()));
@@ -1549,7 +1560,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             leaves(mapped.length);
             await runTo(mapped.length);
           } catch (err) {
-            let words = '', lost = false;
+            let words = '', lost = false, stray = false;
             const went = Math.max(0, ...gates.filter((g) => g.passed && g.sends && isMessage(g.seen) && g.i < Math.max(ranTo, err.typedTo ?? 0)).map((g) => g.i + 1));
             if (went) sentIn = turn;
             if (ran) {
@@ -1565,14 +1576,20 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               words = err.refused || inMessage() ? typedBefore(mapped.slice(at, upTo)) : '';
               // Said to be there only once it's read there.
               const put = mapped.slice(at, upTo).filter(writes).at(-1), there = !!put && !SECRET.test(put.field ?? put.label ?? '') && (() => typedIn(reader(), whereNow(), put.text, readMs(false)).catch(() => false));
-              const some = half && landed((await hands('ui', whereNow(), 'controls').catch(() => null))?.controls, half.text);
+              const fields = async () => (await hands('ui', whereNow(), 'controls').catch(() => null))?.controls;
+              let has = half && await fields();
+              // Slow to tell what it has: looked at once more before it's said that nothing is there.
+              const name = half && String(half.field ?? half.label ?? ''), old = gates.findLast((g) => g.i >= upTo && g.seen?.old != null)?.seen.old;
+              if (half && !landed(has, half.text) && !leftover(has, name, old)) { await new Promise((r) => setTimeout(r, 300)); has = await fields(); }
+              const some = half && landed(has, half.text);
+              stray = half && !some && leftover(has, name, old);
               if (some) words = [words, String(half.text)].filter(Boolean).join('\n');
               else if (words) lost = !(there && (await there()));
               if (words && err.refused) lastTyped = { turn, app: last?.window?.app ?? here, text: words, items: typed(at, []) };
             }
             if (!ctx?.signal?.aborted && (err.refused ? words || (['chat', 'mail'].includes(err.about) && (err.unsure || mapped.some(writes))) : inMessage() && mapped.some(writes))) {
               const wanted = mapped.some(writes), sent = sentIn === turn;
-              err.message += lost ? ` ${LOST}: tell them it wasn't sent and to check the window; don't type it again unless they ask.` : words ? ` ${LEFT_AS_DRAFT}: ${err.refused ? "tell them it wasn't sent; don't type it again, clear it or send it unless they ask" : "it wasn't sent, so don't type that part again"}.` : sent ? (err.refused || mapped.slice(went).some(writes) ? ` ${ONE_SENT}.` : '') : wanted ? ` ${NOTHING_WRITTEN}.` : '';
+              err.message += stray ? ` ${LOST}: this text wasn't sent, and its field has something else now. To write it there, use fill, which asks before it replaces that; never type, which only adds to it.` : lost ? ` ${LOST}: tell them it wasn't sent and to check the window; don't type it again unless they ask.` : words ? ` ${LEFT_AS_DRAFT}: ${err.refused ? "tell them it wasn't sent; don't type it again, clear it or send it unless they ask" : "it wasn't sent, so don't type that part again"}.` : sent ? (err.refused || mapped.slice(went).some(writes) ? ` ${ONE_SENT}.` : '') : wanted ? ` ${NOTHING_WRITTEN}.` : '';
               if (err.refused) ui({ kind: 'say', first: true, text: leftText(err.unsure, !!words && !lost, wanted, { lost, sent }) });
             }
             if (mapped.some(selects)) selected = { turn, all: false }; // what of it ran isn't known here

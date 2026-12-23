@@ -690,6 +690,72 @@ func typeVerdict(before: String?, now: String?, text: String) -> TypeVerdict {
 /// The done line for typing that couldn't be read back; the sidecar keys its "check the screen" note on it.
 let TYPED_UNCONFIRMED = "typed text, but couldn't confirm the field took it (check the screen)"
 
+// ---------- replacing a field's text ----------
+
+/// The field being filled, as closures, so the order and the waits also run against a made-up field in a test.
+struct TypingField {
+    var value: () -> String?      // nil: the app gives none to read
+    var selected: () -> Int?      // how much of it is selected, in UTF-16 units (nil: not told)
+    var focused: () -> Bool
+    var selectAll: () -> Void     // Cmd+A
+    var select: (Int) -> Void     // the same through accessibility
+    var type: (String) -> Void
+    var wait: (Double) -> Void
+
+    func shows(_ text: String) -> Bool { value().map { fold($0) == fold(text) } ?? false }
+    /// All its text is selected. Line breaks aren't always counted the same way in both numbers.
+    func allSelected() -> Bool {
+        guard let n = selected() else { return false }
+        return n >= max(1, (value() ?? "").filter { !$0.isNewline }.utf16.count)
+    }
+    func waitSelected(_ tries: Int) -> Bool {
+        for _ in 0..<tries { if allSelected() { return true }; wait(0.04) }
+        return allSelected()
+    }
+    func selectWhole() -> Bool {
+        selectAll()
+        if waitSelected(10) { return true }
+        guard let v = value(), !v.isEmpty else { return false }
+        select(v.utf16.count)
+        return waitSelected(5)
+    }
+}
+/// Replaces the field's text. Chrome shows Cmd+A to the page before acting on it, while typed text goes straight in: sent
+/// one after the other, "oi, teste do Balu" (typed as "oi, teste do Bal" and "u") was selected in the middle and only "u"
+/// stayed. So: nothing to select in an empty field, typing waits for the selection, and a field that ends up showing
+/// something else is typed once more, only with its text really selected. `plain`: a field whose text can be read back.
+func replaceText(_ f: TypingField, _ text: String, plain: Bool) {
+    for again in [false, true] {
+        if f.value() != "" {
+            let whole = f.selectWhole()
+            if again, !whole { return }
+        }
+        f.type(text)
+        f.wait(0.12)
+        guard plain, !text.isEmpty else { return }
+        for _ in 0..<10 { if f.shows(text) { return }; f.wait(0.05) }
+        // Typed again only when that can't repeat anything: a line break may have sent the first part.
+        guard let now = f.value(), !fold(now).isEmpty, !onlyInvisible(now), !text.contains(where: { $0.isNewline }), f.focused() else { return }
+    }
+}
+
+func typingField(_ app: AXUIElement, _ e: AXUIElement) -> TypingField {
+    TypingField(value: { attr(e, kAXValueAttribute) as? String },
+                selected: {
+                    guard let v = attr(e, kAXSelectedTextRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+                    var r = CFRange()
+                    return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r.length : nil
+                },
+                focused: { (attr(e, kAXFocusedAttribute) as? Bool) == true || focusedEl(app).map { CFEqual($0, e) } ?? false },
+                selectAll: { _ = pressKey("cmd+a") },
+                select: { n in
+                    var r = CFRange(location: 0, length: n)
+                    if let v = AXValueCreate(.cfRange, &r) { AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
+                },
+                type: typeText,
+                wait: { Thread.sleep(forTimeInterval: $0) })
+}
+
 /// Puts the cursor in a field, replaces its text and reads back what it shows. Never types unless the field
 /// really has focus, so text can't land in some other field or set off page shortcuts.
 func typeInto(_ app: AXUIElement, _ e: AXUIElement, _ text: String) -> (ok: Bool, shows: String) {
@@ -748,9 +814,9 @@ func typeInto(_ app: AXUIElement, _ e: AXUIElement, _ text: String) -> (ok: Bool
         }
         return (true, segs.compactMap { str($0.0, kAXValueAttribute) }.joined(separator: "/"))
     } else {
-        _ = pressKey("cmd+a"); typeText(text)
+        let secure = role == "AXSecureTextField" || str(e, kAXSubroleAttribute) == "AXSecureTextField"
+        replaceText(typingField(app, e), text, plain: !secure)
     }
-    Thread.sleep(forTimeInterval: 0.12)
     return (true, str(e, kAXValueAttribute) ?? "")
 }
 
@@ -2415,6 +2481,11 @@ case "act":
             // nil: the user was busy, so the key was never pressed (the step ends with that error).
             guard let sent else { break }
             guard sent else { out(["ok": false, "error": "Step \(i + 1): unknown key \(s["key"] ?? "")", "done": done]) }
+            // Text typed right after Cmd+A waits for the selection, or it lands in the old text (see replaceText).
+            if ["cmd+a", "command+a"].contains(combo), i + 1 < steps.count, steps[i + 1]["do"] as? String == "type", let into = focusedEl(app), isEditable(into) {
+                let f = typingField(app, into)
+                if f.value() != "" { _ = f.waitSelected(10) }
+            }
             done.append("pressed \(s["key"]!)")
         case "click_at":
             // Points relative to the window's top-left, or global screen points when "global" is set.
