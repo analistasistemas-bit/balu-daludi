@@ -51,7 +51,7 @@ export function describe(name, args = {}) {
 }
 
 // The recent list: newest first, at most `max` lines. A failed tool says so, and one
-// they said no to says that instead (no: 'esc', or anything else for a no given another way).
+// they said no to says that instead (no: 'esc', 'timeout' for no answer, or anything else for a no given another way).
 export function createActivity({ max = 12, now = () => Date.now() } = {}) {
   const recent = [];
   const running = new Map();
@@ -71,7 +71,8 @@ export function createActivity({ max = 12, now = () => Date.now() } = {}) {
       const d = running.get(id); running.delete(id);
       if (!d) return;
       const [doing, done] = d.map((s) => s.charAt(0).toLowerCase() + s.slice(1));
-      if (isError && no) add('no', no === 'esc' ? $t`Declined with Esc: ${doing}` : $t`Declined: ${doing}`);
+      if (isError && no === 'timeout') add('late', $t`No answer: ${doing}`);
+      else if (isError && no) add('no', no === 'esc' ? $t`Declined with Esc: ${doing}` : $t`Declined: ${doing}`);
       else add(isError ? 'bad' : 'did', isError ? $t`Couldn't finish: ${done}` : d[1]);
     },
     // What it's doing right now (the newest tool still running), or null.

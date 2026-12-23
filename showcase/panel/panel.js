@@ -394,7 +394,7 @@
     ].flat();
   }
   // What each sign beside a recent line means: its tooltip, and its name for a screen reader.
-  const SIGNS = { ask: $t('You asked'), did: $t('I did it'), bad: $t('It did not work'), no: $t('Declined§sign') };
+  const SIGNS = { ask: $t('You asked'), did: $t('I did it'), bad: $t('It did not work'), no: $t('Declined§sign'), late: $t('No answer§sign') };
   function recentList() {
     const { box, nav } = paged('recent', state.recent, (r) => el('li', { className: `item ${r.kind}` },
       el('span', { className: 'mark', role: 'img', 'aria-label': SIGNS[r.kind] ?? '', 'data-tip': SIGNS[r.kind] ?? null }),

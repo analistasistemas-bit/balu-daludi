@@ -63,6 +63,7 @@ a.start('5', 'web_search', {}); a.stopped(); assert.equal(a.doing(), null);
   const b = createActivity(), end = (...a) => { b.start('x', 'run_command', {}); b.end('x', ...a); return [b.recent[0].kind, b.recent[0].text]; };
   assert.deepEqual(end(true, 'esc'), ['no', 'Declined with Esc: running a command']);
   assert.deepEqual(end(true, 'answer'), ['no', 'Declined: running a command']);
+  assert.deepEqual(end(true, 'timeout'), ['late', 'No answer: running a command']);
   assert.deepEqual(end(true, null), ['bad', "Couldn't finish: ran a command"]);
   assert.deepEqual(end(false, 'esc'), ['did', 'Ran a command']);
 }

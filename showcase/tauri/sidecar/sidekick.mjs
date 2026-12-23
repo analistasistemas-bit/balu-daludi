@@ -2141,7 +2141,7 @@ try { if (RETENTION_CHOICES.includes(config.historyDays)) chatHistory.setRetenti
 const feed = (msg) => send({ type: 'panel', msg });
 let chatConv = { id: null, n: 0 }; // the History conversation on show (the session's), and how many entries it has
 const reviewQ = []; // [{ id, review, early }]: review cards waiting, the one on the overlay first
-let lastNo = null; // how the turn's last refused card was: 'answer' or 'esc' (one no can end several calls, forget.mjs)
+let lastNo = null; // how the turn's last refused card was: 'answer', 'esc' or 'timeout' (one no can end several calls, forget.mjs)
 let chatReview = null; // the chat's latest review answer, for the tool call it was asked in: { approved, how }
 const toolInfo = new Map(); // tool call id → { name, args }, for its action card
 const actionLog = []; // this run's actions, oldest first (at most 200)
@@ -2214,11 +2214,11 @@ function logAction(item) {
 /** A review card was answered (how: 'answer', 'esc', 'timeout' or 'stop'). The chat's goes on its tool call's action card;
  *  a background agent's no goes in the log (its outcome is the agent's to tell). */
 function reviewed(review, approved, how) {
-  if (!review.agent) { chatReview = { approved, how }; lastNo = !approved && (how === 'answer' || how === 'esc') ? how : null; return; }
-  if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')).slice(0, 200), app: String(review.app || 'Mac').slice(0, 80), result: 'cancelled', approved: false, agent: review.agent });
+  if (!review.agent) { chatReview = { approved, how }; lastNo = !approved && how !== 'stop' ? how : null; return; }
+  if (!approved) logAction({ at: Date.now(), what: String(review.action || $t('An agent step')).slice(0, 200), app: String(review.app || 'Mac').slice(0, 80), result: 'cancelled', approved: false, ...(how === 'timeout' ? { unanswered: true } : {}), agent: review.agent });
 }
-// Whether a tool that ended was one they said no to (its error says so to the AI), and how; null: it failed, or worked.
-const refusal = (e) => (e.isError && lastNo && /said no[,;]/.test(String(e.result)) ? lastNo : null);
+// Whether a tool that ended was one they said no to or didn't answer (its error says so to the AI), and how; null: it failed, or worked.
+const refusal = (e) => (e.isError && lastNo && /said no[,;]|didn't answer (?:the review )?in time[, ]/.test(String(e.result)) ? lastNo : null);
 // The app an action card names: the one worked in, the connection or the site, else the computer.
 function actionApp(name, args) {
   const t = String(args.target ?? '').trim();
@@ -2264,9 +2264,9 @@ function actionDone(id, isError, result, stopped = false) {
   const failed = isError || stopped;
   const what = (t.name === 'use_connection' && t.args.tool ? connectionWhat(t.args) : null) ?? (failed ? d[0] : d[1]);
   const app = actionApp(t.name, t.args);
-  const approved = rv ? rv.approved : null;
-  logAction({ at: Date.now(), what, app, result: stopped || rv?.approved === false ? 'cancelled' : isError ? 'error' : 'ok', approved });
-  chatAppend({ role: 'action', text: what, action: { what, app, result: failed ? 'error' : 'ok', ...(failed ? { reason: actionReason(result, rv, stopped, t.name) } : {}), ...(approved == null ? {} : { approved }) } });
+  const approved = rv ? rv.approved : null, late = rv?.how === 'timeout' ? { unanswered: true } : {};
+  logAction({ at: Date.now(), what, app, result: stopped || rv?.approved === false ? 'cancelled' : isError ? 'error' : 'ok', approved, ...late });
+  chatAppend({ role: 'action', text: what, action: { what, app, result: failed ? 'error' : 'ok', ...(failed ? { reason: actionReason(result, rv, stopped, t.name) } : {}), ...(approved == null ? {} : { approved }), ...late } });
 }
 
 // A conversation from the History, continued: the session it was held in when that's still on disk (the newest 60

@@ -187,7 +187,7 @@
             el('p', { className: 'act-meta' }, el('span', { className: 'act-app', textContent: appOf(a) }), el('span', { className: 'dot', 'aria-hidden': 'true', textContent: '·' }), time),
             (no || res === 'error') && a.reason ? el('p', { className: 'act-reason', textContent: String(a.reason) }) : null),
           el('div', { className: 'act-badges' },
-            el('span', { className: `badge is-${res}` }, icon(RESULT_ICONS[res]), el('span', { textContent: $t(RESULTS[res]) })),
+            el('span', { className: `badge is-${res}` }, icon(RESULT_ICONS[res]), el('span', { textContent: no && a.unanswered ? $t('No answer§sign') : $t(RESULTS[res]) })),
             approvedBadge(a.approved))));
     }
     const user = it.role === 'user';
@@ -1500,7 +1500,7 @@
           el('span', { className: 'log-main' },
             el('span', { className: 'log-what', textContent: l.what ?? '' }),
             el('span', { className: 'log-sub' }, el('span', { textContent: appOf(l) }),
-              l.approved === false ? el('span', { className: 'log-appr no', textContent: $t('Declined§sign') }) : el('span', { className: `log-res is-${res}`, textContent: $t(LOG_RESULTS[res]) }),
+              l.approved === false ? el('span', { className: 'log-appr no', textContent: l.unanswered ? $t('No answer§sign') : $t('Declined§sign') }) : el('span', { className: `log-res is-${res}`, textContent: $t(LOG_RESULTS[res]) }),
               l.approved === true ? el('span', { className: 'log-appr', textContent: $t('Approved§log') }) : null)));
       })));
   }

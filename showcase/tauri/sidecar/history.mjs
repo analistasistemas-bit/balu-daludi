@@ -185,6 +185,7 @@ export function createHistory({ dir = DEFAULT_DIR, now = Date.now } = {}) {
       e.action = { what: redact(a.what), app: redact(a.app || 'Mac'), result: a.result === 'error' ? 'error' : 'ok' };
       if (a.reason != null) e.action.reason = redact(a.reason);
       if (typeof a.approved === 'boolean') e.action.approved = a.approved;
+      if (a.unanswered === true) e.action.unanswered = true; // nobody answered its card
     } else if (typeof entry.private === 'boolean') e.private = entry.private; // what a file or a connected app said (carryText)
     c.messages.push(e);
     if (!c.title && role === 'user' && e.text.trim()) c.title = titleOf(e.text);

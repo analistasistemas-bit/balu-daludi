@@ -316,6 +316,8 @@ globalThis.JARVIS_PT_BR = {
   "Couldn't finish: {0}": "Não deu para terminar: {0}",
   "Declined: {0}": "Recusado: {0}",
   "Declined§sign": "Recusado",
+  "No answer: {0}": "Sem resposta: {0}",
+  "No answer§sign": "Sem resposta",
   "Declined with Esc: {0}": "Recusado com Esc: {0}",
   "Declined with Esc": "Recusado com Esc",
   "Couldn't start it: {0}": "Não consegui iniciar: {0}",
