@@ -104,6 +104,46 @@ assert.deepEqual(await fishAccount('k', { fetchImpl: fake(200, {}) }), { ok: tru
 assert.deepEqual(await fishAccount('k', { fetchImpl: fake(401, {}) }), { ok: false, reason: 'key' });
 assert.deepEqual(await fishAccount('k', { fetchImpl: fake(500, {}) }), { ok: false, reason: 'network' });
 assert.deepEqual(await fishAccount('k', { fetchImpl: async () => { throw new Error('offline'); } }), { ok: false, reason: 'network' });
+{ // A key that works but lacks a permission isn't a wrong key (docs.fish.audio: 401 is a wrong key; 403 one without the scope).
+  const asked = [];
+  // One answer per address: [status, body], or null for no answer.
+  const account = async (wallet, self) => {
+    asked.length = 0;
+    return fishAccount('k', { fetchImpl: async (url, o = {}) => {
+      asked.push([o.method ?? 'GET', new URL(url).pathname, o.body]);
+      const a = url.endsWith('/wallet/self/api-credit') ? wallet : url.endsWith('/apikey/self') ? self : assert.fail(url);
+      if (!a) throw new Error('offline');
+      return { status: a[0], ok: a[0] < 300, json: async () => { if (a[1] === undefined) throw new Error('not JSON'); return a[1]; } };
+    } });
+  };
+  const wrong = [401, { status: 401, message: 'Invalid token' }], credit = [200, { credit: '4.55' }];
+  const noScope = [403, { code: 'api_key_scope_forbidden', required_scope: 'billing:read', required_scopes: ['billing:read'], message: 'This API key is missing required scope: billing:read.' }];
+  const key = (...scopes) => [200, { key_type: 'scoped', scopes, effective_scopes: scopes }];
+  const speaks = key('tts:write', 'models:read'), mute = key('stt:write');
+  const classic = [200, { key_type: 'classic', scopes: [], effective_scopes: ['tts:write', 'billing:read'] }];
+  const hidden = { ok: true, credit: null, hidden: true }, noVoice = { ok: false, reason: 'speak' }, bad = { ok: false, reason: 'key' }, down = { ok: false, reason: 'network' };
+  for (const [name, wallet, self, want] of [
+    ['a wrong key', wrong, wrong, bad],
+    ['a classic key', credit, classic, { ok: true, credit: 4.55 }],
+    ['no permission for the balance', noScope, speaks, hidden],
+    ['a 401 for the balance alone', wrong, speaks, hidden],
+    ['no permission for the balance, and the rest not told', noScope, null, hidden],
+    ['no permission to speak', noScope, mute, noVoice],
+    ['the balance read, no permission to speak', credit, mute, noVoice],
+    ['no answer about the balance, no permission to speak', [503, {}], mute, noVoice],
+    ['a 401 with nothing to confirm it', wrong, null, down],
+    ['a 401 while the rest is down', wrong, [503, {}], down],
+    ['forbidden everywhere', [403, undefined], [403, undefined], bad],
+    ['too many requests', [429, {}], [429, {}], down],
+    ['the balance read, permissions not told', credit, null, { ok: true, credit: 4.55 }],
+    ['the balance read, permissions in a shape not known', credit, [200, { effective_scopes: 'all' }], { ok: true, credit: 4.55 }],
+    ['the balance down, a key that speaks', [503, {}], speaks, down],
+  ]) {
+    assert.deepEqual(await account(wallet, self), want, name);
+    assert.ok(asked.every(([method, , body]) => method === 'GET' && !body), 'only asked: nothing spoken, nothing spent');
+    assert.ok(asked.length <= 2, name);
+  }
+}
 console.log('fish voice tests: passed');
 { // The choices the panel offers: real paid models, priciest first (falling back only goes cheaper), prices set.
   const { FISH_CHOICES, FISH_MODELS, FREE_MODEL } = await import('../fish.mjs');

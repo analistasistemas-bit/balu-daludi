@@ -28,18 +28,31 @@ export const startRequest = (voice, rate = RATE) => ({
   prosody: { speed: 1, volume: 0, normalize_loudness: false },
 });
 
-/** Is the key good, and is there credit for the production model? Never throws. */
+/**
+ * Is the key good, may it speak, and is there credit for the production model? Never throws, and spends nothing: two
+ * questions, the balance and the key's own permissions (GET /apikey/self, which any good key may ask).
+ * { ok: true, credit } (null: not told); { ok: true, credit: null, hidden: true } when the key speaks but may not see the
+ * balance; { ok: false, reason }: 'key' (wrong), 'speak' (good, but not allowed to speak) or 'network'.
+ */
 export async function fishAccount(key, { fetchImpl = fetch, timeout = 6000 } = {}) {
-  try {
-    const r = await fetchImpl(`${FISH_API}/wallet/self/api-credit`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
-    if (r.status === 401 || r.status === 403) return { ok: false, reason: 'key' };
-    if (!r.ok) return { ok: false, reason: 'network' };
-    const j = await r.json().catch(() => ({}));
-    const credit = Number.parseFloat(j.credit);
+  const get = async (path) => {
+    try {
+      const r = await fetchImpl(`${FISH_API}${path}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
+      return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
+    } catch { return { ok: false, status: 0, body: null }; }
+  };
+  const [wallet, self] = await Promise.all([get('/wallet/self/api-credit'), get('/apikey/self')]);
+  const scopes = self.ok ? self.body?.effective_scopes : null;
+  if (Array.isArray(scopes) && self.body.key_type !== 'classic' && !scopes.includes('tts:write')) return { ok: false, reason: 'speak' };
+  if (wallet.ok) {
+    const credit = Number.parseFloat(wallet.body?.credit);
     return { ok: true, credit: Number.isFinite(credit) ? credit : null };
-  } catch {
-    return { ok: false, reason: 'network' };
   }
+  if (wallet.status !== 401 && wallet.status !== 403) return { ok: false, reason: 'network' };
+  // Turned down for the balance only: a permission it lacks (403, api_key_scope_forbidden), not a wrong key.
+  if (self.ok || wallet.body?.code === 'api_key_scope_forbidden') return { ok: true, credit: null, hidden: true };
+  // Wrong only when it's turned down there too; with no answer there, it isn't known yet.
+  return { ok: false, reason: !self.status || self.status === 429 || self.status >= 500 ? 'network' : 'key' };
 }
 
 /**
