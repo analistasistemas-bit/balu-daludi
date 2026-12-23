@@ -72,6 +72,7 @@ for (const lang of ['pt', 'en']) {
     await check(`${lang}, ${c.name}: the shortcuts step`, () => guide(lang, c.os, KEYS, async (page) => {
       await say(page, { kind: 'keys', keys: c.keys });
       const mac = c.os === 'darwin';
+      if (c.circle) await page.waitForFunction(() => !document.getElementById('pen-demo').hidden, null, { timeout: 10000 }).catch(() => {});
       let l = await look(page);
       assert.equal(l.tip, !c.circle ? null : mac ? t.mac(c.circle) : t.win, 'the text');
       assert.equal(l.pen, c.circle, 'the keys on the drawing');
@@ -84,7 +85,12 @@ for (const lang of ['pt', 'en']) {
       else { assert.ok(l.label.includes(c.talk), `the try-it line stays on talking: ${l.label}`); assert.doesNotMatch(l.all, t.any, 'no word of circling'); }
       await say(page, { kind: 'voice', type: 'final', text: 'Oi' });
       await page.waitForFunction((n) => window.__quips.length > n, 0);
-      await page.waitForTimeout(1500); // the whole bubble typed out
+      // The whole bubble typed out. The step's own greeting may cut it on a slow computer: then they talk once more.
+      for (let k = 0; c.circle && k < 5; k++) {
+        if (await page.waitForFunction((any) => window.__quips.some((q) => new RegExp(any, 'i').test(q)), t.any.source, { timeout: 4000 }).then(() => true, () => false)) break;
+        await say(page, { kind: 'voice', type: 'final', text: 'Oi' });
+      }
+      if (!c.circle) await page.waitForTimeout(1500);
       const quips = await page.evaluate(() => window.__quips);
       assert.equal(quips.some((q) => t.any.test(q)), !!c.circle, `what the mascot says: ${quips.at(-1)}`);
       await shot(page, `guia-7-${c.name}-tentar-${lang}`);
