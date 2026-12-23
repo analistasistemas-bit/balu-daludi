@@ -99,7 +99,7 @@ export function fakeHands(dir) {
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
 let value = ''; // what the message box has, after the acts so far
-for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) value = s.do === 'fill' ? s.text : s.do === 'type' ? value + s.text : s.do === 'click_text' && s.text === 'Send' ? '' : value;
+for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) value = s.do === 'fill' ? (s.field === 'Search' ? value : s.text) : s.do === 'type' ? value + s.text : s.do === 'click_text' && s.text === 'Send' ? '' : value;
 const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }, { id: 2, role: 'text area', label: 'Message', ...(value ? { value } : {}), bounds: [10, 40, 300, 24], focused: true }];
 let o = { ok: true, window: win };
 if (a[0] === 'act') {

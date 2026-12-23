@@ -23,6 +23,7 @@ fs.writeFileSync(handsFake, `import fs from 'node:fs'; const a = process.argv.sl
 const win = { id: 7, app: 'Chrome', title: 'Cards', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window: win, controls: [{ role: 'button', label: 'Video +' }], texts: [] };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ role: 'button', label: 'Video +' }], texts: [] };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 console.log(JSON.stringify(o));
 `);
