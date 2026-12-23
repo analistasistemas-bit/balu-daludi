@@ -80,6 +80,16 @@
     { id: 'hidden', title: T('OpenBot team', 'Equipe OpenBot') },
   ];
 
+  // The menus the tour goes through, in order. A new one: its line here and its steps below, together and in the order of
+  // the screen; the counter, the index and "Skip this menu" follow.
+  const menus = [
+    { id: 'fala', title: T('Speaking', 'Fala'), window: 'panel', page: 'speaking' },
+    { id: 'geral', title: T('General', 'Geral'), window: 'panel', page: 'general' },
+  ];
+  // Their names in a sentence ("Speaking and General"), for every text that says what the tour shows: a new menu shows up there.
+  const names = (lang, and) => menus.map((m) => m.title[lang]).join(', ').replace(/, ([^,]*)$/, ` ${and} $1`);
+  const TOURED = T(names('en', 'and'), names('pt', 'e'));
+
   const items = [
     // 1. Talk and write
     item({
@@ -750,8 +760,8 @@
     item({
       id: 'tour', theme: 'help', step: 'geral-ajuda-tutorial',
       title: T('Guided tour and What Balu does', 'Tutorial guiado e O que o Balu faz'),
-      text: T('Take the tour again whenever you want, or search everything I do in "What Balu does". The icon menu has Guided tour too.',
-        'Refaça o tutorial quando quiser, ou busque tudo o que eu faço em "O que o Balu faz". O menu do ícone também tem o Tutorial guiado.'),
+      text: T(`Take the tour of the ${TOURED.en} menus again whenever you want, or search everything I do in "What Balu does". The icon menu has Guided tour too.`,
+        `Refaça quando quiser o tutorial dos menus ${TOURED.pt}, ou busque tudo o que eu faço em "O que o Balu faz". O menu do ícone também tem o Tutorial guiado.`),
       where: T('General > Help > Guided tour', 'Geral > Ajuda > Tutorial guiado'),
       synonyms: { en: ['tutorial', 'tour', 'help', 'features', 'what can you do'], pt: ['tutorial', 'tour', 'ajuda', 'recursos', 'o que você faz'] },
       covers: { pages: ['catalog'], tray: ['tour'] },
@@ -779,12 +789,6 @@
     }),
   ];
 
-  // The menus the tour goes through, in order. A new one: its line here and its steps below, together and in the order of
-  // the screen; the counter, the index and "Skip this menu" follow.
-  const menus = [
-    { id: 'fala', title: T('Speaking', 'Fala'), window: 'panel', page: 'speaking' },
-    { id: 'geral', title: T('General', 'Geral'), window: 'panel', page: 'general' },
-  ];
   const step = (o) => {
     const { window, page } = menus.find((m) => m.id === o.menu);
     return { window, page, target: null, open: null, example: null, variants: [], when: [], items: [], ...o };
@@ -1041,8 +1045,8 @@
     step({
       id: 'geral-ajuda-tutorial', menu: 'geral', rev: 2, target: '[data-k="tour"]',
       title: T('Guided tour', 'Tutorial guiado'),
-      text: T('This is the tour you are taking now. Come back to it here any time: you can go on from where you stopped or pick a single menu from the index.',
-        'É este passeio que você está vendo. Quando quiser, volte por aqui: dá para continuar de onde parou ou escolher só um menu no índice.'),
+      text: T(`This is the tour you are taking now, of the ${TOURED.en} menus; the rest is in "What Balu does". Come back to it here any time: you can go on from where you stopped or pick a single menu from the index.`,
+        `É este passeio que você está vendo, pelos menus ${TOURED.pt}; o resto está em "O que o Balu faz". Quando quiser, volte por aqui: dá para continuar de onde parou ou escolher só um menu no índice.`),
       example: T('Example: forgot what an option does? See just its menu again.',
         'Exemplo: esqueceu para que serve uma opção? Reveja só o menu dela.'),
       items: ['tour'],
@@ -1123,18 +1127,18 @@
     menuSteps: T('{0} steps', '{0} passos'),
     seen: T('seen', 'visto'),
     restart: T('Start from the beginning', 'Começar do início'),
-    seeAll: T('See everything', 'Ver tudo'),
+    seeAll: T('See the tour', 'Ver o tutorial'),
     onlyNew: T("Only what's new", 'Ver só o que é novo'),
     skip: T('Skip', 'Pular'),
     later: T('See later', 'Ver depois'),
-    hint: T("Whenever you want, it's in General > Help > Guided tour (or the icon menu).",
-      'Quando quiser, está em Geral > Ajuda > Tutorial guiado (ou no menu do ícone).'),
-    welcome: T('Want to see what Balu can do? I go menu by menu, and you stop whenever you like.',
-      'Quer conhecer o que o Balu faz? Eu mostro menu por menu, e você para quando quiser.'),
+    hint: T('General > Help has the Guided tour, and the rest is in "What Balu does".',
+      'O Tutorial guiado está em Geral > Ajuda, e o resto em "O que o Balu faz".'),
+    welcome: T(`Want a tour of the ${TOURED.en} menus? Stop whenever you like; the rest is in "What Balu does".`,
+      `Quer um passeio pelos menus ${TOURED.pt}? Pare quando quiser; o resto está em "O que o Balu faz".`),
     searchPlaceholder: T('Search, like "reminder" or "screenshot"', 'Buscar, como "lembrete" ou "print"'),
     noResults: T('Not found. Try another word or ask Balu: "can you…?"', 'Não achei. Tente outra palavra ou pergunte ao Balu: "você consegue…?"'),
     seeInTour: T('See in tutorial', 'Ver no tutorial'),
-    openCatalog: T('Open What Balu does', 'Abrir O que o Balu faz'),
+    openCatalog: T('See the rest in What Balu does', 'Ver o resto em O que o Balu faz'),
     tryIt: T('Try it (uses your AI model)', 'Experimentar (usa seu modelo de IA)'),
     tryNoModel: T('Connect an AI model in Model to try this.', 'Conecte um modelo de IA em Modelo para experimentar.'),
     tryOffline: T("There's no internet right now, so this can't be tried.", 'Sem internet agora, então não dá para experimentar.'),
@@ -1152,8 +1156,8 @@
       'Aqui eu só mostro. Para mudar uma opção, feche no X e depois continue de onde parou.'),
     litPress: T('Nothing changes during the tour. Close with the X to use this option.', 'Durante o tutorial nada muda. Feche no X para usar esta opção.'),
     closeTour: T('Close the tutorial', 'Fechar o tutorial'),
-    updated: T('Balu was updated. Want to see what it can do in the guided tour?',
-      'O Balu foi atualizado. Quer ver o que ele faz no tutorial guiado?'),
+    updated: T(`Balu was updated. Want a tour of the ${TOURED.en} menus (the rest is in "What Balu does")?`,
+      `O Balu foi atualizado. Quer um passeio pelos menus ${TOURED.pt} (o resto está em "O que o Balu faz")?`),
     searchLabel: T('Search what Balu does', 'Buscar no que o Balu faz'),
     tryNoClaude: T('Connect Claude in Model to try this.', 'Conecte o Claude em Modelo para experimentar.'),
     keys: T('your keys', 'suas teclas'),

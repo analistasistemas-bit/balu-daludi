@@ -3213,7 +3213,7 @@ function setAllow(on) {
 // The panel and the big window draw it (panel/tour.js) from the words in i18n/tutorial.js; this side keeps where it is,
 // decides when it opens by itself, and runs Try it. Nothing here calls a model or the network to show it.
 // Opens by itself: a fresh install right after the setup guide (the welcome), and after an update that brings a newer
-// content revision (REV), once, offering See everything / Only what's new / Skip / See later. Only while I'm idle.
+// content revision (REV), once, offering See the tour / Only what's new / Skip / See later. Only while I'm idle.
 const TOUR = () => globalThis.BALU_TUTORIAL ?? { REV: 1, items: [], steps: [] };
 const TOUR_REV = () => (Number.isInteger(TOUR().REV) && TOUR().REV > 0 ? TOUR().REV : 1);
 const TOUR_RETRY_MS = Math.max(50, Number(process.env.JARVIS_TOUR_RETRY_MS) || 30_000);

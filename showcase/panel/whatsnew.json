@@ -1,6 +1,22 @@
 {
   "updates": [
     {
+      "version": "1.2.0",
+      "date": "2026-12-22",
+      "items": [
+        { "kind": "new", "title": "Guided tour", "text": "Walks you through the Speaking and General menus, one option at a time." },
+        { "kind": "new", "title": "What Balu does", "text": "A page with everything I do, with search. It is in General, under Help." },
+        { "kind": "new", "title": "Paused listening notice", "text": "If you call me while listening is paused, I tell you and show a Resume button." },
+        { "kind": "improved", "title": "A card before sending", "text": "I show the chat and the whole text, and check both again after your yes." },
+        { "kind": "improved", "title": "No name, no send", "text": "If I can't tell whose chat it is, I don't send. I tell you, and you check it." },
+        { "kind": "improved", "title": "A yes before money moves", "text": "I recognize Pix, boleto, transfer, refund and investment clicks and ask for your yes." },
+        { "kind": "improved", "title": "Forget, with Undo", "text": "Ask me to forget something in the chat, and you can undo it. If in doubt, I ask first." },
+        { "kind": "improved", "title": "I ask before deleting", "text": "History, the Composio key and lots of synced items at once only go after your yes." },
+        { "kind": "fixed", "title": "Silent microphone", "text": "On a Mac, if a microphone sends no sound, I try another. If none works, I tell you." },
+        { "kind": "improved", "title": "Update checks", "text": "I look for a new version only at launch or with the button. You click to install it." }
+      ]
+    },
+    {
       "version": "1.1.0",
       "date": "2026-12-21",
       "items": [
