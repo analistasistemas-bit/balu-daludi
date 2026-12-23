@@ -7,23 +7,28 @@ import { KINDS, LEFT, NEW, OTHER, app, chats, check, click, mails, name, run, ty
 
 async function common(lang, skipAllow, kinds) {
   const { s, request, w } = await app(lang, skipAllow);
+  // Nobody can tell whose chat it is: no card, nothing sent, and they are told (unnamed in typedbefore.mjs).
+  const nameless = (r, typed) => {
+    assert.deepEqual([r.cards, r.sent, r.left.Bia, r.said.length], [[], [], typed ? LEFT + NEW : LEFT, 1], r.result);
+    assert.ok(r.said[0].startsWith(w.noName) && r.reason.startsWith(w.noName), `${r.said} ${r.reason}`);
+  };
   for (const [kind, scene, send, card] of kinds) {
     const is = (what, fn) => check(`${lang}, Skip Allow ${skipAllow ? 'on' : 'off'}, ${kind}: ${what}`, fn);
-    const plan = [click('Bia'), type(NEW), send], before = `Bia|${NEW}`;
+    const plan = [click('Bia'), type(NEW), send], before = ['Bia', NEW]; // looked at in between: is there a text there?
     await is('a draft was left there', async () => {
       const r = await request(scene(LEFT), plan, ['yes']);
       assert.deepEqual(r.cards, [card('Bia', LEFT + NEW)], r.result);
-      assert.deepEqual(r.acts, [before, '(yes)', name(send)]);
+      assert.deepEqual(r.acts, [...before, '(yes)', name(send)]);
       assert.deepEqual(r.sent, [['Bia', LEFT + NEW]]);
     });
     await is('no draft there', async () => {
       const r = await request(scene(), plan, ['yes']);
       assert.deepEqual(r.cards, [card('Bia', NEW)], r.result);
-      assert.deepEqual([r.acts, r.sent], [[before, '(yes)', name(send)], [['Bia', NEW]]]);
+      assert.deepEqual([r.acts, r.sent], [[...before, '(yes)', name(send)], [['Bia', NEW]]]);
     });
     for (const no of ['no', 'esc']) await is(`refused with ${no}`, async () => {
       const r = await request(scene(LEFT), plan, [no]);
-      assert.deepEqual([r.cards.length, r.sent, r.acts], [1, [], [before, `(${no})`]], r.result);
+      assert.deepEqual([r.cards.length, r.sent, r.acts], [1, [], [...before, `(${no})`]], r.result);
       assert.deepEqual(r.left, { Ana: '', Bia: LEFT + NEW, Caio: OTHER }, 'the text stays, the old draft whole');
       assert.deepEqual(r.said, [w.left]);
       assert.ok(r.reason?.endsWith(w.left), r.reason);
@@ -59,16 +64,19 @@ async function common(lang, skipAllow, kinds) {
     });
     await is('not read before the yes', async () => {
       const r = await request(scene(LEFT, { fail: ['ui'] }), plan, ['yes']);
-      assert.deepEqual(r.cards.map((c) => [c.unread, c.text]), scene === mails ? [[true, undefined], [true, undefined], [true, undefined]].slice(0, r.cards.length) : [[true, undefined]], r.result);
-      assert.deepEqual(r.sent, scene === mails ? [] : [['Bia', LEFT + NEW]]);
+      if (scene === chats) return nameless(r, false);
+      assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[[true, undefined], [true, undefined]], [], LEFT + NEW], 'the yes to the warning is for typing: what is there then has its own');
     });
     await is('not read before the yes, another one opened', async () => {
       const r = await request(scene(LEFT, { fail: ['ui'] }), plan, [[(x) => { x.open = 'Caio'; }, 'yes'], 'no']);
-      assert.deepEqual([r.cards.length, r.cards[0].unread, r.sent], [2, true, []], r.result);
+      if (scene === chats) return nameless(r, false);
+      assert.deepEqual([r.cards[0].unread, r.sent, r.left.Bia, r.left.Caio], [true, [], LEFT, OTHER], r.result);
     });
     await is('not read after the yes', async () => {
       const r = await request(scene(LEFT), plan, [[(x) => { x.fail = ['ui', 'find-text']; }, 'yes'], 'no']);
-      assert.deepEqual([r.cards.length, r.cards[0], r.cards[1].unread, r.cards[1].text, r.sent], [2, card('Bia', LEFT + NEW), true, undefined, []], r.result);
+      assert.deepEqual([r.cards[0], r.sent], [card('Bia', LEFT + NEW), []], r.result);
+      if (scene === chats) return nameless({ ...r, cards: r.cards.slice(1) }, true);
+      assert.deepEqual([r.cards.length, r.cards[1].unread, r.cards[1].text], [2, true, undefined], r.result);
     });
     await is('never the same: 3 cards, then it stops', async () => {
       const change = (n) => [(x) => { x.chats.Bia.text = `Texto ${n}.`; }, 'yes'], r = await request(scene(LEFT), plan, [1, 2, 3, 4].map(change));

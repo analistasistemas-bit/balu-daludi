@@ -3,6 +3,7 @@
 // dashboard's "Live" column; it knows nothing about either, only the element it fills and the answer it reports.
 // The sidecar sends the review with the ask (safety.mjs makeReview, sidekick.mjs showAsk):
 //   { id, kind: 'send'|'delete'|'pay'|'other', action, app, target?, targetKind?, targetMore?, text?, textKind?, textMore?, risk?,
+//     draft? (the text in the field now, which the new one would replace: on a row of its own),
 //     agent? (the background agent whose step it is, by its title: shown first, so it's clear who asks),
 //     items? (the memories it asks to forget, forget.mjs: the first five, and See all shows every one) }
 // The text and the target are whole, character for character what runs: they scroll (the bar always shows) and "See all"
@@ -20,6 +21,7 @@
     button: $k('Button§review'), file: $k('File§review'), folder: $k('Folder§review'), recipient: $k('To§review'), url: $k('Link§review'), item: $k('What§review'),
   };
   const TEXTS = { message: $k('Message§review'), command: $k('Command§review'), content: $k('Content§review'), details: $k('Details§review') };
+  const DRAFT = $k('Draft that will be replaced');
   const AGENT = $k('Agent§review'), WHERE = $k('Where§review'), APPROVE = $k('Approve'), DECLINE = $k('Decline');
   const MORE = $k('+{0} more characters not shown'), WARN = $k('Check carefully: this may not be undoable.');
   const ALL = $k('See all§review'), LESS = $k('See less§review'), CODES = $k('The marked codes are characters that normally don\'t show.');
@@ -61,6 +63,7 @@
 .balu-review-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: #E6F1F0; }
 .balu-review-text { margin: 0; padding: 7px 9px; border-radius: 8px; background: #050505;
   border: 1px solid #26323A; color: #E6F1F0; font: 400 12.5px/1.45 "Martian Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.balu-review-draft { border-style: dashed; color: #9FB0AE; }
 .balu-review-more, .balu-review-rows dd.balu-review-more { display: block; margin-top: 3px; color: #9FB0AE; font-size: 11.5px; }
 .balu-review-rows dd.balu-review-more { grid-column: 1 / -1; margin: 0; }
 .balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 10.5px/1.5 ui-monospace, Menlo, monospace; white-space: nowrap; }
@@ -151,6 +154,7 @@
       if (review.textMore > 0) box.append(node('span', 'balu-review-more', say(MORE, review.textMore)));
       row(say(TEXTS[review.textKind] ?? (kind === 'send' ? TEXTS.message : TEXTS.details)), box);
     }
+    if (review.draft) row(say(DRAFT), node('pre', 'balu-review-text balu-review-draft', String(review.draft)));
     // The memories it asks to forget: five, and how many more there are until See all.
     const items = Array.isArray(review.items) ? review.items : [], long = items.length > ITEMS;
     let showItems = () => {}, rest = null;

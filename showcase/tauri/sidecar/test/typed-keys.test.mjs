@@ -113,7 +113,7 @@ const CASES = [
   // 1. line breaks where Return sends or runs
   ['typed in a chat', { app: 'WhatsApp', title: 'Ana' }, '', [[type(TWO)]], [['send', TWO]]],
   ['typed in a chat named by the model', { app: 'WhatsApp', title: 'Ana' }, 'WhatsApp', [[type(TWO)]], [['send', TWO]]],
-  ['filled in a chat', { app: 'Slack', title: '' }, 'Slack', [[fill(TWO)]], [['send', TWO]]],
+  ['filled in a chat', { app: 'Slack', title: 'Ana' }, 'Slack', [[fill(TWO)]], [['send', TWO]]],
   ['set in an email', { app: 'Mail', title: 'Nova mensagem' }, 'Mail', ['read', [{ do: 'set', id: 1, text: TWO }]], []],
   ...[['\\r', '\r'], ['\\u2028', '\u2028'], ['\\u2029', '\u2029'], ['the keypad Enter', '\u0003']].map(([n, c]) => [`${n} in a chat`, { app: 'WhatsApp', title: 'Ana' }, '', [[type(`oi${c}`)]], [['send', `oi${c}`]]]),
   ['text split in two steps shows it all', { app: 'Telegram', title: 'Ana' }, 'Telegram', [[type('Oi'), type('\n')]], [['send', 'Oi\n\n']]],
@@ -121,7 +121,7 @@ const CASES = [
   ['a Return after it, where the line break stayed', { app: 'WhatsApp', title: 'Ana', keeps: true }, '', [[type(TWO), key('return')]], [['send', TWO], ['send', TWO]]],
   ['a Return in the next call asks again', { app: 'WhatsApp', title: 'Ana', keeps: true }, '', [[type(TWO)], [key('return')]], [['send', TWO], ['send', TWO]]],
   ['a Send after it asks again', { app: 'WhatsApp', title: 'Ana', focus: 1, then: 1 }, '', [[type(TWO), { do: 'click_text', text: 'Enviar' }]], [['send', TWO], ['send', 'Tudo bem?']]],
-  ['a chat in a browser, by its title', { app: 'Google Chrome', title: '(2) WhatsApp' }, 'browser', [[fill(TWO)]], [['send', TWO]]],
+  ['a chat in a browser, by its title', { app: 'Google Chrome', title: '(2) WhatsApp - Ana' }, 'browser', [[fill(TWO)]], [['send', TWO]]],
   ['a chat in a browser, by its address', { app: 'Google Chrome', title: 'Ana', url: 'https://chat.google.com/dm/1' }, '', [[fill(TWO)]], [['send', TWO]]],
   ['a browser whose page nothing names', { app: 'Safari' }, 'Safari', [[fill(TWO)]], [['other', TWO]]],
   ['a browser after another tab', { app: 'Safari', title: 'Loja' }, 'Safari', [[key('ctrl+tab'), type(TWO)]], [['other', TWO]]],

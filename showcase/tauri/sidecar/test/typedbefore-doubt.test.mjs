@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readTyped } from '../typedbefore.mjs';
-import { isAsk, ready, sidecar } from './scriptedmodel.mjs';
-import { CHIPS, DOC, EDITED, FIRST, GMAIL, LONG, MAIL, NONE, PHRASE, REPLY, TEXT, TMP, TO, TWICE, WA, all, aside, check, click, file, fill, finish, key, mail, model, toAna, type } from './typedbeforeapp.mjs';
+import { isAsk, isDone, ready, sidecar } from './scriptedmodel.mjs';
+import { CHIPS, DOC, EDITED, FIRST, GMAIL, LONG, MAIL, NOBODY, NONE, PHRASE, REPLY, TEXT, TMP, TO, TWICE, WA, all, aside, check, click, file, fill, finish, key, mail, model, toAna, type } from './typedbeforeapp.mjs';
 
 const CASES = [
   // in doubt
@@ -17,7 +17,8 @@ const CASES = [
   ['two fields alike', 'WhatsApp', WA(TEXT), [type(TEXT)], WA(TEXT, { fields: [['text area', 'Digite uma mensagem', EDITED]] }), [click('Enviar')], NONE],
   ['the cursor in another box with text', 'Google Chrome', DOC(TEXT), [fill('Mensagem', TEXT)], DOC(TEXT, { name: true }), [click('Enviar')], NONE],
   ['too long to be read whole', 'Outlook', MAIL('a b '.repeat(700)), [fill('Corpo da mensagem', 'a b '.repeat(700))], MAIL('a b '.repeat(700)), [click('Enviar')], NONE],
-  ['the window not read', 'WhatsApp', WA(TEXT), [type(TEXT)], WA(TEXT, { scene: { fail: 'ui' } }), [click('Enviar')], NONE],
+  ['the window not read', 'WhatsApp', WA(TEXT), [type(TEXT)], WA(TEXT, { scene: { fail: 'ui' } }), [click('Enviar')], NOBODY],
+  ['the window of an e-mail not read', 'Outlook', MAIL(TEXT), mail, MAIL(TEXT, { scene: { fail: 'ui' } }), [click('Enviar')], NONE],
   ['the rest of the text not read', 'Outlook', MAIL(LONG), [fill('Corpo da mensagem', LONG)], MAIL(LONG, { scene: { fail: 'find-text' } }), [click('Enviar')], NONE],
   // who it goes to, in doubt
   ['the chip of another, the address in a list aside', 'Outlook', FIRST, toAna, CHIPS([['Bia', 56, 40]], 102, { texts: [aside(0, TO), aside(1, 'chefe@exemplo.com')] }), [click('Enviar')], NONE],
@@ -61,15 +62,28 @@ await check('a window that never answers', async () => {
 // card is seen).
 async function slow() {
   const scene = path.join(TMP, 'slow.json'), s = await sidecar({ settings: { allowActions: true, skipAllow: true }, prefix: 'jarvis-typed-e2e-', env: { JARVIS_HANDS: file, SCENE: scene, JARVIS_TYPED_MS: '1' } });
-  fs.writeFileSync(scene, JSON.stringify(WA(TEXT, { scene: { slow: true } })));
+  fs.writeFileSync(scene, JSON.stringify(MAIL(TEXT, { scene: { slow: true } })));
   await ready(s, model.baseUrl);
   await check('a slow window', async () => {
-    model.queue('slow', 'act_in_app', { target: 'WhatsApp', steps: [click('Enviar')] });
+    model.queue('slow', 'act_in_app', { target: 'Outlook', steps: [click('Enviar')] });
     s.send({ type: 'voice', text: 'please [[slow]]' });
     const { msg } = await s.next(isAsk, 'the card', 0, 30000);
     assert.equal(msg.review.text, undefined);
     assert.ok(msg.review.risk?.startsWith(PHRASE.en), msg.review.risk);
     fs.writeFileSync(`${scene}.go`, '');
+    s.send({ type: 'answer', id: msg.id, text: null, via: 'click', from: 'overlay', nonce: msg.review.nonce });
+    await s.next(isDone, 'the end', s.out.findIndex((m) => m.msg?.id === msg.id), 30000);
+  });
+  await check('a slow chat: nobody can tell whose it is, so no card', async () => {
+    fs.rmSync(`${scene}.go`);
+    fs.writeFileSync(scene, JSON.stringify(WA(TEXT, { scene: { slow: true } })));
+    const from = s.out.length;
+    model.queue('slowchat', 'act_in_app', { target: 'WhatsApp', steps: [click('Enviar')] });
+    s.send({ type: 'voice', text: 'please [[slowchat]]' });
+    await s.next(isDone, 'the end', from, 30000);
+    fs.writeFileSync(`${scene}.go`, '');
+    assert.ok(!s.out.slice(from).some(isAsk));
+    assert.match(model.resultFor('slowchat') ?? '', /couldn't tell whose chat is open, so nothing was sent/);
   });
   s.child.kill();
 }

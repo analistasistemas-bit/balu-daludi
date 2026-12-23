@@ -387,8 +387,8 @@
     item({
       id: 'act-in-apps', theme: 'computer', step: 'geral-permitir', when: ['hands', 'notLite'],
       title: T('Act in other apps', 'Agir em outros apps'),
-      text: T('I fill in forms, click and type in other apps for you (on the Mac, it also needs the Accessibility permission). Before sending, deleting or paying, a review card shows up; if you decline a send, the text already typed stays as a draft.',
-        'Eu preencho formulários, clico e digito em outros apps para você (no Mac, também precisa da permissão de Acessibilidade). Antes de enviar, apagar ou pagar, aparece o cartão de revisão; se você recusar um envio, o texto já escrito fica como rascunho.'),
+      text: T('I fill in forms, click and type in other apps for you (on the Mac, it also needs the Accessibility permission). Before sending, deleting or paying, a review card shows up; if you decline a send, the text already typed stays as a draft, and in a chat whose name I can\'t see I never press Send.',
+        'Eu preencho formulários, clico e digito em outros apps para você (no Mac, também precisa da permissão de Acessibilidade). Antes de enviar, apagar ou pagar, aparece o cartão de revisão; se você recusar um envio, o texto já escrito fica como rascunho, e numa conversa sem nome visível eu nunca aperto Enviar.'),
       where: T('General > Allow file edits and commands', 'Geral > Permitir arquivos e comandos'),
       say: T('Fill in this form with my details.', 'Preenche este formulário com os meus dados.'),
       synonyms: { en: ['click', 'type', 'form', 'control', 'automate'], pt: ['clicar', 'digitar', 'formulário', 'controlar', 'automatizar'] },

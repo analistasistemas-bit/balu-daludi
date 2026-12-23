@@ -310,11 +310,12 @@ export function keyLabel(key) {
   return names.includes(null) ? String(key) : names.join('+');
 }
 /**
- * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, risk }, every part whole.
+ * A review for confirm(): { kind, action, app, target, targetKind, text, textKind, draft, risk }, every part whole (draft:
+ * the text in the field that the new one would replace).
  * Only what the caller knows: a missing part is left out, never filled in.
  * targetKind: button, file, folder, recipient, url or item; textKind: message, command, content or details.
  */
-export function makeReview({ kind, action, app, target, targetKind, text, textKind, risk } = {}) {
+export function makeReview({ kind, action, app, target, targetKind, text, textKind, draft, risk } = {}) {
   // A button's name without what nobody sees in it; every other part stays character for character.
   if (targetKind === 'button') { action = shownName(action); target = shownName(target); }
   const r = { kind: ['send', 'delete', 'pay', 'other'].includes(kind) ? kind : 'other', action: String(action ?? ''), app: String(app || computerName()) };
@@ -322,12 +323,13 @@ export function makeReview({ kind, action, app, target, targetKind, text, textKi
   // A card about a key ("Press space"): the key's own name. An item that isn't one never has these exact words.
   if (r.targetKind === 'item' && r.action === $t`Press ${r.target}`) { r.target = keyLabel(r.target); r.action = $t`Press ${r.target}`; }
   if (text != null && String(text) !== '') { r.text = String(text); r.textKind = textKind || (r.kind === 'send' ? 'message' : 'details'); }
+  if (draft != null && String(draft).trim()) r.draft = String(draft);
   if (risk && String(risk).trim()) r.risk = String(risk).trim();
   return clipReview(r);
 }
 /** Past REVIEW_MAX: cut, and counted in targetMore (the target) or textMore (any other part). Changes r. */
 export function clipReview(r) {
-  for (const k of ['action', 'app', 'target', 'text', 'risk']) {
+  for (const k of ['action', 'app', 'target', 'text', 'draft', 'risk']) {
     const over = (r[k]?.length ?? 0) - REVIEW_MAX, more = k === 'target' ? 'targetMore' : 'textMore';
     if (over > 0) { r[k] = r[k].slice(0, REVIEW_MAX); r[more] = (r[more] ?? 0) + over; }
   }

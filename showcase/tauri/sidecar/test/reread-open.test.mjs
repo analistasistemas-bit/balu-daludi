@@ -20,7 +20,7 @@ async function openAlready(lang, skipAllow, kinds) {
       const r = await request(scene('', { open: 'Bia' }), plan, ['yes']);
       assert.deepEqual([r.cards, r.acts[0], r.sent], [[card('Bia', NEW)], '(yes)', [['Bia', NEW]]], r.result);
       const no = await request(scene('', { open: 'Bia' }), plan, ['no']);
-      assert.deepEqual([no.cards, no.acts, no.sent, no.left.Bia, no.said], [[card('Bia', NEW)], ['(no)'], [], '', []], no.result);
+      assert.deepEqual([no.cards, no.acts, no.sent, no.left.Bia, no.said], [[card('Bia', NEW)], ['(no)'], [], '', [w.none]], no.result);
     });
     await is('refused', async () => {
       const r = await request(there(), plan, ['no']);
@@ -39,15 +39,16 @@ async function openAlready(lang, skipAllow, kinds) {
       assert.ok(r.cards[1].app.endsWith('— Caio'), r.cards[1].app);
       assert.deepEqual([r.sent, r.left], [[], { Ana: '', Bia: LEFT + NEW, Caio: OTHER }]);
     });
-    await is('not read, even once it is typed', async () => {
-      const r = await request(there({ fail: ['ui', 'find-text'] }), plan, ['no']);
-      assert.deepEqual([r.cards, r.acts, r.sent, r.said], [[{ ...whole, text: undefined, unread: true }], [NEW, '(no)'], [], [w.left]], r.result);
-      assert.equal(r.left.Bia, LEFT + NEW, 'there to be checked');
+    await is('not read: nothing is typed', async () => {
+      const r = await request(there({ fail: ['ui', 'find-text'] }), plan, ['no']), chat = scene === chats;
+      assert.deepEqual([r.cards, r.acts, r.sent, r.left.Bia], [chat ? [] : [{ ...whole, text: undefined, unread: true }], chat ? [] : ['(no)'], [], LEFT], r.result);
+      assert.ok(r.said.length === 1 && r.said[0].startsWith(chat ? w.noName : w.none), String(r.said));
     });
   }
   s.child.kill();
 }
 
+const LONG = 'Texto comprido. '.repeat(200); // more than the helper reads of a field
 async function rest() {
   const { s, request, w } = await app('en', true), one = (who, text, app) => KINDS[0][3](who, text, app);
   const plan = [click('Bia'), type(NEW), click('Enviar')];
@@ -55,7 +56,7 @@ async function rest() {
     const r = await request(chats(LEFT), [click('Bia'), type('Oi\nTudo bem?')], ['no']);
     assert.equal(r.cards.length, 1, r.result);
     assert.ok(!r.acts.some((x) => x.includes('Tudo bem')), String(r.acts));
-    assert.deepEqual([r.sent, r.left.Bia, r.said], [[], LEFT, []]);
+    assert.deepEqual([r.sent, r.left.Bia, r.said], [[], LEFT, [w.none]]);
     const yes = await request(chats(), [click('Bia'), type('Oi\nTudo bem?')], ['yes']);
     assert.deepEqual([yes.cards.length, yes.acts, yes.sent], [1, ['Bia', '(yes)', 'Oi\nTudo bem?'], [['Bia', 'Oi']]], yes.result);
   });
@@ -78,19 +79,19 @@ async function rest() {
     assert.deepEqual([r.cards.map((c) => c.text), r.sent], [[NEW, 'Outro texto.'], [['Ana', 'Outro texto.']]], r.result);
   });
   await check('the name only in the window, not in its title', async () => {
-    const r = await request(chats(LEFT, { untitled: true, header: true }), plan, [[(x) => { x.chats.Caio.text = LEFT + NEW; x.open = 'Caio'; }, 'yes'], 'no']);
+    const r = await request(chats(LEFT, { untitled: true, header: true }), plan, [[(x) => { x.chats.Caio.text = LEFT + NEW; x.chats.Caio.lines = ['oi']; x.open = 'Caio'; }, 'yes'], 'no']);
     assert.deepEqual([r.cards[0], r.cards.length, r.sent], [one('Bia', LEFT + NEW), 2, []], r.result);
   });
-  await check('no name anywhere: no text on the card, and still not another chat', async () => {
+  await check('no name anywhere: no card, and nothing sent', async () => {
     const lines = (x) => { for (const [n, c] of Object.entries(x.chats)) c.lines = [`Oi, aqui é ${n}`]; return x; };
     const r = await request(lines(chats(LEFT, { untitled: true })), plan, ['yes']);
-    assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent], [[[true, undefined]], [['Bia', LEFT + NEW]]], r.result);
+    assert.deepEqual([r.cards, r.sent, r.left.Bia, r.said.length, r.said[0]?.startsWith(w.noName)], [[], [], LEFT + NEW, 1, true], r.result);
     const other = await request(lines(chats(LEFT, { untitled: true })), plan, [[(x) => { x.open = 'Caio'; }, 'yes'], 'no']);
-    assert.deepEqual([other.cards.length, other.sent], [2, []], other.result);
+    assert.deepEqual([other.cards.length, other.sent], [0, []], other.result);
   });
-  await check('nothing of the window can be read: 3 cards, nothing sent', async () => {
+  await check('nothing of the window can be read: no card, nothing typed or sent', async () => {
     const r = await request(chats(LEFT, { fail: ['ui', 'find-text', 'locate'] }), plan, ['yes', 'yes', 'yes', 'yes']);
-    assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [Array(3).fill([true, undefined]), [], LEFT + NEW], r.result);
+    assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[], [], LEFT], r.result);
   });
   await check('what was read there goes to no file', async () => {
     await request(chats(LEFT), plan, ['no']);
@@ -103,25 +104,25 @@ async function rest() {
     assert.ok(seen);
   });
   await check('open already, a fill that would take the place of a text nobody could read: asked first', async () => {
-    const r = await request(chats(LEFT, { open: 'Bia', fail: ['ui', 'find-text'] }), [{ do: 'fill', field: 'Digite uma mensagem', text: NEW }, click('Enviar')], ['no']);
-    assert.deepEqual([r.cards, r.acts, r.sent, r.left.Bia], [[{ ...one('Bia'), unread: true }], ['(no)'], [], LEFT], r.result);
+    const r = await request(chats(LONG, { open: 'Bia' }), [{ do: 'fill', field: 'Digite uma mensagem', text: NEW }, click('Enviar')], ['no']);
+    assert.deepEqual([r.cards, r.acts, r.sent, r.left.Bia], [[{ ...one('Bia', NEW), field: true }], ['(no)'], [], LONG], r.result);
   });
   await check('open already, a line break: still asked before it is typed', async () => {
     const r = await request(chats(LEFT, { open: 'Bia' }), [type('Oi\nTudo bem?'), key('return')], ['no']);
     assert.deepEqual([r.cards.map((c) => c.app), r.acts, r.sent, r.left.Bia], [['WhatsApp — Bia'], ['(no)'], [], LEFT], r.result);
   });
-  await check('open already, no name anywhere: only the app', async () => {
+  await check('open already, no name anywhere: no card, and nothing sent', async () => {
     const r = await request(chats(LEFT, { open: 'Bia', untitled: true }), [type(NEW), click('Enviar')], ['no']);
-    assert.deepEqual([r.cards, r.sent], [[one('Bia', LEFT + NEW, 'WhatsApp')], []], r.result);
+    assert.deepEqual([r.cards, r.sent], [[], []], r.result);
   });
   await check('two calls in the same answer: each send only with its own yes', async () => {
     const two = [[type(NEW), click('Enviar')], [click('Caio'), type(NEW), key('return')]], there = () => chats(LEFT, { open: 'Bia' });
     const cards = [one('Bia', LEFT + NEW), one('Caio', OTHER + NEW)], [a, b] = [['Bia', LEFT + NEW], ['Caio', OTHER + NEW]];
     for (const [answers, sent, acts] of [
-      [['yes', 'yes'], [a, b], [NEW, '(yes)', 'Enviar', `Caio|${NEW}`, '(yes)', 'return']],
-      [['yes', 'no'], [a], [NEW, '(yes)', 'Enviar', `Caio|${NEW}`, '(no)']],
-      [['no', 'yes'], [b], [NEW, '(no)', `Caio|${NEW}`, '(yes)', 'return']],
-      [['no', 'no'], [], [NEW, '(no)', `Caio|${NEW}`, '(no)']],
+      [['yes', 'yes'], [a, b], [NEW, '(yes)', 'Enviar', 'Caio', NEW, '(yes)', 'return']],
+      [['yes', 'no'], [a], [NEW, '(yes)', 'Enviar', 'Caio', NEW, '(no)']],
+      [['no', 'yes'], [b], [NEW, '(no)', 'Caio', NEW, '(yes)', 'return']],
+      [['no', 'no'], [], [NEW, '(no)', 'Caio', NEW, '(no)']],
     ]) {
       const r = await request(there(), two, answers);
       assert.deepEqual([r.cards, r.sent, r.acts], [cards, sent, acts], `${answers}: ${r.result}`);

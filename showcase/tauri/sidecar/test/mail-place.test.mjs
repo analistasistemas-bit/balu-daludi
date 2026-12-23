@@ -107,7 +107,7 @@ const CASES = [
   ['a click on somebody in Gmail first', GMAIL, '', [[click('Ana Souza'), type(TWO)]], [['send', TWO]]],
   ['the focus on a button', { ...GMAIL, focus: 4 }, '', [[type(TWO)]], [['send', TWO]]],
   // B. never by the title
-  ['a chat called e-mail', { app: 'Slack', title: 'E-mail', bundle: 'com.tinyspeck.slackmacgap' }, 'Slack', [[type(TWO)]], [['send', TWO]]],
+  ['a chat called e-mail', { app: 'Slack', title: 'E-mail - Ana', bundle: 'com.tinyspeck.slackmacgap' }, 'Slack', [[type(TWO)]], [['send', TWO]]],
   ['a chat page called e-mail', { app: 'Google Chrome', title: 'Escrever - Gmail', url: 'https://web.whatsapp.com/' }, '', [[type(TWO)]], [['send', TWO]]],
   ['a chat page called document', { app: 'Google Chrome', title: 'Documento', url: 'https://app.slack.com/client/T1/C1' }, '', [[type(TWO)]], [['send', TWO]]],
   ['an address that only looks like Gmail', { ...GMAIL, url: 'https://mail.google.com.golpe.com/mail' }, '', [[type(TWO)]], [['send', TWO]]],

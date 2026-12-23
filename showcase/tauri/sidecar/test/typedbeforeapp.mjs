@@ -68,6 +68,7 @@ export const TWICE = (first, second, cursor) => ({ ...MAIL(first), fields: [['te
 export const REPLY = (value, cursor) => MAIL(TEXT, { fields: [['text field', 'Para', TO], ['text field', 'Assunto', 'Resumo'], ['text area', 'Corpo da mensagem', TEXT], ['text field', 'Resposta', value, cursor]] });
 export const MORE = ' Pode pagar 500 reais.', [ALL, START] = process.platform === 'darwin' ? ['cmd+a', 'ctrl+a'] : ['ctrl+a', 'cmd+a']; // on a Mac, Ctrl+A is the start of the line
 export const NONE = null; // the phrase, and no text
+export const NOBODY = 'nobody'; // nobody can tell whose chat it is: no card, and nothing is sent
 export const PHRASE = { en: "I couldn't read the text. Check it in the window before approving.", 'pt-BR': 'Não consegui ler o texto. Confira na janela antes de aprovar.' };
 const MAIN = /^(?:Enviar in a chat|Programar envio in|edited in an|another window of the app|the chip of another|more typed in a chat|written by the person)/;
 export const model = await scriptedModel();
@@ -104,6 +105,7 @@ export async function run(lang, skipAllow, cases) {
   for (const [what, target, first, typed, then, steps, want, own] of cases.filter(([w]) => lang === 'en' || MAIN.test(w))) await check(`${lang}: ${what}`, async () => {
     await request(first, target, typed, 'yes');
     const { cards, result } = await request({ ...then, live: ALL }, target, steps, 'yes');
+    if (want === NOBODY) { assert.equal(cards.length, 0, result); return assert.match(result, /couldn't tell whose chat is open, so nothing was sent/); }
     assert.equal(cards.length, 1, result);
     const r = cards[0].review;
     if (want === NONE) {

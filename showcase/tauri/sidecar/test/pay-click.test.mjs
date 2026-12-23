@@ -51,14 +51,16 @@ if (a[0] === 'front') o = { ok: true, app: window.app, title: window.title };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window, controls, texts: [] };
 console.log(JSON.stringify(o));
 `);
-  return { file, plans: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []) };
+  // Somebody empties the message.
+  const clear = () => fs.appendFileSync(log, `${JSON.stringify(['act', JSON.stringify({ steps: [{ do: 'click_text', text: 'Programar envio' }] })])}\n`);
+  return { file, clear, plans: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []) };
 };
 
 const model = await scriptedModel(), failures = [];
 try {
   // Skip Allow on and off at once: each has its own sidecar, home and helper.
   await Promise.all([true, false].map(async (skipAllow) => {
-    const { file, plans } = hands(`hands-${skipAllow}`);
+    const { file, plans, clear } = hands(`hands-${skipAllow}`);
     const s = await sidecar({ settings: { allowActions: true, skipAllow }, prefix: 'jarvis-pay-e2e-', env: { JARVIS_HANDS: file } });
     await ready(s, model.baseUrl);
     let k = 0;
@@ -106,7 +108,7 @@ try {
     }
     // The email typed, then "Programar envio": the click's card has all of it, and nothing runs before it. Once typed,
     // it's more than the helper reads (2000 characters), so it can't be told to be the one on the card: one more asks,
-    // with no text, and only its yes clicks.
+    // with no text, and not even its yes clicks: nobody can tell that it's still the same.
     for (const answers of [[null], ['yes', 'yes'], ['yes', null]]) {
       await check(`a long email and "Programar envio", ${answers.map((x) => x ?? 'no').join(', ')}`, async () => {
         const marker = `m${skipAllow}${++k}`, before = plans().length, cards = [];
@@ -123,10 +125,12 @@ try {
           s.send({ type: 'answer', id: m.msg.id, text: answers[cards.length - 1] ?? null, via: 'click', from: 'overlay', nonce: m.msg.review.nonce });
         }
         const ran = plans().slice(before).flat();
+        clear();
         assert.deepEqual(cards.slice(0, 1).map((c) => [c.kind, c.target, c.text === EMAIL, c.textMore ?? 0]), [['send', 'Programar envio', true, 0]]);
         assert.deepEqual(cards.slice(1).map((c) => [c.kind, c.target, c.text ?? '']), answers.length > 1 ? [['send', 'Programar envio', '']] : []);
         if (answers.length > 1) assert.equal(ran.shift().text, EMAIL);
-        assert.deepEqual(ran, answers.length > 1 && answers.at(-1) ? [{ do: 'click_text', text: 'Programar envio', confirmed: true }] : []);
+        assert.deepEqual(ran, []);
+        if (answers.at(-1)) assert.match(model.resultFor(marker), /couldn't be confirmed after the yes.*nothing was sent/);
       });
     }
     s.child.kill();

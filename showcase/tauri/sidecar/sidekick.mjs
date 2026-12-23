@@ -2237,7 +2237,8 @@ function connectionWhat(args) {
 function actionReason(result, rv, stopped, name) {
   const why = whyNot(result, rv, stopped, name);
   // A Send they said no to after the text was typed (tools.mjs LEFT_AS_DRAFT).
-  return !stopped && /What was typed stays in the window as a draft/.test(String(result)) ? `${why} ${$t('The text stayed there as a draft, not sent.')}` : why;
+  const left = /What was typed stays in the window as a draft/.test(String(result)), none = /Nothing was written\.$/.test(String(result));
+  return stopped || !(left || none) ? why : `${why} ${left ? $t('The text stayed there as a draft, not sent.') : $t('Nothing was written.')}`;
 }
 function whyNot(result, rv, stopped, name) {
   if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');
@@ -2245,6 +2246,9 @@ function whyNot(result, rv, stopped, name) {
   if (rv?.how === 'esc') return $t('Declined with Esc.');
   if (rv && !rv.approved) return $t("You said no, so it wasn't done.");
   const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
+  // The log only gets the reason, never the name or the text.
+  if (/couldn't tell whose chat is open/.test(s)) { logLine('send_stopped', { why: 'chat_name_not_read' }); return $t("I couldn't tell whose chat this is, so I didn't send it."); }
+  if (/e-mail couldn't be confirmed after the yes/.test(s)) { logLine('send_stopped', { why: 'email_not_confirmed' }); return $t("I couldn't confirm the e-mail, so I didn't send it. Check it and press Send."); }
   if (/couldn't be confirmed \(they changed/.test(s)) return $t("I asked 3 times and couldn't confirm the chat and the text, so I didn't send it.");
   logLine('action_error', { name, why: redact(s.slice(0, 300)) });
   return toolErrorText(s);

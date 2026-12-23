@@ -191,7 +191,7 @@ await check('keys that delete ask', async () => {
 await check('editing keys do not ask', async () => {
   const t = toolbox();
   await t.run('act_in_app', { target: 'TextEdit', steps: [{ do: 'key', key: 'cmd+a' }, { do: 'key', key: 'delete' }, { do: 'type', text: 'hi' }, { do: 'key', key: 'backspace' }, { do: 'key', key: 'cmd+c' }, { do: 'key', key: 'space' }] });
-  await t.run('act_in_app', { target: 'Mail', steps: [{ do: 'fill', field: 'Subject', text: 'hi' }, { do: 'key', key: 'backspace' }] });
+  await t.run('act_in_app', { target: 'Mail', steps: [{ do: 'fill', field: 'Message', text: 'hi' }, { do: 'key', key: 'backspace' }] });
   assert.equal(t.asked.length, 0);
 });
 await check('a focused risky button pressed with a key asks', async () => {

@@ -266,7 +266,7 @@ const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); r
 const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
 // A risky step's review from an agent's process (safety.mjs makeReview there): only its known fields, as text, whole
 // (clipReview counts what's past the card's limit: never cut in silence).
-const REVIEW_STR = ['action', 'app', 'target', 'text', 'risk'], REVIEW_KINDS = ['kind', 'targetKind', 'textKind'];
+const REVIEW_STR = ['action', 'app', 'target', 'text', 'draft', 'risk'], REVIEW_KINDS = ['kind', 'targetKind', 'textKind'];
 // What an agent hears when its risky step has no review card to go on (nothing approves it then).
 export const NO_CARD = "The user couldn't see a review card for this step, so it counts as no and nothing was done. Don't try it again in this run: carry on without it, or say in needs_you that it needs their click on the card.";
 export function cleanReview(r) {

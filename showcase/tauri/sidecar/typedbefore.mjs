@@ -20,6 +20,8 @@ export const SECRET = /senha|password|passcode|(?:^|\P{L})pin(?!\p{L})/iu;
 const has = (value, text) => { const v = bare(value), t = bare(text); return !!t && (v === t || (t.length >= 12 && v.includes(t))); };
 /** The same with only the start of the field's value to go by. */
 const mayHave = (c, text) => { const v = bare(c.value), t = bare(text); return !!v && !!t && (v.startsWith(t) || t.startsWith(v) || has(v, t)); };
+/** Did a text typed only in part get into one of these fields? */
+export const landed = (controls, text) => (controls ?? []).some((c) => isField(c) && !aside(c) && mayHave(c, text));
 const only = (list) => (list.length === 1 ? list[0] : null);
 const filled = (c) => !!bare(c.value);
 // A search box or a browser's address bar: what it has never goes in a message.
@@ -37,40 +39,62 @@ const JOINED = 24; // points between a field and what is right next to it
 // Buttons in a recipient's row that aren't somebody it goes to.
 const ROW_BUTTON = /^(?:add|adicionar|remove|remover|delete|excluir|close|fechar|choose|escolher|select|selecionar|show|mostrar|hide|ocultar|expand|expandir|send|enviar|x|×|\+)(?!\p{L})/iu;
 const UNREAD = { unread: true };
-const TOP = 180; // points from a window's top a chat's header is in (a browser's own bars come before it)
-// A part of a chat window's title that says nothing about whose chat it is.
-const NOBODY = /^(?:chats?|conversas?|bate-?papos?|direct|conversations?|inbox|caixa de entrada|home|in[ií]cio|web|activity|atividade|facebook|twitter|x|untitled|sem t[ií]tulo|(?:new|nov[ao]) (?:message|mensagem|chat|conversa|tab|guia|aba)|\d*)$/i;
+// Points from a window's top (a browser's, from its address bar) where a chat's header is: under it come its messages, and
+// in a group each has the name of who wrote it.
+const TOP = 75, WEB_TOP = 110;
+// A part of a chat window's title, or of what's at its top, that says nothing about whose chat it is.
+const NOBODY = /^(?:chats?|conversas?|bate-?papos?|direct|conversations?|inbox|caixa de entrada|home|in[ií]cio|web|activity|atividade|facebook|twitter|x|untitled|sem t[ií]tulo|(?:direct )?messages?|mensage(?:m|ns)(?: diretas?)?|dms?|threads?|groups?|grupos?|contacts?|contatos?|unknown|desconhecido|(?:new|nov[ao]) (?:message|mensagem|chat|conversa|tab|guia|aba|group|grupo)|\d*)$/i;
+// The buttons and notes next to the name in a chat's header.
+const HEADER_WORDS = /^(?:search|pesquisar?|buscar?|procurar|(?:video |voice |start (?:a )?|audio )?calls?|(?:video|audio|voice) ?call|ligar|liga[çc](?:[ãa]o|[õo]es)|chamadas?(?: de (?:v[ií]deo|voz|[áa]udio))?|v[ií]deo|video|voice|voz|[áa]udio|online|offline|away|ausente|dispon[ií]vel|available|details|detalhes|info|menu|more(?: options)?|mais(?: op[çc][õo]es)?|options|op[çc][õo]es|back|voltar|close|fechar|minimi[sz]e|minimizar|maximi[sz]e|maximizar|zoom|settings|ajustes|configura[çc][õo]es|profile|perfil|contact info|dados do (?:contato|grupo)|archived?|arquivad[ao]s?|status|calls|send|enviar|add|adicionar|mute|silenciar|unread|n[ãa]o lidas?|all|tod[ao]s|favorites|favorit[ao]s|pin(?:ned)?|fixad[ao]s?|today|hoje|yesterday|ontem)$|^(?:last seen|visto por|(?:tap|click|clique|toque) )|(?:typing|digitando|escrevendo|recording|gravando)(?:…|\.{3})?$|^[\d\s:.,/+()-]*(?:[ap]\.?m\.?)?$/iu;
 // "Message to Ana", "Digite uma mensagem para Ana", "Message #team".
 const NAMED_BOX = /(?:message|mensagem)\s+(?:(?:to|para|for)\s+|(?=[@#]))(\S.*)$/iu;
-/** A window's title without what changes on its own: the unread count, "Edited", a browser's name. */
+const quoted = (s) => String(s).replace(/[^\p{L}\d ]/gu, '\\$&');
+/** A window's title without what changes on its own: the unread count next to the app's name ("(3) WhatsApp"; in any other
+ *  place "(1)" may be somebody's name), "Edited", a browser's name. */
 export const plainTitle = (title, app = '') => {
-  const t = String(title ?? '').replace(/\p{Cf}/gu, '').replace(/\s*\(\d+\+?\)/g, '').replace(/\s+[-–—|]\s+\d+ (?:new items?|nov[oa]s? ite[mn]s?|ite[mn]s? nov[oa]s?)/i, '').replace(/\s+[—–-]\s+Edited$/i, '').replace(/^[\s*!•●]+/, '').trim();
-  const at = isBrowserApp(app) ? t.search(new RegExp(`\\s[-–—]\\s${app.replace(/[^\p{L}\d ]/gu, '\\$&')}(?:\\s|$)`, 'iu')) : -1;
+  const apps = `(?:${MESSAGING.source.replace(/\\b/g, '')}${app ? `|${quoted(app)}` : ''})(?![\\p{L}\\d])`;
+  const t = String(title ?? '').replace(/\p{Cf}/gu, '').replace(new RegExp(`(^|[-–—|•·]\\s+)\\(\\d+\\+?\\)\\s*(?=${apps})`, 'giu'), '$1').replace(new RegExp(`((?:^|[-–—|•·]\\s+)${apps})\\s*\\(\\d+\\+?\\)(?=\\s*(?:$|[-–—|•·]))`, 'giu'), '$1').replace(/\s+[-–—|]\s+\d+ (?:new items?|nov[oa]s? ite[mn]s?|ite[mn]s? nov[oa]s?)/i, '').replace(/\s+[—–-]\s+Edited$/i, '').replace(/^[\s*!•●]+/, '').trim();
+  const at = isBrowserApp(app) ? t.search(new RegExp(`\\s[-–—]\\s${quoted(app)}(?:\\s|$)`, 'iu')) : -1;
   return at > 0 ? t.slice(0, at) : t;
 };
-/** Whose chat a window's title says is open, or '' ("WhatsApp"). */
-const titleWho = (title, app) => (plainTitle(title, app).split(/\s+[-–—|•·]\s+|\s*[|•]\s*/).some((x) => !NOBODY.test(x.trim()) && !MESSAGING.test(x) && name(x) !== name(app)) ? plainTitle(title, app) : '');
+/** Whose chat a window's title says is open (only that part of it), or '' ("WhatsApp"). */
+const titleWho = (title, app) => plainTitle(title, app).split(/\s+[-–—|•·]\s+|\s*[|•]\s*/).map((x) => x.trim()).find((x) => !NOBODY.test(x) && !MESSAGING.test(x) && name(x) !== name(app)) ?? '';
 /** Text as it's compared before it's sent: runs of spaces and line breaks count as one. */
 const flat = (s) => String(s ?? '').normalize('NFC').replace(/[\u200b-\u200d\u2060\ufeff]+/g, '').replace(/\s+/g, ' ').trim();
 
-// Lines of a chat that change on their own: somebody typing, or being there.
-const LIVELY = /typing|digitando|escrevendo|recording|gravando|online|last seen|visto por [uú]ltimo/i;
-const lineOf = (l) => flat(l).replace(/\d+/g, '#');
+// Lines that change on their own: somebody typing, or being there, and how long ago.
+const LIVELY = /^(?:.{0,40}\s)?(?:typing|digitando|escrevendo|recording|gravando)(?: (?:audio|[áa]udio))?(?:…|\.{3})?$|^online$|^(?:last seen|visto por [uú]ltimo)\b.*$|^(?:h[áa] )?\d+\s*(?:s|seg|segundos?|min|minutos?|h|horas?|sec|seconds?|minutes?|hours?)(?: (?:ago|atr[áa]s))?$|^(?:agora|just now|now)$/iu;
+/** The lines the window had are still there, in the same order, number by number (more may have come). */
+const sameLines = (a, b) => {
+  const on = b.lines.filter((l) => a.lines.includes(l));
+  return a.lines.every((l) => b.lines.includes(l) || b.off?.includes(l)) && a.lines.filter((l) => on.includes(l)).join('\n') === on.join('\n');
+};
 /**
- * Is what's there now (b) still what the card showed (a)? Both: { win, title, who, lines, kind, text, unread, before,
- * moved } (tools.mjs addEarlier). unread: approved with no text on the card, so only the window and the chat are told.
- * before: read with typing still to come, which may change the title of anything but a chat. moved: read before steps
- * that open something, so only its text can be told. place: only the window and whose message it is, whatever the text.
+ * The ONE place that says when nothing is ever sent and no card asks: a chat, and nobody can tell whose. To ask with the
+ * warning card instead, make this give false (and let sameSend pass it).
+ */
+export const unnamed = (seen) => seen?.kind === 'chat' && !seen.who && !seen.search;
+/** Would the steps still to come take the place of a text that's there now, or may be there? */
+export const loses = (seen) => !!seen?.over && seen.old !== undefined && seen.old !== '';
+/**
+ * Is what's there now (b) still what the card showed (a)? Both: { win, title, who, lines, off, whole, kind, text, unread,
+ * old, todo, typing, before, moved, search } (tools.mjs addEarlier). unread: approved with no text on the card. todo: read
+ * before the plan typed in it; old: the text it had then. before: read with typing still to come, which may change the
+ * title of anything but a chat. moved: read before steps that open something, so only its text can be told. place: only
+ * the window, whose message it is and the text it had, whatever the new one.
  */
 export function sameSend(a, b, place = false) {
   if (b.win == null) return false;
   if (!a.moved) {
     if (a.win !== b.win || (a.title !== b.title && (a.kind === 'chat' || a.before === b.before)) || (a.who || '') !== (b.who || '')) return false;
-    // Nothing says whose it is: all the words the window had must still be there.
-    if (a.lines && b.lines && a.lines.some((l) => !b.lines.includes(l))) return false;
-    if (a.kind !== 'page' && !a.who && !(a.lines && b.lines && (a.lines.length || !a.unread)) && !(a.kind === 'mail' && !a.unread && !b.unread)) return false;
+    if (b.todo && (b.over || b.typing || b.old === null) && a.old !== b.old) return false; // the text it would replace, or send
+    if (a.search || b.search) return !!a.search === !!b.search && (place || flat(a.text) === flat(b.text));
+    if (a.kind === 'chat' && !(a.who && a.lines && b.lines && sameLines(a, b))) return false;
+    // The card had only the warning: all of it was read, and nothing in it changed.
+    if (a.kind !== 'page' && a.unread && !place && !a.todo) return a.whole != null && a.whole === b.whole;
   }
-  return place || !!a.unread || (!b.unread && flat(a.text) === flat(b.text));
+  // Approved with no text before it was typed: what's there now has a card of its own.
+  return place || (a.unread ? a.kind === 'page' || !a.todo || !!b.todo : !b.unread && flat(a.text) === flat(b.text));
 }
 
 /**
@@ -99,13 +123,16 @@ export function markTyped(items, { turn, win = null, controls = [] }) {
  * Gives { parts: [{ label, text }] } (whole, as they go), { unread: true } or null (nothing here says otherwise).
  * about: an object that gets the window read: win, title, controls; who the message goes to (a chat: by the window's title,
  * its box or its header, where one of `names`, the words the plan clicked or typed, is; an e-mail: what its recipient
- * fields have, but for what the plan types there); lines, all its words, when nobody can tell. A window that can't be read
- * still says its title. over: what the plan types would replace a text that's in the window now.
+ * fields have, but for what the plan types there); lines, its words (off: the ones scrolled out of sight); whole, all of a
+ * chat's or an e-mail's fields when the card has no text of them (null: some of it couldn't be read). A window that can't be read still says its title.
+ * touch: [{ field, to, over, cut }], where the plan is about to type (over: in the place of what's there; cut: a key that
+ * only takes it away). old: the text that's there now, '' (none, for sure) or null (nobody could tell). search: it's only a
+ * search box. over: what the plan types would replace a text that's in the window now.
  */
-export async function readTyped(hands, spec, { kept = [], next = [], kind = 'page', sends = false, key = false, moved = false, typing = false, names = [], about = null, ms = READ_MS } = {}) {
+export async function readTyped(hands, spec, { kept = [], next = [], kind = 'page', sends = false, key = false, moved = false, typing = false, names = [], touch = [], about = null, ms = READ_MS } = {}) {
   const end = Date.now() + ms;
   const ask = (...args) => hands(args, Math.max(1, end - Date.now()));
-  const at = {};
+  const at = {}, found = new Map();
   let timer, got = UNREAD;
   const late = new Promise((r) => { timer = setTimeout(r, ms); });
   try { await Promise.race([all().catch(() => {}), late]); } finally { clearTimeout(timer); }
@@ -117,17 +144,21 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
 
   async function titled() {
     const w = (await Promise.race([hands(['locate', spec], ms), new Promise((r) => { timer = setTimeout(r, ms); })]).finally(() => clearTimeout(timer)))?.window;
-    if (w?.id != null) Object.assign(at, { win: w.id, title: plainTitle(w.title, w.app), app: w.app, ...(kind === 'chat' ? { who: titleWho(w.title, w.app) } : {}) });
+    if (w?.id != null) Object.assign(at, { win: w.id, title: plainTitle(w.title, w.app), app: w.app, ...(touch.length && kind !== 'page' ? { old: null, over: touch.some((x) => x.over) } : {}) });
   }
 
   async function all() {
     const ui = await ask('ui', spec, 'controls'), win = ui?.window;
     if (win?.id == null || !Array.isArray(ui.controls)) return;
-    const seen = { win: win.id, title: plainTitle(win.title, win.app), app: win.app, controls: ui.controls, over: next.some(replaces) };
-    const read = await look(ui, win).catch(() => UNREAD);
-    Object.assign(at, seen);
+    Object.assign(at, { win: win.id, title: plainTitle(win.title, win.app), app: win.app, controls: ui.controls });
+    const isChat = kind === 'chat', cursor = ui.controls.find((c) => c.focused); // `look` may find that it's an e-mail
+    if (isChat && (key || typing) && !touch.some((x) => x.field || x.to) && cursor && isField(cursor) && aside(cursor)) at.search = true;
+    const [read, held] = await Promise.all([look(ui, win).catch(() => UNREAD), kind === 'page' || !touch.length ? undefined : heldNow(ui, win).catch(() => null)]);
+    // Anywhere but in a message, only what the plan itself fills tells whether it takes the place of something.
+    at.over = kind === 'page' ? next.some(replaces) : touch.some((x) => x.over);
+    if (held !== undefined) at.old = held;
     got = read;
-    if (about) await whose(ui, win, read);
+    if (about) await whose(ui, win, read, isChat);
 
     function replaces(x) {
       const all = ui.controls.filter(isField), to = x.field ? all.filter((c) => name(c.label).includes(name(x.field))) : all.filter((c) => c.focused);
@@ -135,26 +166,105 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     }
   }
 
-  async function whose(ui, win, read) {
-    const boxes = ui.controls.filter((c) => isField(c) && !aside(c));
-    if (kind === 'chat') at.who = titleWho(win.title, win.app) || NAMED_BOX.exec(String(only(boxes)?.label ?? ''))?.[1]?.trim() || await header(win, boxes).catch(() => '');
-    else if (kind === 'mail') {
-      const typed = [...kept.flatMap((k) => k.items.filter((x) => x.here)), ...next].map((x) => name(x.field || x.to)).filter(Boolean);
-      at.who = boxes.filter((c) => RECIPIENT.test(name(c.label)) && !typed.some((t) => name(c.label).includes(t)) && filled(c)).map((c) => `${name(c.label)}: ${flat(c.value)}`).join('\n');
-    }
-    if (kind === 'chat' ? at.who : kind !== 'mail' || !read?.unread) return;
-    const all = (await ask('ui', spec))?.texts, own = ui.controls.filter(isField).flatMap((c) => [lineOf(c.label), lineOf(c.value)]);
-    if (Array.isArray(all)) at.lines = [...new Set(all.map(lineOf))].filter((l) => l && !LIVELY.test(l) && !own.includes(l));
+  // What the window says for some words (find-text), once for each.
+  function find(win, q) {
+    if (!found.has(q)) found.set(q, ask('find-text', `window:${win.id}`, q).then((r) => r?.matches ?? []));
+    return found.get(q);
+  }
+  // All of a field's text: `ui` gives its start, and find-text, asked for that start, the rest (up to 2000 characters;
+  // a longer one says it's cut).
+  async function whole(win, c) {
+    const start = String(c.value ?? '');
+    if ([...start].length < SHOWN) return start;
+    const m = only((await find(win, start)).filter((x) => x.role === c.role && String(x.bounds) === String(c.bounds)));
+    const text = String(m?.name ?? m?.text ?? '');
+    return m && !m.cut && text.startsWith(start) ? text : null;
   }
 
-  // The name at the top of a chat, over its box: one of the words the plan opened it with.
-  async function header(win, boxes) {
-    const b = box(only(boxes) ?? boxes.find((c) => c.focused)), top = win.bounds?.[1];
+  // The text the fields the plan is about to type in have now: '' (none, for sure) or null (nobody could tell). What the
+  // plan typed itself, or would type again, isn't somebody's text.
+  async function heldNow(ui, win) {
+    const fields = ui.controls.filter(isField), focus = ui.controls.find((c) => c.focused), boxes = fields.filter((c) => !aside(c) && (!/combo/i.test(c.role) || partOf(c)));
+    const mine = kept.flatMap((k) => k.items.filter((x) => x.here)).map((x) => bare(x.text)), typedAll = mine.join('');
+    // An e-mail's text from an act before, still as Balu typed it.
+    const earlier = kept.filter((k) => k.mail).flatMap((k) => k.items.filter((x) => !x.here && x.win === win.id)).map((x) => bare(x.text));
+    if (touch.every((x) => !(x.field || x.to)) && focus && isField(focus) && aside(focus)) return '';
+    const texts = [], done = new Set();
+    for (const x of touch) {
+      const to = name(x.field || x.to), same = to ? fields.filter((c) => name(c.label) === to) : [];
+      const list = to ? (same.length ? same : fields.filter((c) => name(c.label).includes(to))) : focus ? (isField(focus) ? [focus] : []) : boxes;
+      if (!list.length) { if (x.cut) continue; return null; }
+      const c = only(list) ?? (list.some(filled) ? only(list.filter((f) => f === focus)) : list[0]);
+      if (!c) return null;
+      if (done.has(c)) continue;
+      done.add(c);
+      const text = name(c.value) === name(c.label) ? '' : await whole(win, c), t = bare(text);
+      if (text == null) return null;
+      if (!t || (typedAll && typedAll.endsWith(t)) || [...mine, ...earlier].includes(t) || next.some((n) => (n.field || n.all) && bare(n.text) === t)) continue;
+      if (!x.over && c !== focus) return null; // where it would be typed in that text, nobody knows
+      texts.push(text);
+    }
+    return texts.join('\n');
+  }
+
+  async function whose(ui, win, read, isChat) {
+    const boxes = ui.controls.filter((c) => isField(c) && !aside(c));
+    if (kind === 'page' || at.search) return;
+    const own = [...ui.controls.filter(isField).flatMap((c) => [flat(c.label), flat(c.value)]), flat(at.old), ...kept.flatMap((k) => k.items.map((x) => flat(x.text)))].filter(Boolean);
+    const lines = (list) => [...new Set((list ?? []).map(flat))].filter((l) => l && !/^…\(\d+ more/.test(l) && !LIVELY.test(l) && !own.some((o) => o === l || (l.length >= 12 && o.includes(l))));
+    const all = ask('ui', `window:${win.id}`).then((r) => { if (Array.isArray(r?.texts)) Object.assign(at, { lines: lines(r.texts), off: lines(r.elsewhere) }); return r?.texts ?? []; });
+    if (isChat && kind === 'chat') { const who = await named(ui, win, boxes, all).catch(() => ''); await all; at.who = at.lines ? who : ''; if (!read?.parts) at.whole = await textsOf(boxes, (c) => [c.label, !!c.focused]); return; }
+    const typed = [...kept.flatMap((k) => k.items.filter((x) => x.here)), ...next].map((x) => name(x.field || x.to)).filter(Boolean);
+    at.who = boxes.filter((c) => RECIPIENT.test(name(c.label)) && !typed.some((t) => name(c.label).includes(t)) && filled(c)).map((c) => `${name(c.label)}: ${flat(c.value)}`).join('\n');
+    await all;
+    if (read?.parts) return;
+    const its = boxes.filter((c) => partOf(c)), texts = at.title && at.lines && its.filter((c) => partOf(c) === 'body').length === 1 ? await textsOf(its, partOf) : null;
+    at.whole = texts && JSON.stringify([texts, at.lines, at.off]);
+
+    // Every one of these fields with all its text, or null when one of them couldn't be read whole.
+    async function textsOf(list, what) {
+      const texts = await Promise.all(list.map((c) => whole(win, c)));
+      return texts.includes(null) ? null : JSON.stringify(list.map((c, i) => [what(c), flat(texts[i])]));
+    }
+  }
+
+  // Whose chat is open, or '': the window's title, its box ("Message to Ana") or the name at its top, one the plan opened it
+  // with or one that's in the list of chats too. Two alike in that list are nobody's: which of them is open can't be told.
+  async function named(ui, win, boxes, all) {
+    const b = box(only(boxes) ?? boxes.find((c) => c.focused)), said = (m) => String(m.name ?? m.text ?? '').trim();
+    const web = isBrowserApp(win.app), bar = web ? only(ui.controls.filter((c) => isField(c) && mailFieldKind(c.label) !== 'search' && aside(c)).map(box).filter(Boolean)) : null;
+    const top = bar?.bottom ?? win.bounds?.[1], end = top + (web ? (bar ? WEB_TOP : TOP + WEB_TOP) : TOP);
+    const atTop = (m) => m && b && m.bottom <= b.y && m.midY >= top && m.midY < end && m.midX > b.x - 160 && m.x < b.right;
+    const beside = (m) => m && b && !atTop(m) && (m.right <= b.x || m.x >= b.right);
+    const hits = async (q) => (await find(win, q)).map((m) => ({ ...box(m), at: box(m), said: said(m) }));
+    // How many of the list it is: rows, one over the other; a row's name may come with its last message ("Ana, See you").
+    const rows = (list, q) => {
+      const side = list.filter((m) => beside(m.at)), same = side.filter((m) => m.said.toLowerCase() === q.toLowerCase());
+      const its = (same.length ? same : side.filter((m) => /^[,\n]/.test(m.said.slice(q.length)) && m.said.toLowerCase().startsWith(q.toLowerCase()))).sort((x, y) => x.y - y.y);
+      return Math.max(0, ...its.map((m) => { let n = 0, low = -Infinity; for (const x of its) if (Math.abs(x.x - m.x) <= 12 && x.y >= low - 2) { n++; low = x.bottom; } return n; }));
+    };
+    const alone = async (q) => (rows(await hits(q), q) > 1 ? '' : q);
+    const sure = titleWho(win.title, win.app) || NAMED_BOX.exec(String(only(boxes)?.label ?? ''))?.[1]?.trim();
+    if (sure) return alone(sure);
     if (!b || !Number.isFinite(top)) return '';
+    const first = (list) => list.filter((m) => atTop(m.at)).sort((x, y) => x.y - y.y)[0];
     const words = [...new Set(names.map(name))].filter((x) => x && x.length <= 60).slice(-4);
-    const found = (await Promise.all(words.map(async (q) => ((await ask('find-text', `window:${win.id}`, q))?.matches ?? [])
-      .map((m) => ({ ...box(m), said: String(m.name ?? m.text ?? '').trim() })).filter((m) => m.said.length <= 60 && ` ${name(m.said)} `.includes(` ${q} `))))).flat();
-    return found.filter((m) => m.bottom <= b.y && m.midY - top < TOP && m.midX > b.x - 160 && m.x < b.right).sort((x, y) => x.y - y.y)[0]?.said ?? '';
+    const opened = first((await Promise.all(words.map(async (q) => (await hits(q)).filter((m) => m.said.length <= 60 && ` ${name(m.said)} `.includes(` ${q} `))))).flat());
+    const isName = (t) => t.length <= 60 && /\p{L}|\d{4}/u.test(t) && !NOBODY.test(t) && !HEADER_WORDS.test(t) && !MESSAGING.test(t);
+    const heads = ui.controls.filter((c) => !isField(c) && atTop(box(c))).map((c) => ({ ...box(c), said: String(c.label ?? '').split(/[,\n]/)[0].trim() })).filter((c) => isName(c.said)).sort((x, y) => x.y - y.y);
+    if (opened) return heads.some((h) => h.bottom <= opened.y && name(h.said) !== name(opened.said)) ? '' : alone(opened.said);
+    const texts = (await all).map((t) => String(t).trim()), seen = heads.map((h) => h.said);
+    const more = texts.filter((t) => isName(t) && !seen.includes(t)).slice(0, 12), tries = [...new Set([...seen.slice(0, 3), ...more])];
+    for (let i = 0; i < tries.length; i += 4) {
+      const up = (await Promise.all(tries.slice(i, i + 4).map(async (q) => ({ q, list: await hits(q) })))).map(({ q, list }) => ({ q, list, head: first(list.filter((m) => m.said === q || /^[,\n]/.test(m.said.slice(q.length)) && m.said.startsWith(q))) })).filter((x) => x.head).sort((x, y) => x.head.y - y.head.y), got = up[0];
+      if (!got) continue;
+      if (up.some((x) => name(x.q) !== name(got.q) && x.head.y < got.head.midY && rows(x.list, x.q)) || heads.some((h) => h.bottom <= got.head.y && h.said !== got.q) || rows(got.list, got.q) !== 1) return '';
+      // Only seen at the top: some of what was said there must be in sight too.
+      const talk = (at.lines ?? []).filter((l) => l !== got.q).slice(-6);
+      const there = await Promise.all(talk.map(async (l) => (await hits(l)).some((m) => m.at && !atTop(m.at) && m.at.bottom <= b.y && m.at.midY >= end && m.at.midX > b.x - 160 && m.at.x < b.right)));
+      return there.includes(true) ? got.q : '';
+    }
+    return '';
   }
 
   async function look(ui, win) {
@@ -164,20 +274,11 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     if (mine.some((k) => k.mail)) kind = 'mail';
     const fields = ui.controls.filter(isField), focus = ui.controls.find((c) => c.focused);
     const boxes = fields.filter((c) => !aside(c) && (!/combo/i.test(c.role) || partOf(c)));
-    // All of a field's text: `ui` gives its start, and find-text, asked for that start, the rest (up to 2000 characters;
-    // a longer one says it's cut).
-    const find = async (q) => (await ask('find-text', `window:${win.id}`, q))?.matches ?? [];
-    const whole = async (c) => {
-      const start = String(c.value ?? '');
-      if ([...start].length < SHOWN) return start;
-      const m = only((await find(start)).filter((x) => x.role === c.role && String(x.bounds) === String(c.bounds)));
-      const text = String(m?.name ?? m?.text ?? '');
-      return m && !m.cut && text.startsWith(start) ? text : null;
-    };
     if (typing) {
+      if (touch.length && touch.every((x) => x.over)) return null; // it takes the place of all there is
       const full = focus ? [focus].filter((c) => isField(c) && !aside(c) && filled(c)) : boxes.filter(filled);
       // Only what the plan itself typed there just before, which the card has too.
-      return !full.length || (items.length && only(full) && bare(await whole(full[0])) === bare(items.filter((x) => x.here).map((x) => x.text).join(''))) ? null : UNREAD;
+      return !full.length || (items.length && only(full) && bare(await whole(win, full[0])) === bare(items.filter((x) => x.here).map((x) => x.text).join(''))) ? null : UNREAD;
     }
     if (!items.length && !next.length) return !sends || (!moved && boxes.some((c) => kind !== 'mail' || partOf(c) === 'body') && !boxes.some(filled)) ? null : UNREAD;
     // A chat or a message the plan opens first can't be seen yet: what it types there is all there is to show, unless it
@@ -192,10 +293,10 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
       const c = to ? only(same.length ? same : fields.filter((f) => name(f.label).includes(to)))
         : focus ? (isField(focus) && !aside(focus) ? focus : null)
         : only(kind === 'mail' ? boxes.filter((f) => partOf(f) === 'body') : boxes);
-      if (c ? !x.field && !(x.all && c === focus) && !put.has(c) && filled(c) : kind !== 'page' || boxes.some(filled) && !x.field) return UNREAD;
+      if (c ? !x.field && !(x.all && (c === focus || !focus)) && !put.has(c) && filled(c) : kind !== 'page' || boxes.some(filled) && !x.field) return UNREAD;
       put.set(c ?? { label: to }, (x.field || x.all ? '' : put.get(c) ?? '') + x.text);
     }
-    const textOf = async (c) => put.get(c) ?? whole(c);
+    const textOf = async (c) => put.get(c) ?? whole(win, c);
     const cursorOut = (list) => !!focus && !put.size && (isField(focus) || key) && !list.includes(focus);
     return kind === 'mail' ? mail() : kind === 'chat' ? chat() : page();
 
@@ -206,7 +307,7 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
       const all = Object.values(draft).flat();
       if (Object.values(draft).some((g) => g.length > 1) || !draft.to.length || !draft.body.length) return UNREAD;
       if (cursorOut(all) || boxes.some((c) => filled(c) && !all.includes(c))) return UNREAD;
-      const emails = await find('@');
+      const emails = await find(win, '@');
       const texts = await Promise.all(all.map((c) => (RECIPIENT.test(name(c.label)) ? sentTo(c, all, emails) : textOf(c))));
       if (texts.includes(null) || !bare(texts[all.indexOf(draft.body[0])])) return UNREAD;
       return { parts: all.map((c, i) => ({ label: c.label ?? '', text: texts[i] })).filter((p) => bare(p.text)) };
@@ -229,12 +330,12 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
       let start = from;
       if (at.x - from > JOINED || at.y - top >= at.h) {
         const word = /destinat/.test(name(c.label)) ? { to: 'para', cc: 'cc', bcc: 'cco' }[partOf(c)] : name(c.label).split(/\s/)[0];
-        const label = (await find(word)).filter((m) => name(m.name ?? m.text) === word).map(box).filter((b) => inRow(b) && b.right <= at.x + 4).sort((a, b) => b.right - a.right)[0];
+        const label = (await find(win, word)).filter((m) => name(m.name ?? m.text) === word).map(box).filter((b) => inRow(b) && b.right <= at.x + 4).sort((a, b) => b.right - a.right)[0];
         if (!label) return null;
         if (at.x - from > JOINED) start = label.right;
         top = at.y;
       }
-      const chips = (await Promise.all(left.map(async (p) => (await find(p)).filter((m) => !m.cut && name(m.name ?? m.text) === p).map((m) => ({ ...box(m), p }))))).flat()
+      const chips = (await Promise.all(left.map(async (p) => (await find(win, p)).filter((m) => !m.cut && name(m.name ?? m.text) === p).map((m) => ({ ...box(m), p }))))).flat()
         .filter((b) => inRow(b) && b.x >= start - 4 && b.right <= at.x + 4).sort((a, b) => a.x - b.x);
       if (left.length && (chips.length || !bare(text)) && left.some((p) => !chips.some((b) => b.p === p))) return null;
       let end = start;
@@ -261,7 +362,7 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
 
     // Any other window: the fields that were typed in.
     async function page() {
-      const part = async (c) => { const text = await whole(c); return bare(text) ? { c, label: c.label ?? '', text } : null; };
+      const part = async (c) => { const text = await whole(win, c); return bare(text) ? { c, label: c.label ?? '', text } : null; };
       if (key && focus && !put.size && !items.some((x) => x.here)) { const p = isField(focus) ? await part(focus) : null; return p ? { parts: [{ label: p.label, text: p.text }] } : UNREAD; }
       const full = fields.filter(filled), wanted = [];
       // Text typed bit by bit in the same field is one.
