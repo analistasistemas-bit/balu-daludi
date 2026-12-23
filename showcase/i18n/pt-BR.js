@@ -2171,6 +2171,7 @@ globalThis.JARVIS_PT_BR = {
   "macOS is not letting me use the microphone": "o macOS não deixou usar o microfone",
   "The call dropped and is back. Go ahead.": "A conversa caiu e já voltou. Pode falar.",
   "The Live call dropped.": "A conversa Ao vivo caiu.",
+  "The microphone stopped responding. Quit Balu and open it again.": "O microfone parou de responder. Encerre e abra o Balu de novo.",
   "The key was accepted but does not let me see your balance. The voice is on. Check your credit at fish.audio.": "A chave foi aceita, mas não deixa ver o seu saldo. A voz está ligada. Confira o crédito em fish.audio.",
   "The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.": "A chave é válida, mas não tem permissão para falar. Crie outra em fish.audio e cole aqui.",
   "Delete files": "Apagar arquivos",

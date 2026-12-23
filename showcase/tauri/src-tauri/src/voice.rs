@@ -42,10 +42,30 @@ pub(crate) fn voice_binary() -> Option<PathBuf> {
     helper_binary("jarvis-voice")
 }
 
+/// A helper that dies on its own is started again this many times in a row; then it is given up (voice_gone).
+const VOICE_TRIES: usize = 3;
+/// Up this long, a helper was fine: the falls before it no longer count.
+const VOICE_STEADY: Duration = Duration::from_secs(10 * 60);
+
+/// Falls in a row, with one more after being up this long.
+pub(crate) fn voice_falls(before: usize, up: Duration) -> usize {
+    if up >= VOICE_STEADY { 1 } else { before + 1 }
+}
+
+/// Nothing listens any more: the sidecar stops saying it does, and tells them.
+fn voice_gone(app: &AppHandle) {
+    eprintln!("voice helper given up");
+    to_sidecar(app, &json!({ "type": "voice_gone" }));
+}
+
 pub(crate) fn start_voice(app: &AppHandle) {
     let state = app.state::<Voice>();
     if state.0.lock().unwrap().is_some() {
         return;
+    }
+    // Given up, until voice is switched off and on (stop_voice) or the app restarts. Told again: the sidecar may be new.
+    if state.1.load(Ordering::Relaxed) > VOICE_TRIES {
+        return voice_gone(app);
     }
     let Some(bin) = voice_binary() else {
         eprintln!("voice helper not found next to the app binary");
@@ -71,11 +91,12 @@ pub(crate) fn start_voice(app: &AppHandle) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("voice helper failed to start: {e}");
-            return;
+            return voice_gone(app);
         }
     };
     let stdout = child.stdout.take().expect("piped stdout");
     let pid = child.id();
+    let started = Instant::now();
     *state.0.lock().unwrap() = Some(child);
     // A started (or restarted) helper doesn't know the mic is paused.
     if MIC_PAUSED.load(Ordering::Relaxed) {
@@ -111,7 +132,14 @@ pub(crate) fn start_voice(app: &AppHandle) {
             }
             ours
         };
-        if ours && state.1.fetch_add(1, Ordering::Relaxed) < 3 {
+        if !ours {
+            return;
+        }
+        let falls = voice_falls(state.1.load(Ordering::Relaxed), started.elapsed());
+        state.1.store(falls, Ordering::Relaxed);
+        if falls > VOICE_TRIES {
+            voice_gone(&app);
+        } else {
             thread::sleep(Duration::from_secs(1));
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || start_voice(&app2));
@@ -121,6 +149,7 @@ pub(crate) fn start_voice(app: &AppHandle) {
 
 pub(crate) fn stop_voice(app: &AppHandle) {
     let state = app.state::<Voice>();
+    state.1.store(0, Ordering::Relaxed);
     let child = state.0.lock().unwrap().take();
     if let Some(mut c) = child {
         let _ = c.kill();
@@ -523,7 +552,6 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         return;
     }
     if msg.get("type").and_then(Value::as_str) == Some("ready") {
-        app.state::<Voice>().1.store(0, Ordering::Relaxed);
         // A started (or restarted) helper doesn't know the picked mic yet: the sidecar sends it again.
         to_sidecar(app, &json!({ "type": "voice_ready" }));
         return;
@@ -577,6 +605,17 @@ fn handle_voice(app: &AppHandle, msg: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_helper_that_keeps_dying_is_given_up() {
+        let after = |ups: &[u64]| ups.iter().fold(0, |n, s| voice_falls(n, Duration::from_secs(*s)));
+        assert!(after(&[1, 1, 1]) <= VOICE_TRIES);
+        assert!(after(&[1, 1, 1, 1]) > VOICE_TRIES);
+        // Falls days apart never add up; a good while up starts the count again.
+        assert_eq!(after(&[86_400; 9]), 1);
+        assert_eq!(after(&[1, 1, 1, 600, 1]), 2);
+        assert!(after(&[1, 1, 1, 599]) > VOICE_TRIES);
+    }
 
     #[test]
     fn live_mic_frames_go_to_the_sidecar_as_live_pcm() {

@@ -167,7 +167,7 @@ mod tests {
         let shell_only = [
             "voice", "user_click", "user_took_over", "update_status", "highlight", "live_look", "live_open", "live_pcm",
             "live_toggle", "live_cancel", "live_wake", "snap", "voice_state", "voice_ready", "voice_error", "voice_lang",
-            "voice_mics", "screenshot_done", "clipboard_done", "diagnostics", "login_item_status", "keybind_error",
+            "voice_gone", "voice_mics", "screenshot_done", "clipboard_done", "diagnostics", "login_item_status", "keybind_error",
             "panel_closed", "ob_closed", "notch_screen", "system_sleep", "write_tap", "show_list", "update", "quit",
         ];
         for kind in ["overlay", "panel", "dashboard", "onboarding"] {

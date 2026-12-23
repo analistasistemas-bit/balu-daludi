@@ -1710,7 +1710,7 @@ const liveCall = createLiveCall({
   toClassic: () => switchVoiceMode('classic'),
   hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
-  paused: () => !!config.micPaused, onPaused: () => pausedNotice('area'), // the talk keys and the wake word are told before they get there
+  paused: () => voiceGone || !!config.micPaused, onPaused: () => (voiceGone ? goneNotice() : pausedNotice('area')), // the talk keys and the wake word are told before they get there
   log: (kind, data) => { if (kind === 'live_end') teach.end('hangup'); logLine(kind, data); }, // Me ensina ends with the call
   inkStarted: (id, seg) => ink.started(id, seg),
   // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
@@ -2433,7 +2433,7 @@ function resetStats() {
 // while an act run works the Mac, 'off' with voice switched off, 'paused' while listening is paused, else 'listening'.
 // since: when it began. Worked out again on every panel() (everything that changes it calls panel or menu).
 // Voice on: what voice_config enables (a PC still downloading its speech model isn't listening yet).
-const voiceOn = () => VOICE_OK && (liveTalk() || (!!config.voice && voiceReady()));
+const voiceOn = () => VOICE_OK && !voiceGone && (liveTalk() || (!!config.voice && voiceReady()));
 const AUTO_PAUSE_MINS = [0, 5, 10, 30];
 const autoPauseMins = () => (AUTO_PAUSE_MINS.includes(config.autoPauseMins) ? config.autoPauseMins : 10);
 // JARVIS_AUTOPAUSE_MS: tests only, a tiny wait instead of minutes (still off when the setting is Never).
@@ -2517,6 +2517,7 @@ function listeningBack(why) {
   const want = resumeCall !== null && Date.now() - resumeCall < resumeCallMs();
   resumeCall = null;
   if (!RESUMED_BY.has(why) || onboarding || intro) return;
+  if (voiceGone) return goneNotice();
   if (inLive()) return want ? openCall(resumeHow()) : tellResumed();
   if (voiceOn()) tellResumed();
 }
@@ -2617,6 +2618,24 @@ function callBack() {
   helperBackAt = Date.now();
   logLine('live_back', {});
   openCall({ hello: $t('The call dropped and is back. Go ahead.') });
+}
+// The voice helper kept dying and the shell gave up on it (voice_gone): nothing listens until the app is opened again.
+// The call ends, whatever waited for the mic is let go, and only a line on screen says so: again at each try to talk.
+let voiceGone = false;
+function goneNotice() {
+  const text = $t('The microphone stopped responding. Quit Balu and open it again.');
+  if (onboarding) say(text, 'concerned'); else showStrip('talk', text);
+}
+function onVoiceGone() {
+  if (voiceGone) return;
+  voiceGone = true;
+  logLine('voice_gone', { live: liveCall.open });
+  liveCall.hangUp('helper');
+  resumeCall = null; autoTurn = null; voiceBusy = false;
+  if (snap) snap.waitingVoice = false;
+  ui({ kind: 'voice', type: 'state', state: 'idle' });
+  stir(); menu(); panel();
+  goneNotice();
 }
 /** Pause or resume listening (the pause shortcut, the panel, or quiet for a while: why). Saved, and told to the shell. */
 function setMicPaused(on, why) {
@@ -3804,7 +3823,8 @@ function onVoice(m) {
     onSpoken(m.text.trim(), m.area);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
-  else if (m.type === 'voice_ready') { const had = liveCall.open; micPick(); liveCall.hangUp('helper'); voiceConfig(); if (had) callBack(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
+  else if (m.type === 'voice_gone') onVoiceGone();
+  else if (m.type === 'voice_ready') { if (voiceGone) { voiceGone = false; closeStrip('talk'); } const had = liveCall.open; micPick(); liveCall.hangUp('helper'); voiceConfig(); if (had) callBack(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
   else if (m.type === 'voice_mics') { mics = cleanMics(m); panel(); }
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
@@ -3851,6 +3871,7 @@ function talkNow() {
   if (!VOICE_OK) return;
   if (!config.voice) return say($t`Voice is off. Switch it on on the Listening page in ${panelShown()}.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
+  if (voiceGone) return goneNotice();
   send({ type: 'talk_toggle' });
 }
 
@@ -4182,7 +4203,7 @@ let snapping = false;
 // Snap, then just talk: start listening straight away (hands-free, ends when you pause). Whatever is heard goes out
 // with the picture (onSpoken's takeSnap). If nothing is said in 12 s, ask by typing instead (areaask.mjs).
 const askAboutSnap = () => listenThenAsk({
-  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !config.micPaused,
+  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !config.micPaused && !voiceGone,
   listen: () => send({ type: 'listen' }), ask, enqueue,
 });
 // Classic: a circle drawn with the highlight keys and nothing said by the time they were let go. The circled area
@@ -4418,7 +4439,7 @@ async function onGuide(m) {
 // page put there, and drops what that kind may not send. The shell's and the voice helper's own messages never carry
 // it. So `from` means a page sent it, and no `from` is never a window's click.
 const SHELL_ONLY = new Set([
-  'voice', 'voice_state', 'voice_ready', 'voice_error', 'voice_lang', 'voice_mics', 'user_click', 'user_took_over',
+  'voice', 'voice_state', 'voice_ready', 'voice_error', 'voice_lang', 'voice_mics', 'voice_gone', 'user_click', 'user_took_over',
   'update_status', 'update', 'highlight', 'live_look', 'live_open', 'live_pcm', 'live_toggle', 'live_cancel', 'live_wake',
   'snap', 'screenshot_done', 'clipboard_done', 'diagnostics', 'login_item_status', 'keybind_error', 'panel_closed',
   'ob_closed', 'notch_screen', 'system_sleep', 'write_tap', 'show_list', 'quit',
@@ -4565,7 +4586,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'write_tap') onWriteTap();
   else if (m.type === 'auto_listen') {
     // Still the latest reply, nothing running since, and still switched on: listen once, hands-free.
-    if (m.turn !== autoTurn || busy || config.micPaused || !(autoListenOn() || snoozeListenOn())) return;
+    if (m.turn !== autoTurn || busy || config.micPaused || voiceGone || !(autoListenOn() || snoozeListenOn())) return;
     autoTurn = null;
     logLine('auto_listen', { turn: m.turn });
     send({ type: 'listen', wait: autoListenOn() ? listenSecs() : 8 });
