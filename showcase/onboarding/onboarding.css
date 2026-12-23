@@ -475,7 +475,7 @@ input:focus-visible { outline: none; }
 .pen-demo .stroke.snapped .ink { animation: pen-snap .32s var(--ease); }
 @keyframes pen-snap { 50% { filter: drop-shadow(0 0 12px rgb(120, 255, 226)); } }
 .pen-demo .arrow { fill: #ffffff; stroke: #000000; stroke-width: 1.1; stroke-linejoin: round; }
-/* The talk keys, held down while the cursor moves: they ride along beside it. */
+/* The circling keys, held down while the cursor moves: they ride along beside it. */
 .pen-keys { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .pen-keys .cap { --bc: var(--line-hot); --fill: #1a1f24; min-width: 24px; height: 24px; padding: 0 5px 2px; font-size: 12px; transition: transform .08s steps(2); }
 /* Held down: the thick bottom edge goes (the key sinks) and it lights up, like the real keys while drawing. */

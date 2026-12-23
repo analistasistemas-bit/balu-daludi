@@ -147,6 +147,8 @@
   // Ask About an Area and circling while talking: macOS and Windows (the sidecar says which this computer has).
   const canSnap = () => state?.snap ?? isMac();
   const canCircle = () => state?.circle ?? isMac();
+  // The keys held to circle: the Mac has its own pair (Highlight in Shortcuts), Windows uses the talk keys. null: none here.
+  const circleKeys = () => (!canCircle() ? null : isMac() ? state?.keys?.highlight ?? null : state?.keys?.talk ?? null);
   const MODE = new URLSearchParams(location.search).get('mode');
   const at = (name) => STEPS[cur]?.name === name;
 
@@ -774,10 +776,10 @@
       else if (msg.type === 'state' && msg.state === 'processing') { voice.listening = false; }
       else if (msg.type === 'final') {
         voice.listening = false; poseFn = null;
-        // Drawing (Mac): circling something while holding the keys marks it; the words arrive with that area.
+        // Drawing: circling something while holding its keys marks it; the words arrive with that area.
         const drew = canCircle() && !!msg.area;
         heard.textContent = drew ? $t`“${msg.text}” + your circle` : `“${msg.text}”`;
-        act('hype'); quip(drew ? $t('I saw your circle!') : keys.heard && canCircle() && !keys.drew ? $t('Now try circling!') : $t('I heard you!')); sfx('heard');
+        act('hype'); quip(drew ? $t('I saw your circle!') : keys.heard && circleKeys() && !keys.drew ? $t('Now try circling!') : $t('I heard you!')); sfx('heard');
         if (drew) keys.drew = true; else keys.heard = true;
         keys.tryLabel();
       } else if (msg.type === 'state' && msg.state === 'idle') { voice.listening = false; if (poseFn) poseFn = null; }
@@ -829,7 +831,9 @@
       keys.pairs('write', 'write-chords', k.write, (x, y) => $t`Tap ${x} and ${y}`, $t('Tap, tap.'));
       keys.tryLabel();
       $('snap-line').hidden = !canSnap() || !k.snap;
-      $('draw-tip').hidden = !canCircle();
+      const c = circleKeys();
+      $('draw-tip').hidden = !c;
+      if (c) $('draw-tip').textContent = isMac() ? $t`Hold ${capsFor(c).join(' + ')} and circle part of the screen.` : $t('Hold and circle something to mark it.');
       for (const w of ['summon', 'snap']) if (keys.recording !== w && k[w]) fillCaps($(`${w}-caps`), accelCaps(k[w]));
       nav();
     },
@@ -851,8 +855,8 @@
       const k = state?.keys, vm = state?.voiceModel; if (!k) return;
       const tl = $('try-label');
       if (!isMac() && vm && vm.status !== 'ready') tl.replaceChildren(vm.status === 'downloading' ? $t`Try it once my voice has downloaded (${pctOf(vm)}%).` : $t('Download my voice in step 2 to try it.'));
-      // Once talking worked, the next try teaches drawing (circle something while holding the keys).
-      else if (canCircle() && keys.heard && !keys.drew) tl.replaceChildren($t('Now hold '), capsEl(capsFor(k.talk)), $t(' and circle something as you ask'));
+      // Once talking worked, the next try teaches drawing (circle something while holding its keys).
+      else if (circleKeys() && keys.heard && !keys.drew) tl.replaceChildren($t('Now hold '), capsEl(capsFor(circleKeys())), $t(' and circle something as you ask'));
       // Wayland: a button stands in for the talk shortcut, which may not be bound yet.
       else if (bind()) tl.replaceChildren($t('Try it: '), el('button', { className: 'px btn ghost', type: 'button', textContent: voice.listening ? $t('Send') : $t('Talk'), onclick: () => send({ type: 'cli', action: 'talk' }) }), voice.listening ? '' : $t(' and say hi'));
       else tl.replaceChildren($t('Try it: hold '), capsEl(capsFor(k.talk)), $t(' and say hi'));
@@ -877,13 +881,13 @@
     enter() { keys.open = null; keys.render(); aim($('talk-now')); setTimeout(() => at('keys') && quip(state?.voice ? $t('Try talking to me!') : $t('Your shortcuts')), 700); },
     leave() { if (keys.recording) keys.stop(); poseFn = null; voice.listening = false; },
   };
-  // Drawing, shown not told: a cursor holding the talk keys circles Jarvis and the loop snaps shut, like the
+  // Drawing, shown not told: a cursor holding the circling keys circles Jarvis and the loop snaps shut, like the
   // real pen. It loops while the step is open, pauses while they try talking or record a shortcut, and holds
   // still as a finished circle with reduced motion.
   const penDemo = {
     t: 0, eye: null, keysFor: '',
     LOOP: 6, START: 0.4, DRAW: 1.7,
-    on: () => at('keys') && canCircle() && !!state?.voice && !keys.recording && !voice.listening && !sidekick.hidden,
+    on: () => at('keys') && !!circleKeys() && !!state?.voice && !keys.recording && !voice.listening && !sidekick.hidden,
     // A hand-drawn loop: starts top left, goes clockwise, a little wobbly, and overlaps its start before it closes.
     points(r) {
       const pts = [], a0 = -2.3, span = Math.PI * 2 + 0.35, n = 80;
@@ -900,8 +904,8 @@
       // A new go waits until the speech bubble is gone: the loop runs round where it sits.
       if (!reduced.matches && penDemo.t === 0 && quipText && clock < quipUntil + 0.3) { box.hidden = true; penDemo.eye = null; return; }
       box.hidden = false;
-      const caps = capsFor(state.keys.talk).join('');
-      if (penDemo.keysFor !== caps) { penDemo.keysFor = caps; fillCaps($('pen-keys'), capsFor(state.keys.talk)); }
+      const caps = capsFor(circleKeys());
+      if (penDemo.keysFor !== caps.join('')) { penDemo.keysFor = caps.join(''); fillCaps($('pen-keys'), caps); }
       const still = reduced.matches;
       penDemo.t = still ? penDemo.START + penDemo.DRAW + 0.5 : penDemo.t + dt >= penDemo.LOOP ? 0 : penDemo.t + dt;
       const t = penDemo.t, pts = penDemo.points((K?.R ?? 50) * 1.6);
@@ -1042,17 +1046,22 @@
   $('demo-again').addEventListener('click', () => { if (demo.status !== 'playing') demo.play(); });
 
   const find = {
-    enter() {
+    // The shortcuts as they are now, again if they change while the step is up.
+    recap() {
       const k = state?.keys;
       const recap = $('recap');
       recap.replaceChildren();
       const b = bind();
-      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? [$t('Your talk key')] : capsFor(k.talk))), el('dd', { textContent: b ? $t('Press to talk to me, again to send') : canCircle() ? $t('Hold to talk to me. Circle something to mark it') : $t('Hold to talk to me') }));
+      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? [$t('Your talk key')] : capsFor(k.talk))), el('dd', { textContent: b ? $t('Press to talk to me, again to send') : canCircle() && !isMac() ? $t('Hold to talk to me. Circle something to mark it') : $t('Hold to talk to me') }));
+      if (state?.voice && isMac() && circleKeys()) recap.append(el('dt', {}, capsEl(capsFor(circleKeys()))), el('dd', { textContent: $t('Hold and circle something to mark it') }));
       if (k?.write && !b) recap.append(el('dt', {}, capsEl(capsFor(k.write))), el('dd', { textContent: $t('Tap, then type to me') }));
       if (k) recap.append(el('dt', {}, capsEl(b ? [$t('Your show key')] : accelCaps(k.summon))), el('dd', { textContent: $t('Show or hide me') }));
       if (k?.snap && canSnap()) recap.append(el('dt', {}, capsEl(accelCaps(k.snap))), el('dd', { textContent: $t('Ask about an area of the screen') }));
       const tray = el('span', { className: 'caps' }); const cap = el('kbd', { className: 'px cap' }); cap.innerHTML = TRAY_SVG; tray.append(cap);
       recap.append(el('dt', {}, tray), el('dd', { textContent: isMac() ? $t('Everything else, in the menu bar') : $t('Everything else, in the system tray') }));
+    },
+    enter() {
+      find.recap();
       // Windows keeps tray icons at the bottom right, and new ones start hidden behind the ^ arrow.
       const mac = isMac();
       const linux = isLinux();
@@ -1500,7 +1509,7 @@
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }
         if (at('welcome')) look.render();
         if (first) go(MODE === 'chat' ? 0 : clamp(msg.step | 0, 0, STEPS.length - 1));
-        else { if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('keys')) keys.render(); }
+        else { if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('keys')) keys.render(); if (at('find')) find.recap(); }
         break;
       }
       case 'login': ai.onLogin(msg); break;
@@ -1522,6 +1531,7 @@
         if (msg.error) { showError('keys-error', msg.error, msg.copy); quip($t('Hmm, taken.')); }
         else $('keys-error').hidden = true;
         keys.render();
+        if (at('find')) find.recap();
         break;
       case 'say': quip(msg.text, 3); break;
       case 'showcase': demo.on(msg); break;
@@ -1554,7 +1564,7 @@
     const st = {
       appLang: JARVIS_I18N.lang,
       // &filesAsked=1: Allow was tapped for the folders in an earlier run. &replies=voice&fish=1: voice already on.
-      kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
+      kind: 'state', platform: q.get('platform') || 'darwin', circle: q.get('platform') !== 'linux', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
       // &tts=gemini&gemini=1: Gemini as the voice, its key saved.
       replies: q.get('replies') === 'voice' ? 'voice' : 'text', fishKey: q.get('fish') === '1',
       bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Balu - Daludi 0.1.33.AppImage' --${k}`])) : null,
@@ -1562,7 +1572,7 @@
       voiceMode: q.get('voicemode') === 'live' ? 'live' : 'classic',
       tts: q.get('tts') === 'gemini' ? 'gemini' : 'fish', geminiKey: q.get('gemini') === '1', geminiVoice: 'Kore', liveVoice: 'Kore',
       geminiVoices: [['Zephyr', $t('Bright')], ['Puck', $t('Upbeat')], ['Charon', $t('Informative')], ['Kore', $t('Firm')]].map(([id, style]) => ({ id, style })),
-      keys: q.get('platform') === 'win32' ? { talk: ['control', 'option'], write: ['control', 'shift'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA' } : { talk: ['control', 'option'], write: win ? ['control', 'shift'] : ['option', 'command'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA' }, connected: null,
+      keys: q.get('platform') === 'win32' ? { talk: ['control', 'option'], write: ['control', 'shift'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA' } : { talk: ['control', 'option'], write: win ? ['control', 'shift'] : ['option', 'command'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA', highlight: win ? null : ['control', 'command'] }, connected: null,
       voiceModel: win ? { status: q.get('model') || 'missing', done: q.get('model') === 'downloading' ? 281601575 : 0, total: 670479942, error: q.get('model') === 'error' ? $t('Download failed. Check your internet.') : null, size: '670 MB' } : null,
       // &claude=1: Claude already signed in (with its plan).
       connected: q.get('claude') === '1' ? { provider: 'Anthropic', model: 'Claude Haiku 5.5' } : null,
@@ -1638,6 +1648,8 @@
         const k = st.keys, both = (a, b) => a.every((x) => b.includes(x));
         if (m.talk) { if (both(m.talk, k.write)) k.write = k.talk; k.talk = m.talk; }
         if (m.write) { if (both(m.write, k.talk)) k.talk = k.write; k.write = m.write; }
+        // The Mac's highlight keys move off a pair that's taken (platform.mjs highlightChord).
+        if (!win) k.highlight = [['control', 'command'], ['option', 'shift']].find((c) => !both(c, k.talk) && !both(c, k.write)) ?? null;
         if (m.summon) k.summon = m.summon; if (m.snap) k.snap = m.snap;
         reply({ kind: 'keys', keys: k });
       }

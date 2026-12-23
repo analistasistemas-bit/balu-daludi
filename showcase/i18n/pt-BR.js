@@ -1,7 +1,7 @@
 // The Portuguese (Brazil) texts, by their English text (i18n.js). JSON between the braces: main.rs and the tests read it too.
 globalThis.JARVIS_PT_BR = {
   " ({0} until {1})": " ({0} até {1})",
-  " and circle something as you ask": " e circule algo enquanto pergunta",
+  " and circle something as you ask": " e circule algo ao perguntar",
   " and say hi": " e diga oi",
   " at {0}": " em {0}",
   " cubed ": " ao cubo ",
@@ -566,6 +566,7 @@ globalThis.JARVIS_PT_BR = {
   "Hmm, taken.": "Hum, já tem dono.",
   "Hmm, that didn't draw.": "Hum, não desenhou.",
   "Hmm. Try again?": "Hum. Tentar de novo?",
+  "Hold and circle something to mark it": "Segure e circule algo para marcar",
   "Hold and circle something to mark it.": "Segure e circule algo para marcar.",
   "Hold Control, Option or Command too.": "Segure também Control, Option ou Command.",
   "Hold Ctrl or Alt too.": "Segure também Ctrl ou Alt.",
