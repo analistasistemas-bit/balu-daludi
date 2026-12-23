@@ -278,9 +278,9 @@
   stripEl.setAttribute('role', 'status');
   stripEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483000;width:max-content;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#11151A;color:#E6F1F0;border:1px solid rgba(0,194,168,0.55);font:400 14px/1.45 "Inter",system-ui,sans-serif;';
   const stripCss = document.createElement('style');
-  stripCss.textContent = `#balu-strip>p{margin:0;padding-inline-end:26px;overflow-wrap:anywhere;text-align:start}#balu-strip>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  stripCss.append(`#balu-strip>p{margin:0;padding-inline-end:26px;overflow-wrap:anywhere;text-align:start}#balu-strip>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #balu-strip button{appearance:none;cursor:pointer;border:1px solid #00F5C4;background:transparent;color:#00F5C4;border-radius:9px;padding:7px 13px;font:600 13px/1.2 "Inter",system-ui,sans-serif}#balu-strip button:hover{background:#00F5C4;color:#050505}
-#balu-strip>button{position:absolute;top:7px;inset-inline-end:7px;width:26px;height:26px;padding:0;border-color:transparent;color:#E6F1F0;font-size:17px;line-height:1}`;
+#balu-strip>button{position:absolute;top:7px;inset-inline-end:7px;width:26px;height:26px;padding:0;border-color:transparent;color:#E6F1F0;font-size:17px;line-height:1}`);
   document.body.appendChild(stripCss);
   document.body.appendChild(stripEl);
   let stripTimer = null, stripId = null;

@@ -132,8 +132,8 @@
     item({
       id: 'gemini-quota', theme: 'talk', rev: 3, platforms: ['mac'], step: 'fala-modo',
       title: T('Gemini limit notice', 'Aviso de limite do Gemini'),
-      text: T('When Gemini reaches its usage limit or runs out of credit, a notice shows at the bottom of the screen. There you try again or go on another way. I keep answering in writing.',
-        'Quando o Gemini chega ao limite de uso ou fica sem crédito, aparece um aviso no rodapé da tela. Ali você tenta de novo ou segue de outro jeito. Eu continuo respondendo por escrito.'),
+      text: T('When Gemini reaches its usage limit or runs out of credit, a notice at the bottom of the screen lets you try again or go on another way. I keep answering in writing.',
+        'Quando o Gemini chega ao limite de uso ou fica sem crédito, um aviso no rodapé da tela deixa você tentar de novo ou seguir de outro jeito. Eu continuo respondendo por escrito.'),
       where: T('During a Live call, set in Speaking, Voice mode', 'Durante uma chamada Ao vivo, que fica em Fala, Modo de voz'),
       synonyms: { en: ['quota', 'credit', 'limit', 'gemini', 'stopped'], pt: ['cota', 'crédito', 'limite', 'gemini', 'parou'] },
     }),
