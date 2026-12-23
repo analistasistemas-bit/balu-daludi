@@ -563,7 +563,7 @@ fieldset.field .keep-opts { align-self: flex-start; }
 .live .balu-review-hint { margin-top: 6px; }
 .live .balu-review:not(.is-open) .balu-review-rows { max-height: 250px; }
 .live .balu-review-rows { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
-.live .balu-review-rows dt:has(+ dd > div > pre), .live .balu-review-rows dd:has(> div > pre) { grid-column: 1 / -1; }
+.live .balu-review-rows dt:has(+ dd pre), .live .balu-review-rows dd:has(pre) { grid-column: 1 / -1; }
 .live .balu-review-buttons button { padding: 8px 14px; }
 .live .balu-review-buttons .balu-review-all { padding: 8px 0; }
 .live .balu-review-all:not([hidden]) ~ button { padding-inline: 10px; }
