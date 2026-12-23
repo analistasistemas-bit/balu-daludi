@@ -194,8 +194,8 @@
     item({
       id: 'snap-area', theme: 'screen', when: ['snap', 'notLite'], platforms: ['mac', 'windows'],
       title: T('Ask about an area', 'Perguntar sobre uma área'),
-      text: T('Select part of the screen with {key:snap} and ask about it. The Ask about an area button on Home and the icon menu do the same.',
-        'Selecione um pedaço da tela com {key:snap} e pergunte sobre ele. O botão Marcar uma área no Início e o menu do ícone fazem o mesmo.'),
+      text: T('Select part of the screen with {key:snap}, Ask about an area on Home or the icon menu, and ask about it. To ask by voice with listening paused, resume it first.',
+        'Selecione um pedaço da tela com {key:snap}, com Marcar uma área no Início ou pelo menu do ícone, e pergunte sobre ele. Para perguntar por voz com a escuta pausada, retome antes.'),
       where: T('Home > Ask about an area, or the icon menu', 'Início > Marcar uma área, ou o menu do ícone'),
       say: T('What does this chart mean?', 'O que esse gráfico quer dizer?'),
       synonyms: { en: ['screenshot', 'capture', 'select', 'area', 'print'], pt: ['print', 'captura', 'recorte', 'área', 'tela'] },

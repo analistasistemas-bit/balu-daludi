@@ -81,7 +81,7 @@ const frameLevel = (data) => {
  * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a
  * line aloud (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, paused = () => false, onPaused = () => {}, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false;
   let noticing = null, offer = null; // the questions up (AbortControllers): the first call's, and Switch to Classic
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
@@ -245,6 +245,15 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     micPeak: +stats.peak.toFixed(4), turns: stats.turns, heardChars: stats.heard, voiceChunks: stats.voice,
     cuts: stats.cuts, cutsConfirmed: stats.confirmed, droppedChunks: stats.dropped });
 
+  /** Listening paused and no call open: none may open, whoever asked. Says so (onPaused), and a crop waiting for one is
+   *  dropped, so the next call never gets it. True: blocked. */
+  function blocked() {
+    if (brain || opening || !paused()) return false;
+    pending = [];
+    onPaused();
+    return true;
+  }
+
   function hangUp(why = 'tap') {
     if (opening) { dropOpening(); return true; }
     // Paused, asleep, stopped or switched to Classic with the first call's question up: it closes, as a no.
@@ -286,6 +295,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       if (brain) return hangUp('tap');
       if (opening) return hangUp('tap');
       if (noticing) return; // the first call's card is up: its answer opens the call or not
+      if (blocked()) return;
       offer?.abort(); // a new call: the last one's Switch to Classic, ignored, goes
       if (notice) {
         const asked = noticing = new AbortController();
@@ -312,7 +322,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       stirred(); idleCheck();
       await b.start();
     },
-    hangUp,
+    hangUp, blocked,
     /** A problem outside the call itself (the helper's mic): hang up and show the card. */
     fail,
     pcm(data) {
@@ -389,12 +399,13 @@ export function cancelHighlightOpen(call) {
  * A circle drawn with the highlight keys in a call (the voice helper's live_look): the circled shot goes in as a look, the
  * same as ⌃⌥A's crop, so it opens a call when there is none. prepare/read/remove: the file steps (sidekick passes
  * fitImage and node:fs); the file is the helper's temp shot and is removed either way. quiet: run before a call opens,
- * to stop a Classic reply still streaming or speaking. False: no area to look at.
+ * to stop a Classic reply still streaming or speaking. False: no area to look at, or listening is paused (blocked).
  */
 export async function lookAtArea(call, area, { prepare = async () => {}, read, remove = () => {}, quiet = () => {} }) {
   const file = area?.file;
   if (typeof file !== 'string' || !file) return false;
   try {
+    if (call.blocked()) return false;
     if (!call.open) quiet(); // opening a call: stop a Classic reply first, the same as a tap of the talk chord
     await prepare(file);
     await call.look(await read(file), 'image/png');

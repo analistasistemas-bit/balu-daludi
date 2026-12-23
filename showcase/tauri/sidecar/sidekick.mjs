@@ -1696,6 +1696,7 @@ const liveCall = createLiveCall({
   toClassic: () => switchVoiceMode('classic'),
   hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
+  paused: () => !!config.micPaused, onPaused: () => pausedNotice('area'), // the talk keys and the wake word are told before they get there
   log: (kind, data) => { if (kind === 'live_end') teach.end('hangup'); logLine(kind, data); }, // Me ensina ends with the call
   inkStarted: (id, seg) => ink.started(id, seg),
   // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
@@ -2425,7 +2426,7 @@ const PAUSED_PRESS_WAIT_MS = 600;
 const pausedPressMs = () => Number(process.env.JARVIS_PAUSED_PRESS_MS) || PAUSED_PRESS_WAIT_MS;
 let pauseGen = 0; // bumped on every pause and resume: a press waits out only its own pause
 async function pausedNotice(via) {
-  if (pausedTold || !config.micPaused || onboarding) return;
+  if ((pausedTold && via !== 'area') || !config.micPaused || onboarding) return; // an area is asked for on purpose: told every time
   const gen = pauseGen, still = () => gen === pauseGen && config.micPaused && !onboarding;
   if (via === 'press') {
     await new Promise((r) => setTimeout(r, pausedPressMs()));
@@ -3902,6 +3903,7 @@ function ownTemp(file) {
 const dropTemp = (file) => { if (ownTemp(file)) fs.unlink(file).catch(() => {}); tempIssued.delete(file); };
 async function areaSnap() {
   if (!SNAP_OK || snapping) return;
+  if (voiceModeOf(config) === 'live' && liveCall.blocked()) return; // paused: no call to ask in, so nothing to select
   snapping = true;
   const file = path.join(os.tmpdir(), `sidekick-area-${Date.now()}.png`);
   tempIssued.add(file);
@@ -3910,6 +3912,7 @@ async function areaSnap() {
     if (res.cancelled) return;
     await fitImage(file);
     if (voiceModeOf(config) === 'live') { // into the open call, or opens one; she's already listening, so no Classic listen or ask
+      if (liveCall.blocked()) return; // paused while selecting
       if (!liveCall.open) { interruptQuietly('live'); speech.stop(); }
       await liveCall.look(await fs.readFile(file), 'image/png');
       return;
@@ -3924,7 +3927,7 @@ let snapping = false;
 // Snap, then just talk: start listening straight away (hands-free, ends when you pause). Whatever is heard goes out
 // with the picture (onSpoken's takeSnap). If nothing is said in 12 s, ask by typing instead (areaask.mjs).
 const askAboutSnap = () => listenThenAsk({
-  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice,
+  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !config.micPaused,
   listen: () => send({ type: 'listen' }), ask, enqueue,
 });
 // Classic: a circle drawn with the highlight keys and nothing said by the time they were let go. The circled area

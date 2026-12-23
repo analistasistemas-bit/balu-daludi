@@ -30,7 +30,7 @@ const until = async (fn, ms = 2000) => {
   while (!fn()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 5)); }
 };
 
-const setup = ({ tools = [], key = 'k', answer = null, newTurn, now } = {}) => {
+const setup = ({ tools = [], key = 'k', answer = null, newTurn, now, paused, onPaused } = {}) => {
   const t = fakeTransport();
   const uis = [], sends = [], asks = [], switched = [];
   const call = createLiveCall({
@@ -41,7 +41,7 @@ const setup = ({ tools = [], key = 'k', answer = null, newTurn, now } = {}) => {
     toClassic: () => switched.push('classic'),
     anim: (name) => ({ tool: 'read', label: name }),
     hangUpHint: 'tap ⌃⌥ to hang up',
-    newTurn, now,
+    newTurn, now, paused, onPaused,
   });
   return { t, call, uis, sends, asks, switched, agentEvents: () => uis.filter((m) => m.kind === 'agent').map((m) => m.e) };
 };
@@ -345,6 +345,35 @@ const setup = ({ tools = [], key = 'k', answer = null, newTurn, now } = {}) => {
   await lookAtArea(call, { file: '/tmp/sidekick-marked-3.png' }, io);
   assert.deepEqual(order, ['read:true'], 'a call already open: nothing to quiet');
   call.hangUp('tap');
+}
+
+{ // Listening paused, no call open: neither a crop, a circle nor a tap opens one, each try is told, and what was held
+  // back never reaches the next call. A call already open takes a crop as always.
+  const img = Buffer.from([7, 8]), frames = (s) => s.sent.filter((m) => m.realtime?.video);
+  let on = true, told = 0;
+  const { t, call, uis, sends } = setup({ paused: () => on, onPaused: () => { told++; } });
+  await call.look(img, 'image/png');
+  const gone = [], order = [];
+  assert.equal(await lookAtArea(call, { file: '/tmp/sidekick-marked-9.png' }, { read: async () => img, remove: (f) => gone.push(f), quiet: () => order.push('quiet') }), false);
+  assert.deepEqual([gone, order], [['/tmp/sidekick-marked-9.png'], []], 'its temp file goes, and a Classic reply goes on');
+  // Paused while the circled shot was being read: the same.
+  on = false;
+  await lookAtArea(call, { file: '/tmp/sidekick-marked-8.png' }, { read: async () => { on = true; return img; }, remove: (f) => gone.push(f) });
+  await call.toggle();
+  assert.deepEqual([gone.length, told, call.open, t.calls.length], [2, 4, false, 0]);
+  assert.deepEqual([uis, sends], [[], []], 'no call and no mic');
+  on = false;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(call.open, false, 'listening again opens nothing by itself');
+  await call.toggle();
+  await until(() => t.calls.length === 1);
+  assert.equal(frames(t.calls[0]).length, 0, 'the next call starts without the pictures held back');
+  on = true;
+  await call.look(img, 'image/png');
+  assert.equal(await lookAtArea(call, { file: '/tmp/sidekick-marked-7.png' }, { read: async () => img }), true);
+  assert.deepEqual([frames(t.calls[0]).length, told], [2, 4], 'a call already open: straight in');
+  await call.toggle();
+  assert.equal(call.open, false, 'and a tap still hangs it up');
 }
 
 { // sidekick.mjs: in Live the crop goes through liveCall.look and skips the Classic listen/ask; Escape returns before it.
