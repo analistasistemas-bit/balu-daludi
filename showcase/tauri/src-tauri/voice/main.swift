@@ -390,6 +390,8 @@ final class MicHeard {
         }
     }
     private func mark() { lock.lock(); heard = true; lock.unlock() }
+    /// Listens afresh, after a device change: the sound from before it says nothing about the mic now.
+    func again() { lock.lock(); heard = false; lock.unlock() }
 }
 
 // Wake listening keeps the mic open. On a Bluetooth headset that drops it (AirPods too) to call-quality sound for as
@@ -473,11 +475,6 @@ enum InputDevice {
         for d in [current, builtIn] { if let d, !out.contains(d) { out.append(d) } }
         return out
     }
-    static func use(_ dev: AudioDeviceID, on input: AVAudioInputNode) -> Bool {
-        guard let unit = input.audioUnit else { return false }
-        var id = dev
-        return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
-    }
 }
 
 // Some mics (many USB, headset and webcam ones) deliver speech near -50 dBFS, too faint for Speech to make
@@ -519,11 +516,17 @@ final class AutoGain {
 enum WakeWord {
     static let greetings: Set<String> = ["hey", "hi", "hay", "heya", "hiya", "ei", "hei", "ey", "oi", "ola"]
     static let defaultNames = ["balu", "baloo", "balou", "ballu", "valu", "vallu"]
+    // The Mac's alone, on top of the shared lists. Spellings no everyday word has ("Balão", "Valeu" and "Malu" stay out).
+    static let moreNames = ["ballou", "balloo", "balo", "balue", "ballue", "baluh", "bahlu", "valoo", "valou"]
+    /// Greetings a recogniser runs into the name ("Eibalu"); not "hi", which makes words ("history").
+    static let gluedGreetings = ["ei", "hei", "hey"]
+    /// "Ei" misheard as a word people say all the time ("É Balu"): only when nothing else was said (ended).
+    static let softGreetings: Set<String> = ["e", "eh", "ai", "ae", "ay"]
     // Set and read on the main thread.
-    private(set) static var names = defaultNames
+    private(set) static var names = defaultNames + moreNames
     /// The chosen name as a word for the recogniser's hints ("Friday"); nil for the default, Balu.
     private(set) static var custom: String?
-    static var hints: [String] { ["Balu", "Ei Balu", "Hey Balu"] + (custom.map { [$0] } ?? []) }
+    static var hints: [String] { ["Balu", "Ei Balu", "Hey Balu"] + (custom.map { [$0, "Ei \($0)", "Hey \($0)"] } ?? []) }
 
     /// Lowercase without accents ("Balú" -> "balu").
     static func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }
@@ -532,7 +535,7 @@ enum WakeWord {
     /// to 20 of them; anything else is refused (returns false) and the name stays as it was.
     @discardableResult static func setName(_ raw: String?) -> Bool {
         let w = fold(raw ?? "").filter { $0.isLetter }
-        if w.isEmpty || defaultNames.contains(w) { names = defaultNames; custom = nil; return true }
+        if w.isEmpty || defaultNames.contains(w) { names = defaultNames + moreNames; custom = nil; return true }
         guard w.count >= 4, w.count <= 20 else { return false }
         names = [w]
         custom = w.prefix(1).uppercased() + w.dropFirst()
@@ -555,6 +558,34 @@ enum WakeWord {
     /// What was said after the phrase ("" if nothing yet), or nil when the phrase isn't there.
     static func match(_ text: String) -> String? { scan(text).rest }
 
+    /// What was said after the phrase when that is all a finished window heard, or nil. Safe only then: "E aí, Balu?" ("E
+    /// aí Balu falou que..." is a story), "Ei. Balu." and, for the default name, a misheard "Ei" ("É Balu"). The name
+    /// alone still doesn't count: it answers too many questions, and it would open the mic to Gemini.
+    static func ended(_ text: String) -> String? {
+        let words = tokens(text)
+        guard let n = greetingLength(words), words.count > n else { return nil }
+        let name = words[n]
+        guard distance(name.word) <= allowedEdits, plausible(name.word) else { return nil }
+        let after = text[name.range.upperBound...]
+        if words.count == n + 1 { return softGreetings.contains(words[0].word) && n == 1 && custom != nil ? nil : "" }
+        // More after it: only called by name ("E aí, Balu, que horas são?").
+        guard n == 2 || words[0].word == "eai", let next = after.first, ",.?!".contains(next) else { return nil }
+        return String(after.drop(while: { !$0.isLetter && !$0.isNumber })).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Only a greeting ("Ei", "E aí?"): the name may come in the next window.
+    static func isGreeting(_ text: String) -> Bool {
+        let words = tokens(text)
+        return greetingLength(words) == words.count && !(words.count == 1 && softGreetings.contains(words[0].word))
+    }
+
+    /// How many words the greeting at the start takes ("E aí" is two), or nil without one.
+    private static func greetingLength(_ words: [(word: String, range: Range<String.Index>)]) -> Int? {
+        guard let first = words.first?.word else { return nil }
+        if first == "e", words.count > 1, words[1].word == "ai" { return 2 }
+        return greetings.contains(first) || first == "eai" || softGreetings.contains(first) ? 1 : nil
+    }
+
     /// What follows the first n words of the text: the wake phrase as first heard, once a later reading of it no
     /// longer matches ("Hey Valu" revised to "Hey Va lu"), so it still isn't sent as part of the request.
     static func dropping(_ n: Int, from text: String) -> String {
@@ -569,22 +600,26 @@ enum WakeWord {
     static func scan(_ text: String) -> (rest: String?, distance: Int?, miss: String?) {
         let words = tokens(text)
         var closest: Int?, late = false
+        // Up to two stray words may come first ("um", "okay", a cough heard as "the"); live text rarely has a full stop.
+        let starts = { (i: Int) in i <= 2 || text[words[i - 1].range.upperBound ..< words[i].range.lowerBound].contains(where: { ".?!".contains($0) }) }
+        let rest = { (end: String.Index) in String(text[end...].drop(while: { !$0.isLetter && !$0.isNumber })).trimmingCharacters(in: .whitespacesAndNewlines) }
+        for (i, w) in words.enumerated() where gluedGreetings.contains(where: { w.word.hasPrefix($0) && names.contains(String(w.word.dropFirst($0.count))) }) {
+            if starts(i) { return (rest(w.range.upperBound), 0, nil) }
+            late = true
+        }
         for (i, w) in words.enumerated() where greetings.contains(w.word) && i + 1 < words.count {
-            let before = text[(i == 0 ? text.startIndex : words[i - 1].range.upperBound) ..< w.range.lowerBound]
-            // Up to two stray words may come first ("um", "okay", a cough heard as "the"); live text rarely has a full stop.
-            let atStart = i <= 2 || before.contains(where: { ".?!".contains($0) })
             // Only spaces or a comma between greeting and name ("Ei, Balu").
             guard text[w.range.upperBound ..< words[i + 1].range.lowerBound].allSatisfy({ $0 == " " || $0 == "," }) else { continue }
             var candidates = [(words[i + 1].word, words[i + 1].range.upperBound, allowedEdits)]
-            // Split in two ("Fri day"): joined, it must be a closer match.
-            if i + 2 < words.count { candidates.append((words[i + 1].word + words[i + 2].word, words[i + 2].range.upperBound, allowedEdits - 1)) }
+            // Split in two ("Fri day"): joined, it must be a closer match. Balu's own must be exact ("Ba lu"); another short
+            // name isn't joined, since its halves can be words ("Mari a").
+            if i + 2 < words.count { candidates.append((words[i + 1].word + words[i + 2].word, words[i + 2].range.upperBound, custom == nil ? 0 : allowedEdits - 1)) }
             for (name, end, allowed) in candidates {
                 let d = distance(name)
                 closest = min(closest ?? d, d)
                 if d <= allowed && plausible(name) {
-                    guard atStart else { late = true; continue }
-                    let rest = text[end...].drop(while: { !$0.isLetter && !$0.isNumber })
-                    return (String(rest).trimmingCharacters(in: .whitespacesAndNewlines), d, nil)
+                    guard starts(i) else { late = true; continue }
+                    return (rest(end), d, nil)
                 }
             }
         }
@@ -667,7 +702,8 @@ final class Voice {
     private var wakeCooldownUntil = 0.0, wakeRetryAt = 0.0, wakeAt = 0.0
     private var wakeStartedAt = 0.0, wakeDrops = 0 // wake listening that keeps stopping soon after it starts (backOffWake)
     private var engineRestarted = false // this engine was restarted once after a device change
-    private var takeRestarts = 0 // times this engine was opened again after a device change during a take
+    private var takeRestarts = 0 // times this take's mic was opened again after a device change
+    private var changeSettle: DispatchWorkItem? // the reopening after a device change, waiting for the changes to end
     private var micWatch = 0 // the watchdog armed last (watchSilence): an earlier one does nothing
     // This start's mics that opened but sent no sound (watchSilence; never tried again in it) and every mic it tried.
     private var silentMics: [AudioDeviceID?] = [], triedMics: [String] = []
@@ -676,6 +712,7 @@ final class Voice {
     // takes: closing and reopening it reconfigures the audio devices, which briefly drops what's playing.
     private var engineDevice: AudioDeviceID?
     private var wakeText = "", woke = false, wakeMiss: String?
+    private var greetedAt = -10.0 // when a window that heard only a greeting ended: "Ei", a pause, "Balu"
     private var wakeWords = 0 // how many words the wake phrase took, in the take it started
     private var useAnalyzer: Bool { if #available(macOS 26, *) { return SpeechTranscriber.isAvailable } else { return false } }
 
@@ -683,13 +720,19 @@ final class Voice {
     var speechLang = "auto"
     // Whether SpeechAnalyzer has speechLang (macOS 26+); nil until checked. Only read while speechLang is explicit.
     private var langOnAnalyzer: Bool?
+    // The speech language wake listening can use (wakeSpeaks); until it is speechLang, wake listening stays automatic.
+    private var wakeLang = ""
 
-    /// Which recogniser a take uses. Wake listening always takes the automatic choice, as before. An explicit speech
-    /// language goes to SpeechAnalyzer when it has it, else to SFSpeechRecognizer with that exact locale. The automatic
+    /// Which recogniser a take uses. Wake listening follows the same language once it's ready on this Mac (it used to
+    /// follow the Mac's own, so "Ei Balu" was heard in English on a Mac in English). An explicit speech language goes to SpeechAnalyzer when it has it, else to SFSpeechRecognizer with that exact locale. The automatic
     /// choice has a nil locale, which keeps each recogniser's own default.
     func takeEngine() -> (analyzer: Bool, locale: Locale?) {
         let automatic = (analyzer: useAnalyzer, locale: nil as Locale?)
-        guard phase != .wake, speechLang != "auto" else { return automatic }
+        guard speechLang != "auto" else { return automatic }
+        if phase == .wake {
+            guard wakeLang == speechLang else { return automatic }
+            return (useAnalyzer, useAnalyzer ? Locale(identifier: speechLang) : legacyLocale(for: speechLang))
+        }
         if langOnAnalyzer == true { return (true, Locale(identifier: speechLang)) }
         if langOnAnalyzer == false, let loc = legacyLocale(for: speechLang) { return (false, loc) }
         return automatic
@@ -709,14 +752,27 @@ final class Voice {
                 DispatchQueue.main.async {
                     guard self.speechLang == asked else { return } // changed again while this was checked
                     self.langOnAnalyzer = ok
-                    if ok { _ = AnalyzerRecognizer.prepare(locale: want) } // fetch the model now, not on the first take
+                    if ok {
+                        let ready = AnalyzerRecognizer.prepare(locale: want) // fetch the model now, not on the first take
+                        Task { if (try? await ready.value) != nil { DispatchQueue.main.async { self.wakeSpeaks(asked) } } }
+                    }
                     self.resolveLang()
                 }
             }
         } else {
             langOnAnalyzer = false
             resolveLang()
+            // Wake listening hears everything, so never through Apple's servers.
+            if let loc = legacyLocale(for: asked), SFSpeechRecognizer(locale: loc)?.supportsOnDeviceRecognition == true { wakeSpeaks(asked) }
         }
+    }
+
+    /// The speech language works on this Mac: wake listening uses it from now on.
+    private func wakeSpeaks(_ lang: String) {
+        guard speechLang == lang, wakeLang != lang else { return }
+        wakeLang = lang
+        wakeLog("listens in \(lang)")
+        if phase == .wake { recycleWake(uptime()) }
     }
 
     // Logs and tells the app which engine the current speech language uses, and whether that engine sends audio to Apple.
@@ -814,6 +870,7 @@ final class Voice {
     private static let maxSession = 60.0
     private static let wakeRecycle = 30.0 // a fresh wake recogniser this often, so memory stays bounded
     private static let wakePause = 1.2 // words stopped this long without the phrase: start fresh for the next thing said
+    private static let greetingKept = 3.0 // how long after "Ei" alone the name still counts
     private static let wakeCooldown = 2.0
 
     var engineName: String { useAnalyzer ? "speechanalyzer" : "sfspeech" }
@@ -966,6 +1023,7 @@ final class Voice {
             let paused = !wakeText.isEmpty && now - heardAt > Self.wakePause && now - voiceAt > Self.wakePause / 2
             // The 30 s refresh waits for a quiet moment, so it can't split "Hey" from "Balu".
             let quiet = now - voiceAt > Self.wakePause / 2 && now - heardAt > Self.wakePause
+            if paused, let rest = WakeWord.ended(wakeText) { return wokenBy(wakeText, rest: rest, distance: 0) }
             if paused || (now - wakeAt > Self.wakeRecycle && quiet) || now - wakeAt > Self.wakeRecycle * 2 { recycleWake(now) }
         case .armed:
             // A shortcut (⌃⌥ plus a key pressed since, an extra ⇧ or ⌘) was already caught above.
@@ -1202,7 +1260,7 @@ final class Voice {
         wakeRetryAt = now + 5 // if the mic won't open, try again in a moment rather than every frame
         wakeStartedAt = now
         phase = .wake
-        best = ""; wakeText = ""; wakeMiss = nil; woke = false; wakeLoud = 0
+        best = ""; wakeText = ""; wakeMiss = nil; woke = false; wakeLoud = 0; greetedAt = -10
         wakeAt = now; heardAt = now; voiceAt = now
         let device = InputDevice.forListening()
         startAudio(device: device)
@@ -1235,6 +1293,8 @@ final class Voice {
 
     private func defaultInputMoved() {
         defaultSettle?.cancel()
+        ClosedEngines.changed()
+        liveMic.holdOff() // the call's own reopening waits with this one
         let work = DispatchWorkItem { [weak self] in self?.defaultInputSettled() }
         defaultSettle = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
@@ -1278,6 +1338,7 @@ final class Voice {
     // A fresh recogniser on the open mic: after a pause with no phrase (so it must start what's said next), or every 30 s.
     private func recycleWake(_ now: Double) {
         logNearMiss()
+        if WakeWord.isGreeting(wakeText) { greetedAt = now }
         feed.set(nil)
         rec?.cancel(); rec = nil
         guard let r = makeRecognizer() else { stopWake(); wakeRetryAt = now + 30; return }
@@ -1299,9 +1360,16 @@ final class Voice {
         let now = uptime()
         wakeText = text; heardAt = now
         let (rest, d, miss) = WakeWord.scan(text)
-        guard let rest else { if let miss { wakeMiss = miss }; return }
-        wakeLog("heard the phrase (distance \(d ?? 0))")
-        wakeMiss = nil
+        let late = now - greetedAt < Self.greetingKept ? WakeWord.match("Ei \(text)") : nil
+        guard let rest = rest ?? late else { if let miss { wakeMiss = miss }; return }
+        wokenBy(text, rest: rest, distance: d ?? 0)
+    }
+
+    /// The phrase was heard in text; rest is what followed it.
+    private func wokenBy(_ text: String, rest: String, distance: Int) {
+        let now = uptime()
+        wakeLog("heard the phrase (distance \(distance))")
+        wakeMiss = nil; wakeText = ""; wakeLoud = 0
         // Live mode: no take; the app opens a call (as a tap would), and the call's mic takes over.
         if liveMode { stopWake(); wakeCooldownUntil = now + Self.wakeCooldown; emit(["type": "live_wake"]); return }
         // Same mic, same recogniser: what follows the phrase is already the start of the take.
@@ -1381,9 +1449,8 @@ final class Voice {
             if self.phase == .wake { self.phase = .idle; self.wakeRetryAt = uptime() + 30; wakeLog("couldn't start (\(code))") } else { emit(["type": "error", "code": code].merging(extra) { a, _ in a }); self.cancel() }
         }
         guard let r = makeRecognizer() else { return fail("unavailable", [:]) }
-        let gain = autoGain, feed = feed, heard = MicHeard()
+        let gain = autoGain, feed = feed
         let ingest = { [weak self] (buffer: AVAudioPCMBuffer) in
-            heard.note(buffer)
             guard let samples = buffer.floatChannelData?[0] else { feed.append(buffer); return }
             let n = Int(buffer.frameLength)
             var sum: Float = 0
@@ -1398,132 +1465,154 @@ final class Voice {
         if LiveTest.url != nil { feed.set(r); rec = r; LiveTest.sink = ingest; return }
 
         feed.set(r)
-        var started: AVAudioEngine?, startedDev: AudioDeviceID?, startedMic: AudioDeviceID?, problem: String?
+        var started: OpenMic?, problem: String?
         for dev in InputDevice.tries(picked: device, current: InputDevice.current(), builtIn: InputDevice.builtIn()) {
             // A mic that opened but sent no sound isn't tried again in this start.
             if silentMics.contains(InputDevice.resolved(dev)) { continue }
-            let eng = AVAudioEngine()
-            let input = eng.inputNode
-            if let dev, !InputDevice.use(dev, on: input) { log("couldn't switch to mic \(dev)"); continue }
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { continue }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
             let label = InputDevice.label(dev)
-            if !triedMics.contains(label) { triedMics.append(label) }
             do {
-                eng.prepare()
-                try eng.start()
+                started = try Self.open(dev, for: device, ingest: ingest)
+                if !triedMics.contains(label) { triedMics.append(label) }
                 if dev != device { log("mic opened on device \(dev ?? 0) after the default one failed") }
                 if retry { log("mic: trying \(label)") }
-                started = eng
-                startedDev = dev
-                startedMic = InputDevice.resolved(dev)
                 break
             } catch {
-                log("engine start failed\(dev.map { " on device \($0)" } ?? ""): \(error)")
-                input.removeTap(onBus: 0)
-                problem = "\(error)"
+                log("engine start failed\(dev.map { " on device \($0)" } ?? ""): \(error.localizedDescription)")
+                problem = error.localizedDescription
             }
         }
-        guard let eng = started else {
+        guard let mic = started else {
             feed.set(nil)
             r.cancel()
             if retry { return micSilent() }
             // A mic that's there but won't open isn't a missing mic.
             return fail("no_input", problem.map { ["reason": "failed", "message": $0] } ?? [:])
         }
-        engine = eng
-        engineDevice = device
         rec = r
-        engineRestarted = false
         takeRestarts = 0
-        watchSilence(eng, heard: heard, mic: startedMic, device: device)
-        // A mic plugged in or out stops the engine: wake listening starts again on the new one.
-        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { [weak self] _ in
-            guard let self, self.engine === eng else { return }
-            // A take's mic changing format stops the engine: AirPods opening switch to call quality (another sample rate)
-            // just after the engine starts, and nothing more came. Open it again on the same mic with the new format, a
-            // few times at most; the recogniser converts whatever format comes. The watchdog starts over for it.
-            if self.phase == .armed || self.phase == .holding || self.phase == .handsFree {
-                if self.takeRestarts < 3 {
-                    self.takeRestarts += 1
-                    _ = self.reopen(eng, on: startedDev, ingest: ingest)
-                    self.watchSilence(eng, heard: heard, mic: startedMic, device: device)
-                }
-                return
+        opened(mic)
+    }
+
+    /// An open mic of a take or the wake word: its engine, the try it was opened as (dev, nil for the default input),
+    /// the mic that was, the mic the session asked for, and where its sound goes.
+    private struct OpenMic { let eng: AVAudioEngine; let dev: AudioDeviceID?; let mic: AudioDeviceID?; let device: AudioDeviceID?; let heard: MicHeard; let ingest: (AVAudioPCMBuffer) -> Void }
+
+    /// A new engine on the mic, started. Throws why it couldn't (AVAudioEngine's own exceptions too: safeaudio.h).
+    private static func open(_ dev: AudioDeviceID?, for device: AudioDeviceID?, ingest: @escaping (AVAudioPCMBuffer) -> Void) throws -> OpenMic {
+        let eng = AVAudioEngine(), heard = MicHeard()
+        do {
+            let input = try SafeAudio.input(of: eng)
+            if let dev { try SafeAudio.use(dev, on: input) }
+            try start(eng, input, heard, ingest)
+        } catch { ClosedEngines.close(eng); throw error }
+        return OpenMic(eng: eng, dev: dev, mic: InputDevice.resolved(dev), device: device, heard: heard, ingest: ingest)
+    }
+
+    /// Taps the mic in the format it has now and starts the engine.
+    private static func start(_ eng: AVAudioEngine, _ input: AVAudioInputNode, _ heard: MicHeard, _ ingest: @escaping (AVAudioPCMBuffer) -> Void) throws {
+        let format = try SafeAudio.format(of: input)
+        try SafeAudio.tap(input, format: format) { buffer, _ in heard.note(buffer); ingest(buffer) }
+        try SafeAudio.start(eng)
+    }
+
+    /// The mic is this session's: watched for sound, and for device changes (a mic plugged in or out, AirPods switching
+    /// to call quality just after they open), which stop its engine.
+    private func opened(_ mic: OpenMic) {
+        engine = mic.eng
+        engineDevice = mic.device
+        engineRestarted = false
+        watchSilence(mic)
+        // Only noted here: the notification comes while the engine is still taking itself apart, so nothing touches it
+        // until the changes have settled (livemic.swift does the same).
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: mic.eng, queue: .main) { [weak self] _ in
+            guard let self, self.engine === mic.eng else { return }
+            ClosedEngines.changed()
+            self.changeSettle?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.engine === mic.eng else { return }
+                self.changeSettle = nil
+                self.reopen(mic)
             }
-            guard self.phase == .wake else { return }
-            // Switching to the built-in mic (the default input is Bluetooth) reports a change of its own: restart on that
-            // mic once rather than stopping, which reopened the mic every 5 s and kept interrupting what was playing.
-            if let device, !self.engineRestarted, InputDevice.forListening() == device {
-                self.engineRestarted = true
-                let input = eng.inputNode
-                input.removeTap(onBus: 0)
-                eng.stop()
-                _ = InputDevice.use(device, on: input)
-                let format = input.outputFormat(forBus: 0)
-                if format.sampleRate > 0, format.channelCount > 0 {
-                    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
-                    eng.prepare()
-                    do {
-                        try eng.start()
-                        wakeLog("restarted on the built-in mic after a device change")
-                        self.recycleWake(uptime()) // a fresh recogniser for the restarted mic's format
-                        self.watchSilence(eng, heard: heard, mic: startedMic, device: device)
-                        return
-                    } catch { wakeLog("restart on the built-in mic failed: \(error)") }
+            self.changeSettle = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + ClosedEngines.settle, execute: work)
+        }
+    }
+
+    /// The devices changed under the open mic and have settled. A take opens it again, a few times at most, and keeps its
+    /// recogniser, which converts whatever format comes. Wake listening does it once per start, then waits (backOffWake).
+    /// A mic opened by name reports that move as a change of its own, on every new engine too: its first one starts that
+    /// engine again (a new one each time reopened the mic every 5 s and kept interrupting what was playing).
+    private func reopen(_ was: OpenMic) {
+        let take = phase == .armed || phase == .holding || phase == .handsFree
+        guard take || phase == .wake else { return }
+        was.heard.again()
+        if was.eng.isRunning { return watchSilence(was) } // the change didn't stop it: only check that sound still comes
+        if take { takeRestarts += 1 }
+        if take ? takeRestarts <= 3 : was.device != nil && InputDevice.forListening() == was.device, let dev = was.dev, !engineRestarted {
+            engineRestarted = true
+            do {
+                try? SafeAudio.close(was.eng)
+                let input = try SafeAudio.input(of: was.eng)
+                try? SafeAudio.use(dev, on: input)
+                try Self.start(was.eng, input, was.heard, was.ingest)
+                if take { log("mic: restarted after a device change") } else {
+                    wakeLog("restarted on the \(InputDevice.picked() != nil ? "picked" : "built-in") mic after a device change")
+                    recycleWake(uptime()) // a fresh recogniser for the restarted mic's format
                 }
-            }
+                return watchSilence(was)
+            } catch { log("mic: restarting after a device change failed: \(error.localizedDescription)") }
+        }
+        guard take else {
             wakeLog("audio devices changed")
-            self.stopWake()
-            self.backOffWake(uptime())
+            stopWake()
+            return backOffWake(uptime())
+        }
+        guard takeRestarts <= 3 else { return nextMic(was) }
+        closeEngine()
+        do {
+            opened(try Self.open(was.dev, for: was.device, ingest: was.ingest))
+            log("mic: reopened after a device change")
+        } catch {
+            log("mic: reopening after a device change failed: \(error.localizedDescription)")
+            nextMic(was)
         }
     }
 
     /// A mic can open fine and send nothing (AirPods on macOS 26). No sound within MicHeard.wait: close it and open the
     /// next mic in tries(), each at most once per start (silentMics); none left is mic_silent (micSilent). Takes and wake
     /// listening only, armed when the engine starts; a closed or replaced engine (engine !== eng) is left alone.
-    private func watchSilence(_ eng: AVAudioEngine, heard: MicHeard, mic: AudioDeviceID?, device: AudioDeviceID?) {
+    private func watchSilence(_ on: OpenMic) {
         micWatch += 1
         let gen = micWatch
         DispatchQueue.main.asyncAfter(deadline: .now() + MicHeard.wait) { [weak self] in
-            guard let self, self.micWatch == gen, self.engine === eng else { return }
-            if heard.sounded { self.silentReported = false; return }
+            guard let self, self.micWatch == gen, self.engine === on.eng else { return }
+            if on.heard.sounded { self.silentReported = false; return }
+            // Mid-change (changeSettle): its engine is stopped or about to be, and reopening it checks again.
+            guard self.changeSettle == nil else { return }
             guard self.phase == .wake || self.phase == .armed || self.phase == .holding || self.phase == .handsFree else { return }
-            log("mic: no audio in \(MicHeard.wait) s from \(InputDevice.label(mic)); closing it for the next mic")
-            self.silentMics.append(mic)
-            // Closed here rather than by stopAudio, which would also put back the output it muted for this take.
-            if let o = self.configObserver { NotificationCenter.default.removeObserver(o); self.configObserver = nil }
-            eng.inputNode.removeTap(onBus: 0)
-            eng.stop()
-            self.engine = nil
-            self.feed.set(nil)
-            let old = self.rec
-            self.rec = nil
-            old?.cancel()
-            self.startAudio(device: device, retry: true)
+            log("mic: no audio in \(MicHeard.wait) s from \(InputDevice.label(on.mic)); closing it for the next mic")
+            self.nextMic(on)
         }
     }
 
-    /// The open engine again on the same mic after a device change stopped it, tapped in the mic's new format.
-    private func reopen(_ eng: AVAudioEngine, on dev: AudioDeviceID?, ingest: @escaping (AVAudioPCMBuffer) -> Void) -> Bool {
-        let input = eng.inputNode
-        input.removeTap(onBus: 0)
-        eng.stop()
-        if let dev { _ = InputDevice.use(dev, on: input) }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { log("mic: no format after a device change"); return false }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
-        eng.prepare()
-        do {
-            try eng.start()
-            log("mic: reopened at \(Int(format.sampleRate)) Hz × \(format.channelCount) after a device change")
-            return true
-        } catch {
-            log("mic: reopening after a device change failed: \(error)")
-            input.removeTap(onBus: 0)
-            return false
-        }
+    /// Gives up on a mic for this start and opens the next one, with a fresh recogniser.
+    private func nextMic(_ was: OpenMic) {
+        silentMics.append(was.mic)
+        // Closed here rather than by stopAudio, which would also put back the output it muted for this take.
+        closeEngine()
+        feed.set(nil)
+        let old = rec
+        rec = nil
+        old?.cancel()
+        startAudio(device: was.device, retry: true)
+    }
+
+    private func closeEngine() {
+        changeSettle?.cancel(); changeSettle = nil
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        guard let eng = engine else { return }
+        engine = nil
+        ClosedEngines.close(eng)
     }
 
     /// Every mic this start tried opened without sending sound: the take ends as a failed start would; wake listening
@@ -1544,11 +1633,7 @@ final class Voice {
         feed.set(nil)
         if !close, wakeOn, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
         LiveTest.sink = nil
-        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
-        guard let eng = engine else { return }
-        eng.inputNode.removeTap(onBus: 0)
-        eng.stop()
-        engine = nil
+        closeEngine()
     }
 
     private func onLevel(_ v: Double) {
@@ -1680,6 +1765,52 @@ if args.contains("--test-wake") {
     check("Ei", nil)
     check("Hey. Balu", nil)
     check("", nil)
+    // Written as one word, the name in two, and spellings only the Mac's recogniser gives.
+    check("Eibalu", "")
+    check("eibalu, abre o Safari", "abre o Safari")
+    check("Heybaloo open Safari", "open Safari")
+    check("Ei ba lu, que horas são?", "que horas são?")
+    check("Ei Ballou, abre o Mail", "abre o Mail")
+    check("Ei Balo", "")
+    // Everyday talk that must never wake it.
+    let never = ["Ei, balão!", "Ei, olha o balão", "Hey balloon", "Ei, baluarte", "Ei baluarte da defesa", "A Balu falou", "a Balu falou comigo ontem",
+                 "Ei, a Balu falou", "Balu", "Eu vi o Balu no filme", "Ei, valeu!", "Ei valeu, até mais", "Ei Malu, tudo bem?", "Ei Paulo", "Ei, bala", "Ei, falou",
+                 "Ei, baú", "Ei, Raul", "Rei Balu", "Lei Balu", "E o Balu?", "E a Balu falou", "E aí a Balu falou", "E aí Balu falou que sim", "e aí Balu", "É Balu",
+                 "Ei, bom dia", "Oi, tudo bem?", "Hey, what's up", "Hey bah, look", "Ei ba"]
+    for t in never { check(t, nil) }
+    // What a finished window says on its own (after the pause), where more can be taken safely.
+    func ended(_ text: String, _ want: String?) {
+        let got = WakeWord.ended(text)
+        print("\(got == want ? "ok" : "FAIL") said alone \"\(text)\" -> \(got.map { "\"\($0)\"" } ?? "no wake")")
+        if got != want { bad += 1 }
+    }
+    ended("E aí Balu", "")
+    ended("E aí, Balu?", "")
+    ended("E aí, Balu, que horas são?", "que horas são?")
+    ended("Eaí Balu", "")
+    ended("Ei. Balu.", "")
+    ended("É Balu", "")
+    ended("Aí, Balu!", "")
+    for t in never where !["e aí Balu", "É Balu"].contains(t) { ended(t, nil) }
+    ended("E Balu, que é meu cachorro", nil)
+    ended("Ei. Balu falou", nil)
+    ended("E aí. A Balu falou", nil)
+    ended("Hey. Friday", nil)
+    ended("", nil)
+    // "Ei", a pause long enough to start a new window, then the name.
+    func after(_ first: String, _ text: String, _ want: String?) {
+        let got = WakeWord.isGreeting(first) ? WakeWord.match("Ei \(text)") : nil
+        print("\(got == want ? "ok" : "FAIL") \"\(first)\" then \"\(text)\" -> \(got.map { "\"\($0)\"" } ?? "no wake")")
+        if got != want { bad += 1 }
+    }
+    after("Ei", "Balu", "")
+    after("Hey,", "Balu, open Safari", "open Safari")
+    after("E aí?", "Balu", "")
+    after("Ei", "a Balu falou", nil)
+    after("Ei", "balão", nil)
+    after("Ei gente", "Balu", nil)
+    after("Então", "Balu", nil)
+    after("", "Balu", nil)
     // A later reading of the take that no longer matches the phrase: its words still come off.
     func dropped(_ n: Int, _ text: String, _ want: String) { let got = WakeWord.dropping(n, from: text); print("\(got == want ? "ok" : "FAIL") drop \(n) \"\(text)\" -> \"\(got)\""); if got != want { bad += 1 } }
     dropped(2, "Ei Valu, que horas são?", "que horas são?")
@@ -1701,6 +1832,14 @@ if args.contains("--test-wake") {
     check("Hey Balu", nil)
     check("Friday is great", nil)
     check("I told him hey Friday", nil)
+    check("Heyfriday", "")
+    ended("E aí, Friday?", "")
+    ended("Ei. Friday.", "")
+    ended("E Friday?", nil) // "And Friday?": a name that is also a word
+    ended("Friday", nil)
+    after("Ei", "Friday, abre o Mail", "abre o Mail")
+    named(true, "Maria")
+    check("Ei Mari, a gente vai", nil)
     named(true, "Nova")
     check("Hey Nova, play music", "play music")
     check("Hey Nora", nil) // a short name must be heard exactly

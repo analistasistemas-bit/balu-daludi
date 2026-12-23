@@ -2,7 +2,7 @@
 // "streaming 16 kHz PCM from 24000 Hz × 3", then micSecs 0, and Classic heard nothing either, because the voice helper
 // moved to the next mic only when the engine failed to start. Now a watchdog checks for sound MicHeard.wait after a mic
 // opens and tries the next one (a Bluetooth mic first again without voice processing, in Live), and reports mic_silent
-// when none sends any. Swift can't be built here (Linux), so this reads the source. Run: npm test
+// when none sends any. This reads the source; mic-change-swift.test.mjs runs it against fakes. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -32,51 +32,58 @@ assert.match(bt, /kAudioDeviceTransportTypeBluetoothLE\b/);
 // ---------- Live ----------
 const start = body(live, '    func start() -> String? {', '\n    }\n');
 assert.match(start, /generation \+= 1/, 'each start is a new generation');
-assert.match(start, /InputDevice\.tries\(picked: InputDevice\.picked\(\), current: InputDevice\.current\(\), builtIn: InputDevice\.builtIn\(\)\)/, 'same order as before: picked, else default, then built-in');
-assert.match(start, /InputDevice\.isBluetooth\(mic\) \{\n\s*steps\.append\(Attempt\(dev: dev, vp: false\)\)\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)\n\s*\} else \{\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)/, 'a Bluetooth mic opens without voice processing first, then with it, before the next mic; others with it');
+const plan = body(live, 'private func plan() -> [Attempt] {', '\n    }\n');
+assert.match(start, /return tryOpen\(plan\(\), from: 0\)/, 'and tries the mics as they are now');
+assert.match(plan, /InputDevice\.tries\(picked: InputDevice\.picked\(\), current: InputDevice\.current\(\), builtIn: InputDevice\.builtIn\(\)\)/, 'same order as before: picked, else default, then built-in');
+assert.match(plan, /InputDevice\.isBluetooth\(mic\) \{\n\s*steps\.append\(Attempt\(dev: dev, vp: false\)\)\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)\n\s*\} else \{\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)/, 'a Bluetooth mic opens without voice processing first, then with it, before the next mic; others with it');
 
-const open = body(live, 'private func tryOpen(', '\n    /// The tap:');
-assert.match(open, /if step\.vp \{[\s\S]*setVoiceProcessingEnabled\(true\)/, 'voice processing only when the try asks for it');
-assert.match(open, /Self\.tap\(input, format, pcm, heard\)/, 'the tap is the shared one');
-const tap = body(live, 'private static func tap(', '\n    }\n');
-assert.match(tap, /let data = pcm\.convert\(buffer\)\n\s*if !data\.isEmpty \{ heard\.note\(buffer\); DispatchQueue\.main\.async \{ emit\(LivePCM\.message\(data\)\) \} \}/, 'sound counts only when the converted PCM reaching the call is non-empty; the PCM path is unchanged');
+const open = body(live, 'private func tryOpen(', '\n    /// Taps the mic');
+assert.match(open, /if step\.vp \{[\s\S]*try SafeAudio\.voiceProcessing\(on: input\)/, 'voice processing only when the try asks for it');
+assert.match(open, /try stream\(eng, input, heard\)/, 'the tap is the shared one');
+const tap = body(live, 'private func stream(', '\n    }\n');
+assert.match(tap, /let data = pcm\.convert\(buffer\)\n\s*if !data\.isEmpty \{ heard\.note\(buffer\); DispatchQueue\.main\.async \{ if self\?\.tapped == mine \{ emit\(LivePCM\.message\(data\)\) \} \} \}/, 'sound counts only when the converted PCM reaching the call is non-empty; a closed mic\'s is dropped');
 assert.equal(live.match(/heard\.note\(/g)?.length, 1, 'note() is called nowhere else in Live');
-// A device change that stops the engine (AirPods switching to call quality at another rate) restarts it on the same mic.
-assert.match(open, /addObserver\(forName: \.AVAudioEngineConfigurationChange, object: eng, queue: \.main\)[\s\S]*self\.restarts < 3[\s\S]*self\.restart\(eng, dev: dev,[\s\S]*self\.generation \+= 1\n\s*self\.watch\(eng,/, 'Live restarts on a configuration change (at most 3 times) and re-arms the watchdog');
-const restart = body(live, 'private func restart(', '\n    /// MicHeard.wait after');
-assert.match(restart, /removeTap\(onBus: 0\)[\s\S]*eng\.stop\(\)[\s\S]*let format = input\.outputFormat\(forBus: 0\)[\s\S]*LivePCM\(from: format\)[\s\S]*Self\.tap\(input, format, pcm, heard\)[\s\S]*try eng\.start\(\)/, 'the restart reads the new format and taps it');
+// A device change that stops the engine (AirPods switching to call quality at another rate) opens the mic again once the
+// devices settle, never inside the notification (it used to, on the same engine, and that crashed the helper).
+assert.match(open, /addObserver\(forName: \.AVAudioEngineConfigurationChange, object: eng, queue: \.main\) \{ \[weak self\] _ in\n\s*self\?\.changed\(opened\.eng\) \{ self\?\.reopen\(opened\) \}\n\s*\}/, 'Live only notes a configuration change');
+assert.match(body(live, 'private func changed(', '\n    }\n'), /settle\?\.cancel\(\)[\s\S]*self\.engine === eng[\s\S]*asyncAfter\(deadline: \.now\(\) \+ ClosedEngines\.settle, execute: work\)/, 'several changes in a row are one reopening');
+const reopenLive = body(live, 'private func reopen(', '\n    /// MicHeard.wait after');
+assert.match(reopenLive, /generation \+= 1[\s\S]*restarts <= 3 else \{ return giveUp\(/, 'at most 3 times in a row, then the next mic');
+assert.match(reopenLive, /shut\(was\.eng\)[\s\S]*tryOpen\(steps, from: from\)[\s\S]*"code": "live_mic"/, 'on a new engine, which arms its own watchdog; none opening is reported');
+assert.match(tap, /let format = try SafeAudio\.format\(of: input\)[\s\S]*LivePCM\(from: format\)[\s\S]*SafeAudio\.tap\(input, format: format\)[\s\S]*try SafeAudio\.start\(eng\)/, 'the mic\'s format is read as it opens');
 assert.match(open, /log\("live mic: streaming 16 kHz PCM from \\\(Int\(format\.sampleRate\)\) Hz × \\\(format\.channelCount\)"\)/, 'the same streaming log line');
-assert.match(open, /watch\(eng, heard: heard,/, 'a started mic arms the watchdog');
+assert.match(open, /watch\(opened\)/, 'a started mic arms the watchdog');
 
 const watch = body(live, 'private func watch(', '\n    private func shut(');
 assert.match(watch, /asyncAfter\(deadline: \.now\(\) \+ MicHeard\.wait\)/, 'Live waits MicHeard.wait (1.5 s)');
-assert.match(watch, /guard let self, self\.generation == gen, self\.engine === eng, !heard\.sounded else \{ return \}/, 'a stopped or restarted call, or a mic that sent sound, is left alone');
-assert.match(watch, /self\.shut\(eng\)/, 'the silent mic is closed first');
-assert.match(watch, /self\.tryOpen\(steps, from: next\)/, 'then the next try opens');
-assert.match(watch, /emit\(\["type": "error", "code": "mic_silent", "mode": "live", "mic": [^,]+, "tried": self\.tried\]\)/, 'none sends sound: mic_silent (live)');
+assert.match(watch, /guard let self, self\.generation == gen, self\.engine === on\.eng, !on\.heard\.sounded else \{ return \}/, 'a stopped or restarted call, or a mic that sent sound, is left alone');
+assert.match(watch, /self\.giveUp\(on,[\s\S]*\n        shut\(on\.eng\)/, 'the silent mic is closed first');
+assert.match(watch, /tryOpen\(on\.steps, from: on\.next\)/, 'then the next try opens');
+assert.match(watch, /emit\(\["type": "error", "code": "mic_silent", "mode": "live", "mic": [^,]+, "tried": tried\]\)/, 'none sends sound: mic_silent (live)');
 
 const shut = body(live, 'private func shut(', '\n    }\n');
 assert.match(shut, /removeObserver\(o\)/, 'the observer goes with the engine');
-assert.match(shut, /removeTap\(onBus: 0\)[\s\S]*\.stop\(\)[\s\S]*setVoiceProcessingEnabled\(false\)/, 'tap off, engine stopped, voice processing off');
+assert.match(shut, /ClosedEngines\.close\(eng\)/, 'tap off, engine stopped (SafeAudio.close)');
+assert.doesNotMatch(shut, /voiceProcessing/, 'voice processing is left alone on an engine that is closing (that threw, and killed the helper)');
 const stop = body(live, '    func stop() {', '\n    }\n');
 assert.match(stop, /^\s*func stop\(\) \{\n\s*generation \+= 1/, 'stop bumps the generation before anything else, so a pending watchdog never reopens the mic');
 assert.match(stop, /log\("live mic: closed"\)/);
 
 // ---------- Classic (takes and the wake word) ----------
 const startAudio = body(main, 'private func startAudio(', '\n    /// A mic can open fine');
-assert.doesNotMatch(main, /setVoiceProcessingEnabled/, 'Classic never turns voice processing on');
+assert.doesNotMatch(main, /setVoiceProcessingEnabled|SafeAudio\.voiceProcessing/, 'Classic never turns voice processing on');
 assert.match(startAudio, /if !retry \{ silentMics = \[\]; triedMics = \[\] \}/, 'a fresh start forgets the last one\'s silent mics');
 assert.match(startAudio, /heard\.note\(buffer\)/, 'the tap notes sound');
 assert.match(startAudio, /if silentMics\.contains\(InputDevice\.resolved\(dev\)\) \{ continue \}/, 'a silent mic is tried once per start, so it can\'t loop');
 assert.match(startAudio, /if retry \{ return micSilent\(\) \}/, 'no mic left after a silent one: mic_silent');
-assert.match(startAudio, /watchSilence\(eng, heard: heard, mic: startedMic, device: device\)/, 'armed when the engine (re)starts');
+assert.match(startAudio, /\n        opened\(mic\)\n[\s\S]*private func opened\([\s\S]*watchSilence\(mic\)/, 'armed when the engine (re)starts');
 
 const watchSilence = body(main, 'private func watchSilence(', '\n    /// Every mic this start tried');
 assert.match(watchSilence, /asyncAfter\(deadline: \.now\(\) \+ MicHeard\.wait\)/, 'Classic waits MicHeard.wait (1.5 s)');
 assert.match(watchSilence, /micWatch \+= 1\n\s*let gen = micWatch/, 'each arm is a new watchdog');
-assert.match(watchSilence, /guard let self, self\.micWatch == gen, self\.engine === eng else \{ return \}/, 'an earlier watchdog, or a closed or replaced engine, is left alone');
-assert.match(watchSilence, /self\.silentMics\.append\(mic\)/);
-assert.match(watchSilence, /self\.startAudio\(device: device, retry: true\)/);
+assert.match(watchSilence, /guard let self, self\.micWatch == gen, self\.engine === on\.eng else \{ return \}/, 'an earlier watchdog, or a closed or replaced engine, is left alone');
+assert.match(watchSilence, /self\.nextMic\(on\)[\s\S]*silentMics\.append\(was\.mic\)[\s\S]*closeEngine\(\)/);
+assert.match(watchSilence, /startAudio\(device: was\.device, retry: true\)/);
 
 const micSilent = body(main, 'private func micSilent()', '\n    }\n');
 assert.match(micSilent, /emit\(\["type": "error", "code": "mic_silent", "mode": "classic", "mic": [^,]+, "tried": triedMics\]\)/, 'none sends sound: mic_silent (classic)');
@@ -85,9 +92,11 @@ assert.match(micSilent, /backOffWake\(uptime\(\)\)/, 'wake listening waits longe
 
 // A take's engine stopped by a device change (AirPods switching to call quality) opens again; it used to restart only
 // for the wake word, so a take on AirPods heard nothing.
-assert.match(startAudio, /AVAudioEngineConfigurationChange[\s\S]*if self\.phase == \.armed \|\| self\.phase == \.holding \|\| self\.phase == \.handsFree \{\n\s*if self\.takeRestarts < 3 \{\n\s*self\.takeRestarts \+= 1\n\s*_ = self\.reopen\(eng, on: startedDev, ingest: ingest\)\n\s*self\.watchSilence\(/, 'takes restart on a configuration change (at most 3 times) with the watchdog re-armed');
-const reopen = body(main, 'private func reopen(', '\n    /// Every mic this start tried');
-assert.match(reopen, /eng\.stop\(\)[\s\S]*let format = input\.outputFormat\(forBus: 0\)[\s\S]*installTap\(onBus: 0, bufferSize: 1024, format: format\)[\s\S]*try eng\.start\(\)/, 'the take reopens in the new format');
+const reopen = body(main, 'private func reopen(', '\n    /// A mic can open fine');
+assert.match(startAudio, /AVAudioEngineConfigurationChange[\s\S]*asyncAfter\(deadline: \.now\(\) \+ ClosedEngines\.settle, execute: work\)/, 'a configuration change is only noted; the mic opens again once the devices settle');
+assert.match(reopen, /let take = phase == \.armed \|\| phase == \.holding \|\| phase == \.handsFree/, 'takes too');
+assert.match(reopen, /guard takeRestarts <= 3 else \{ return nextMic\(was\) \}\n\s*closeEngine\(\)\n\s*do \{\n\s*opened\(try Self\.open\(was\.dev, for: was\.device, ingest: was\.ingest\)\)/, 'at most 3 times, on a new engine, with the watchdog re-armed (opened)');
+assert.match(body(main, 'private static func start(', '\n    }\n'), /let format = try SafeAudio\.format\(of: input\)[\s\S]*SafeAudio\.tap\(input, format: format\)[\s\S]*heard\.note\(buffer\)[\s\S]*try SafeAudio\.start\(eng\)/, 'in the mic\'s format as it is now');
 
 // Mute while talking: the output scope only, and never the headset that is also the mic.
 const mute = body(main, 'enum OutputMute {', '\n}\n');

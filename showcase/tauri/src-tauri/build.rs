@@ -47,6 +47,20 @@ fn build_swift_helper(name: &str, app_name: &str, app_id: &str) {
     // {:?} quotes and escapes them, which Swift reads the same way for the plain text a name is.
     let identity = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("identity.swift");
     std::fs::write(&identity, format!("let appName = {app_name:?}\nlet appID = {app_id:?}\n")).expect("write identity.swift");
+    // The helper's Objective-C, for what Swift can't do (voice/safeaudio.m catches exceptions): compiled with clang and
+    // linked into the same binary, its header given to Swift. -fobjc-arc-exceptions: cleaned up after an exception too.
+    let mut objc: Vec<std::ffi::OsString> = Vec::new();
+    for file in with_extension(name, "m") {
+        let object = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join(file.with_extension("o").file_name().expect("a file"));
+        let status = Command::new("clang")
+            .args(["-c", "-O2", "-fmodules", "-fobjc-arc", "-fobjc-arc-exceptions", "-target", &format!("{arch}-apple-macos11.0"), "-o"])
+            .arg(&object)
+            .arg(&file)
+            .status()
+            .expect("clang not found (install the Xcode Command Line Tools)");
+        assert!(status.success(), "compiling {} failed", file.display());
+        objc.extend(["-import-objc-header".into(), file.with_extension("h").into(), object.into()]);
+    }
     let status = Command::new("swiftc")
         .args(["-O", "-swift-version", "5", "-target", &format!("{arch}-apple-macos11.0")])
         // Newer than macOS 11: loaded only where it exists (used behind #available).
@@ -54,6 +68,7 @@ fn build_swift_helper(name: &str, app_name: &str, app_id: &str) {
         .arg(&out)
         .args(sources(name))
         .arg(&identity)
+        .args(&objc)
         .status()
         .expect("swiftc not found (install the Xcode Command Line Tools)");
     assert!(status.success(), "compiling the {name} helper failed");
@@ -62,18 +77,20 @@ fn build_swift_helper(name: &str, app_name: &str, app_id: &str) {
 /// Every .swift file in the helper's folder, main.swift first (it holds the top-level code), then the shared ones.
 #[cfg(target_os = "macos")]
 fn sources(name: &str) -> Vec<std::path::PathBuf> {
-    let mut files: Vec<_> = std::fs::read_dir(name)
+    let mut files = with_extension(name, "swift");
+    files.sort_by_key(|p| (p.file_name() != Some(std::ffi::OsStr::new("main.swift")), p.clone()));
+    files.extend(with_extension("shared", "swift"));
+    files
+}
+
+/// The folder's files with that extension, sorted.
+#[cfg(target_os = "macos")]
+fn with_extension(folder: &str, extension: &str) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)
         .expect("helper folder")
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "swift"))
+        .filter(|p| p.extension().is_some_and(|x| x == extension))
         .collect();
-    files.sort_by_key(|p| (p.file_name() != Some(std::ffi::OsStr::new("main.swift")), p.clone()));
-    let mut shared: Vec<_> = std::fs::read_dir("shared")
-        .expect("shared helper folder")
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "swift"))
-        .collect();
-    shared.sort();
-    files.extend(shared);
+    files.sort();
     files
 }
