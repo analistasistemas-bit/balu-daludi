@@ -84,7 +84,9 @@ export function bundledBeats(dir = path.join(path.dirname(fileURLToPath(import.m
 export const voiceWhy = (message) => String(message ?? '').replace(/^(Gemini|Fish Audio):\s*/, '').replace(/[.\s]+$/, '');
 export function voiceProblemText(what, name) {
   if (what === 'key') return $t`My ${name} key isn't working, so replies are text for now.`;
-  const why = typeof what === 'string' ? voiceWhy(what) : '';
+  if (what === 'speak') return $t('The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.');
+  // Fish Audio's reasons are its own English and codes: they stay in the log.
+  const why = typeof what === 'string' && name !== 'Fish Audio' ? voiceWhy(what) : '';
   return why ? $t`My voice isn't working right now: ${why}. Replies are text for now.` : $t("My voice isn't working right now, so replies are text for now.");
 }
 
@@ -152,7 +154,7 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
     return mine;
   }
 
-  // Returns the account check: { ok, credit } or { ok: false, reason: 'key' | 'network' }.
+  // Returns the account check: { ok, credit } or { ok: false, reason: 'key' | 'speak' | 'network' }.
   async function check() {
     if (!key) return { ok: false, reason: 'key' };
     if (checking) return checking;
@@ -316,7 +318,7 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
     if (warmedLang && warmedLang !== I18N.lang) warm(); // the app's language changed: its own beats
     stopAll();
     const id = `s${++seq}`, said = [];
-    let ended = false, tries = 0, v = null, heard = false, done = false, beat = false, t0 = Date.now();
+    let ended = false, tries = 0, v = null, heard = false, done = false, beat = false, cut = false, t0 = Date.now();
     // The face follows the voice: a sentence whose feeling differs from the last one's (speech.mjs cueFeel) is marked
     // with where it starts, in characters spoken so far (cues left out); the overlay times it by the audio played.
     let spoken = 0, feel = null;
@@ -327,7 +329,7 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
     };
     const me = {
       id,
-      say(s) { if (done) return; mark(s); said.push(s); v.say(s); },
+      say(s) { if (done) { if (cut) said.push(s); return; } mark(s); said.push(s); v.say(s); },
       /** Something slow is starting: a short beat, unless it's already said something. */
       beat() {
         if (done || beat || said.length || heard) return false;
@@ -367,9 +369,10 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
           log('speech_error', { id, model: m, heard: err.heard, message: err.message });
           if (!err.heard && !heard) {
             // Is it the key? Asked whether or not there's another model to try (Gemini has just the one).
-            const a = await check();
+            // Not at a usage limit: the key is fine there, and asking would only hold up saying so.
+            const a = err.limit ? { ok: true } : await check();
             if (done) return;
-            if (!a.ok && a.reason === 'key') { onProblem('key'); return finish(); }
+            if (!a.ok && ['key', 'speak'].includes(a.reason)) { onProblem(a.reason); return finish(); }
             if (tries < chain().length) {
               // Retry: the free tier when there's no credit, else the next model down (the free one again once at the bottom).
               const c = chain();
@@ -379,8 +382,10 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
               if (ended) v.end();
               return;
             }
-            onProblem(err.message);
+            if (!err.limit) onProblem(err.message);
           }
+          // A usage limit, before or in the middle of the voice: said keeps growing, so Try again says all of it.
+          if (err.limit) { cut = true; onProblem({ provider: P.id, limit: err.limit, said }); }
           finish();
         },
       };
@@ -448,6 +453,8 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
     get ready() { return phrases().filter(ready).length; },
     get model() { return model; },
     get on() { return localOn || !!key; },
+    /** A reply has its voice open right now. */
+    get talking() { return !!current; },
     check,
     creditAgain,
     start,

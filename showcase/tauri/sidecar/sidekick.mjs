@@ -37,7 +37,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions,
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, DEFAULT_VOICE_MODE, MAX_PERSONALITY, assistantLang, assistantVoice, cleanPersonality, liveVoiceOf, personalityOf, setLiveVoice, setVoiceMode, speechLangFor, talkStyle, voiceModeOf } from './voicemode.mjs';
-import { cancelHighlightOpen, createLiveCall, keepLiveVoice, liveScreenNotice, lookAtArea, openForHighlight } from './livecall.mjs';
+import { cancelHighlightOpen, createLiveCall, keepLiveVoice, liveErrorText, liveScreenNotice, lookAtArea, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, revive, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
@@ -56,7 +56,7 @@ import { becauseOf, createLimits, firstFree, isQuota, limitFrom, untilWords } fr
 import { SLOTS, isSetting, resolveEffort } from './effort.mjs';
 import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
-import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_PITCH, GEMINI_RATE, GEMINI_VOICES, GeminiVoice } from './gemini.mjs';
+import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_PITCH, GEMINI_RATE, GEMINI_VOICES, GeminiVoice, limitOf } from './gemini.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity, describe as describeTool } from './activity.mjs';
@@ -343,16 +343,19 @@ async function voiceKey(id) {
 }
 const secrets = createSecrets({ hands: process.env.JARVIS_HANDS || '', dataDir: DATA_DIR, oldDataDir: OLD_DATA_DIR });
 let voiceProblemAt = 0;
+let voiceLimited = false; // told that the replies' voice is at Gemini's limit (voiceLimit)
+let strip = null, stripSeq = 0; // the app's own line on screen (showStrip): { id, what, acts, msg }
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
 const BEAT_DIR = path.join(DATA_DIR, 'beats');
 const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
   emit: keepLiveVoice(() => liveCall.open, (m) => ui(m), (kind, data) => logLine(kind, data)),
-  log: (kind, data) => logLine(kind, data),
+  log: (kind, data) => { if (kind === 'speech_first_audio') voiceLimitOver(); logLine(kind, data); },
   onModel: () => panel(), // the Speaking page says which one is in use
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
+    if (what?.limit) return voiceLimit(what);
     // VoiceStudio: said once a minute at most (it's local, so the reason is something they can fix now).
     if (what?.provider === 'voicestudio') {
       if (Date.now() - voiceProblemAt < 60_000) return;
@@ -382,6 +385,7 @@ function aimSpeaker(id) {
 }
 // The same, with its key: the one given, else the saved one.
 async function useTts(id, key) {
+  voiceLimitOver(); // another service or key: whatever limit the last one was at isn't this one's
   aimSpeaker(id);
   if (TTS[id]?.local) return;
   if (key === undefined) [key, ttsKeys[id]] = await voiceKey(id).catch(() => [null, false]);
@@ -1702,7 +1706,7 @@ const liveCall = createLiveCall({
     claude.tools.push(teach.liveTool, memorySaved); teach.gate(claude.tools);
     return createLiveBrain({ emit, key, model: config.liveModel || DEFAULT_LIVE_MODEL, voice: liveVoiceOf(config, geminiVoice()), tools: () => [...tools, ...claude.tools], system: liveSystem, speechLang: speechLangId });
   },
-  ui, send, ask, anim: (name) => anim(name),
+  ui: callUi, send, ask, anim: (name) => anim(name),
   toClassic: () => switchVoiceMode('classic'),
   hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
@@ -1717,8 +1721,7 @@ const liveCall = createLiveCall({
   onHeard: (text, from, over) => { if (!onboarding && !intro) hearing.heard(text, from, over); },
   // Before the first call, once: screenshots and window text go to Google Gemini, and its free plan may use them.
   notice: liveScreenNotice({ ask, seen: () => !!config.liveScreenNoticed, markSeen: () => { config.liveScreenNoticed = true; saveConfig(); } }),
-  // A call that stopped for quota is said aloud too (its card is the bubble), in the app's own voice once it's hung up.
-  speak: (text) => { const v = VOICE_ON() ? speech.start() : null; if (v) { v.say(text); v.end(); } },
+  trouble: (reason, message, how) => liveTrouble(reason, message, how),
 });
 function liveSaid(who, text) {
   if (who === 'user') micHeard(); // the call's mic works
@@ -2471,7 +2474,14 @@ const PAUSED_PRESS_WAIT_MS = 600;
 const pausedPressMs = () => Number(process.env.JARVIS_PAUSED_PRESS_MS) || PAUSED_PRESS_WAIT_MS;
 let pauseGen = 0; // bumped on every pause and resume: a press waits out only its own pause
 async function pausedNotice(via) {
-  if ((pausedTold && via !== 'area') || !config.micPaused || onboarding) return; // an area is asked for on purpose: told every time
+  if (!config.micPaused || onboarding) return;
+  if (pausedTold && via !== 'area') { // an area is asked for on purpose: told every time
+    // Told already, and trying again: resuming still opens the call (a press that was the pause shortcut resumed by then).
+    const was = pauseGen;
+    if (via === 'press') await new Promise((r) => setTimeout(r, pausedPressMs()));
+    if (was === pauseGen && config.micPaused) wantCall();
+    return;
+  }
   const gen = pauseGen, still = () => gen === pauseGen && config.micPaused && !onboarding;
   if (via === 'press') {
     await new Promise((r) => setTimeout(r, pausedPressMs()));
@@ -2483,13 +2493,130 @@ async function pausedNotice(via) {
   const text = pausedText(), card = (pausedCard = new AbortController());
   logLine('paused_notice', { via });
   try {
-    const onShow = () => { const v = VOICE_ON() && !waited ? speech.start() : null; if (v) { v.say(text); v.end(); } };
+    const onShow = () => { if (via !== 'area') wantCall(); const v = VOICE_ON() && !waited ? speech.start() : null; if (v) { v.say(text); v.end(); } };
     const onCovered = () => { if (gen === pauseGen) pausedTold = false; };
     // Resumes only by a click: no key, typed for something else, turns the mic back on. Late, it leaves the keyboard alone.
     const answer = await ask({ placeholder: text, choices: [$t('Resume'), $t('Not now')], notice: true, clickOnly: true, quiet: waited, onShow, onCovered }, card.signal);
     if (pausedCard === card) pausedCard = null; // answered: nothing left to close
     if (answer === 'yes' && config.micPaused) setMicPaused(false, 'notice');
   } catch (e) { console.error('paused notice', e); } finally { if (pausedCard === card) pausedCard = null; }
+}
+// ---------- resuming ----------
+// A Live call open as listening paused, or asked for while it was (told it's paused; an area is not a call): resuming
+// opens it, with no other tap. In memory only, gone when a call opens or is hung up, the mode changes, the Mac sleeps,
+// everything is stopped, or after half an hour. JARVIS_RESUME_CALL_MS: tests only.
+let resumeCall = null; // when that was
+const resumeCallMs = () => Number(process.env.JARVIS_RESUME_CALL_MS) || 30 * 60_000;
+const inLive = () => voiceModeOf(config) === 'live';
+// The call's messages for the overlay: one opening takes the line about it away.
+function callUi(m) { if (m.kind === 'live' && m.state === 'connecting') { resumeCall = null; closeStrip('talk'); } ui(m); }
+const wantCall = () => { resumeCall = inLive() ? Date.now() : null; };
+// The mic of a call opens only by something they did: the pause shortcut, the notice's Resume, the panel, the big window.
+const RESUMED_BY = new Set(['hotkey', 'notice', 'panel', 'dashboard']);
+function listeningBack(why) {
+  const want = resumeCall !== null && Date.now() - resumeCall < resumeCallMs();
+  resumeCall = null;
+  if (!RESUMED_BY.has(why) || onboarding || intro) return;
+  if (inLive()) return want ? openCall(resumeHow()) : tellResumed();
+  if (voiceOn()) tellResumed();
+}
+/** Opens a call for a gesture of theirs (or for the one the helper dropped), as a tap of the talk keys does. */
+function openCall(how) {
+  if (!inLive() || onboarding || liveCall.open) return;
+  interruptQuietly('live'); speech.stop();
+  liveCall.toggle(how).catch((e) => console.error('live', e));
+}
+const resumeHow = () => ({ hello: $t('I am listening again. Go ahead.'), resumed: true });
+// No call to open: that listening is back, and what's left for them to do. Spoken only when nothing else is going on.
+function tellResumed() {
+  const live = inLive(), k = HOTKEYS_OK ? talkWords() : '';
+  const hey = $t`Hey ${wakeName(config)}`, wake = WAKE_OK && config.wakeWord ? ` ${$t`Or say “${hey}”.`}` : '';
+  const text = live ? (k ? $t`I am listening again. To talk, tap ${k}.` + wake : $t('I am listening again.'))
+    : k ? $t`I am listening again. Hold ${k} and speak.` + wake : $t('I am listening again. Pick the keys in Shortcuts.');
+  showStrip('talk', text, live ? [[$t('Talk now'), () => openCall()]] : []);
+  if (!busy && !queued && !saidPending) sayAloud([text]);
+}
+/** Lines in the app's own voice, when replies are spoken: the wake word waits until they've been said (reply_said). */
+function sayAloud(lines) {
+  if (!VOICE_ON() || liveCall.open) return;
+  holdWake(true);
+  const v = speech.start();
+  if (!v) return holdWake(false);
+  for (const s of lines) v.say(s);
+  v.end();
+  ui({ kind: 'said', speech: v.id });
+}
+
+// ---------- the strip ----------
+// A line of the app's own at the bottom of the screen, with up to two buttons that do something (host.js onStrip). It
+// covers no reply and no question, takes no key, goes by itself, and only a real click on it acts. One at a time.
+// what: 'talk' (listening and Live calls) or 'voice' (the voice of the replies).
+function showStrip(what, text, buttons = []) {
+  const id = `t${++stripSeq}`;
+  strip = { id, what, acts: buttons.map(([, act]) => act), msg: { kind: 'strip', id, text, choices: buttons.map(([label]) => label) } };
+  logLine('strip', { what, buttons: buttons.length });
+  ui(strip.msg);
+}
+function closeStrip(what = null) {
+  if (!strip || (what && strip.what !== what)) return;
+  ui({ kind: 'strip', id: strip.id, gone: true });
+  strip = null;
+}
+function onStrip(m) {
+  if (m.via === 'click' && handsHeld()) { logLine('click_held', { type: 'strip', from: fromOf(m) }); return ui(strip.msg); } // my own click in an app, not theirs
+  const act = m.via === 'click' && m.from === 'overlay' && Number.isInteger(m.text) ? strip.acts[m.text] : null;
+  strip = null; // answered, or it went away
+  if (act) Promise.resolve(act()).catch((e) => console.error('strip', e));
+}
+
+// ---------- at Gemini's usage limit ----------
+const hasBrain = () => signedIn.size > 0 && [...signedIn.values()].some(Boolean);
+const againIn = (limit) => (limit?.secs ? ` ${$t`Try again in ${limit.secs} seconds.`}` : '');
+// A reply's voice cut by the limit (speaker.mjs onProblem): told once until a voice is heard again; every Try again is
+// answered. The text of the reply is there either way. said: the reply's sentences, still growing.
+function voiceLimit({ limit, said }) {
+  if (voiceLimited) return;
+  voiceLimited = true;
+  if (panelOpen) panel();
+  const text = (limit.sure ? $t('Gemini reached its usage limit and my voice stopped. I keep answering in writing.') : $t('Gemini reached its usage limit or ran out of credit and my voice stopped. I keep answering in writing.')) + againIn(limit);
+  if (onboarding) return say(text, 'concerned');
+  showStrip('voice', text, [
+    [$t('Try again'), () => { voiceLimited = false; voiceProblemAt = 0; if (!speech.talking && said.length) sayAloud([...said]); }],
+    [$t('Change the voice'), () => openPanel('speaking')],
+  ]);
+}
+function voiceLimitOver() { voiceLimited = false; closeStrip('voice'); }
+/**
+ * A Live call that failed: at Gemini's limit, or one resuming listening couldn't open. Only on screen, every time, and
+ * going on in Classic is offered only with an AI connected (it changes on that click alone). False: the usual card.
+ */
+const LIVE_WHY = {
+  key: $k('the Gemini key is missing or was not accepted'), network: $k('I could not reach Gemini'), dropped: $k('the call dropped'),
+  mic: $k("I can't use the microphone"), mic_permission: $k('macOS is not letting me use the microphone'),
+};
+function liveTrouble(reason, message, how) {
+  if (onboarding || (reason !== 'quota' && !how?.resumed)) return false;
+  const limit = reason === 'quota' ? limitOf(message) ?? { sure: false, secs: null } : null, classic = limit && hasBrain();
+  const why = limit ? (limit.sure ? $t('Gemini reached its usage limit') : $t('Gemini reached its usage limit or ran out of credit')) : $t(LIVE_WHY[reason] ?? LIVE_WHY.dropped);
+  const text = how?.resumed ? $t`I am listening again, but the call did not open: ${why}.`
+    : classic ? (limit.sure ? $t('Gemini reached its usage limit and the Live call stopped. You can go on in writing or in Classic mode.') : liveErrorText('quota'))
+      : limit.sure ? $t('Gemini reached its usage limit and the Live call stopped.') : $t('Gemini reached its usage limit or ran out of credit and the Live call stopped.');
+  showStrip('talk', text + againIn(limit), [
+    ...(classic ? [[$t('Use Classic'), () => { switchVoiceMode('classic'); if (!inLive()) showStrip('talk', $t('I switched to Classic. To go back, open Speaking, Voice mode.')); }]] : []),
+    [$t('Try again'), () => openCall(how?.resumed ? resumeHow() : null)],
+  ]);
+  return true;
+}
+// The voice helper started again (it had crashed): the call it dropped comes back by itself, once in ten minutes, since
+// it was theirs and still open; after that they're told, with a button. Paused or hung up meanwhile, nothing was open.
+const HELPER_AGAIN_MS = 10 * 60_000;
+let helperBackAt = -Infinity;
+function callBack() {
+  if (onboarding || !inLive() || config.micPaused) return;
+  if (Date.now() - helperBackAt < HELPER_AGAIN_MS) return showStrip('talk', $t('The Live call dropped.'), [[$t('Try again'), () => openCall()]]);
+  helperBackAt = Date.now();
+  logLine('live_back', {});
+  openCall({ hello: $t('The call dropped and is back. Go ahead.') });
 }
 /** Pause or resume listening (the pause shortcut, the panel, or quiet for a while: why). Saved, and told to the shell. */
 function setMicPaused(on, why) {
@@ -2499,9 +2626,12 @@ function setMicPaused(on, why) {
   pausedTold = false; pauseGen++; // a new pause, or listening again: the next pause tells once more
   if (!on && pausedCard) { pausedCard.abort(); pausedCard = null; } // resumed another way: its bubble goes
   saveConfig();
-  send({ type: 'mic_pause', on });
   logLine('mic_pause', { on, why });
+  if (!on) listeningBack(why); // before the mic is let go: what it says aloud holds the wake word first
+  send({ type: 'mic_pause', on });
   if (on) {
+    resumeCall = null; if (liveCall.open) wantCall();
+    closeStrip('talk');
     teach.end('pause');
     // Whatever was listening stops: the hands-free mic, a Live call.
     if (autoTurn || voiceBusy) { autoTurn = null; send({ type: 'listen_cancel' }); }
@@ -2540,6 +2670,7 @@ function stopAll(via) {
   flows.stopAll(); // before the review queue empties: a flow stopped here ends 'stopped', not 'waiting'
   files.stopAll();
   liveCall.hangUp('stop');
+  resumeCall = null; closeStrip(); // everything ended: resuming opens no call
   autoTurn = null; send({ type: 'listen_cancel' });
   // The review queue empties too: the card up now and every one still waiting its turn (a background agent's) are no.
   for (const r of reviewQ) r.early ??= { text: null, via: 'stop' };
@@ -2759,6 +2890,7 @@ async function setReplies(mode) {
   if (config.replies === mode) return;
   config.replies = mode; saveConfig();
   agentStale = true; // the spoken and written styles are different prompts
+  voiceLimitOver();
   if (mode === 'text') { speech.stop(); speech.stopWarm?.(); } // no spoken replies: VoiceStudio isn't kept warm either
   menu(); if (onboarding) obState();
   if (mode === 'voice') speakLine($t('Voice is on. This is how I sound.'));
@@ -2851,6 +2983,7 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const a = await speech.check();
   if (!a.ok) {
     await useTts(was);
+    if (a.reason === 'speak') return say($t('The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.'), 'concerned');
     return say(a.reason === 'key' ? $t`That key didn't work. Copy it again from ${t.site} and retry.` : $t`I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
@@ -2872,6 +3005,11 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   menu(); if (onboarding) obState();
   voiceProblemAt = 0; // a new key's first failure is said straight away
   if (!tried.ok) return say($t`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
+  if (a.hidden) { // it speaks, but won't say how much credit is left
+    const text = $t('The key was accepted but does not let me see your balance. The voice is on. Check your credit at fish.audio.');
+    note?.(text);
+    return speakLine(text);
+  }
   note?.($t`${t.name} key saved. Voice is on.`);
   speakLine(speech.model.endsWith('-free') ? $t("Voice is on, on Fish Audio's free model since the account has no credit.") : $t('Voice is on. This is how I sound.'));
 }
@@ -3666,7 +3804,7 @@ function onVoice(m) {
     onSpoken(m.text.trim(), m.area);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
-  else if (m.type === 'voice_ready') { micPick(); liveCall.hangUp('helper'); voiceConfig(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
+  else if (m.type === 'voice_ready') { const had = liveCall.open; micPick(); liveCall.hangUp('helper'); voiceConfig(); if (had) callBack(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
   else if (m.type === 'voice_mics') { mics = cleanMics(m); panel(); }
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
@@ -3756,7 +3894,7 @@ function onWriteTap() {
 function switchVoiceMode(mode) {
   const was = voiceModeOf(config);
   if (!setVoiceMode(config, mode)) return;
-  if (voiceModeOf(config) !== was) liveCall.hangUp('switch');
+  if (voiceModeOf(config) !== was) { liveCall.hangUp('switch'); resumeCall = null; closeStrip('talk'); }
   saveConfig(); voiceConfig(); menu();
   if (onboarding) obState(); // the setup guide shows which one is on
 }
@@ -4317,6 +4455,7 @@ function heldClick(m) {
 // queue it shows is sent again). A card still waiting its turn is answered there before it's ever shown.
 // The setup guide's own questions with buttons (Live's two) hold to the same, from that window only.
 function onAnswer(m) {
+  if (strip && m.id === strip.id) return onStrip(m);
   const id = String(m.id ?? ''), r = pending.get(id), q = r ? null : reviewQ.find((x) => x.id === id);
   const isReview = !!(r?.review || q), guide = r?.guide;
   // 'esc': a card refused with Esc, never a yes.
@@ -4344,6 +4483,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (!m || typeof m !== 'object' || !pageMayAsk(m)) return;
+  if (m.type === 'live_hangup' || m.type === 'system_sleep') resumeCall = null; // hung up, or asleep: resuming opens no call
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); checkTeachNeeds(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }

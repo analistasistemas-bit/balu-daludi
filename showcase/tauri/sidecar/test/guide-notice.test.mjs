@@ -191,7 +191,7 @@ await scenario('a question while the drawing demo has the guide out of the way b
 }, { step: DEMO });
 for (const lang of ['en', 'pt-BR']) await scenario(`${lang}: every text fits the guide's window, on every step, and a screen reader gets it`, async (a) => {
   const texts = [SCREEN, ...['key', 'quota', 'network', 'dropped', 'mic', 'mic_permission'].map((r) => liveErrorText(r))];
-  const tr = (t) => (lang === 'en' ? t : PT[t] ?? PT[t.replace(APP_NAME, '{0}')].replace('{0}', APP_NAME));
+  const tr = (t) => (lang === 'en' ? t : PT[t] ?? PT[t.replace(APP_NAME, '{0}')]?.replace('{0}', APP_NAME) ?? t);
   for (let i = 0; i < 10; i++) {
     a.s.send({ type: 'ob_step', step: i, from: 'onboarding' }); await a.page.reload(); await a.page.locator('section.step:not([hidden])').waitFor(); await settle(500);
     for (const [n, t] of texts.entries()) {

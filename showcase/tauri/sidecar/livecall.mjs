@@ -13,7 +13,7 @@ import { toolLog } from './safety.mjs';
 
 const ERRORS = {
   key: $k('Live mode needs a Gemini key. Add one on the Speaking page of the Balu panel, or switch to Classic.'),
-  quota: $k('The Live call stopped: your Gemini key is out of quota or credit. Check your plan in Google AI Studio, or try again later.'),
+  quota: $k('Gemini reached its usage limit or ran out of credit and the Live call stopped. You can go on in writing or in Classic mode.'),
   network: $k("I couldn't reach Gemini Live. Check the internet, or switch to Classic."),
   dropped: $k('The Live call dropped. Switch to Classic to keep talking?'),
   mic: $k("I can't use the microphone for the Live call. Switch to Classic?"),
@@ -80,11 +80,13 @@ const frameLevel = (data) => {
  * kept ('user': his words, 'jarvis': hers), once, for the dashboard's conversation and the History (local only).
  * onHeard(text, from, over): his words so far this turn, as they come; from: where the ones after her last answer
  * started begin; over: the turn is complete (or the call ended), before onSaid.
- * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a
- * line aloud (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
+ * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. trouble(reason,
+ * message, how): a call that failed, before its card; true: told another way (sidekick.mjs liveTrouble). how: what
+ * toggle was given, while they haven't said a word in that call.
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, trouble = () => false, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false;
+  let how = null; // toggle's { hello, … }, until they talk in the call or it's over
   let noticing = null, offer = null; // the questions up (AbortControllers): the first call's, and Switch to Classic
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
   let active = 0, idleTimer = null;
@@ -171,7 +173,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     if (e.type !== 'state' && e.type !== 'audioEnd') stirred();
     switch (e.type) {
       case 'turn':
-        stats.turns++;
+        stats.turns++; how = null;
         request = newTurn();
         if (cut?.ended) { settleCut('turn'); ui({ kind: 'speech', stop: true }); } // it was him, talking over her last words
         return;
@@ -179,7 +181,10 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         if (e.state === 'closed') return; // closed() runs once, from hangUp or the error
         if (e.state !== 'connecting') { ready = true; for (const [d, m] of pending.splice(0)) brain?.pushImage(d, m); }
         if (e.state === 'listening') { capture(true); flushDraws(); if (turn && !speechId) endTurn(); }
-        if (e.state !== 'speaking') ui({ kind: 'live', state: e.state, hint: e.state === 'listening' ? $t`Live · Listening… ${typeof hangUpHint === 'function' ? hangUpHint() : hangUpHint}`.trim() : undefined });
+        if (e.state !== 'speaking') {
+          const keys = typeof hangUpHint === 'function' ? hangUpHint() : hangUpHint, hello = e.state === 'listening' ? how?.hello : null;
+          ui({ kind: 'live', state: e.state, hint: hello ? `${hello} ${keys.charAt(0).toUpperCase()}${keys.slice(1)}`.trim() : e.state === 'listening' ? $t`Live · Listening… ${keys}`.trim() : undefined, ...(hello ? { hello } : {}) });
+        }
         return;
       case 'audio':
         stats.voice++;
@@ -261,6 +266,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
   }
 
   function hangUp(why = 'tap') {
+    how = null;
     if (opening) { dropOpening(); return true; }
     // Paused, asleep, stopped or switched to Classic with the first call's question up: it closes, as a no.
     if (noticing) { noticing.abort(); noticing = null; pending = []; }
@@ -284,8 +290,10 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
   }
 
   async function fail(reason, message) {
+    const was = how;
     if (brain) { hangUp(reason); log('live_error', { reason, message: String(message ?? '').slice(0, 200) }); }
-    if (reason === 'quota') { try { speak(liveErrorText(reason)); } catch (err) { console.error('[live] speak', err?.message); } }
+    how = null;
+    if (trouble(reason, message, was)) return;
     const me = offer = new AbortController();
     const yes = await ask({ placeholder: liveErrorText(reason), choices: [$t(SWITCH_TO_CLASSIC), $t('Not now')], notice: true }, me.signal);
     if (offer === me) offer = null;
@@ -296,8 +304,8 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     get open() { return !!brain || opening; },
     /** Whether a wake word may open a call now: none is open, and her last voice has had time to play out. */
     wakeOk() { return !brain && !opening && now() >= wakeAfter; },
-    /** Opens the call, or hangs up the open one. */
-    async toggle() {
+    /** Opens the call, or hangs up the open one. opts.hello: what the listening bubble says until they talk. */
+    async toggle(opts = null) {
       if (brain) return hangUp('tap');
       if (opening) return hangUp('tap');
       if (noticing) return; // the first call's card is up: its answer opens the call or not
@@ -311,7 +319,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         if (!go) { pending = []; return; } // Not now: no call, and a crop waiting for it is dropped
       }
       const me = ++call;
-      opening = true;
+      opening = true; how = opts;
       ui({ kind: 'live', state: 'connecting', hint: $t('Live · Connecting…') });
       let b;
       try { b = await makeBrain((e) => onEvent(me, e)); } catch (err) {

@@ -451,6 +451,27 @@ console.log('bundled beats: passed');
   assert.equal(voiceProblemText(undefined, 'Gemini'), "My voice isn't working right now, so replies are text for now.");
   console.log('speaker probe tests: passed');
 }
+{ // A key that may not speak (Fish Audio) says so, once asked; Fish's own words and codes are never on screen.
+  assert.equal(voiceProblemText('speak', 'Fish Audio'), 'The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.');
+  assert.equal(voiceProblemText('Fish Audio: 403 api_key_scope_forbidden', 'Fish Audio'), "My voice isn't working right now, so replies are text for now.");
+  const problems = [], sp = createSpeaker({ emit: () => {}, FishVoiceImpl: FakeVoice, account: async () => ({ ok: false, reason: 'speak' }), beatPhrases: [], onProblem: (w) => problems.push(w) });
+  sp.setKey('k'); await tick(); made.length = 0;
+  const r = sp.start(); r.say('Hello.'); made.at(-1).onError(Object.assign(new Error('Fish Audio: 403'), { heard: false }));
+  for (let i = 0; i < 4; i++) await tick();
+  assert.deepEqual(problems, ['speak']); assert.equal(made.length, 1, 'no other model is tried with it');
+}
+{ // At a usage limit the key isn't blamed nor asked about: the other models, then the limit, with the reply so far (it grows).
+  let asked = 0; const problems = [], limit = { sure: true, secs: 9 };
+  const sp = createSpeaker({ emit: () => {}, FishVoiceImpl: FakeVoice, account: async () => { asked++; return { ok: true, credit: null }; }, providers: { gemini: { ...PROVIDERS.gemini, Voice: FakeVoice, account: async () => { asked++; return { ok: true, credit: null }; } } }, beatPhrases: [], onProblem: (w) => problems.push(w) });
+  sp.setProvider('gemini'); sp.setKey('k'); await tick(); made.length = 0; asked = 0;
+  const fail = async (heard) => { made.at(-1).onError(Object.assign(new Error('Gemini is rate limiting'), { heard, limit })); for (let i = 0; i < 4; i++) await tick(); };
+  const r = sp.start(); r.say('One.'); for (let i = 0; i < 5 && !problems.length; i++) await fail(false);
+  assert.deepEqual([problems.length, problems[0].provider, problems[0].limit, asked], [1, 'gemini', limit, 0]);
+  r.say('Two.'); assert.deepEqual(problems[0].said, ['One.', 'Two.']); assert.equal(sp.talking, false);
+  const q = sp.start(); q.say('Three.'); made.at(-1).onAudio(new Uint8Array([1, 0])); await fail(true);
+  assert.equal(problems.length, 2, 'cut in the middle: told too'); assert.deepEqual(problems[1].said, ['Three.']);
+  console.log('speaker limit tests: passed');
+}
 
 { // Prewarm: Fish's socket opens while the user talks; the reply takes it (no second socket), and an unused one closes after prewarmMs.
   made.length = 0;

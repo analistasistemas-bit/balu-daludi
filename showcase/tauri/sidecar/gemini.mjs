@@ -71,6 +71,21 @@ export const speechRequest = (text, { voice = GEMINI_DEFAULT_VOICE, model = GEMI
   stream: true,
 });
 
+/**
+ * A refusal over usage, from Google's own answer (an HTTP body, a stream's error, why a Live call closed), or null.
+ * sure: it says it's a usage limit (per minute or day, too many requests, or a time to try again); otherwise it may as
+ * well be no credit left. secs: how long Google says to wait, null when it doesn't (never guessed).
+ */
+export function limitOf(text, status = null, retryAfter = null) {
+  const s = String(text ?? '');
+  const money = status === 402 || /billing|\bcredits?\b|payment required|\b402\b/i.test(s);
+  if (status !== 429 && !money && !/\b429\b|resource[ _-]?exhausted|quota|rate[ -]?limit|too many requests/i.test(s)) return null;
+  const n = /retryDelay\\?"\s*:\s*\\?"([\d.]+)s/i.exec(s)?.[1] ?? /(?:retry|try again) (?:in|after) ([\d.]+)\s*s/i.exec(s)?.[1] ?? /^\s*(\d+)\s*$/.exec(retryAfter ?? '')?.[1];
+  const secs = Math.ceil(Number(n)), told = secs >= 1 && secs <= 3600;
+  const timed = /per[ _-]?(minute|day|hour)|free[ _-]tier/i.test(s), rate = /rate[ -]?limit|too many requests/i.test(s);
+  return { sure: told || timed || (rate && !money), secs: told ? secs : null };
+}
+
 /** Is the key good? Never throws. Same answer shape as fishAccount; Gemini has no credit to read. */
 export async function geminiAccount(key, { fetchImpl = fetch, timeout = 6000 } = {}) {
   try {
@@ -137,8 +152,8 @@ export class GeminiVoice {
         body: JSON.stringify(speechRequest(job.text, { voice: this.voice, model: this.model, style: [job.style, GEMINI_PACE].filter(Boolean).join(', ') })), signal: this.stopper.signal,
       });
       if (!r.ok) {
-        const said = (await r.text().catch(() => '')).match(/"message"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1];
-        throw Object.assign(new Error(r.status === 429 ? 'Gemini is rate limiting (the free allowance may be used up for now)' : `Gemini: ${said ?? `error ${r.status}`}`), { status: r.status });
+        const body = await r.text().catch(() => ''), said = body.match(/"message"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1];
+        throw Object.assign(new Error(r.status === 429 ? 'Gemini is rate limiting (the free allowance may be used up for now)' : `Gemini: ${said ?? `error ${r.status}`}`), { status: r.status, limit: limitOf(body, r.status, r.headers?.get?.('retry-after')) });
       }
       const text = new TextDecoder();
       let rest = '', got = false;
@@ -148,7 +163,7 @@ export class GeminiVoice {
         if (s[0] !== '{') return;
         let m;
         try { m = JSON.parse(s); } catch { return; }
-        if (m.error) throw new Error(`Gemini: ${m.error.message ?? 'error'}`);
+        if (m.error) throw Object.assign(new Error(`Gemini: ${m.error.message ?? 'error'}`), { limit: limitOf(JSON.stringify(m.error), Number(m.error.code) || null) });
         if (m.delta?.type !== 'audio' || !m.delta.data) return;
         const pcm = this.whole(job, Buffer.from(m.delta.data, 'base64'));
         if (!pcm.length) return;

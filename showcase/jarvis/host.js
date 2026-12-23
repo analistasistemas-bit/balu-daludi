@@ -38,13 +38,13 @@
     cursor = [x, y];
     Jarvis.ink?.ptr(x, y);
     Jarvis.askBar?.ptr(x, y);
-    const h = Jarvis.ptr(x, y, t) || overReview(x, y) || overForgot(x, y);
+    const h = Jarvis.ptr(x, y, t) || overReview(x, y) || overForgot(x, y) || over(rectOf(stripEl), x, y);
     setHot(h && !handsBusy && !Jarvis.game);
   };
   // The shell only sends the cursor when it moves, but what's under a resting cursor can change (an Allow button
   // grows into place there while a reply is spoken): look again a few times a second, or a click on it goes to the
   // app below until the mouse moves. Linux sends its click areas on a timer of its own (below).
-  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot((Jarvis.ptr(cursor[0], cursor[1]) || overReview(cursor[0], cursor[1]) || overForgot(cursor[0], cursor[1])) && !handsBusy && !Jarvis.game); }, 120);
+  if (!LINUX) setInterval(() => { if (cursor && window.Jarvis?.ptr) setHot((Jarvis.ptr(cursor[0], cursor[1]) || overReview(cursor[0], cursor[1]) || overForgot(cursor[0], cursor[1]) || over(rectOf(stripEl), cursor[0], cursor[1])) && !handsBusy && !Jarvis.game); }, 120);
   // macOS: a fullscreen game is in front (fullscreen.rs). It holds the cursor, so every click is its own and the
   // Sidekick stops following the cursor (agent.js).
   window.__jarvisGame = (on) => { if (!window.Jarvis) return; Jarvis.game = !!on; if (on) setHot(false); };
@@ -70,6 +70,8 @@
       if (review) grown(review);
       const forgot = rectOf(forgotEl);
       if (forgot) grown(forgot);
+      const line = rectOf(stripEl);
+      if (line) grown(line);
       // Sampled a little past the canvas: hit areas can reach beyond what's drawn.
       const box = Jarvis.hitBox();
       if (box) rects.push(...Jarvis.hitRects(Jarvis.hitTest, [box[0] - 48, box[1] - 48, box[2] + 96, box[3] + 96]));
@@ -265,6 +267,53 @@
       if (Date.now() > until) { clearInterval(forgotTimer); forgotEl.hidden = true; }
     }, 500);
   }
+  // ---------- the app's own line, with up to two buttons (sidekick.mjs showStrip) ----------
+  // Listening is back, a Live call or the voice stopped: at the bottom of the screen, above the notice there, so it
+  // never takes the place of a reply or a question. No key: only a real click on a button acts. It goes with its ×, by
+  // itself after a while (not under the mouse), or when the sidecar says so. choices empty: only the line.
+  const tall = (el) => (el.hidden ? 0 : el.offsetHeight + 8);
+  const STRIP_MS = 45_000, STRIP_LINE_MS = 10_000;
+  const stripEl = document.createElement('div');
+  stripEl.id = 'balu-strip'; stripEl.hidden = true;
+  stripEl.setAttribute('role', 'status');
+  stripEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483000;width:max-content;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#11151A;color:#E6F1F0;border:1px solid rgba(0,194,168,0.55);font:400 14px/1.45 "Inter",system-ui,sans-serif;';
+  const stripCss = document.createElement('style');
+  stripCss.textContent = `#balu-strip>p{margin:0;padding-inline-end:26px;overflow-wrap:anywhere;text-align:start}#balu-strip>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#balu-strip button{appearance:none;cursor:pointer;border:1px solid #00F5C4;background:transparent;color:#00F5C4;border-radius:9px;padding:7px 13px;font:600 13px/1.2 "Inter",system-ui,sans-serif}#balu-strip button:hover{background:#00F5C4;color:#050505}
+#balu-strip>button{position:absolute;top:7px;inset-inline-end:7px;width:26px;height:26px;padding:0;border-color:transparent;color:#E6F1F0;font-size:17px;line-height:1}`;
+  document.body.appendChild(stripCss);
+  document.body.appendChild(stripEl);
+  let stripTimer = null, stripId = null;
+  function hideStrip(answer, via) {
+    clearInterval(stripTimer);
+    const id = stripId; stripId = null; stripEl.hidden = true;
+    if (id && answer !== undefined) send({ type: 'answer', id, text: answer, ...(via ? { via } : {}) });
+  }
+  function onStrip(m) {
+    if (m.gone) { if (m.id === stripId) hideStrip(); return; }
+    hideStrip();
+    stripId = m.id;
+    const button = (label, answer, name) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label; b.tabIndex = -1;
+      if (name) b.setAttribute('aria-label', name);
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // the keyboard stays where it is
+      b.addEventListener('click', (e) => { if (e.isTrusted && e.detail > 0) hideStrip(answer, 'click'); });
+      return b;
+    };
+    const p = document.createElement('p'), row = document.createElement('div'), choices = (m.choices ?? []).map(String);
+    p.textContent = m.text; p.dir = 'auto';
+    row.append(...choices.map((c, i) => button(c, i)));
+    stripEl.replaceChildren(p, ...(choices.length ? [row] : []), button('×', null, $t('Close')));
+    const place = () => { stripEl.style.bottom = `${72 + tall(forgotEl)}px`; };
+    stripEl.hidden = false; place();
+    let until = Date.now() + (choices.length ? STRIP_MS : STRIP_LINE_MS);
+    stripTimer = setInterval(() => {
+      place();
+      if (cursor && over(rectOf(stripEl), cursor[0], cursor[1])) until = Math.max(until, Date.now() + 4000);
+      if (Date.now() > until) hideStrip(null);
+    }, 250);
+  }
   // A review refused with Esc says so for a moment: Esc is caught whatever app they're in, so it may not have been meant
   // for the card. Above the notice there, if one shows; clicks go through it, and the next question takes it away.
   const ESC_MS = 4000;
@@ -279,7 +328,7 @@
     finishAsk(null, 'esc');
     clearTimeout(escTimer);
     escEl.textContent = $t('Declined with Esc');
-    escEl.style.bottom = `${72 + (forgotEl.hidden ? 0 : forgotEl.offsetHeight + 8)}px`;
+    escEl.style.bottom = `${72 + tall(forgotEl) + tall(stripEl)}px`;
     escEl.hidden = false;
     escTimer = setTimeout(hideDeclined, ESC_MS);
   }
@@ -644,7 +693,7 @@
     if (m.heard != null) { liveFresh = false; if (notchOn()) N().heard(m.heard); else { open(); listen?.set(m.heard); } return; }
     if (m.state === 'connecting' || (m.state === 'listening' && liveFresh)) {
       liveFresh = m.state === 'connecting';
-      if (notchOn()) { N().listen(); return; }
+      if (notchOn()) { N().listen(); if (m.hello) N().heard(m.hello); return; }
       listen?.close(); listen = null; open();
     } else if (m.state === 'thinking') { if (notchOn()) N().think(); else listen?.processing(); }
   }
@@ -779,6 +828,8 @@
     else if (m.kind === 'live') onLive(m);
     else if (m.kind === 'list') Jarvis.ink?.reminders(m);
     else if (m.kind === 'forgot') onForgot(m);
+    else if (m.kind === 'strip') onStrip(m);
+    else if (m.kind === 'said') reportSaid(m.speech); // a line of the app's own, being spoken
     else if (m.kind === 'front_window') Jarvis.sidebar?.front(m);
   };
 

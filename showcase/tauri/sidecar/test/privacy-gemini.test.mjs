@@ -253,7 +253,7 @@ const appsFor = (claude, more = {}) => {
   assert.match(side, /google \? \[\.\.\.geminiTools\(tools\), \(classicApps \?\?= appsViaClaude\(\)\)\.tool\] : tools/);
   assert.match(side, /const google = geminiBrain\(\);/);
   assert.match(side, /google \? scrubPrivate\(withLive\(fitted\)\)/);
-  assert.match(side, /const messages = scrubPrivate\(s\.messages\.filter/, 'memory pass');
+  assert.match(side, /const messages = scrubPrivate\(settled\.strip\(s\.messages\.filter/, 'memory pass');
   assert.match(side, /transcript\(scrubPrivate\(plan\.folded\)/, 'summaries');
   assert.match(side, /transcript\(scrubPrivate\(p\.messages\)/, 'skills');
   assert.match(side, /APP_CONTENT_TOOLS\.has\(e\.name\) && tts\(\)\.id === 'gemini'\) hush = true/);

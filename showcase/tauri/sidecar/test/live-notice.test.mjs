@@ -148,13 +148,13 @@ await scenario('screen question: a spoken yes is a request of its own, not an an
   await a.next(closes(q.msg.id), 'closed', from); await a.next(isDone, 'answered as a request', from);
   a.none(isLive, 'no call', 0); assert.ok(!(await a.saved()).liveScreenNoticed);
 });
-await scenario('screen question and the paused notice: pausing closes it, one at a time, and a tap after resuming asks', async (a) => {
+await scenario('screen question and the paused notice: pausing closes it, one at a time, and resuming after that tap asks', async (a) => {
   a.tap(); const q = await a.next(isScreen, 'the question', 0); let from = a.mark();
   a.s.send({ type: 'mic_pause_toggle', via: 'hotkey' }); await a.next(closes(q.msg.id), 'closed by the pause', from);
   a.answer(q, 'yes'); a.tap(); const p = await a.next(isPaused, 'the paused notice', from);
   a.none(isScreen, 'only that one', from); a.none(isLive, 'no call while paused', 0);
-  a.answer(p, 'yes'); await a.next((m) => m.type === 'mic_pause' && !m.on, 'resumed', from);
-  from = a.mark(); a.tap(); await a.next(isScreen, 'asked', from);
+  a.answer(p, 'yes'); from = a.mark(); await a.next((m) => m.type === 'mic_pause' && !m.on, 'resumed', from);
+  await a.next(isScreen, 'asked, with no other tap', from); a.none(isLive, 'and no call until it is answered', 0);
 });
 await scenario('Switch to Classic: ignored under a card nothing switches; its button does', async (a) => {
   a.tap(); a.answer(await a.next(isScreen, 'the question', 0), 'yes'); await a.next(isLive, 'the call', 0);

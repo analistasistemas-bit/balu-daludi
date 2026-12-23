@@ -16,6 +16,7 @@ import { createLiveBrain } from '../livebrain.mjs';
 import { createLiveCall, liveErrorText } from '../livecall.mjs';
 import { MODEL } from '../voicemodel.mjs';
 
+const PT = (await import('../../../i18n/pt-BR.js'), globalThis.JARVIS_PT_BR);
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 2000) => {
@@ -27,8 +28,7 @@ const EN_NAMED = "I'm not getting any sound from the microphone AirPods Pro. Pic
 const EN_PLAIN = "I'm not getting any sound from the microphone. Pick another in Listening > Microphone.";
 const PT_NAMED = 'Não estou recebendo som do microfone AirPods Pro. Escolha outro em Escuta > Microfone.';
 const PT_PLAIN = 'Não estou recebendo som do microfone. Escolha outro em Escuta > Microfone.';
-const EN_QUOTA = 'The Live call stopped: your Gemini key is out of quota or credit. Check your plan in Google AI Studio, or try again later.';
-const PT_QUOTA = 'A chamada ao vivo parou: a chave do Gemini ficou sem cota ou crédito. Veja seu plano no Google AI Studio ou tente mais tarde.';
+const EN_QUOTA = 'Gemini reached its usage limit or ran out of credit and the Live call stopped. You can go on in writing or in Classic mode.';
 
 const procs = [];
 /** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send) and its log lines (logs). */
@@ -155,7 +155,7 @@ try {
     assert.equal(reasonFor('API key not valid. Please pass a valid API key.'), 'key', 'a bad key is still a key');
     for (const r of ['socket hang up', 'response: 500', '']) assert.equal(reasonFor(r), null, r);
 
-    const quotaCall = async (lang, how) => {
+    const quotaCall = async (lang, how, trouble = false) => {
       I18N.set(lang);
       const calls = [];
       const connect = async (params) => {
@@ -164,38 +164,43 @@ try {
         calls.push(s);
         return s;
       };
-      const asks = [], spoken = [], sends = [], logs = [];
+      const asks = [], spoken = [], sends = [], logs = [], told = [];
       const call = createLiveCall({
         makeBrain: async (emit) => createLiveBrain({ emit, connect, key: 'k', tools: [], system: () => 'You are Jarvis.' }),
         ui: () => {}, send: (m) => sends.push(m), ask: async (o) => { asks.push(o); return null; }, toClassic: () => {},
-        speak: (t) => spoken.push(t), log: (kind, data) => logs.push([kind, data]),
+        speak: (t) => spoken.push(t), trouble: (...a) => { told.push(a); return trouble; }, log: (kind, data) => logs.push([kind, data]),
       });
       await call.toggle();
       if (how === 'close') {
         await until(() => calls.length === 1);
         calls[0].drop({ code: 1011, reason: 'You exceeded your current quota, please check your plan and billing details.' });
       }
-      await until(() => asks.length === 1);
+      await until(() => (trouble ? told : asks).length === 1);
       assert.equal(call.open, false, 'the call is over');
-      return { asks, spoken, sends, logs };
+      return { asks, spoken, sends, logs, told };
     };
     {
       const { asks, spoken, sends, logs } = await quotaCall('en', 'close');
       assert.equal(asks[0].placeholder, EN_QUOTA, 'the card (the bubble) says it');
-      assert.deepEqual(spoken, [EN_QUOTA], 'and it is said aloud');
+      assert.deepEqual(spoken, [], 'only on screen: nothing is said aloud');
       assert.deepEqual(sends.filter((m) => m.type === 'live_capture').at(-1), { type: 'live_capture', on: false }, 'the call mic stops');
       assert.ok(logs.some(([k, d]) => k === 'live_end' && d.why === 'quota'));
       assert.ok(logs.some(([k, d]) => k === 'live_error' && d.reason === 'quota'));
     }
     {
       const { asks, spoken } = await quotaCall('pt-BR', 'close');
-      assert.equal(asks[0].placeholder, PT_QUOTA);
-      assert.deepEqual(spoken, [PT_QUOTA]);
+      assert.equal(asks[0].placeholder, PT[EN_QUOTA] ?? EN_QUOTA); // until it's translated (i18n.test.mjs says so)
+      assert.deepEqual(spoken, []);
     }
     {
       const { asks, spoken } = await quotaCall('en', 'connect'); // refused before it opens (a 429 on the handshake)
       assert.equal(asks[0].placeholder, EN_QUOTA);
-      assert.deepEqual(spoken, [EN_QUOTA]);
+      assert.deepEqual(spoken, []);
+    }
+    { // In the app that's a line with its own buttons (gemini-limit.test.mjs): told with Google's own words, and then no card.
+      const { asks, told } = await quotaCall('en', 'close', true);
+      await settle(50); assert.deepEqual(asks, []);
+      assert.deepEqual(told, [['quota', 'You exceeded your current quota, please check your plan and billing details.', null]]);
     }
     I18N.set('en');
     assert.equal(liveErrorText('quota'), EN_QUOTA);
