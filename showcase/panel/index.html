@@ -16,8 +16,6 @@
     <div class="who">
       <span class="led" id="led" aria-hidden="true"></span>
       <h1 id="title">Balu - Daludi</h1>
-      <!-- Updates, on every page, only while in-app updates are on: Check for updates, then Update to x (it installs and restarts), then Done. -->
-      <button class="px btn ghost mini" type="button" id="head-update" hidden></button>
       <!-- Expand: opens the big window (../dashboard) and steps the panel aside; its Collapse brings the panel back. -->
       <button class="px btn ghost mini" type="button" id="head-expand" aria-label="Open the big window" title="Open the big window"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><span>Expand</span></button>
       <!-- Daludi's symbol: opens daludi.com.br in the browser (the guide shows the whole logo). -->
@@ -50,8 +48,11 @@
       <li><button class="px navi" type="button" id="nav-secondbrain" data-page="secondbrain" aria-controls="pane-secondbrain">Second brain<span class="dot" aria-hidden="true"></span></button></li>
       <li><button class="px navi" type="button" id="nav-whatsnew" data-page="whatsnew" aria-controls="pane-whatsnew">What's new<span class="dot" aria-hidden="true"></span></button></li>
     </ul>
-    <!-- The version and how updates come (manual updates while in-app updates are off), at the bottom. -->
-    <p class="side-foot" id="side-foot"></p>
+    <!-- Always in view at the bottom: the version and, while in-app updates are on, their one button (panel.js sideFoot). -->
+    <div class="side-foot" id="side-foot">
+      <p id="side-says"></p>
+      <button class="px btn ghost mini" type="button" id="side-update" hidden></button>
+    </div>
   </nav>
   <main class="body">
     <section class="pane" id="pane-home" aria-labelledby="nav-home"></section>

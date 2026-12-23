@@ -36,11 +36,11 @@ const state = (s, pred, what, from) => s.next((m) => isState(m) && pred(m.msg.st
 async function openPanel(s, from = s.out.length) { s.send({ type: 'panel_open', from: 'panel' }); return state(s, () => true, 'a panel state', from); }
 // As main.rs sends it: `from` is the sending window's kind, over anything the page put there.
 const tour = (s, m) => s.send({ type: 'tour', ...m, from: 'panel' });
-// What the sidecar should count as new for someone coming from rev 1, by tour.js's own rule, on this computer.
+// What the sidecar should count as new for someone coming from rev 1 (or from the one seen), by tour.js's own rule, on this computer.
 function expectedNew(st) {
   const c = st.tour.conds, p = st.tour.platform;
   const ok = (w) => (String(w).startsWith('!') ? !c[w.slice(1)] : !!c[w]);
-  return T.items.filter((i) => (i.rev ?? 1) > 1 && (i.when ?? []).every(ok) && (!i.platforms?.length || i.platforms.includes(p))
+  return T.items.filter((i) => (i.rev ?? 1) > Math.max(1, st.tour.seenRev) && (i.when ?? []).every(ok) && (!i.platforms?.length || i.platforms.includes(p))
     && (c.bridge || !((i.when ?? []).includes('bridge') || /^(bridge|openbot)/i.test(String(i.theme ?? ''))))).map((i) => i.id);
 }
 // The steps of "Only what's new" here, in order: those that show and are new themselves or hold a new item.
@@ -67,13 +67,16 @@ function panelEngine(s, from) {
   const view = { innerWidth: 420, innerHeight: 560, addEventListener() {}, removeEventListener() {}, requestAnimationFrame: (f) => setTimeout(f, 0) };
   const pages = [];
   let at = from, last = null;
-  const engine = box.BaluTour.create({ win: 'panel', doc: w.document, view, state: () => last, goPage: (p) => pages.push(p), openCatalog: () => pages.push('catalog'), handoff() {},
+  const create = (win) => box.BaluTour.create({ win, doc: w.document, view, state: () => last, goPage: (p) => pages.push(p), openCatalog: () => pages.push('catalog'),
+    handoff() { on = on === panel ? (dash ??= create('dashboard')) : panel; on.update(last); }, // the other window takes it from the sidecar's state
     send: (m) => tour(s, JSON.parse(JSON.stringify(m))) });
-  const pump = () => { for (; at < s.out.length; at++) if (isState(s.out[at])) engine.update(last = s.out[at].msg.state); };
+  const panel = create('panel');
+  let on = panel, dash = null; // the window the tour is in
+  const pump = () => { for (; at < s.out.length; at++) if (isState(s.out[at])) { last = s.out[at].msg.state; panel.update(last); dash?.update(last); } };
   pump();
   const timer = setInterval(pump, 5);
   const click = (k) => w.document.querySelector(`[data-tour="${k}"]`).dispatchEvent(new w.window.Event('click'));
-  return { engine, doc: w.document, pages, click, stop: () => { clearInterval(timer); engine.destroy(); } };
+  return { get engine() { return on; }, doc: w.document, pages, click, stop: () => { clearInterval(timer); panel.destroy(); dash?.destroy(); } };
 }
 
 const model = await scriptedModel();
@@ -138,8 +141,8 @@ try {
     assert.equal(st.whatsNewFrom, '1.1.0', "What's new still knows this update's changes");
     assert.notEqual(st.tab, 'whatsnew', "What's new doesn't open with it");
     const want = expectedNew(st);
-    assert.ok(want.length > 0 && want.every((id) => T.items.find((i) => i.id === id).rev === 2), 'the rev 2 items are new');
-    assert.deepEqual(st.tour.newItems, want, 'newItems: the rev 2 items shown here');
+    assert.ok(want.length > 0 && want.every((id) => T.items.find((i) => i.id === id).rev >= 2), 'the items after rev 1 are new');
+    assert.deepEqual(st.tour.newItems, want, 'newItems: those items, shown here');
     assert.equal(st.tour.newCount, want.length);
     await settle(3000);
     assert.ok(!s.out.some((m) => isState(m) && m.msg.state.tab === 'whatsnew'), "What's new never opened by itself");
@@ -197,9 +200,9 @@ try {
   }
 
   // ---------- Only what's new from the update offer, the panel's engine against the sidecar ----------
-  // Set up before, no tour in the settings (coming from 1.1.0), or rev 1 seen. Only what's new opens the first
-  // new step, or the first with a new item (all of them are for now, so the offer has no button for it), the sidecar keeps that step, and only the end of the run counts as seen.
-  for (const seenRev of [null, 1]) {
+  // Set up before, no tour in the settings (coming from 1.1.0), rev 1 seen, or rev 2 (1.2.0's tour). Only what's new opens the first
+  // new step, or the first with a new item (from rev 1 all of them are, so the offer has no button for it), the sidecar keeps that step, and only the end of the run counts as seen.
+  for (const seenRev of [null, 1, 2]) {
     const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.1.0', ...(seenRev ? { tour: { seenRev } } : {}) }, env: UPDATED, prefix: 'jarvis-tour-' });
     s.send({ type: 'ui_ready' });
     await until(() => offered(s) === 1, 'the update offer');
@@ -208,6 +211,10 @@ try {
     assert.equal(st.tour.offer, 'update');
     const want = expectedNewSteps(st, expectedNew(st));
     assert.ok(want.length > 0, `steps with something new (${want})`);
+    if (seenRev === 2) { // coming from 1.2.0: this version's own, in both windows
+      assert.ok(want.length < shownHere(st).length && want.every((id) => step(id).rev === 3 || step(id).items.some((i) => T.items.find((x) => x.id === i).rev === 3)), `only what is new since then: ${want}`);
+      for (const id of ['inicio-ensina', 'memoria-guardar', 'grande-mensagens']) assert.ok(want.includes(id), `${id} is in it: ${want}`);
+    }
     const fresh = expectedNew(st).map((id) => T.items.find((i) => i.id === id));
     for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
     const p = panelEngine(s, from);

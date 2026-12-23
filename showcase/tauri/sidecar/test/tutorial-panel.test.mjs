@@ -174,15 +174,21 @@ const VOICES = [
   [{ tts: 'voicestudio', replies: 'voice', studio: { ok: false, reason: 'offline' } }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio closed, on Voice and text'],
   [{ tts: 'voicestudio', studio: null }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio being looked for'],
 ].map(([s, more, what]) => [{ ...FRESH, ...s }, ['fala-modo', 'fala-respostas', 'fala-servico', ...more], what]);
+// What goes before Speaking and after General, with nothing conditional on.
+const BEFORE = ['inicio-ensina', 'memoria-guardar', 'memoria-lembro'], AFTER = ['grande-mensagens', 'grande-fluxo-lista'];
 // General as the panel draws it: 14 options, or up to 17 with the ones that come and go.
 const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: true }, sync: { dir: '' }, actions: false, problem: null, update: { on: false, available: null } };
 {
   const real = (s = {}, o = {}, c = {}) => B.ctxOf({ ...stateOf(o, c), ...GENERAL, ...s });
   const whole = (s, o, c) => ids(B.visibleSteps(REAL, real(s, o, c))), run = (...a) => whole(...a).filter((id) => id.startsWith('geral-'));
   const base = run();
-  eq(REAL.menus.map((m) => m.id), ['fala', 'geral'], 'the menus, in the sidebar\'s order');
-  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform })], `${what}: exactly its options, then General's (${platform})`);
+  eq(REAL.menus.map((m) => m.id), ['inicio', 'memoria', 'fala', 'geral', 'g-conversa', 'g-fluxos'], 'the menus, in the sidebar\'s order, then the big window\'s');
+  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...BEFORE, ...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform }), ...AFTER], `${what}: exactly its options, between Memory's and General's (${platform})`);
   assert.equal(base.length, 14);
+  // This version's: Check for updates only in a build that updates, waiting or not; a flow's result once there is one.
+  for (const available of [null, '9.9.9']) eq(whole({ update: { on: true, available } }, {}, { updater: true }).slice(0, 2), ['inicio-ensina', 'topo-atualizar'], `the menu's update button (waiting: ${available})`);
+  eq(whole({}, {}, { flowResult: true }).slice(-2), ['grande-fluxo-lista', 'grande-fluxo-resultado']);
+  assert.ok(whole({ lite: true }).includes('inicio-ensina') && whole({}, {}, { claude: false }).includes('inicio-ensina'), 'Teach me shows its step where it can\'t be used yet, as its button does');
   eq([run({ update: { on: true, available: null } }), run({ actions: true }), run({ problem: { code: 'E1' } })].map((x) => x.filter((id) => !base.includes(id))),
     [['geral-ajuda-atualizacao'], ['geral-pular-pedidos'], ['geral-ajuda-copiar-erro']], 'the three that come and go, each with its own state');
   assert.equal(run({ update: { on: true, available: '9.9.9' } }).length, 14, 'an update waiting: the link is gone, and its step');
@@ -193,8 +199,8 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   for (const s of [{}, { fishKey: true }]) eq([key(s, 'en'), key(s, 'pt')], ['Fish Audio key', 'Chave Fish Audio']);
   for (const s of [{}, { geminiKey: true }, { geminiKey: true, geminiShared: true }]) eq([key({ tts: 'gemini', ...s }, 'en'), key({ tts: 'gemini', ...s }, 'pt')], ['Gemini key', 'Chave Gemini']);
   // Every wording is one some state shows, and none shows a raw key.
-  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, ...VOICES.map(([s]) => s)], said = new Set();
-  for (const s of states) for (const st of REAL.steps) for (const c of [{}, { hands: false }]) for (const platform of ALL) { const x = real(s, { platform }, c); if (B.visibleSteps(REAL, x).includes(st)) said.add(B.stepText(st, x).text); }
+  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, { lite: true }, { facts: [] }, { facts: [{ id: 'a' }] }, { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }, ...VOICES.map(([s]) => s)], said = new Set();
+  for (const s of states) for (const st of REAL.steps) for (const c of [{}, { hands: false }, { claude: false }, { updater: true, chats: true, flows: true, flowResult: true }]) for (const platform of ALL) { const x = real(s, { platform }, c); if (B.visibleSteps(REAL, x).includes(st)) said.add(B.stepText(st, x).text); }
   for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(v.text.en), `real: ${st.id} shows its wording ${i} in some state`);
   const none = real({}, { keys: {} }, { hotkeys: false });
   for (const x of [...REAL.steps.map((st) => B.stepText(st, none)), ...REAL.items.map((it) => B.itemText(it, none))]) assert.ok(!/\{key:/.test(JSON.stringify(x)), 'real: never a raw key placeholder');
@@ -589,10 +595,10 @@ for (const win of ['panel', 'dashboard']) {
   box.BALU_TUTORIAL = CAT;
 }
 
-// The page with every place a real step lights, wherever it is: "[data-k="x"]", one that starts so (^=), or in one page.
+// The page with every place a real step lights, wherever it is: "[data-k="x"]", one that starts so (^=), a "#place", or an option in one page.
 const realPage = () => REAL.steps.map((s) => {
-  const [, id, any, k] = s.target.match(/^(?:#([\w-]+) )?\[data-k(\^?)="([^"]+)"\]$/) ?? []; assert.ok(k, `a target this test can draw: ${s.target}`);
-  const option = `<div data-k="${k}${any ? 'x' : ''}">x</div>`; return id ? `<div id="${id}">${option}</div>` : option;
+  const [, id, any, k] = s.target.match(/^(?:#([\w-]+))?(?: ?\[data-k(\^?)="([^"]+)"\])?$/) ?? []; assert.ok(id || k, `a target this test can draw: ${s.target}`);
+  const option = k ? `<div data-k="${k}${any ? 'x' : ''}">x</div>` : 'x'; return id ? `<div id="${id}">${option}</div>` : option;
 }).join('');
 // Every real step's card in each language, as the sidecar sends the state: its own words, nothing missing in them. General
 // with all its options, and Speaking with each voice.
@@ -600,10 +606,11 @@ const realPage = () => REAL.steps.map((s) => {
   box.BALU_TUTORIAL = REAL;
   const html = realPage(), done = new Set(), all = { ...GENERAL, actions: true, problem: { code: 'E1' }, update: { on: true, available: null } };
   for (const lang of ['pt', 'en']) for (const [s, talk] of VOICES) {
-    const st = { ...stateOf({ lang, newItems: [] }), ...all, ...s }, m = mount({ html, st }), c = B.ctxOf(st);
+    const st = { ...stateOf({ lang, newItems: [] }, { updater: true, flowResult: true }), ...all, ...s }, c = B.ctxOf(st), wins = { panel: mount({ html, st }), dashboard: mount({ win: 'dashboard', html, st }) };
     for (const menu of REAL.menus) {
       const mine = menu.id === 'fala' ? talk : REAL.steps.filter((x) => x.menu === menu.id).map((x) => x.id);
-      if (menu.id !== 'fala' && s !== VOICES[0][0]) continue; // General is the same with any voice: once
+      if (menu.id !== 'fala' && s !== VOICES[0][0]) continue; // the others are the same with any voice: once
+      const m = wins[menu.window];
       for (const [i, id] of mine.entries()) {
         const real = REAL.steps.find((x) => x.id === id), words = B.stepText(real, c); done.add(id);
         m.tour.startAt(id); await m.on(id);
@@ -611,35 +618,38 @@ const realPage = () => REAL.steps.map((s) => {
         assert.equal(m.$('.bt-text').textContent, words.text);
         assert.equal(m.$('.bt-say').textContent, words.example);
         assert.ok(!/null|undefined|\{/.test(m.$('.bt-card').textContent), `${id} (${lang}): no word missing`);
-        assert.ok(!m.btn('try'), `no Try it in ${menu.id}`);
+        assert.equal(!!m.btn('try'), id === 'inicio-ensina', `Try it only for Teach me (${id})`);
       }
     }
-    m.tour.destroy();
+    for (const m of Object.values(wins)) m.tour.destroy();
   }
   eq([...done].sort(), [...REAL.steps].map((x) => x.id).sort(), 'every step was drawn');
   box.BALU_TUTORIAL = CAT;
 }
 
-// The real menus, one after the other: Speaking's last step names General and marks Speaking as seen; Back from General's
+// The real menus, one after the other: Home and Memory, then Speaking's last step names General and marks Speaking as seen; Back from General's
 // first is Speaking's last; Skip goes on with nothing seen. And each taken up again in the middle and at its longest step.
 {
   box.BALU_TUTORIAL = REAL;
   const html = realPage();
   for (const lang of ['pt', 'en']) for (const [s, talk, what] of VOICES) {
-    const [fala, geral] = REAL.menus.map((x) => x.title[lang]), st = { ...stateOf({ lang }), ...GENERAL, ...s }, m = mount({ html, st }), end = talk.at(-1), n = talk.length;
+    const [fala, geral] = ['fala', 'geral'].map((id) => REAL.menus.find((x) => x.id === id).title[lang]), st = { ...stateOf({ lang }), ...GENERAL, ...s }, m = mount({ html, st }), end = talk.at(-1), n = talk.length;
     const count = (x, of) => m.at().startsWith(`${x} ${of}: `) || assert.fail(`${what} (${lang}): "${m.at()}", not ${x} ${of}`), of = (x, y) => B.t('stepOf', lang, x, y);
-    m.tour.begin(); await m.on('fala-modo');
+    m.tour.begin(); await m.on(BEFORE[0]); // Home and Memory first
     assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps[0].open[lang]);
+    for (const id of [...BEFORE.slice(1), 'fala-modo']) { m.press('next'); await m.on(id); }
+    eq(m.sent.splice(0), [start(BEFORE[0]), saw('inicio'), told('memoria-guardar'), told('memoria-lembro'), saw('memoria'), told('fala-modo')], 'Home and Memory, each seen at its last');
+    assert.ok(!m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps.find((x) => x.id === 'fala-modo').open[lang]);
     for (const id of talk.slice(1)) { assert.equal(m.btn('next').textContent, B.t('next', lang)); m.press('next'); await m.on(id); }
     count(fala, of(n, n));
     assert.equal(m.btn('next').textContent, lang === 'pt' ? 'Próximo: Geral' : 'Next: General');
     assert.equal(m.btn('skippart').textContent, B.t('skipPart', lang));
-    eq(m.sent.splice(0), [start('fala-modo'), ...talk.slice(1).map(told), saw('fala')], `${what}: each step told, and Speaking seen at its last`);
+    eq(m.sent.splice(0), [...talk.slice(1).map(told), saw('fala')], `${what}: each step told, and Speaking seen at its last`);
     m.press('next'); await m.on('geral-idioma'); count(geral, of(1, 14));
     assert.ok(!m.btn('back').disabled && m.$('.bt-open'), 'General opens with its own line, and Back goes to the menu before');
     m.press('back'); await m.on(end); count(fala, of(n, n));
     eq(m.sent.splice(0), [told('geral-idioma'), told(end)], 'seen once');
-    eq([...new Set(m.pages)], ['speaking', 'general'], 'each menu\'s page is opened');
+    eq([...new Set(m.pages)], ['home', 'memory', 'speaking', 'general'], 'each menu\'s page is opened');
     m.tour.destroy();
     // Skip this menu, from the first step and from the middle.
     for (const from of [talk[0], talk[2]]) {
@@ -650,8 +660,8 @@ const realPage = () => REAL.steps.map((s) => {
     }
     // Closed, and taken up again from what the sidecar kept.
     const c = B.ctxOf(st), list = B.visibleSteps(REAL, c);
-    for (const menu of REAL.menus) {
-      const mine = list.filter((x) => x.menu === menu.id), size = (x) => B.stepText(x, c).text.length, longest = mine.slice(menu.id === 'fala' ? 1 : 0).reduce((a, b) => (size(b) > size(a) ? b : a));
+    for (const menu of REAL.menus.filter((x) => x.window === 'panel' && x.id !== 'inicio')) { // Home's one step is where the tour starts: nothing to resume
+      const mine = list.filter((x) => x.menu === menu.id), size = (x) => B.stepText(x, c).text.length, longest = mine.reduce((a, b) => (size(b) > size(a) ? b : a));
       for (const x of new Set([mine[Math.ceil(mine.length / 2) - 1], longest])) {
         const o = mount({ html, st }), at = mine.indexOf(x) + 1;
         o.tour.startAt(x.id); await o.on(x.id); o.press('x');
@@ -663,18 +673,23 @@ const realPage = () => REAL.steps.map((s) => {
         o.tour.destroy();
       }
     }
+    // Stopped in the big window: the panel offers it, and hands it over.
+    const o = mount({ html, st: { ...st, tour: { ...st.tour, resumeStep: 'grande-mensagens' } } });
+    o.tour.begin(); assert.equal(o.btn('resume').textContent, B.t('resume', lang, 1, 1, lang === 'pt' ? 'Conversa' : 'Conversation'));
+    o.press('resume'); await until(() => o.sent.length === 2, 'handed over'); eq(o.sent, [start('grande-mensagens'), EXPAND]);
+    o.tour.destroy();
   }
   // Off a Mac there is no Voice mode: the menu opens at Spoken replies, with the menu's line there and only there, and so
   // does a tour that had stopped at Voice mode (a config from a Mac).
   for (const platform of ['windows', 'linux']) for (const lang of ['pt', 'en']) {
-    const st = { ...stateOf({ lang, platform }), ...GENERAL, ...FRESH }, m = mount({ html, st }), line = REAL.steps[0].open[lang];
-    m.tour.begin(); await m.on('fala-respostas');
-    assert.equal(m.at(), `${REAL.menus[0].title[lang]} ${B.t('stepOf', lang, 1, 3)}: ${B.stepText(REAL.steps[1], B.ctxOf(st)).title}`);
-    assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, line, `${platform} (${lang}): the menu's line on the first step that shows`);
+    const st = { ...stateOf({ lang, platform }), ...GENERAL, ...FRESH }, m = mount({ html, st }), of = (id) => REAL.steps.find((x) => x.id === id), line = of('fala-modo').open[lang];
+    m.tour.startAt('memoria-lembro'); await m.on('memoria-lembro'); m.press('next'); await m.on('fala-respostas');
+    assert.equal(m.at(), `${lang === 'pt' ? 'Fala' : 'Speaking'} ${B.t('stepOf', lang, 1, 3)}: ${B.stepText(of('fala-respostas'), B.ctxOf(st)).title}`);
+    assert.equal(m.$('.bt-open').textContent, line, `${platform} (${lang}): the menu's line on the first step that shows`);
     m.press('next'); await m.on('fala-servico'); assert.equal(m.$('.bt-open'), null, 'and on no other');
     m.tour.destroy();
     const o = mount({ html, st: { ...st, tour: { ...st.tour, resumeStep: 'fala-modo' } } });
-    o.tour.begin(); await o.on('fala-respostas'); assert.ok(o.at().includes(B.t('stepOf', lang, 1, 3)), 'the first step there is: it starts, with nothing to resume');
+    o.tour.begin(); o.press('resume'); await o.on('fala-respostas'); assert.ok(o.at().includes(B.t('stepOf', lang, 1, 3)), 'the first step there is in that menu');
     o.tour.destroy();
   }
   // A voice changed under a step (a key removed, another service picked): the same step with its new words, or the next that shows.

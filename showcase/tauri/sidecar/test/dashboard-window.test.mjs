@@ -85,11 +85,11 @@ assert.match(rs, /#\[test\]\s*fn a_saved_place_comes_back_kept_on_a_visible_scre
 
 // ---------- the Expand button ----------
 assert.match(html, /<button class="px btn ghost mini" type="button" id="head-expand" aria-label="Open the big window" title="Open the big window">[\s\S]*?<span>Expand<\/span><\/button>/);
-assert.ok(html.indexOf('id="head-expand"') < html.indexOf('id="brand"') && html.indexOf('id="head-update"') < html.indexOf('id="head-expand"'), 'after the update button, before the logo and Quit');
+assert.ok(html.indexOf('id="title"') < html.indexOf('id="head-expand"') && html.indexOf('id="head-expand"') < html.indexOf('id="brand"'), 'after the name, before the logo and Quit');
 assert.match(js, /\$\('head-expand'\)\.addEventListener\('click', \(\) => send\(\{ type: 'dashboard', action: 'expand' \}\)\);/);
 assert.match(css, /#head-expand \{ flex: none; margin-inline-start: auto;[^}]*\}/, "it doesn't shrink, and goes to the end with the logo");
 assert.match(css, /#head-expand \+ \.brand \{ margin-inline-start: 0; \}/);
-assert.match(css, /#head-update:not\(\[hidden\]\) ~ #head-expand span \{ display: none; \}/, 'beside the update button, the icon alone, so the row fits at 560 px');
+assert.doesNotMatch(css, /#head-expand span \{ display: none; \}/, 'its word always shows, an update or not (side-update.test.mjs measures the row)');
 
 // ---------- Pause / Resume listening ----------
 // The big window's button sends the same toggle as the pause shortcut (voice.rs). The shell passes the types each

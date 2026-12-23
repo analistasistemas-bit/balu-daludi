@@ -3,6 +3,7 @@
 // 15, 16 and 17 steps), and of the Speaking menu with each voice provider, with and without its key or its app. The
 // options are found on the page here, without asking the tour: the steps must be exactly those, in that order, so a step
 // whose place vanished (the tour would pass over it) or an option without a step fails.
+// Home and Memory have more on the page than the tour shows so far: their steps are checked on the places they name.
 // On each step:
 //   - the card is whole, at the bottom of the page's column, never over the sidebar or the top, with no text cut;
 //   - the option (its name, its description and its control) is in view, ringed, lit and clear of the card, everything
@@ -14,7 +15,7 @@
 //     screen reader too, and no longer on the next step. The first card, and no other, says it before.
 // Then: from a menu to the next and back, the index, the total changing under a step, closing (nothing left behind on the
 // page), opened again at once under the hint a closed tour leaves (no press may land on it), taken up again in the middle
-// and at the longest step of each menu, and the big window's column.
+// and at the longest step of each menu, and the big window's column, with its real steps (Conversation and Flows) and two made-up ones.
 // It needs Google Chrome and playwright-core (not a dependency of the app): without either it prints SKIP and passes,
 // or fails with BALU_REQUIRE_CHROME=1 (a release check, where a skip would hide that nothing was checked).
 // Nothing here waits a fixed time: each step waits for its own card, with every movement off (prefers-reduced-motion).
@@ -87,9 +88,10 @@ function inPage() {
   const controls = (o) => o.flatMap((n) => (n.matches(PRESS) ? [n] : [...n.querySelectorAll(PRESS)].filter(shown)));
   const wordsOf = (o) => o.flatMap(words);
   window.__names = () => options().map((o) => firstText(o[0]));
-  // i: which option the step should be on.
-  window.__look = (i) => {
-    const card = document.querySelector('.bt-root:not([hidden]) .bt-card'), all = options(), o = all[i];
+  // i: which option the step should be on; sels: or the places it lights, by their selectors.
+  const lit = (i, sels) => { const at = sels?.map((x) => document.querySelector(x)); return at ? at.every((n) => n && shown(n)) ? at : undefined : options()[i]; };
+  window.__look = (i, sels = null) => {
+    const card = document.querySelector('.bt-root:not([hidden]) .bt-card'), all = options(), o = lit(i, sels);
     const pane = open(), view = plain(pane.closest('.body')), rings = [...document.querySelectorAll('.bt-hole:not([hidden])')];
     const scroller = pane;
     const nav = [...document.querySelectorAll('.navi')].filter(shown);
@@ -103,14 +105,14 @@ function inPage() {
       note: ((n) => n && { ...plain(n), text: n.textContent, on: n.checkVisibility({ visibilityProperty: true, opacityProperty: true }) })(card.querySelector('.bt-note')),
       under: ((n) => n && n.checkVisibility({ opacityProperty: true }))(card.querySelector('.bt-line > :not(.bt-note)')), intro: card.querySelector('.bt-intro')?.textContent ?? null,
       live: live?.isConnected && live === document.querySelector('.bt-card [aria-live]') ? live.textContent : 'no live region', others: words(pane).filter((q) => !wordsOf(o ?? [card]).some((x) => x.left === q.left && x.top === q.top)),
-      name: o && firstText(o[0]), text: o ? wordsOf(o) : [], controls: o ? controls(o).map(plain) : [],
-      dark: [...all.filter((x) => x !== o).map((x) => x[0]), ...nav.filter((x) => x.getAttribute('aria-current') !== 'page'), ...document.querySelectorAll('#title')].filter(shown).flatMap((n) => words(n).slice(0, 1)),
+      name: o && firstText(o[0]), names: o && [firstText(o[0]), ...o.flatMap((n) => [...n.querySelectorAll('[aria-label]')]).map((n) => n.getAttribute('aria-label')), ...[...pane.querySelectorAll('[role="tab"][aria-selected="true"]')].map((n) => n.textContent.trim())], text: o ? wordsOf(o) : [], controls: o ? controls(o).map(plain) : [],
+      dark: [...all.filter((x) => x !== o && !(sels && o?.some((n) => n.contains(x[0]) || x[0].contains(n)))).map((x) => x[0]), ...nav.filter((x) => x.getAttribute('aria-current') !== 'page'), ...document.querySelectorAll('#title')].filter(shown).flatMap((n) => words(n).slice(0, 1)),
       rings: rings.filter((r) => !r.classList.contains('thin')).map(plain), thin: rings.filter((r) => r.classList.contains('thin')).map(plain),
       nav: nav.filter((x) => x.getAttribute('aria-current') === 'page').map((n) => ({ ...plain(n), page: n.dataset.page, text: n.textContent.trim() })),
       scroll: scroller && { top: scroller.scrollTop, room: scroller.classList.contains('bt-room') || !!scroller.style.getPropertyValue('--bt-room') },
     };
   };
-  window.__focusOn = (i) => controls(options()[i])[0].focus();
+  window.__focusOn = (i, sels = null) => controls(lit(i, sels))[0].focus();
   window.__cursorAt = ({ x, y }) => getComputedStyle(document.elementFromPoint(x, y) ?? document.body).cursor;
 }
 
@@ -168,22 +170,33 @@ const menuOf = (id) => { const i = T.menus.findIndex((m) => m.id === id); return
 // its pixels are read once, and its controls pressed once (its name, each time).
 const known = new Set();
 const fresh = (k) => !known.has(k) && !!known.add(k);
-// Everything wrong with step i of the options on the menu's page. held: where the buttons were, by name.
-async function wrong(page, lang, menu, i, total, held, sent, step, { keys, quick }) {
-  const c = await page.evaluate((x) => window.__look(x), i), out = docked(c, PANEL_COLUMN);
+// A place that can be longer than the room over the card is lit from its first line down to the card: what is checked is
+// what the ring holds, and that it is enough to know it by.
+const LONG = new Set(['memoria-lembro', 'grande-mensagens', 'grande-fluxo-lista']);
+// Everything wrong with step i of the options on the menu's page. held: where the buttons were, by name. sels: the places
+// it lights, on a page with more options than steps.
+async function wrong(page, lang, menu, i, total, held, sent, step, { keys, quick, sels = null }) {
+  const look = () => page.evaluate(([x, q]) => window.__look(x, q), [i, sels]);
+  const c = await look(), out = docked(c, PANEL_COLUMN), top = sels && step.page == null; // in the sidebar, by every page
   if (!c.name) return [...out, 'no option there'];
-  if (c.title !== c.name) out.push(`the title is "${c.title}", the option on the screen is "${c.name}"`);
+  if (sels && LONG.has(step.id)) {
+    const inRing = (q) => c.rings[0] && within(q, c.rings[0], 1);
+    if (c.text[0] && !inRing(c.text[0])) out.push(`its first line, "${c.text[0].text}", is out of the ring`);
+    c.text = c.text.filter(inRing); c.controls = c.controls.filter(inRing);
+    if (!c.text.length) return [...out, 'nothing of it to see'];
+  }
+  if (sels ? !c.names.some((x) => x === c.title || (top && x.startsWith(`${c.title} `))) : c.title !== c.name) out.push(`the title is "${c.title}", the option on the screen is "${c.name}"`);
   // In view, ringed, clear of the card.
   const places = [...c.text, ...c.controls.map((q) => ({ ...q, text: 'its control' }))];
   for (const q of places) {
-    if (!within(q, { ...c.view, bottom: c.win.height })) out.push(`"${q.text}" isn't in view (${say(q)})`);
+    if (!within(q, top ? { left: 0, top: 0, right: c.win.width, bottom: c.win.height } : { ...c.view, bottom: c.win.height })) out.push(`"${q.text}" isn't in view (${say(q)})`);
     if (c.rings.length !== 1 || !within(q, c.rings[0], 1)) out.push(`"${q.text}" is out of the ring`);
     if (meets(q, c.card)) out.push(`the card is over "${q.text}"`);
   }
   if (c.rings.some((r) => meets(r, c.card))) out.push('the card is over the ring');
   // The ring is 2.5 px wide, outside its box: with a little air around it, no other option's words.
   for (const q of c.others) if (c.rings.some((r) => meets(grown(r, 4), q))) out.push(`the ring touches "${q.text}"`);
-  if (c.controls.some((q) => !near(mid(q).y, mid(c.controls[0]).y))) out.push('its controls are on more than one line');
+  if (!(sels && LONG.has(step.id)) && c.controls.some((q) => !near(mid(q).y, mid(c.controls[0]).y))) out.push('its controls are on more than one line');
   if (c.intro !== (i || menu.before ? null : T.ui.onlyShowing[lang])) out.push(`the card says "${c.intro}" about changing nothing`);
   if (c.note?.on || c.live) out.push('says the option was pressed, and it was not');
   // Lit and dark, from the pixels. A dark word under the card or scrolled away can't be seen.
@@ -196,7 +209,7 @@ async function wrong(page, lang, menu, i, total, held, sent, step, { keys, quick
   const [nav] = c.nav;
   if (nav?.page !== menu.page) out.push(`page ${nav?.page} open, not ${menu.page}`);
   if (c.menu !== nav?.text || c.menu !== menu.title[lang]) out.push(`the card says "${c.menu}", the sidebar "${nav?.text}"`);
-  if (c.thin.length !== 1 || !within(nav, c.thin[0])) out.push('no thin ring on the open page in the sidebar');
+  if (top ? c.thin.length : c.thin.length !== 1 || !within(nav, c.thin[0])) out.push('no thin ring on the open page in the sidebar');
   // The counter and the buttons.
   if (c.count !== fill(T.ui.stepOf[lang], i + 1, total)) out.push(`the counter says "${c.count}", not ${i + 1} of ${total}`);
   if (c.focus !== 'next') out.push(`the focus is on ${c.focus}, not on Next`);
@@ -219,12 +232,12 @@ async function wrong(page, lang, menu, i, total, held, sent, step, { keys, quick
     if (await page.evaluate((x) => window.__cursorAt(x), mid(q)) === 'pointer') out.push('the lit option looks pressable');
     await page.mouse.click(mid(q).x, mid(q).y);
   }]);
-  if (keys) for (const k of ['Enter', 'Space', 'ArrowRight']) presses.push([k, async () => { await page.evaluate((x) => window.__focusOn(x), i); await page.keyboard.press(k); }]);
+  if (keys && c.controls.length) for (const k of ['Enter', 'Space', 'ArrowRight']) presses.push([k, async () => { await page.evaluate(([x, q]) => window.__focusOn(x, q), [i, sels]); await page.keyboard.press(k); }]);
   for (const [what, press] of presses) {
     const n = await said();
     await press();
     try { await page.waitForFunction((x) => window.__said.length > x, n, { timeout: 5000 }); } catch { out.push(`${what}: nothing said to a screen reader`); }
-    const a = await page.evaluate((x) => window.__look(x), i);
+    const a = await look();
     if (a.live !== T.ui.litPress[lang] || !a.note.on || a.note.text !== T.ui.litPress[lang] || a.under) out.push(`${what}: the card doesn't say why nothing changed`);
     if (!within(a.note, a.card) || Object.values(a.buttons).some((q) => q && meets(q, a.note)) || a.cut.length) out.push(`${what}: its words are cut or under a button`);
     if ([[a.card, c.card], [a.rings[0], c.rings[0]], ...['skip', 'back', 'next'].map((k) => [a.buttons[k], buttons[k]])].some(([p, q]) => q && !['left', 'top', 'right', 'bottom'].every((k) => near(p[k], q[k], 0.1)))) out.push(`${what} moved something`);
@@ -302,21 +315,36 @@ async function clean(page, label) {
   if (left.length) bad.push(`${label}: left on the page: ${left.join(', ')}`);
 }
 // The tour opened by its link in General, with n options there and that voice in Speaking: at the first menu's first step.
-async function general(lang, size, n, voice = 'fish') {
-  const o = await open('panel/index.html', `lang=${lang}&tab=general`, size);
+// more: what else the state says (conds go over the preview's); query: the preview's own switches.
+async function general(lang, size, n, voice = 'fish', { conds = {}, more = {}, query = '' } = {}) {
+  const o = await open('panel/index.html', `lang=${lang}&tab=general${query}`, size); o.page.lang = lang;
   await o.page.evaluate(inPage);
-  await push(o.page, '__panel', { ...upTo(n), ...speaking(voice) });
+  await o.page.evaluate((c) => Object.assign(window.__last.tour.conds, c), conds);
+  await push(o.page, '__panel', { ...upTo(n), ...speaking(voice), ...more });
   await o.page.click('#pane-general [data-k="tour"]');
   return o;
 }
-// Every step of a menu in one state, checked, on with the mouse or with Enter. General: there by Skip this menu, then
-// Finish. Speaking: from the first card; its last button names General and goes there, and Back comes back to it.
+// On from the first card to a menu of the panel, by Skip this menu: its first card's counter. BY: what the sidecar was
+// told on the way (Home has one step here, so it is seen with it).
+async function skipTo(page, id) {
+  let count = await cardAfter(page, null);
+  for (const m of T.menus.slice(0, T.menus.findIndex((x) => x.id === id))) {
+    await click(page, 'skippart');
+    await page.waitForFunction((t) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count b'); return n && n.textContent !== t; }, m.title[page.lang]);
+    count = await cardAfter(page, null);
+  }
+  return count;
+}
+const BY = [{ action: 'start', mode: 'all', stepId: 'inicio-ensina' }, { action: 'seen', menu: 'inicio' }, { action: 'step', stepId: 'memoria-guardar' }, { action: 'step', stepId: 'fala-modo' }];
+const EXPAND = { type: 'dashboard', action: 'expand' };
+// Every step of a menu in one state, checked, on with the mouse or with Enter; there by Skip this menu. General: its last
+// button names Conversation and opens the big window there. Speaking: its last names General and goes there, and Back
+// comes back to it.
 async function walk(lang, size, state, { enter = false, name = null, keys = false, quick = false } = {}) {
   const talk = typeof state === 'string', menu = menuOf(talk ? 'fala' : 'geral'), n = talk ? speakingSteps(state).length : state;
   const label = `${size.width}x${size.height} ${lang}, ${menu.id}, ${talk ? state : `${n} options`}`, { page, sent } = await (talk ? general(lang, size, 14, state) : general(lang, size, n));
+  await skipTo(page, menu.id);
   let count = null;
-  const first = await cardAfter(page, null);
-  if (!talk) { count = first; await click(page, 'skippart'); await cardAfter(page, count); }
   const names = await page.evaluate(() => window.__names()), held = {};
   if (names.length !== n) bad.push(`${label}: ${names.length} options on the page: ${names.join(', ')}`);
   const steps = T.steps.filter((s) => s.menu === menu.id), at = [];
@@ -332,25 +360,50 @@ async function walk(lang, size, state, { enter = false, name = null, keys = fals
   }
   const step = (stepId) => ({ action: 'step', stepId }), here = () => page.evaluate(() => `${document.querySelector('.bt-count b')?.textContent} ${document.querySelector('.bt-count span')?.textContent}`);
   const is = async (m, x, of, why) => { const now = await here(), want = `${m.title[lang]} ${fill(T.ui.stepOf[lang], x, of)}`; if (now !== want) bad.push(`${label}: ${why}: "${now}", not "${want}"`); };
-  let end = [{ action: 'close', reason: 'done' }];
-  if (menu.after) {
+  let end = [step('grande-mensagens')];
+  if (menu.after.window === 'panel') {
     count = await cardAfter(page, count); await is(menu.after, 1, 14, 'the next menu');
     await click(page, 'back'); await cardAfter(page, count); await is(menu, n, n, 'and back');
     await click(page, 'x');
     end = [step('geral-idioma'), step(at.at(-1)), { action: 'close', reason: 'x' }];
   }
+  else if (JSON.stringify(sent.at(-1)) !== JSON.stringify(EXPAND)) bad.push(`${label}: the big window isn't opened: ${JSON.stringify(sent.at(-1))}`);
   await closed(page); await clean(page, label);
   const told = sent.filter((m) => m.type === 'tour');
   try {
-    assert.deepEqual(told.map(({ type, ...m }) => m), [{ action: 'start', mode: 'all', stepId: 'fala-modo' }, ...(talk ? at.slice(1) : at).map(step), { action: 'seen', menu: menu.id }, ...end]);
+    assert.deepEqual(told.map(({ type, ...m }) => m), [...BY, ...(talk ? at.slice(1) : at).map(step), { action: 'seen', menu: menu.id }, ...end]);
   } catch { bad.push(`${label}: told ${JSON.stringify(told)}`); }
+  await done(page);
+}
+// Home and Memory from the tour's first card, checked as the others on the places they name: as used, with an update to
+// look for and one waiting, in Lite, with no Claude account, and with nothing kept yet. The last button goes to Speaking.
+const HOME = {
+  used: { ids: ['inicio-ensina', 'topo-atualizar', 'memoria-guardar', 'memoria-lembro'], query: '&updates=on', more: { update: { on: true, available: null } } },
+  waiting: { ids: ['inicio-ensina', 'topo-atualizar', 'memoria-guardar', 'memoria-lembro'], query: '&updates=on&update', more: { update: { on: true, available: '9.9.9' }, lite: true } },
+  first: { ids: ['inicio-ensina', 'memoria-guardar', 'memoria-lembro'], more: { facts: [] }, conds: { claude: false } },
+};
+async function home(lang, size, name, { enter = false, keys = false, quick = false, pics = false } = {}) {
+  const { ids, ...how } = HOME[name], label = `${size.width}x${size.height} ${lang}, Home and Memory, ${name}`, { page, sent } = await general(lang, size, 14, 'fish', how), held = {};
+  for (const [i, id] of ids.entries()) {
+    const step = T.steps.find((x) => x.id === id), menu = menuOf(step.menu), mine = ids.filter((x) => T.steps.find((q) => q.id === x).menu === menu.id);
+    await page.waitForFunction(([m, c]) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count'); return n?.querySelector('b').textContent === m && n.querySelector('span').textContent === c; }, [menu.title[lang], fill(T.ui.stepOf[lang], mine.indexOf(id) + 1, mine.length)]);
+    await settled(page);
+    if (pics) { const f = path.join(shots, `${lang}-home-${name}-${i + 1}.png`); await page.screenshot({ path: f }); chmodSync(f, 0o664); shot++; }
+    const p = await wrong(page, lang, menu, mine.indexOf(id), mine.length, held[menu.id] ??= {}, sent, step, { keys, quick, sels: [step.target] });
+    if (p.length) bad.push(`${label}, ${id}: ${p.join('; ')}`);
+    if (enter) await page.keyboard.press('Enter'); else await click(page, 'next');
+  }
+  await page.waitForFunction((m) => document.querySelector('.bt-count b')?.textContent === m, menuOf('fala').title[lang]);
+  await click(page, 'x'); await closed(page); await clean(page, label);
+  const told = sent.filter((m) => m.type === 'tour'), want = ids.flatMap((id, i) => { const m = T.steps.find((x) => x.id === id).menu, last = T.steps.find((x) => x.id === ids[i + 1])?.menu !== m; return [i ? { action: 'step', stepId: id } : { action: 'start', mode: 'all', stepId: id }, ...(last ? [{ action: 'seen', menu: m }] : [])]; });
+  try { assert.deepEqual(told.map(({ type, ...m }) => m), [...want, { action: 'step', stepId: 'fala-modo' }, { action: 'close', reason: 'x' }]); } catch { bad.push(`${label}: told ${JSON.stringify(told)}`); }
   await done(page);
 }
 // The index, the total changing under a step, and Esc: from the middle of the tour.
 async function around(lang) {
   const label = `${lang}, around`, { page, sent } = await general(lang, PANEL, 16), last = () => page.evaluate(() => ({ count: document.querySelector('.bt-count span')?.textContent, title: document.querySelector('.bt-title')?.textContent, focus: document.activeElement?.dataset?.tour }));
-  let count = await cardAfter(page, null); await click(page, 'skippart');
-  for (let i = 0; i < 9; i++) { count = await cardAfter(page, count); if (i < 8) await click(page, 'next'); }
+  let count = await skipTo(page, 'geral');
+  for (let i = 0; i < 8; i++) { await click(page, 'next'); count = await cardAfter(page, count); }
   const step = T.steps.find((s) => s.id === 'geral-sincronizar'), here = async (of, why) => {
     const x = await last();
     if (x.count !== fill(T.ui.stepOf[lang], 9, of) || x.title !== step.title[lang] || x.focus !== 'next') bad.push(`${label}: ${why}: ${JSON.stringify(x)}`);
@@ -363,26 +416,26 @@ async function around(lang) {
   await here(17, 'an error came');
   await push(page, '__panel', { problem: null }); await settled(page);
   await here(16, 'the error went');
-  // The index, by its button and by Skip this menu (the last menu's): the page let go, the step kept, nothing seen (the
-  // menu passed over by Skip neither).
-  const { fala, geral } = Object.fromEntries(T.menus.map((m) => [m.id, m.title[lang]]));
-  for (const k of ['menus', 'skippart']) {
+  // The index (by Skip on the last menu too, in the big window): every menu with its steps, the page let go, the step kept,
+  // nothing seen but Home's one step (the menus passed over by Skip neither).
+  const { inicio, memoria, fala, geral, 'g-conversa': conversa, 'g-fluxos': fluxos } = Object.fromEntries(T.menus.map((m) => [m.id, m.title[lang]]));
+  for (const k of ['menus']) {
     await click(page, k); await page.waitForSelector('.bt-menus'); await settled(page); await clean(page, `${label}, index`);
     const x = await page.evaluate(() => ({ ...window.__look(0), rows: [...document.querySelectorAll('.bt-menu')].map((n) => [...n.children].map((c) => c.textContent)), on: document.querySelector('.bt-menus [data-tour="resume"]')?.textContent }));
     const p = docked(x, PANEL_COLUMN);
-    if (JSON.stringify(x.rows) !== JSON.stringify([[fala, fill(T.ui.menuSteps[lang], 5)], [geral, fill(T.ui.menuSteps[lang], 16)]])) p.push(`menus ${JSON.stringify(x.rows)}`);
+    if (JSON.stringify(x.rows) !== JSON.stringify([[inicio, 1], [memoria, 2], [fala, 5], [geral, 16], [conversa, 1], [fluxos, 2]].map(([m, k]) => [m, ...(m === inicio ? [T.ui.seen[lang]] : []), k === 1 ? { en: '1 step', pt: '1 passo' }[lang] : fill(T.ui.menuSteps[lang], k)]))) p.push(`menus ${JSON.stringify(x.rows)}`);
     if (x.on !== fill(T.ui.resume[lang], 9, 16, geral)) p.push(`"${x.on}"`);
     if (p.length) bad.push(`${label}, index by ${k}: ${p.join('; ')}`);
     await click(page, 'resume'); await cardAfter(page, null);
     await here(16, 'back from the index');
   }
-  if (sent.some((m) => m.action === 'seen')) bad.push(`${label}: a menu told as seen half way`);
-  // A menu gone through to its last step is marked in the index, and only that one.
+  if (sent.some((m) => m.action === 'seen' && m.menu !== 'inicio')) bad.push(`${label}: a menu told as seen half way`);
+  // A menu gone through to its last step is marked in the index, and only that one (and Home).
   await click(page, 'menus'); await page.click('.bt-card [data-tour="menu:fala"]'); count = await cardAfter(page, null);
   for (let i = 1; i < 5; i++) { await click(page, 'next'); count = await cardAfter(page, count); }
   await click(page, 'menus'); await page.waitForSelector('.bt-menus');
   const rows = await page.evaluate(() => [...document.querySelectorAll('.bt-menu')].map((n) => !!n.querySelector('.bt-seen')));
-  if (JSON.stringify(rows) !== '[true,false]') bad.push(`${label}: seen in the index: ${JSON.stringify(rows)}`);
+  if (JSON.stringify(rows) !== '[true,false,true,false,false,false]') bad.push(`${label}: seen in the index: ${JSON.stringify(rows)}`);
   await click(page, 'resume'); await cardAfter(page, null);
   await page.keyboard.press('Escape'); await closed(page); await clean(page, `${label}, Esc`);
   if (JSON.stringify(sent.at(-1)) !== JSON.stringify({ type: 'tour', action: 'close', reason: 'esc' })) bad.push(`${label}: Esc told ${JSON.stringify(sent.at(-1))}`);
@@ -410,22 +463,26 @@ function pressing(page, label) {
   return { press, shut, up, on };
 }
 async function reopened(lang, size) {
-  const label = `${size.width}x${size.height} ${lang}, opened again`, { page } = await general(lang, size, 14, 'gemini'), { press, shut, up, on } = pressing(page, label);
+  const label = `${size.width}x${size.height} ${lang}, opened again`, { page, sent } = await general(lang, size, 14, 'gemini'), { press, shut, up, on } = pressing(page, label);
   // The link is in General; the closed tour may have left another page open.
   const again = async () => { try { await page.click('#nav-general', { timeout: 4000 }); await page.click('#pane-general [data-k="tour"]', { timeout: 4000 }); } catch { bad.push(`${label}: the hint is over the link it names`); } };
-  const [fala, geral] = ['fala', 'geral'].map((id) => menuOf(id).title[lang]);
-  await on(lang, 1, 'opened', fala);
+  const [inicio, memoria, fala, geral] = ['inicio', 'memoria', 'fala', 'geral'].map((id) => menuOf(id).title[lang]);
+  await on(lang, 1, 'opened', inicio);
   await shut(); await again(); await up('.bt-step', 'at the first step');
-  await press('next'); await on(lang, 2, 'Next', fala);
+  await press('next'); await on(lang, 1, 'Next', memoria);
+  await press('next'); await on(lang, 2, 'Next', memoria);
   await shut(); await again(); await up('.bt-offer', 'in the middle');
-  await press('resume'); await on(lang, 2, 'Continue', fala);
+  await press('resume'); await on(lang, 2, 'Continue', memoria);
   await shut(); await again(); await up('.bt-offer', 'in the middle');
-  await press('restart'); await on(lang, 1, 'From the beginning', fala);
+  await press('restart'); await on(lang, 1, 'From the beginning', inicio);
   await shut(); await again(); await up('.bt-step', 'at the first step');
+  await press('skippart'); await on(lang, 1, 'Skip this menu', memoria);
+  await press('skippart'); await on(lang, 1, 'Skip this menu', fala);
   await press('skippart'); await on(lang, 1, 'Skip this menu', geral);
   await press('back'); await on(lang, 6, 'Back', fala);
   await press('next'); await on(lang, 1, 'Next', geral);
-  await press('skippart'); await up('.bt-menus', 'Skip the last menu');
+  await press('skippart'); await closed(page); // on to Conversation, in the big window
+  if (JSON.stringify(sent.at(-1)) !== JSON.stringify(EXPAND)) bad.push(`${label}: Skip General told ${JSON.stringify(sent.at(-1))}`);
   await done(page);
 }
 // Closed and taken up again in the middle and at the longest step of each menu: the offer names the menu and the step, and
@@ -433,11 +490,10 @@ async function reopened(lang, size) {
 async function resumed(lang, size) {
   const label = `${size.width}x${size.height} ${lang}, taken up again`, { page, sent } = await general(lang, size, 14, 'gemini'), { press, shut, up, on } = pressing(page, label);
   await on(lang, 1, 'opened');
-  for (const id of ['fala', 'geral']) {
-    const menu = menuOf(id), of = id === 'fala' ? 6 : 14, texts = [];
+  for (const id of ['memoria', 'fala', 'geral']) {
+    const menu = menuOf(id), of = { memoria: 2, fala: 6, geral: 14 }[id], texts = [];
     await click(page, 'menus'); await page.click(`.bt-card [data-tour="menu:${id}"]`); await on(lang, 1, 'by the index', menu.title[lang]);
     for (let x = 1; x <= of; x++) { texts.push((await page.textContent('.bt-card .bt-text')).length); if (x < of) { await click(page, 'next'); await on(lang, x + 1, 'Next', menu.title[lang]); } }
-    if (!menu.before) texts[0] = 0; // the tour's very first step: nothing to go on from there, it opens by itself
     for (const x of new Set([Math.ceil(of / 2), texts.indexOf(Math.max(...texts)) + 1])) {
       await click(page, 'menus'); await page.click(`.bt-card [data-tour="menu:${id}"]`); await on(lang, 1, 'by the index', menu.title[lang]);
       for (let k = 1; k < x; k++) { await click(page, 'next'); await on(lang, k + 1, 'Next', menu.title[lang]); }
@@ -446,9 +502,10 @@ async function resumed(lang, size) {
       const says = await page.textContent('.bt-card [data-tour="resume"]');
       if (says !== fill(T.ui.resume[lang], x, of, menu.title[lang])) bad.push(`${label}: "${says}" at ${step}`);
       await press('resume'); await on(lang, x, 'Continue', menu.title[lang]);
-      const c = await page.evaluate((i) => window.__look(i), x - 1), p = docked(c, PANEL_COLUMN);
-      if (c.title !== title || c.title !== c.name) p.push(`"${c.title}", not "${title}" (on the screen: "${c.name}")`);
-      if (!c.text.every((q) => c.rings.length === 1 && within(q, c.rings[0], 1) && !meets(q, c.card))) p.push('its option is not in the ring, clear of the card');
+      const sels = id === 'memoria' ? [T.steps.find((q) => q.id === step).target] : null;
+      const c = await page.evaluate(([i, q]) => window.__look(i, q), [x - 1, sels]), p = docked(c, PANEL_COLUMN);
+      if (c.title !== title || !(sels ? c.names : [c.name]).includes(c.title)) p.push(`"${c.title}", not "${title}" (on the screen: "${c.name}")`);
+      if (!c.text.slice(0, LONG.has(step) ? 1 : Infinity).every((q) => c.rings.length === 1 && within(q, c.rings[0], 1) && !meets(q, c.card))) p.push('its option is not in the ring, clear of the card');
       if (c.intro !== T.ui.onlyShowing[lang]) p.push('the first card of a run says nothing changes');
       if (sent.at(-1).stepId !== step && sent.at(-1).menu !== id) p.push(`told ${JSON.stringify(sent.at(-1))}`);
       if (p.length) bad.push(`${label}, ${step}: ${p.join('; ')}`);
@@ -456,7 +513,7 @@ async function resumed(lang, size) {
   }
   await done(page);
 }
-// The big window has no menu in the tour yet: one made up here (two options of Assistant) shows the card in its column.
+// The big window's menu for the rest, made up here: two options of Assistant show the card in its column.
 async function assistant(lang, size) {
   const o = await open('dashboard/index.html', `lang=${lang}&page=assistant`, size);
   await o.page.evaluate(() => {
@@ -477,6 +534,44 @@ async function bigReopened(lang, size) {
   await shut(); await again(); await press('next'); await on(lang, 2, 'Next');
   await shut(); await again(); await press('skippart'); await up('.bt-menus', 'Skip this menu');
   await press('resume'); await on(lang, 1, 'Continue');
+  await done(page);
+}
+// Its real steps, on a page with something in it and on an empty one: in view over the card, lit, with the open page ringed
+// in the menu; a press on it changes nothing; the last one finishes.
+async function bigReal(lang, size, empty) {
+  const steps = T.steps.filter((s) => s.window === 'dashboard' && !(empty && s.when.includes('flowResult'))), label = `big window ${size.width}x${size.height} ${lang}${empty ? ', empty' : ''}`;
+  const { page, sent } = await open('dashboard/index.html', `lang=${lang}&page=home&tour=${steps[0].id}${empty ? '&empty' : ''}`, size);
+  for (const [i, s] of steps.entries()) {
+    const mine = steps.filter((x) => x.menu === s.menu), menu = menuOf(s.menu);
+    await page.waitForFunction(([m, c]) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count'); return n?.querySelector('b').textContent === m && n.querySelector('span').textContent === c; }, [menu.title[lang], fill(T.ui.stepOf[lang], mine.indexOf(s) + 1, mine.length)]);
+    await settled(page);
+    if (shots) { const f = path.join(shots, `${lang}-big-${size.width}${empty ? '-empty' : ''}-${i + 1}.png`); await page.screenshot({ path: f }); chmodSync(f, 0o664); shot++; }
+    const c = await page.evaluate(([sel, nav]) => {
+      const q = (n) => { const { left, top, right, bottom } = n.getBoundingClientRect(); return { left, top, right, bottom }; }, card = document.querySelector('.bt-root:not([hidden]) .bt-card'), on = document.querySelector(sel);
+      const lines = [], w = document.createTreeWalker(on, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) { if (!t.data.trim() || t.parentElement.closest('.sr-only')) continue; const r = document.createRange(); r.selectNodeContents(t); for (const x of r.getClientRects()) if (x.width > 2) lines.push({ left: x.left, top: x.top, right: x.right, bottom: x.bottom }); }
+      return { card: q(card), view: q(document.querySelector('.center')), win: { width: innerWidth, height: innerHeight }, words: card.innerText, cut: [card, ...card.querySelectorAll('p')].filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map((n) => n.className),
+        option: q(on), lines, rings: [...document.querySelectorAll('.bt-hole:not(.thin):not([hidden])')].map(q), thin: document.querySelector('.bt-hole.thin') && q(document.querySelector('.bt-hole.thin')), nav: q(document.querySelector(nav)), page: document.querySelector('.navi[aria-current="page"]')?.dataset.page };
+    }, [s.target, `#nav-${s.page}`]);
+    const p = docked(c, { side: 36, most: 588 }), [ring] = c.rings;
+    if (c.rings.length !== 1) p.push(`${c.rings.length} rings`);
+    else {
+      if (meets(ring, c.card)) p.push(`the ring (${say(ring)}) goes under the card (${say(c.card)})`);
+      if (!within(LONG.has(s.id) ? { ...c.option, bottom: Math.min(c.option.bottom, ring.bottom) } : c.option, ring)) p.push(`its place (${say(c.option)}) isn't in the ring (${say(ring)})`);
+      const seen = c.lines.filter((q) => within(q, ring, 1) && within(q, { ...c.view, bottom: c.win.height }));
+      if (!seen.length) p.push('nothing of it to read');
+      if (!LONG.has(s.id) && !c.lines.filter((q) => q.top < c.option.bottom).every((q) => within(q, ring, 1))) p.push('a line of it out of the ring');
+    }
+    if (c.page !== s.page || !c.thin || !within(c.nav, c.thin)) p.push(`no thin ring on ${s.page} in the menu (open: ${c.page})`);
+    if (ring) {
+      await page.mouse.click(mid(ring).x, mid(ring).y);
+      try { await page.waitForFunction((x) => document.querySelector('.bt-card [aria-live]').textContent === x && document.querySelector('.bt-line.noted .bt-note'), T.ui.litPress[lang], { timeout: 5000 }); } catch { p.push('a press on it says nothing'); }
+    }
+    if (p.length) bad.push(`${label}, ${s.id}: ${p.join('; ')}`);
+    await click(page, 'next');
+  }
+  await closed(page);
+  if (sent.some((m) => !['tour', 'dashboard', 'home_get', 'flows_get'].includes(m.type)) || sent.at(-1)?.reason !== 'done') bad.push(`${label}: sent ${JSON.stringify(sent)}`);
   await done(page);
 }
 async function big(lang, size) {
@@ -513,6 +608,9 @@ try {
     () => resumed(lang, LOW),
     ...Object.keys(VOICES).map((v) => () => walk(lang, PANEL, v, { enter: lang === 'en', name: shots ? `${lang}-${v}` : null, keys: v === 'gemini', quick: v !== 'gemini' })),
     ...['gemini', 'studio', 'fishfree'].map((v) => () => walk(lang, LOW, v, { quick: true })),
+    ...Object.keys(HOME).map((k) => () => home(lang, PANEL, k, { enter: lang === 'en', keys: k === 'used', pics: !!shots })),
+    ...Object.keys(HOME).map((k) => () => home(lang, LOW, k, { quick: true })),
+    ...BIG.flatMap((size) => [false, true].map((empty) => () => bigReal(lang, size, empty))),
     () => around(lang),
     ...[PANEL, LOW].map((size) => () => reopened(lang, size)),
     () => bigReopened(lang, WIDE),

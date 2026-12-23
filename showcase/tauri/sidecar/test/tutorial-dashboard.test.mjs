@@ -21,7 +21,8 @@ const guard = read('tauri/src-tauri/src/guard.rs'), main = read('tauri/src-tauri
 const box = {}; box.globalThis = box;
 vm.runInNewContext(read('i18n/tutorial.js'), box);
 const CAT = box.BALU_TUTORIAL;
-assert.ok(CAT?.steps?.length > 0 && CAT.steps.every((s) => s.window === 'panel'), "the real tutorial.js loads, all of it the panel's so far (steps of this window: check them here too)");
+const REAL = CAT.steps.filter((s) => s.window === 'dashboard');
+assert.ok(REAL.length > 0 && CAT.steps.some((s) => s.window === 'panel'), 'the real tutorial.js loads, with steps of both windows');
 // The made-up menu of this window: its steps are named w-…, on places the big window really has.
 const MENU = { id: 'made-up', title: { en: 'Made up', pt: 'Inventado' }, window: 'dashboard', page: 'chat' };
 const MINE = [['w-chat', '#nav-chat', 'chat'], ['w-stop', '#stop', 'chat'], ['w-history', '#nav-history', 'history']]
@@ -49,7 +50,7 @@ assert.ok(js.indexOf("tour.close('collapse')") > 0 && js.indexOf("tour.close('co
   "the tour's close listener is added before Collapse's own");
 
 // ---------- the page, in a DOM ----------
-function open(search) { // tour=<step's name> in it: the tour is on at that step
+function open(search, made = true) { // tour=<step's name> in it: the tour is on at that step; made: with the made-up menu
   const w = parseHTML(html.replace(/<script[\s\S]*?<\/script>/g, ''));
   const listeners = [];
   // The window tour.js listens on (document.defaultView): its keydown, resize and scroll listeners are kept here.
@@ -70,7 +71,7 @@ function open(search) { // tour=<step's name> in it: the tour is on at that step
   page.addEventListener = () => {}; page.removeEventListener = () => {};
   const c = vm.createContext(page);
   vm.runInContext(read('i18n/tutorial.js'), c, { filename: 'i18n/tutorial.js' });
-  page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE);
+  if (made) { page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE); }
   for (const f of ['jarvis/markdown.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
   const $ = (q) => w.document.querySelector(q);
   const click = (q) => $(q).dispatchEvent(new page.Event('click', { bubbles: true, cancelable: true }));
@@ -106,6 +107,28 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
   await tick(120);
   assert.ok(!up(d));
   eq(d.tours(), [{ type: 'tour', action: 'close', reason: 'done' }]);
+}
+
+// The real steps of this window, on the page as it is with something in it and on its first day: each on its page, its
+// place there and lit, in its menu's order; then Finish.
+for (const empty of [false, true]) {
+  const shown = REAL.filter((s) => !empty || !s.when.includes('flowResult')), d = open(`?page=home&tour=${shown[0].id}${empty ? '&empty' : ''}`, false);
+  const menus = [...new Set(shown.map((s) => s.menu))].map((id) => CAT.menus.find((m) => m.id === id));
+  for (const [i, s] of shown.entries()) {
+    if (i) d.click('[data-tour="next"]');
+    await tick(200);
+    const mine = shown.filter((x) => x.menu === s.menu), words = s.variants.find((v) => empty && v.when.every((w) => w.startsWith('!'))) ?? {};
+    assert.ok(up(d), `${s.id} is shown here`);
+    assert.equal(d.$('.bt-title').textContent, (words.title ?? s.title).en, `${s.id}'s card`);
+    assert.equal(d.$('.bt-text').textContent, (words.text ?? s.text).en, `${s.id}: the words of ${empty ? 'an empty' : 'a used'} page`);
+    assert.equal(d.$('.bt-count b').textContent + ' ' + d.$('.bt-count span').textContent, `${menus.find((m) => m.id === s.menu).title.en} ${mine.indexOf(s) + 1} of ${mine.length}`);
+    assert.equal(current(d), s.page, `${s.id} opens ${s.page}`);
+    assert.ok(d.$(s.target) && !d.$('.bt-hole').hidden, `${s.id}: ${s.target} is there and lit`);
+  }
+  d.click('[data-tour="next"]');
+  await tick(120);
+  assert.ok(!up(d), 'Finish');
+  eq(d.tours(), [...shown.flatMap((s, i) => [...(i ? [{ type: 'tour', action: 'step', stepId: s.id }] : []), ...(shown.findLast((x) => x.menu === s.menu) === s ? [{ type: 'tour', action: 'seen', menu: s.menu }] : [])]), { type: 'tour', action: 'close', reason: 'done' }]);
 }
 
 // Esc: the tour's capture listener closes only the tour (no collapse, no stop).
@@ -144,11 +167,11 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
 
 // Back from the first one here to the panel's last: told, then the big window collapses back to the panel (tour.js).
 {
-  const d = open('?page=home&tour=w-chat');
+  const d = open(`?page=home&tour=${REAL[0].id}`);
   await tick(120);
   d.click('[data-tour="back"]');
-  const [told, then, ...more] = d.tours();
-  assert.ok(told.action === 'step' && CAT.steps.some((s) => s.id === told.stepId), `a step of the panel's: ${JSON.stringify(told)}`);
+  const [told, then, ...more] = d.tours().filter((m) => m.action !== 'seen'); // its menu has one step: seen at once
+  assert.ok(told.action === 'step' && CAT.steps.some((s) => s.id === told.stepId && s.window === 'panel'), `a step of the panel's: ${JSON.stringify(told)}`);
   eq([then, ...more], [{ type: 'dashboard', action: 'collapse' }]);
   assert.ok(!up(d), 'this window steps aside');
   await tick(120);

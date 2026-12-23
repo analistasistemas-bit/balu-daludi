@@ -29,7 +29,7 @@
   // missing there shows its English, or the key's own name, so a gap is plain to see. UI_KEYS lists every key this file
   // and the panel ask for (test/tutorial-panel.test.mjs checks each one exists with en and pt).
   const UI_KEYS = ['start', 'notNow', 'skipPart', 'next', 'nextMenu', 'back', 'finish', 'close', 'closeTour', 'stepOf', 'resume', 'restart',
-    'menus', 'menuSteps', 'seen', 'seeAll', 'onlyNew', 'skip', 'later', 'hint', 'welcome', 'updated', 'onlyShowing', 'litPress', 'searchPlaceholder', 'searchLabel', 'noResults', 'seeInTour',
+    'menus', 'menuSteps', 'menuOneStep', 'seen', 'seeAll', 'onlyNew', 'skip', 'later', 'hint', 'welcome', 'updated', 'onlyShowing', 'litPress', 'searchPlaceholder', 'searchLabel', 'noResults', 'seeInTour',
     'openCatalog', 'tryIt', 'tryNoModel', 'tryNoClaude', 'tryOffline', 'off', 'offPlain', 'lite', 'noHotkeysKeys', 'keys', 'whereLabel', 'sayLabel',
     'catalogTitle', 'tourTitle', 'newItems'];
   const normLang = (l) => (/^pt/i.test(String(l ?? '')) ? 'pt' : l === 'en' ? 'en' : null);
@@ -57,7 +57,7 @@
     const drawn = {
       notLite: ['lite', (v) => !v], gameMode: ['gameMode', (v) => v != null], notch: ['notch', (v) => v != null], notchReal: ['notchReal', (v) => !!v],
       actions: ['actions', (v) => !!v], problem: ['problem', (v) => !!v], login: ['login', (v) => v != null], learnSkills: ['learnSkills', (v) => v != null],
-      sync: ['sync', (v) => !!v], syncOn: ['sync', (v) => !!v?.dir], syncPaused: ['sync', (v) => !!v?.paused], updateIdle: ['update', (v) => !!v?.on && !v.available],
+      sync: ['sync', (v) => !!v], syncOn: ['sync', (v) => !!v?.dir], syncPaused: ['sync', (v) => !!v?.paused], updateIdle: ['update', (v) => !!v?.on && !v.available], facts: ['facts', (v) => !!v?.length],
       // The Speaking page: the voice provider, and its key or its app.
       live: ['voiceMode', (v) => v === 'live'], geminiKey: ['geminiKey', (v) => !!v], speaks: ['replies', (v) => v === 'voice'],
       fish: ['tts', (v) => v !== 'gemini' && v !== 'voicestudio'], gemini: ['tts', (v) => v === 'gemini'], studio: ['tts', (v) => v === 'voicestudio'],
@@ -299,7 +299,7 @@
           const mine = list.filter((s) => s.menu === m.id);
           return mine.length ? h('li', {}, h('button', { type: 'button', className: 'bt-menu', 'data-tour': `menu:${m.id}`, on: { click: () => go(mine[0].id) } },
             h('b', { textContent: pick(m.title, ctx().lang) }), done.has(m.id) ? h('span', { className: 'bt-seen', textContent: T('seen') }) : null,
-            h('span', { textContent: T('menuSteps', mine.length) }))) : null;
+            h('span', { textContent: mine.length === 1 ? T('menuOneStep') : T('menuSteps', mine.length) }))) : null;
         })),
         h('div', { className: 'bt-foot' }, button(resumeAt(list, cur), () => go(cur), { kind: 'primary', k: 'resume' })));
     }
@@ -505,16 +505,16 @@
     const around = (qs) => edges({ left: Math.min(...qs.map((q) => q.left)), top: Math.min(...qs.map((q) => q.top)), right: Math.max(...qs.map((q) => q.right)), bottom: Math.max(...qs.map((q) => q.bottom)) });
     const both = (a, b) => edges({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-    // The box of the page that scrolls a place, if one does.
+    // The box of the page that scrolls a place, if one does (one drawn a page at a time, as Memory, does while it's lit).
     function scrollerOf(n) {
       for (let a = n.parentElement; a && a !== D.body; a = a.parentElement) {
-        if (/auto|scroll/.test(V.getComputedStyle?.(a)?.overflowY ?? '')) return a.closest(COLUMN.sel) ? a : null;
+        if (/auto|scroll/.test(V.getComputedStyle?.(a)?.overflowY ?? '') || a.matches('.pane.paged')) return a.closest(COLUMN.sel) ? a : null;
       }
       return null;
     }
     function clearRoom() {
       if (!room) return;
-      room.classList.remove('bt-room'); room.style.removeProperty('--bt-room'); room.scrollTop = 0;
+      room.classList.remove('bt-room'); room.style.removeProperty('--bt-room'); room.style.removeProperty('--bt-list'); room.scrollTop = 0;
       room = null;
     }
     // The lit places (the first is the target's) up to a calm spot between the top of the page and the card.
@@ -523,6 +523,8 @@
       if (s !== room) clearRoom();
       if (!s) return;
       room = s;
+      const list = s.matches('.pane.paged') && !s.classList.contains('bt-room') ? s.querySelector('.group.paged') : null;
+      if (list) s.style.setProperty('--bt-list', `${list.offsetHeight}px`); // its own height, so it keeps the rows it has
       s.classList.add('bt-room'); s.style.setProperty('--bt-room', `${s.clientHeight}px`);
       const top = Math.max(0, box(s).top), q = around(lit[0].nodes.map(box));
       const move = q.top - top - clamp((floor - top - q.height) / 2, EDGE, 60);
@@ -559,8 +561,8 @@
       const nav = findTarget(`#nav-${String(step.page).split(':')[0]}`), named = nav && !lit.some((x) => x.n === nav);
       for (const n of [named ? nav : null, room ? null : lit[0].n]) { try { n?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* fine where it is */ } }
       // A lit place taller than the room over the card is lit down to it, never under it.
-      const over = room ? { ...whole, bottom: top - AIR } : whole;
-      light(lit.map((x) => both(grow(around(x.nodes.map(box)), AIR, x.nodes[0].matches(PRESSABLE) ? CLOSE : AIR), over)), named ? both(grow(box(nav), 2), whole) : null);
+      const over = (n) => (room || n.closest(COLUMN.sel) ? { ...whole, bottom: top - AIR } : whole);
+      light(lit.map((x) => both(grow(around(x.nodes.map(box)), AIR, x.nodes[0].matches(PRESSABLE) ? CLOSE : AIR), over(x.n))), named ? both(grow(box(nav), 2), whole) : null);
     }
     let placeQueued = false;
     const queuePlace = () => {

@@ -3171,11 +3171,21 @@ async function midnightClean() {
 
 // ---------- menu ----------
 // ---------- diagnostics: one .log file to send when something goes wrong (diagnostics.mjs) ----------
-const askShell = () => new Promise((resolve) => {
+let shellAsk = null; // one question at a time: asked again before the answer, both get that answer
+const askShell = () => shellAsk ??= new Promise((resolve) => {
   const timer = setTimeout(() => { shellInfo = null; resolve({ error: 'the app shell did not answer in 15 s' }); }, 15000);
   shellInfo = (m) => { clearTimeout(timer); resolve(m); };
   send({ type: 'diagnostics' });
-});
+}).finally(() => { shellAsk = null; });
+// What Home's Teach me still needs from macOS to see the screen and find the place to click ('screen', 'accessibility'
+// or null), looked at each time the panel opens. No answer: null, it never says one is missing without knowing.
+let teachNeeds = null;
+async function checkTeachNeeds() {
+  if (!MAC || !HANDS_OK) return;
+  const p = (await askShell()).permissions ?? {}, was = teachNeeds;
+  teachNeeds = ['screen', 'accessibility'].find((k) => p[k] && p[k] !== 'granted') ?? null;
+  if (teachNeeds !== was) panel();
+}
 
 async function saveDiagnostics() {
   if (diagnosing) return;
@@ -3336,6 +3346,7 @@ const tourPlatform = () => (MAC ? 'mac' : process.platform === 'win32' ? 'window
 const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oauthOn.get('anthropic') && !keyOn.get('anthropic'));
 // tutorial.js's conditions, from the same settings as the panel's state (the panel checks its own options again there).
 function tourConds() {
+  const fl = flows.list();
   return {
     snap: SNAP_OK, circle: (MAC || process.platform === 'win32') && SNAP_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
     notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
@@ -3347,6 +3358,8 @@ function tourConds() {
     voiceKey: !!tts().local || hasVoiceKey(tts().id), voiceShared: tts().id === 'gemini' && hasVoiceKey('gemini') && ttsKeys.gemini === 'shared',
     fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     studioOk: !!(tts().local && speech.local?.ok), studioBusy: !!tts().local && !speech.local, studioVoices: !!(tts().local && speech.local?.voices?.length),
+    // What the lists hold: Memory, the big window's conversation and its flows (a result, or the line that says why there's none).
+    facts: listFacts().length > 0, chats: chatConv.n > 0, flows: fl.length > 0, flowResult: fl.some((f) => f.lastResult || typeof f.lastRun?.text === 'boolean'),
   };
 }
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
@@ -3536,7 +3549,7 @@ function panelState() {
     update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
     // The guided tour (tourState) and whether the OpenBot team bridge is on (its items show only then).
-    tour: tourState(), bridge: config.openbotBridge === true,
+    tour: tourState(), bridge: config.openbotBridge === true, teachNeeds,
     // The latest error anyone saw, for Copy last error.
     problem: lastProblem ? { code: lastProblem.code, at: lastProblem.at } : null,
   };
@@ -3892,6 +3905,8 @@ async function onMenu(id, via) {
     menu();
   }
   else if (id === 'askconnect') await typeToAsk({ value: $t('Connect my ') });
+  else if (id === 'teach') await typeToAsk({ value: $t('Teach me to ') }); // Home's Teach me: they finish it and send
+  else if (id === 'teachfix' && teachNeeds) openUrl(`x-apple.systempreferences:com.apple.preference.security?${teachNeeds === 'screen' ? 'Privacy_ScreenCapture' : 'Privacy_Accessibility'}`);
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
   else if (id === 'brieftodoist' && HANDS_OK) { config.briefTodoist = !config.briefTodoist; saveConfig(); menu(); }
@@ -4330,7 +4345,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (!m || typeof m !== 'object' || !pageMayAsk(m)) return;
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); checkTeachNeeds(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   // The overlay's player (voice-out.js): no sound coming out, a chunk it couldn't play, or how a call's reply ended.
   else if (m.type === 'player') logLine('player', { event: String(m.event ?? ''), id: String(m.id ?? ''), state: String(m.state ?? ''), ...(Number.isFinite(m.secs) ? { secs: m.secs, playedSecs: m.playedSecs } : {}), ...(m.error ? { error: String(m.error).slice(0, 120) } : {}) });

@@ -1,6 +1,6 @@
 /* The panel that opens from the menu bar or tray icon. Built on the setup guide's stylesheet (fonts, colours,
    pixel frames, buttons, switches, fields), so it's the same LED-panel world; this file only lays it out.
-   One accent fill per view: the header's update button when there is one, otherwise Ask. */
+   One accent fill per page, and the update button's at the foot of the sidebar while there's an update. */
 :root {
   --gut: 16px;      /* the one inline gutter: header, pages and note */
   --step: 10px;     /* gap inside a group */
@@ -72,7 +72,11 @@ html, body { height: 100%; background: transparent; }
 .head { display: flex; align-items: center; gap: 8px; padding: 6px var(--gut) 6px 4px; }
 .head-text { min-width: 0; flex: 1; display: grid; }
 /* Jarvis stands on a small LED pad, like the setup guide's. */
-.avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(0, 245, 196, 0.10), transparent) 50% 92% / 70% 22% no-repeat; }
+.avatar {
+  /* Taller than the header: the bubble over its head needs the room, and a body keeps clear of its canvas's edges. */
+  flex: none; width: 100px; height: 100px; margin: -6px -10px -20px 0; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(0, 245, 196, 0.10), transparent) 50% 66px / 70% 16px no-repeat;
+}
 /* Something it says (a new look, an update; not the setup guide's .quip bubble): in the status line's place for a moment, typed in its own font. */
 .head-text .by, .head-text .saying { grid-area: 2 / 1; }
 .saying {
@@ -86,15 +90,6 @@ html, body { height: 100%; background: transparent; }
   margin: 0; font: 700 22px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 100%;
 }
-/* The one update button beside the name, only while in-app updates are on: Check for updates, then Update to x
-   (the one accent fill while it's there), then Done. Its whole label always shows on one line (Atualizar para 1.0.1
-   in Portuguese): it doesn't shrink, and is a little smaller and tighter than other buttons so it fits beside the
-   name, the logo and Quit (the status chip is on the line below). */
-#head-update {
-  flex: none; margin-inline-start: 2px; padding-inline: 7px;
-  font-size: 11px; letter-spacing: 0.02em; line-height: 1.2;
-}
-#head-update[hidden] { display: none; }
 /* The live status chip under the name (../jarvis/live-status.js draws it): listening, paused, controlling, voice off. */
 .head-live[hidden] { display: none; }
 .by { margin: 4px 0 0; min-height: 22px; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); display: flex; align-items: center; }
@@ -102,13 +97,6 @@ html, body { height: 100%; background: transparent; }
 #head-expand { flex: none; margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px; font-size: 11px; letter-spacing: 0.02em; line-height: 1.2; }
 #head-expand svg { flex: none; }
 #head-expand + .brand { margin-inline-start: 0; }
-/* With the update button showing there's no room for its word: the icon alone (its name stays for screen readers and
-   in the tooltip), and the row a little tighter, so the logo and Quit still fit at 560 px. */
-#head-update:not([hidden]) ~ #head-expand { padding-inline: 4px; }
-#head-update:not([hidden]) ~ #head-expand span { display: none; }
-.who:has(#head-update:not([hidden])) { gap: 6px; }
-.who:has(#head-update:not([hidden])) .brand { padding-inline: 1px; }
-.who:has(#head-update:not([hidden])) .head-quit { margin-inline-start: 0; }
 /* Quit, top right after the Daludi logo (.brand pushes both to the end): asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: 2px; font-size: var(--t-small); }
 
@@ -129,12 +117,15 @@ html, body { height: 100%; background: transparent; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); border-top: 1px dashed var(--line); }
 :root { --side: 148px; }
 :root:lang(pt) { --side: 166px; } /* "Segundo cérebro" on one line */
-.side { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px var(--gut); border-right: 1px dashed var(--line); overflow-y: auto; }
-.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-/* The version and how updates come, quiet at the bottom of the sidebar. */
-.side-foot { margin: auto 0 0; padding: 12px 4px 0 8px; font: 500 10px/1.4 var(--sans); color: var(--ink-3); }
-/* How updates come keeps to its own line when it doesn't fit beside the version (and wraps there only if it must). */
+.side { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; border-right: 1px dashed var(--line); min-height: 0; }
+.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; min-height: 0; overflow-y: auto; }
+/* The version and the update button, quiet at the bottom of the sidebar and always whole: in a shorter window the
+   pages above scroll instead. Every state is one line and one button, so the pages never move. */
+.side-foot { flex: none; margin-top: auto; padding-top: 6px; display: grid; gap: 5px; }
+.side-foot p { margin: 0; padding-inline-start: 8px; font: 500 10px/1.4 var(--sans); color: var(--ink-3); }
 .side-foot span { display: inline-block; }
+.side-foot .btn { width: 100%; padding: 6px 4px; font-size: 11px; line-height: 1.25; letter-spacing: 0.02em; white-space: nowrap; }
+.side-foot .btn[hidden] { display: none; }
 /* A page link: quiet text until it's hovered or current; the current one sits in the accent LED frame. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
@@ -214,6 +205,10 @@ html, body { height: 100%; background: transparent; }
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .actions .btn { width: 100%; }
 .actions .btn.wide { grid-column: 1 / -1; }
+/* Under Ask and Teach me: what Teach me does, or what it needs first with the button for it. */
+.teach-says { grid-column: 1 / -1; margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; font: 400 var(--t-small)/1.4 var(--sans); color: var(--ink-3); }
+.teach-says.need { color: var(--ink-2); }
+.teach-says .btn { width: auto; flex: none; }
 
 
 /* ---------- lists: recent, memory, commitments ---------- */

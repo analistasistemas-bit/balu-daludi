@@ -222,47 +222,41 @@
     now.replaceChildren(el('b', { textContent: s.text }), state.model ? ` · ${state.model.name}` : s.state === 'off' ? $t(' · Sign in on the Model page') : '');
     now.title = now.textContent;
     $('title').textContent = APP;
-    updateButton();
     sideFoot();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
     mark('model', s.state === 'off' ? $t('not signed in') : null);
   }
-  // The version and how updates come, at the foot of the sidebar: manual while in-app updates are off (main.rs
-  // UPDATES_ENABLED), with your click when they're on.
-  function sideFoot() {
-    $('side-foot').replaceChildren(`v${state.version} · `, el('span', { textContent: state.update?.on ? $t('updates when you click') : $t('manual updates') }));
-  }
-  // With updates on, one button for them beside the name, updated in place (not rebuilt) so it keeps focus: Check for
-  // updates, then Update to x (it downloads, installs and restarts), then Done. "Up to date" shows for a few seconds
-  // after a check, then the button goes (a check that worked leaves the header bare; General's Help can check again).
-  // "Check again" only after a check that failed. With them off, the header says nothing about updates.
-  const FRESH = 6000;
+  // The foot of the sidebar, on every page: the version and, with in-app updates on (main.rs UPDATES_ENABLED), one
+  // button for them, updated in place (not rebuilt) so it keeps focus. Nothing downloads before a click on it. "You are
+  // up to date" shows for a few seconds after a check, then it's Check for updates again: the button never goes. A check
+  // in the background that failed says nothing (its result has no code). With updates off: manual updates.
+  const FRESH = 5000;
   let freshTimer = 0;
-  function updateButton() {
-    const u = state.update, b = $('head-update'), v = u.available;
+  // What the last look for updates came to, for the foot of the sidebar and General's Help.
+  const updateSaid = (u) => (u.done || u.installing ? null : u.checking ? 'checking' : u.result?.ok === false && u.result.code ? 'failed'
+    : !u.available && u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH ? 'fresh' : null);
+  function sideFoot() {
+    const u = state.update ?? {}, b = $('side-update'), v = u.available, version = `v${state.version}`;
     clearTimeout(freshTimer);
-    if (!u.on) { b.hidden = true; return; }
-    const failed = u.result?.ok === false;
-    const fresh = u.result?.ok && Date.now() - (u.result.at ?? 0) < FRESH;
-    const row =
-      u.done ? [$t('Done§update'), $t`Balu ${u.done} is installed. Restarting`, 'ghost', true]
-      : u.installing ? [$t('Updating…'), $t`Installing Balu ${v}`, 'ghost', true]
-      : v ? (u.page ? [$t`Get ${v}`, $t`Open the download page for Balu ${v}`, 'primary', false] : [$t`Update to ${v}`, $t`Install Balu ${v} and restart`, 'primary', false])
-      : u.checking ? [$t('Checking…'), $t('Checking for updates'), 'ghost', true]
-      : fresh ? [$t('Up to date'), $t`Balu ${state.version} is up to date`, 'ghost', true]
-      : failed ? [$t('Check again'), $t("Couldn't check for updates. Check again"), 'ghost', false]
-      : u.result ? null
-      : [$t('Check for updates'), $t('Check for updates'), 'ghost', false];
-    if (!row) { b.hidden = true; return; }
-    const [label, aria, kind, off] = row;
-    b.hidden = false; b.textContent = label; b.disabled = off;
-    b.className = `px btn mini ${kind}`;
+    b.hidden = !u.on;
+    if (!u.on) { $('side-says').replaceChildren(`${version} · `, el('span', { textContent: $t('manual updates') })); return; }
+    const out = v ? $t`Version ${v} is out` : version, said = updateSaid(u);
+    const [says, label, aria, kind, off] =
+      u.done ? [version, $t('Done§update'), $t`Balu ${u.done} is installed. Restarting`, 'ghost', true]
+      : u.installing ? [out, $t('Updating…'), $t`Installing Balu ${v}`, 'ghost', true]
+      : said === 'checking' ? [version, $t('Checking…§update'), $t('Checking for updates'), 'ghost', true]
+      : said === 'failed' ? [$t('I could not update.'), $t('Try again'), $t('I could not update. Try again'), 'ghost', false]
+      : v ? [out, u.page ? $t('Get it') : $t('Update'), u.page ? $t`Open the download page for Balu ${v}` : $t`Install Balu ${v} and restart`, 'primary', false]
+      : said === 'fresh' ? [version, $t('You are up to date'), $t`Balu ${state.version} is up to date`, 'ghost', true]
+      : [version, $t('Check for updates'), $t('Check for updates'), 'ghost', false];
+    $('side-says').textContent = says;
+    b.textContent = label; b.disabled = off; b.className = `px btn mini ${kind}`;
     b.setAttribute('aria-label', aria);
-    b.title = failed && !v && !u.checking ? u.result.error ?? $t("Couldn't check for updates.") : '';
-    if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
+    b.title = said === 'failed' ? u.result.error ?? '' : '';
+    if (said === 'fresh') freshTimer = setTimeout(() => { if (state) { sideFoot(); if (tab === 'general') render(); } }, FRESH - (Date.now() - u.result.at) + 50);
   }
-  $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
+  $('side-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
   // Expand: the big window (main.rs/dashboard.rs opens it and hides this panel).
   $('head-expand').addEventListener('click', () => send({ type: 'dashboard', action: 'expand' }));
   // Daludi's logo: its site in the browser, like the other links (open_link).
@@ -302,7 +296,7 @@
   // A Jarvis on a canvas of w×h CSS px: the one on screen at half scale (the app's unit, every dot half size), so
   // each size shows its own art (the full face, the small one, the pointer) at its real size next to the others.
   const ZOOM = 0.5, UNIT = 340;
-  function liveJarvis(canvas, w, h, { look = 'jarvis', y = 0.56, form = 'default' } = {}) {
+  function liveJarvis(canvas, w, h, { look = 'jarvis', y = 0.56, form = 'default', top = 0 } = {}) {
     if (!window.Jarvis?.ditherKit) return null;
     const dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
@@ -312,7 +306,7 @@
     w /= z; h /= z;
     const env = {
       w, h, dpr, t: 0, unit, transparent: true, spawn: { x: w / 2, y: h * y },
-      safe: { left: 0, right: 0, top: 0, bottom: 0 }, mouse: { x: w / 2, y: h * y, inside: false, active: false }, sleepy: 0, reduced: REDUCED.matches,
+      safe: { left: 0, right: 0, top: top / z, bottom: 0 }, mouse: { x: w / 2, y: h * y, inside: false, active: false }, sleepy: 0, reduced: REDUCED.matches,
     };
     let K = null, clock = 0, actUntil = 0;
     const me = {
@@ -355,7 +349,9 @@
 
   // The header's Jarvis: your look, reacting to what's going on. A short line beside it when something changes.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
-  const avatar = liveJarvis($('avatar'), 100, 74, { y: 0.55 });
+  // It starts at the window's top edge, with room over its head for its speech bubble (a heart, a bolt); top keeps the
+  // whole bubble inside.
+  const avatar = liveJarvis($('avatar'), 100, 100, { y: 0.57, top: 14 });
   const QUIPS = { jarvis: $t('Balu here! What are we doing today?'), hexa: $t('Everything in order. Where do we start?'), anel: $t("Go ahead, I'm listening."), bit: $t('Bit online. Ready to compute!'), tuba: $t("Let's dive right in!"), mangue: $t("Sideways or straight ahead, we'll get there."), orbita: $t('All set for liftoff!'), holo: $t('Projection on. How can I help?') };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
@@ -375,8 +371,23 @@
   }
 
   // ---------------------------------------------------------------- Home
+  // Teach me, beside Ask: opens the text field with "Teach me to " typed, to finish and send; nothing goes out and no
+  // microphone opens. When it can't work now, what's missing and the button that sorts it out.
+  function teachMe() {
+    const need = state.tour?.conds?.claude === false ? 'claude' : state.lite ? 'lite' : state.teachNeeds;
+    const model = (t) => { ui.tabs.model = t; show('model'); };
+    const [why, label, fix] = {
+      claude: [$t('To teach on the screen, I need a Claude account.'), $t('Connect'), () => { model('accounts'); if (!state.loggingIn) act('login:anthropic'); }],
+      lite: [$t('Lite mode is on and cannot teach on the screen.'), $t('Open Model'), () => { model('default'); render('lite'); }],
+      screen: [$t`The ${$t('Screen recording')} permission is missing.`, $t('Fix'), () => act('teachfix')],
+      accessibility: [$t`The ${$t('Accessibility')} permission is missing.`, $t('Fix'), () => act('teachfix')],
+    }[need] ?? [$t('I show on the screen where to click, one step at a time.')];
+    return [
+      btn($t('Teach me'), () => act('teach', true), { k: 'teach', disabled: !!fix || state.busy }),
+      el('p', { className: `teach-says${fix ? ' need' : ''}`, id: 'teach-says' }, el('span', { textContent: why }), fix ? btn(label, fix, { kind: 'ghost mini', k: 'teach-fix' }) : null),
+    ];
+  }
   function home() {
-    const u = state.update;
     const mac = state.os === 'mac';
     return [
       tourBanner(),
@@ -384,8 +395,9 @@
         el('h2', { className: 'sr-only', textContent: $t('Actions') }),
         el('div', { className: 'actions' },
           // askKeys: the type-to-ask shortcut (a tap of two modifier keys), so it can be learnt from the button.
-          btn($t('Ask'), () => act('ask', true), { kind: u.available ? 'ghost' : 'primary', k: 'ask', disabled: state.busy,
+          btn($t('Ask'), () => act('ask', true), { kind: 'primary', k: 'ask', disabled: state.busy,
             aria: state.askKeys ? $t`Ask ${state.name}, or tap ${state.askKeys} anywhere` : $t`Ask ${state.name}`, title: state.askKeys ? $t`Or tap ${state.askKeys} anywhere` : null }),
+          ...teachMe(),
           btn($t('Show list'), () => act('list', true), { k: 'list' }),
           state.snap ?? mac ? btn($t('Ask about an area§button'), () => act('snap', true), { k: 'snap', title: $t('Select a piece of the screen and ask about it.') }) : null,
           state.busy ? btn($t('Stop'), () => act('stop'), { k: 'stop' }) : btn($t('New chat'), () => act('new'), { k: 'new', disabled: !state.canNew, aria: $t('Start a new conversation') }),
@@ -505,7 +517,7 @@
     input.addEventListener('input', () => { ui.remember = input.value; ready(); });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendIt(); if (!ui.remember.trim()) showTip(document.querySelector('[data-k="remember-save"]').parentElement); } });
     save.disabled = !ui.remember.trim() || !!ui.saving; if (!ui.remember.trim()) hold.dataset.tip = $t('Write something first.');
-    return el('div', { className: 'remember' },
+    return el('div', { className: 'remember', id: 'remember-box' },
       el('label', { htmlFor: 'remember', textContent: $t('Say or type “remember that…” and I keep it right away. Or write it here:') }),
       el('div', { className: 'keyform' }, el('span', { className: 'px field' }, input), hold), rememberSays());
   }
@@ -1110,8 +1122,9 @@
           // The guided tour (it offers to go on from where they left it) and the page of everything Balu does.
           tour ? link(tourT('tourTitle'), () => tour.begin('all'), { k: 'tour' }) : null,
           tour ? link(tourT('catalogTitle'), () => show('catalog'), { k: 'catalog' }) : null,
-          // With in-app updates on: the manual check, as the header's button goes after a check that worked.
+          // With in-app updates on: the manual check here too, and its answer beside it.
           state.update?.on && !state.update.available ? link($t('Check for updates'), () => act('update'), { k: 'update', disabled: state.update.checking || state.update.installing }) : null,
+          state.update?.on && !state.update.available && updateSaid(state.update) ? el('span', { className: 'said', role: 'status', textContent: { checking: $t('Checking…§update'), failed: $t('I could not update.'), fresh: $t('You are up to date') }[updateSaid(state.update)] }) : null,
           link($t('Open support files'), () => act('logs'), { k: 'logs' }),
           link($t('Save diagnostics'), () => act('diagnostics'), { k: 'diagnostics', aria: $t('Save a diagnostics file to send when something goes wrong') }),
           // AGPL-3.0: where this app's source code is, opened in the browser like the other links (open_link).
@@ -1282,7 +1295,7 @@
   // pages and the Expand button's own message (at the Expand step it goes on in the big window). Without them, nothing.
   const tour = window.BaluTour?.create({
     win: 'panel', send, state: () => state,
-    goPage: (p) => { const [page, sub] = String(p).split(':'); if (page === 'abilities' && sub) ui.tabs.abilities = sub; show(page); },
+    goPage: (p) => { const [page, sub] = String(p).split(':'); if (page === 'abilities' && sub) ui.tabs.abilities = sub; if (page === 'memory') ui.mtab = 'facts'; show(page); },
     openCatalog: () => show('catalog'),
   }) ?? null;
   const tourT = (k, ...a) => (tour ? tour.t(k, ...a) : k);
@@ -1563,12 +1576,12 @@
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : 'off', notchReal: q.has('notch'), gameMode: true,
       // ?allow: file edits and commands on (?allow=skip: Skip Allow prompts too).
       actions: q.has('allow'), skipAllow: q.get('allow') === 'skip', login: { on: true },
-      // ?updates=on: the header's update button and "updates when you click" (off in this build: manual updates).
+      // ?updates=on: the update button at the foot of the sidebar (without it: manual updates).
       update: { on: q.get('updates') === 'on', available: q.has('update') && q.get('update') !== 'failed' ? '1.0.1' : null, installing: false, checking: false, result: null },
       intro: false,
       // The guided tour: ?tour=welcome or ?tour=update shows the opening card, ?resume (or ?resume=<step>) offers to go on from a step, ?tournew has 2 new items.
       tour: { active: false, stepId: null, resumeStep: q.has('resume') ? q.get('resume') || 'geral-permitir' : null, seen: [], offer: q.get('tour') || null, newCount: q.has('tournew') ? 2 : 0, lang: JARVIS_I18N.lang === 'en' ? 'en' : 'pt',
-        conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, notLite: true, bridge: false, updater: false, live: false, claude: true },
+        conds: { snap: true, circle: true, hotkeys: !q.has('nokeys'), wake: false, hands: true, notLite: true, bridge: false, updater: q.get('updates') === 'on', live: false, claude: true, facts: true, chats: true, flows: true, flowResult: true },
         keys: { talk: 'Control + Option', write: 'Option + Command', ask: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S', circle: 'Control + Command' }, platform: 'mac', hint: false },
     };
     if (q.has('busy')) Object.assign(s, { busy: true, work: { state: 'busy', text: $t('Reading notes.md') } });
@@ -1580,11 +1593,12 @@
       s.recent = Array.from({ length: 30 }, (_, i) => ({ ...s.recent[i % s.recent.length], at: at - i * 70e3 }));
     }
     // ?problem: an error was shown earlier (General's Help gets Copy last error). ?note=bad: a failed save, with Copy details.
-    // ?update=failed: the last check for updates failed (the button's tooltip says why).
+    // ?update=failed: the last check for updates failed (the button's tooltip says why); ?installing: one is going in.
     if (q.has('problem') || q.get('note') === 'bad') s.problem = { code: 'E30', at };
     if (q.get('note') === 'bad') setTimeout(() => window.__panel({ kind: 'note', text: $t("That key didn't save (E30). Try again."), bad: true, copy: true }), 400);
-    if (q.get('update') === 'failed') s.update.result = { ok: false, error: $t("Couldn't check for updates. Check your internet.") };
+    if (q.get('update') === 'failed') s.update.result = { ok: false, code: 'E44', error: $t("Couldn't check for updates. Check your internet.") };
     if (q.has('checking')) s.update.checking = true;
+    if (q.has('installing')) Object.assign(s.update, { available: '1.0.1', installing: true });
     // ?studio: VoiceStudio is the voice provider (?studio=off: it isn't running; ?studio=engine: its engine isn't ready; ?studio=empty: no saved voices).
     const STUDIO = {
       on: { ok: true, engine: 'OmniVoice', voices: [{ id: 'a642d572', name: 'Ben' }, { id: 'fa08aff1', name: 'British · Female · Young Adult · High' }], voice: 'fa08aff1' },
@@ -1593,6 +1607,8 @@
       engine: { ok: false, reason: 'engine', message: $t("VoiceStudio's voice engine isn't ready (CosyVoice): not installed. Pick or install an engine in VoiceStudio, then press Check again.") },
     };
     if (q.has('studio')) Object.assign(s, { tts: 'voicestudio', studio: STUDIO[q.get('studio')] ?? STUDIO.on });
+    // ?teach=claude, lite, screen or accessibility: what Teach me still needs.
+    if (q.has('teach')) { const t = q.get('teach'); s.tour.conds.claude = t !== 'claude'; if (t === 'lite') s.lite = true; else if (t !== 'claude') s.teachNeeds = t; }
     if (q.has('uptodate')) s.update.result = { ok: true, at: Date.now() + 60e3 };
     // ?v=0.1.36&from=0.1.35: What's new as it looks just after updating from one version to the other.
     if (q.get('v')) s.version = q.get('v');

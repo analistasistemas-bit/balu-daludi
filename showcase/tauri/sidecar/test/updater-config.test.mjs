@@ -54,15 +54,15 @@ assert.match(side, /const UPDATES_ON = process\.env\.JARVIS_UPDATES === '1';/);
 assert.match(side, /const UPDATE_REPO = 'analistasistemas-bit\/balu-daludi';/);
 assert.match(read('../../src-tauri/src/linux.rs'), /github\.com\/analistasistemas-bit\/balu-daludi\/releases\/latest/);
 
-// The panel: "Update to x" when a newer one is out, "updates when you click" at the sidebar's foot, in English and Portuguese,
-// and the header button's label is never cut short with an ellipsis.
+// The panel: "Version x is out" and Update at the foot of its menu when a newer one is out, in English and Portuguese, and
+// the button's label is never cut short with an ellipsis (side-update.test.mjs measures it).
 const panel = read('../../../panel/panel.js');
-assert.match(panel, /\$t`Update to \$\{v\}`/);
-assert.match(panel, /\$\('side-foot'\)\.replaceChildren\(`v\$\{state\.version\} · `, el\('span', \{ textContent: state\.update\?\.on \? \$t\('updates when you click'\)/);
+assert.match(panel, /\$t`Version \$\{v\} is out`/);
+assert.match(panel, /\$\('side-update'\)\.addEventListener\('click', \(\) => act\(state\?\.update\?\.available \? 'install_update' : 'update'\)\);/, 'it installs only with a click');
 const pt = read('../../../i18n/pt-BR.js');
-assert.match(pt, /^\s*"Update to \{0\}": "Atualizar para \{0\}",$/m);
-assert.match(pt, /^\s*"updates when you click": "atualização com seu clique",$/m);
+assert.match(pt, /^\s*"Version \{0\} is out": "Versão \{0\} disponível",$/m);
+assert.match(pt, /^\s*"Update": "Atualizar",$/m);
 const css = read('../../../panel/panel.css');
-const rule = css.match(/#head-update \{([^}]*)\}/)[1];
-assert.ok(!/ellipsis|overflow:\s*hidden|nowrap/.test(rule), 'the update button shows its whole label');
+const rule = css.match(/\.side-foot \.btn \{([^}]*)\}/)[1];
+assert.ok(!/ellipsis|overflow:\s*hidden/.test(rule), 'the update button shows its whole label');
 console.log('updater config tests: passed');

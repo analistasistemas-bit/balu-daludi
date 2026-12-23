@@ -37,6 +37,10 @@
 //   fishFree  Fish Audio is on its free model, with no credit left (state.fishFree)
 //   studioOk  VoiceStudio is open and ready (state.studio.ok); studioBusy: still being looked for (.checking);
 //             studioVoices: it has saved voices (.voices)
+// and what the lists hold (the sidecar's; facts, the panel's own state too):
+//   facts     something is remembered about them (state.facts)
+//   chats     the conversation on show has messages
+//   flows     there is a flow; flowResult: one of them shows what its last run gave, or why it gave nothing
 // platforms: a subset of ['mac', 'windows', 'linux'] (panel state.os 'mac' | 'win' | 'linux').
 // off: { flag, where } names the config switch (truthy = on). When it's off, show ui.off with `where` (null: ui.offPlain,
 //   for a switch the tour doesn't suggest turning on), and no Try it.
@@ -83,8 +87,12 @@
   // The menus the tour goes through, in order. A new one: its line here and its steps below, together and in the order of
   // the screen; the counter, the index and "Skip this menu" follow.
   const menus = [
+    { id: 'inicio', title: T('Home', 'Início'), window: 'panel', page: 'home' },
+    { id: 'memoria', title: T('Memory', 'Memória'), window: 'panel', page: 'memory' },
     { id: 'fala', title: T('Speaking', 'Fala'), window: 'panel', page: 'speaking' },
     { id: 'geral', title: T('General', 'Geral'), window: 'panel', page: 'general' },
+    { id: 'g-conversa', title: T('Conversation', 'Conversa'), window: 'dashboard', page: 'chat' },
+    { id: 'g-fluxos', title: T('Flows', 'Fluxos'), window: 'dashboard', page: 'flows' },
   ];
   // Their names in a sentence ("Speaking and General"), for every text that says what the tour shows: a new menu shows up there.
   const names = (lang, and) => menus.map((m) => m.title[lang]).join(', ').replace(/, ([^,]*)$/, ` ${and} $1`);
@@ -130,10 +138,10 @@
       synonyms: { en: ['quota', 'credit', 'limit', 'gemini', 'stopped'], pt: ['cota', 'crédito', 'limite', 'gemini', 'parou'] },
     }),
     item({
-      id: 'wake-word', theme: 'talk', when: ['wake'],
+      id: 'wake-word', theme: 'talk', rev: 3, when: ['wake'],
       title: T('Wake word', 'Palavra de ativação'),
-      text: T('Say "Hey Balu" and then your request, without touching the keyboard.',
-        'Diga "Ei Balu" e depois o seu pedido, sem tocar no teclado.'),
+      text: T('Say “Hey Balu” and then your request, without touching the keyboard. In Live mode, the call opens right away.',
+        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado. No modo Ao vivo, a conversa abre na hora.'),
       where: T('Listening > Hands-free > Wake word', 'Escuta > Mãos livres > Palavra de ativação'),
       say: T('Hey Balu, what time is it in Lisbon?', 'Ei Balu, que horas são em Lisboa?'),
       synonyms: { en: ['hey', 'hands-free', 'wake'], pt: ['ei', 'mãos livres', 'ativação'] },
@@ -243,11 +251,11 @@
       covers: { tools: ['draw', 'see_photo'] },
     }),
     item({
-      id: 'teach-me', theme: 'learn', tryIt: true, when: ['claude', 'notLite'],
+      id: 'teach-me', theme: 'learn', rev: 3, step: 'inicio-ensina', tryIt: true, when: ['claude', 'notLite'],
       title: T('Teach me', 'Me ensina'),
-      text: T('Say "teach me" and I mark the next button on the screen and wait for your "done", never clicking or typing myself. To leave, say "stop", press Esc, or wait 10 minutes.',
-        'Peça "me ensina" e eu marco o próximo botão na tela e espero o seu "pronto", sem nunca clicar ou digitar. Para sair, diga "parar", aperte Esc ou fique 10 minutos sem responder.'),
-      where: T('Any spoken or written request (needs Claude connected)', 'Qualquer pedido falado ou escrito (precisa do Claude conectado)'),
+      text: T('Click Teach me on Home, or say “teach me”: I mark on the screen where to click, one place at a time, and wait for your “done”, never clicking or typing myself. To leave, say “stop”, press Esc, or wait 10 minutes.',
+        'Clique em Me ensina no Início, ou peça “me ensina”: eu marco na tela onde clicar, um lugar por vez, e espero o seu “pronto”, sem nunca clicar ou digitar. Para sair, diga “parar”, aperte Esc ou fique 10 minutos sem responder.'),
+      where: T('Home > Teach me, or any spoken or written request (needs Claude connected)', 'Início > Me ensina, ou qualquer pedido falado ou escrito (precisa do Claude conectado)'),
       say: T('Teach me to take a screenshot on this computer.', 'Me ensina a tirar um print neste computador.'),
       synonyms: { en: ['teach', 'learn', 'how to', 'tutorial', 'screenshot', 'print'], pt: ['ensinar', 'aprender', 'como faz', 'passo a passo', 'print'] },
       covers: { tools: ['teach_me', 'teach_done'] },
@@ -317,14 +325,14 @@
 
     // 5. Memory
     item({
-      id: 'memory-facts', theme: 'memory',
+      id: 'memory-facts', theme: 'memory', rev: 3, step: 'memoria-guardar',
       title: T('What I remember', 'O que lembro'),
-      text: T('I remember what you tell me about yourself. You can forget one item or everything.',
-        'Eu lembro o que você me conta sobre você. Dá para esquecer um item ou tudo.'),
-      where: T('Memory > What I remember', 'Memória > O que lembro'),
-      say: T('Remember that I prefer morning meetings.', 'Lembra que eu prefiro reuniões de manhã.'),
-      synonyms: { en: ['remember', 'forget', 'facts', 'about me'], pt: ['lembrar', 'esquecer', 'fatos', 'sobre mim'] },
-      covers: { pages: ['memory'], tools: ['forget_fact'] },
+      text: T('Say “remember that…” or write it in Memory, and I keep it right away, with Undo for 10 minutes. You can forget one item or everything, and I do not keep passwords, cards or codes.',
+        'Diga “guarda que…” ou escreva em Memória, e eu guardo na hora, com Desfazer por 10 minutos. Dá para esquecer um item ou tudo, e senha, cartão e código eu não guardo.'),
+      where: T('Memory > What I remember > Save a memory', 'Memória > O que lembro > Guardar uma lembrança'),
+      say: T('Remember that I prefer morning meetings.', 'Guarda que eu prefiro reuniões de manhã.'),
+      synonyms: { en: ['remember', 'forget', 'facts', 'about me', 'save', 'keep', 'remember that'], pt: ['lembrar', 'esquecer', 'fatos', 'sobre mim', 'guardar', 'anotar sobre mim', 'guarda que'] },
+      covers: { pages: ['memory'], tools: ['memory_saved', 'forget_fact'] },
     }),
     item({
       id: 'forget-undo', theme: 'memory',
@@ -487,11 +495,11 @@
       covers: { dash: ['home'] },
     }),
     item({
-      id: 'dash-chat', theme: 'bigwindow',
+      id: 'dash-chat', theme: 'bigwindow', rev: 3, step: 'grande-mensagens',
       title: T('Conversation', 'Conversa'),
-      text: T('Everything we said, with a card for each action. Enter sends and Shift+Enter starts a new line.',
-        'Tudo o que foi dito e respondido, com um cartão para cada ação. Enter envia e Shift+Enter quebra a linha.'),
-      where: T('Big window > Conversation', 'Janela grande > Conversa'),
+      text: T('Everything we said, with bold text, lists and a card for each action, and what your flows find too. Enter sends and Shift+Enter starts a new line.',
+        'Tudo o que foi dito e respondido, com negrito, listas e um cartão para cada ação, e também o resultado dos fluxos. Enter envia e Shift+Enter quebra a linha.'),
+      where: T('Big window > Conversation > Messages', 'Janela grande > Conversa > Mensagens'),
       synonyms: { en: ['chat', 'messages', 'transcript'], pt: ['chat', 'mensagens', 'conversa'] },
       covers: { dash: ['chat'] },
     }),
@@ -514,13 +522,13 @@
       covers: { dash: ['history'] },
     }),
     item({
-      id: 'flows', theme: 'bigwindow',
+      id: 'flows', theme: 'bigwindow', rev: 3, step: 'grande-fluxo-resultado',
       title: T('Flows', 'Fluxos'),
-      text: T('Describe a task of a few steps and I build the plan with Claude, show the estimated cost and only turn it on with your click. Steps that change something ask with a card.',
-        'Descreva uma tarefa de alguns passos e eu monto o plano com o Claude, mostro o custo estimado e só ligo com o seu clique. Passos que alteram algo pedem cartão.'),
+      text: T('Describe a task of a few steps and I build the plan with Claude, show the estimated cost and only turn it on with your click. Steps that change something ask with a card, and the Last result shows on the flow card and in the Conversation.',
+        'Descreva uma tarefa de alguns passos e eu monto o plano com o Claude, mostro o custo estimado e só ligo com o seu clique. Passos que alteram algo pedem cartão, e o Último resultado aparece no cartão do fluxo e na Conversa.'),
       where: T('Big window > Flows > New flow', 'Janela grande > Fluxos > Novo fluxo'),
       say: T('Read my unread emails and send me a summary, every Monday at 8.', 'Lê meus e-mails não lidos e me manda um resumo, toda segunda às 8.'),
-      synonyms: { en: ['flow', 'automation', 'workflow', 'every week'], pt: ['fluxo', 'automação', 'toda semana', 'rotina'] },
+      synonyms: { en: ['flow', 'automation', 'workflow', 'every week', 'result', 'automatic summary'], pt: ['fluxo', 'automação', 'toda semana', 'rotina', 'resultado', 'resumo automático'] },
       covers: { dash: ['flows'], tools: ['flow_create', 'flow_list', 'flow_run'] },
     }),
     item({
@@ -731,11 +739,11 @@
       covers: { tray: ['diagnostics'] },
     }),
     item({
-      id: 'update-click', theme: 'help', rev: 2, step: 'geral-ajuda-atualizacao', when: ['updater'],
+      id: 'update-click', theme: 'help', rev: 3, step: 'topo-atualizar', when: ['updater'],
       title: T('Update with your click', 'Atualização com seu clique'),
-      text: T('I look for a new signed version when I open and when you click Check for updates, in the header or in General > Help. It only downloads and installs when you click, never on its own.',
-        'Eu procuro uma versão nova assinada quando abro e quando você clica em Buscar atualização, no topo ou em Geral > Ajuda. Só baixa e instala com o seu clique, nunca sozinho.'),
-      where: T('Panel header, General > Help, or the icon menu', 'Topo do painel, Geral > Ajuda, ou o menu do ícone'),
+      text: T('I look for a new signed version when I open and when you click Check for updates, below the menu or in General > Help. It only downloads and installs when you click, never on its own.',
+        'Eu procuro uma versão nova assinada quando abro e quando você clica em Buscar atualização, embaixo do menu ou em Geral > Ajuda. Só baixa e instala com o seu clique, nunca sozinho.'),
+      where: T('Below the panel menu, General > Help, or the icon menu', 'Embaixo do menu do painel, Geral > Ajuda, ou o menu do ícone'),
       synonyms: { en: ['update', 'new version', 'upgrade', 'install'], pt: ['atualizar', 'versão nova', 'atualização', 'instalar'] },
       covers: { tray: ['install_update'] },
     }),
@@ -801,7 +809,59 @@
     'Quem faz a minha voz fora do Ao vivo, que usa sempre o Gemini. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá. VoiceStudio: app grátis que roda aqui, mais lento.');
   const OTHER_VOICE = T('Example: for a voice with more feeling, use Fish Audio.', 'Exemplo: para uma voz com mais emoção, use Fish Audio.');
 
+  // The button below the menu, in its two names.
+  const UPDATE = T('Looks online for a new version of the app. It is always here, below the menu, on any page. When there is one, the button becomes Update, with the number beside it. It downloads and installs only when you click, and the app restarts at the end.',
+    'Procura uma versão nova do app na internet. Fica sempre aqui, embaixo do menu, em qualquer página. Quando existe uma, o botão vira Atualizar, com o número ao lado. Só baixa e instala quando você clica, e o app reinicia no fim.');
+
   const steps = [
+    // Home, and the button below the menu
+    step({
+      id: 'inicio-ensina', menu: 'inicio', rev: 3, target: '[data-k="teach"]',
+      title: T('Teach me', 'Me ensina'),
+      open: T('In this menu: ask for something and see what I did.', 'Neste menu: pedir algo e ver o que eu fiz.'),
+      text: T('Opens the text box with “Teach me to” already written. Finish it with what you want to learn and send it. I mark where to click, one place at a time, and you do the clicking. Say “done” to move on. To leave, say “stop” or press Esc.',
+        'Abre a caixa de texto com “Me ensina a” já escrito. Complete com o que quer aprender e envie. Eu marco na tela onde clicar, um lugar por vez, e quem clica é você. Diga “pronto” para avançar. Para sair, diga “parar” ou aperte Esc.'),
+      example: T('Write: “Teach me to take a screenshot on this computer.”', 'Escreva: “Me ensina a tirar um print neste computador.”'),
+      variants: [
+        { when: ['!claude'], text: T('Here I mark on the screen where to click, one place at a time, so you learn by doing. You cannot use it yet: I need a Claude account, which you connect in Model, in the Accounts tab.',
+            'Aqui eu marco na tela onde clicar, um lugar por vez, para você aprender fazendo. Ainda não dá para usar: preciso de uma conta do Claude, que você conecta em Modelo, na aba Contas.') },
+        { when: ['!notLite'], text: T('Here I mark on the screen where to click, one place at a time, so you learn by doing. You cannot use it yet: Lite mode is on. To teach, I need it off, in Model.',
+            'Aqui eu marco na tela onde clicar, um lugar por vez, para você aprender fazendo. Ainda não dá para usar: o Modo leve está ligado. Para ensinar, eu preciso dele desligado, em Modelo.') },
+      ],
+      items: ['teach-me'],
+    }),
+    step({
+      id: 'topo-atualizar', menu: 'inicio', rev: 3, page: null, target: '#side-update', when: ['updater'],
+      title: T('Check for updates', 'Buscar atualização'),
+      text: UPDATE,
+      example: T('Example: use it when you want to know if something new is out.', 'Exemplo: use quando quiser saber se saiu algo novo.'),
+      variants: [{ when: ['!updateIdle'], title: T('Update', 'Atualizar'), text: UPDATE }],
+      items: ['update-click'],
+    }),
+
+    // Memory
+    step({
+      id: 'memoria-guardar', menu: 'memoria', rev: 3, target: '#remember-box',
+      title: T('Save a memory', 'Guardar uma lembrança'),
+      open: T('In this menu: what I keep about you and what you promised.', 'Neste menu: o que eu guardo sobre você e o que você prometeu.'),
+      text: T('Write something for me to remember and use Save. It is kept right away and shows up in the list below. Made a mistake? The Undo button stays on the screen for 10 minutes. By voice or in the chat, start with “remember that”.',
+        'Escreva algo para eu lembrar e use Guardar. Fica salvo na hora e aparece na lista embaixo. Errou? O botão Desfazer fica na tela por 10 minutos. Falando ou na conversa, comece com “guarda que”.'),
+      example: T('Say: “Remember that my meeting is every Tuesday.”', 'Diga: “Guarda que a minha reunião é toda terça.”'),
+      items: ['memory-facts'],
+    }),
+    step({
+      id: 'memoria-lembro', menu: 'memoria', rev: 3, target: '#facts-box',
+      title: T('What I remember', 'O que lembro'),
+      text: T('What you told me and I kept so I can help better. The bin beside each line forgets just that one, after Confirm. With many items, a search box shows up.',
+        'O que você me contou e eu guardei para ajudar melhor. A lixeira ao lado de cada linha esquece só aquela, depois de Confirmar. Com muitos itens, aparece uma busca.'),
+      example: T('Example: did your schedule change? Throw out the old line and save the new one.', 'Exemplo: mudou de horário? Esqueça a linha antiga e guarde a nova.'),
+      variants: [
+        { when: ['!facts'], text: T('What I keep about you goes here. It is still empty.', 'Aqui fica o que eu guardo sobre você. Ainda está vazio.'),
+          example: T('Example: save how you like to be called.', 'Exemplo: guarde como você gosta de ser chamado.') },
+      ],
+      items: ['memory-facts'],
+    }),
+
     // Speaking
     step({
       id: 'fala-modo', menu: 'fala', rev: 2, platforms: ['mac'], target: '[data-k="voicemode:classic"]',
@@ -1060,13 +1120,12 @@
         'Exemplo: procure “e-mail” para ver o que eu faço com ele.'),
     }),
     step({
-      id: 'geral-ajuda-atualizacao', menu: 'geral', rev: 2, target: '[data-k="update"]', when: ['updateIdle'],
+      id: 'geral-ajuda-atualizacao', menu: 'geral', rev: 3, target: '[data-k="update"]', when: ['updateIdle'],
       title: T('Check for updates', 'Buscar atualização'),
-      text: T('Looks online for a new version of the app. If there is one, the button at the top offers the new version, for you to install when you want. Nothing installs by itself.',
-        'Procura na internet uma versão nova do app. Se houver, o botão do topo passa a oferecer a versão nova, para você instalar quando quiser. Nada é instalado sozinho.'),
+      text: T('Looks online for a new version of the app and answers right here. It is the same as the button below the menu. If there is a new version, Update shows up there, for you to install when you want. Nothing installs by itself.',
+        'Procura na internet uma versão nova do app e responde aqui mesmo. É igual ao botão que fica embaixo do menu. Se houver versão nova, Atualizar aparece lá, para você instalar quando quiser. Nada é instalado sozinho.'),
       example: T('Example: want to know if there is something new? Check here.',
         'Exemplo: quer saber se já saiu novidade? Procure por aqui.'),
-      items: ['update-click'],
     }),
     step({
       id: 'geral-ajuda-registros', menu: 'geral', rev: 2, target: '[data-k="logs"]',
@@ -1103,6 +1162,44 @@
         'Copia a mensagem completa do último erro, para você colar em um e-mail ou conversa pedindo ajuda. Só aparece depois que algum erro acontece.'),
       example: T('Example: paste the text in your chat with support.', 'Exemplo: cole o texto na conversa com o suporte.'),
     }),
+
+    // The big window: Conversation
+    step({
+      id: 'grande-mensagens', menu: 'g-conversa', rev: 3, target: '#chat-scroll',
+      title: T('Messages', 'Mensagens'),
+      open: T('On this page: all that was said and done, in order.', 'Nesta página: tudo o que foi dito e feito, em ordem.'),
+      text: T('Each bubble shows who spoke and the time. What you say by voice and what your flows find show up written here too. Scroll up to see the start.',
+        'Cada balão mostra quem falou e a hora. O que você fala por voz e o resultado dos fluxos também aparecem escritos aqui. Role para cima para ver o começo.'),
+      example: T('Example: copy from here a text I wrote for you.', 'Exemplo: copie daqui um texto que eu escrevi para você.'),
+      variants: [
+        { when: ['!chats'], text: T('Messages show up here, with who spoke and the time. What you say by voice shows up written too.',
+            'Aqui aparecem as mensagens, com quem falou e a hora. O que você fala por voz também aparece escrito.') },
+      ],
+      items: ['dash-chat'],
+    }),
+
+    // The big window: Flows
+    step({
+      id: 'grande-fluxo-lista', menu: 'g-fluxos', rev: 3, target: '[data-k="flow-list"]',
+      title: T('Your flows', 'Seus fluxos'),
+      open: T('On this page: tasks with several steps that I repeat for you.', 'Nesta página: tarefas de vários passos que eu repito para você.'),
+      text: T('Each flow shows its name, when it runs and if it is a Draft, Active or Paused. The steps come below. Those that change something say “asks for approval”.',
+        'Cada fluxo mostra o nome, quando roda e se é Rascunho, Ativo ou Pausado. Embaixo vêm os passos. Os que mudam algo dizem “pede aprovação”.'),
+      example: T('Example: a draft does nothing until you approve it.', 'Exemplo: um rascunho não faz nada até você aprovar.'),
+      variants: [
+        { when: ['!flows'], text: T('The flows you create show up here, with name, day and steps. There are none yet. Each starts as a Draft and only runs after you approve it.',
+            'Os fluxos que você criar aparecem aqui, com nome, dia e passos. Ainda não há nenhum. Cada um nasce como Rascunho e só roda depois do seu Aprovar.') },
+      ],
+      items: ['flows'],
+    }),
+    step({
+      id: 'grande-fluxo-resultado', menu: 'g-fluxos', rev: 3, target: '[data-k^="flow-result:"]', when: ['flowResult'],
+      title: T('Last result', 'Último resultado'),
+      text: T('What the flow found or wrote last time. The first lines show, and See all shows the rest. Open in Conversation takes you to the full message. If it did not work, the reason is here.',
+        'O que o fluxo encontrou ou escreveu na última vez. Aparecem as primeiras linhas, e Ver tudo mostra o resto. Abrir na Conversa leva à mensagem inteira. Se não deu certo, o motivo fica aqui.'),
+      example: T('Example: read today’s email summary here.', 'Exemplo: leia aqui o resumo dos e-mails de hoje.'),
+      items: ['flows'],
+    }),
   ];
 
   // Pages, menu items and tools that need no catalog item, with the reason.
@@ -1125,6 +1222,7 @@
     resume: T('Continue at {2}, {0} of {1}', 'Continuar em {2}, {0} de {1}'),
     menus: T('Menus', 'Menus'),
     menuSteps: T('{0} steps', '{0} passos'),
+    menuOneStep: T('1 step', '1 passo'),
     seen: T('seen', 'visto'),
     restart: T('Start from the beginning', 'Começar do início'),
     seeAll: T('See the tour', 'Ver o tutorial'),
@@ -1166,8 +1264,9 @@
   // The condition and key placeholder names documented at the top, for the runtime and the test.
   const conditions = ['snap', 'circle', 'hotkeys', 'wake', 'hands', 'notLite', 'bridge', 'gameMode', 'notch', 'updater', 'live', 'claude',
     'actions', 'problem', 'login', 'learnSkills', 'sync', 'syncOn', 'syncPaused', 'updateIdle', 'notchReal', 'mac',
-    'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices'];
+    'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices',
+    'facts', 'chats', 'flows', 'flowResult'];
   const keys = ['talk', 'write', 'snap', 'list', 'pause', 'highlight', 'summon'];
 
-  globalThis.BALU_TUTORIAL = { REV: 2, conditions, keys, themes, items, menus, steps, exceptions, ui };
+  globalThis.BALU_TUTORIAL = { REV: 3, conditions, keys, themes, items, menus, steps, exceptions, ui };
 })();

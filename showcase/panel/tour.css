@@ -26,6 +26,8 @@
    over the card too. It goes with the step (tour.js). */
 .bt-room::after { content: ""; display: block; flex: none; height: var(--bt-room); }
 .bt-room > * { flex-shrink: 0; }
+.pane.paged.bt-room { overflow-y: auto; }
+.pane.paged.bt-room > .group.paged { flex: 0 0 var(--bt-list); }
 
 .bt-card {
   position: fixed; bottom: 8px; box-sizing: border-box; overflow: auto; padding: 9px 12px 10px;
@@ -57,8 +59,8 @@
 .bt-line.noted > :not(.bt-note) { opacity: 0; }
 .bt-line:has(.bt-intro) { padding-top: 6px; border-top: 1px solid var(--line, #24303a); }
 .bt-intro { font-size: 13px; line-height: 1.38; color: var(--bt-ink); }
-/* A window too low for all of the first card: what the option is and that nothing changes here come first. */
-@media (max-height: 500px) { .bt-card:has(.bt-intro) :is(.bt-open, .bt-say) { display: none; } }
+/* A window too low for all of a menu's first card: what the option is and that nothing changes here come first. */
+@media (max-height: 500px) { .bt-card:has(.bt-intro, .bt-open) :is(.bt-open, .bt-say) { display: none; } }
 .bt-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bt-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bt-why { font-size: 11px; color: var(--danger, #ffb4a8); }
@@ -68,7 +70,7 @@
 /* The same widths on every step and in both languages, so the buttons stay put: Next has room for "Next: <menu>". */
 .bt-moves { display: flex; gap: 8px; margin-left: auto; }
 .bt-moves .bt-btn { min-width: 58px; }
-.bt-moves .bt-btn.primary { min-width: 120px; }
+.bt-moves .bt-btn.primary { min-width: 136px; }
 .bt-btn {
   font: 600 12px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
   background: transparent; color: var(--bt-ink, #e6f1f0); border: 1px solid var(--bt-line, #2e3e4a);

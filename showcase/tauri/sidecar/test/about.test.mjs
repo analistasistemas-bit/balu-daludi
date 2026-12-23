@@ -33,12 +33,12 @@ for (const t of [mac, win, linux]) {
   assert.ok(!/Updates off|update button/.test(t), 'no update button in the header any more');
   assert.ok(!/\$\{|undefined/.test(t), 'every part is filled in');
 }
-// Signed in-app updates on (main.rs UPDATES_ENABLED): the sidebar says updates when you click, Balu looks when it opens
-// and with Check for updates, and the header's Update to installs only when clicked.
+// Signed in-app updates on (main.rs UPDATES_ENABLED): Balu looks when it opens and with the sidebar's
+// Check for updates, and the Update button that takes its place installs only when clicked.
 const updating = aboutJarvis({ ...base, updates: true });
-assert.match(updating, /how updates come \(updates when you click\)/);
-assert.match(updating, /In-app updates are on .*Update to and the version/);
-assert.match(updating, /looks for a new signed version when it opens and when they click Check for updates \(in the header, or General's Help\)/);
+assert.match(updating, /sidebar of pages, with the Balu version and the Check for updates button at its bottom/);
+assert.match(updating, /In-app updates are on: .*that button becomes Update, with the new version above it/);
+assert.match(updating, /looks for a new signed version when it opens and when they click Check for updates \(the button at the bottom of the sidebar, below the pages, or General's Help\)/);
 assert.match(updating, /only clicking it downloads it, checks its signature, installs it and restarts; nothing installs on its own/);
 assert.ok(!/(checks|looks) for a new signed version on its own/.test(updating), 'no checking on its own');
 assert.ok(!/automatic updates|every 6 hours/.test(updating), 'no automatic updates nor a 6-hour schedule');

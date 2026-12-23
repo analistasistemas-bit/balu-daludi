@@ -146,7 +146,7 @@ const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/
 // Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, file sizes and the places
 // that hold a page. Anything else there is taken for an option, a page or a button, and must be written as it is shown.
 const PLAIN = new Set(('I|X|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
-  + 'Google|Fish Audio|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+  + 'Google|Fish Audio|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Below the panel menu|Embaixo do menu do painel|Menu bar icon|Ícone na barra de menus').split('|'));
 const plainNames = [...PLAIN].sort((a, b) => b.length - a.length);
 // An option's title: a name on the screen, a voice provider, or a name written with something in it: mine ({name}) or a
 // provider ("Gemini key" / "Chave Gemini"), the same one in both languages.
@@ -160,7 +160,7 @@ function titleShown(o, names, src) {
 // A capital in the middle of a sentence always starts a name. At the start of one it may be any word, so there: a
 // Portuguese sentence (verbs) starts with an infinitive only to name a button ("Parar encerra a troca") and, in a step
 // (starts), a name of the screen must be in the other language too and a short "Label:" is a choice, called as it is shown.
-const NOT_LABEL = /^(Example|Exemplo|Say|Diga|In this menu|Neste menu)$|^(It|The|Vem|Está|O|A) /, NOT_NAME = /^(What|Save|Depois)$/;
+const NOT_LABEL = /^(Example|Exemplo|Say|Diga|Write|Escreva|In this menu|Neste menu|On this page|Nesta página)$|^(It|The|Vem|Está|O|A) /, NOT_NAME = /^(What|Save|Depois)$/;
 const INFINITIVE = /^(?!Qualquer |Enter )\p{L}+[aei]r /u;
 function badNames(o, names, { path = false, starts = false, verbs = starts } = {}) {
   const out = [];
@@ -189,7 +189,7 @@ function targetFound(sel, w, src) {
   let m = sel.match(/^#pane-([\w-]+) (\[.*\])$/); // on that page only
   if (m) return w === 'panel' && where.pages.has(m[1]) && targetFound(m[2], w, src);
   m = sel.match(/^\[data-k\^="([\w-]+):"\]$/); // the first of a group, or a button named after what it is for
-  if (m) return new RegExp(`\\bpicks\\([^\\n]*,\\s*'${esc(m[1])}'[,)]|\\bk: \`${esc(m[1])}:\\$\\{`).test(where.js);
+  if (m) return new RegExp(`\\bpicks\\([^\\n]*,\\s*'${esc(m[1])}'[,)]|(?:\\bk|'data-k'): \`${esc(m[1])}:\\$\\{`).test(where.js);
   m = sel.match(/^#([\w-]+)$/);
   if (m) {
     const id = m[1], nav = id.match(/^(nav|pane)-([\w-]+)$/);
@@ -420,7 +420,7 @@ broken((t) => { t.menus.push({ ...geral(t), id: 'empty' }); }, /^menu empty has 
 broken((t, s) => { s.options.geral.add('brandnew'); }, /^menu geral: option brandnew has 0 steps$/, 'a new option without a step');
 broken((t, s) => { s.options.geral.delete('sound'); }, /^menu geral: sound has a step and isn't on the page$/, 'a step for an option that is gone');
 broken((t, s) => { s.options.fala.add('brandnew'); }, /^menu fala: option brandnew has 0 steps$/, 'a new option of Speaking without a step');
-broken((t) => { t.menus.reverse(); }, /^the steps' menus are fala,geral, not in the order of menus$/, 'menus in another order');
+broken((t) => { t.menus.reverse(); }, /^the steps' menus are inicio,memoria,fala,geral,g-conversa,g-fluxos, not in the order of menus$/, 'menus in another order');
 broken((t) => { stepOf(t, 'fala-fish-modelo').target = '[data-k^="nomodel:"]'; }, /target \[data-k\^="nomodel:"\] not found/, 'a group named by the app that is gone');
 broken((t) => { stepOf(t, 'fala-chave').target = '#pane-gone [data-k^="addkey:"]'; }, /target #pane-gone \[data-k\^="addkey:"\] not found/, 'a page around a target that is gone');
 broken((t) => { stepOf(t, 'fala-chave').variants[0].title.pt = 'Chave do Gemini'; }, /^step fala-chave: variant 0 title "Gemini key" \/ "Chave do Gemini" is not a name/, 'a wording with another title');
@@ -457,8 +457,8 @@ broken((t) => { stepOf(t, 'geral-permitir').items.push('quit'); }, /step geral-p
 broken((t) => { t.steps[3].n = 4; }, /a step has a name, not a number/, 'a numbered step');
 broken((t) => { t.steps[at(t, 'geral-modo-jogo')].id = 'geral-onde-apareco'; }, /^duplicate or empty step id geral-onde-apareco$/, 'two steps with one name');
 broken((t) => { t.menus.push({ ...geral(t), id: 'other' }); stepOf(t, 'geral-modo-jogo').menu = 'other'; }, /the steps of menu geral aren't together/, "a menu's steps apart");
-broken((t) => { t.steps.pop(); }, /^menu geral: option copy-problem has 0 steps$/, 'a missing step');
-broken((t) => { item(t, 'hybrid').rev = t.REV + 1; }, /item hybrid: rev 3 > REV 2/, 'rev above REV');
+broken((t) => { t.steps.splice(at(t, 'geral-ajuda-copiar-erro'), 1); }, /^menu geral: option copy-problem has 0 steps$/, 'a missing step');
+broken((t) => { item(t, 'hybrid').rev = t.REV + 1; }, /item hybrid: rev 4 > REV 3/, 'rev above REV');
 broken((t) => { t.items = t.items.filter((i) => i.id !== 'mic-silent'); }, /^pending item mic-silent is missing$/, 'a missing pending item');
 broken((t) => { item(t, 'reminders').text.en = 'Press {key:nope}.'; }, /unknown key placeholder \{key:nope\}/, 'an unknown key');
 broken((t) => { item(t, 'focus').when = ['tuesday']; }, /item focus: unknown condition tuesday/, 'an unknown condition');

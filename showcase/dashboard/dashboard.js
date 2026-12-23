@@ -995,8 +995,8 @@
     if (!flows) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
     sec.append(el('h2', { className: 'flow-list-title', id: 'flow-list-title', textContent: $t('Your flows') }));
     const gone = flowSay('gone');
-    if (!flows.length) { sec.append(...filled(gone), el('p', { className: 'flow-empty', id: 'flow-empty', textContent: $t('No flows yet. Describe one above: Balu builds the plan and you turn it on with a click.') })); return; }
-    sec.append(el('ul', { className: 'flow-list', id: 'flow-list', 'aria-labelledby': 'flow-list-title' }, gone ? flows.map(flowCard).toSpliced(flowGone, 0, el('li', {}, gone)) : flows.map(flowCard)));
+    if (!flows.length) { sec.append(...filled(gone), el('p', { className: 'flow-empty', id: 'flow-empty', 'data-k': 'flow-list', textContent: $t('No flows yet. Describe one above: Balu builds the plan and you turn it on with a click.') })); return; }
+    sec.append(el('ul', { className: 'flow-list', id: 'flow-list', 'data-k': 'flow-list', 'aria-labelledby': 'flow-list-title' }, gone ? flows.map(flowCard).toSpliced(flowGone, 0, el('li', {}, gone)) : flows.map(flowCard)));
   }
   function newFlowCard(full, busy) {
     const text = el('textarea', { className: 'as-text flow-text', id: 'flow-text', rows: 3, value: flowText, disabled: full, placeholder: $t('For example: read my unread emails and send me a summary.'), 'aria-describedby': 'flow-new-hint',
@@ -1066,7 +1066,7 @@
     if (!r && !line) return null;
     const open = openResults.has(f.id), tid = `fr-${f.id}`, copied = resultCopied?.id === f.id ? resultCopied : null;
     const see = () => { if (open) openResults.delete(f.id); else openResults.add(f.id); redraw('flows'); };
-    return el('div', { className: 'flow-result', role: 'group', 'aria-labelledby': `${tid}-t` },
+    return el('div', { className: 'flow-result', 'data-k': `flow-result:${f.id}`, role: 'group', 'aria-labelledby': `${tid}-t` },
       el('p', { className: 'flow-result-head' }, el('span', { className: 'flow-result-title', id: `${tid}-t`, textContent: $t('Last result') }), r ? el('time', { dateTime: iso(r.at), textContent: when(r.at) }) : null),
       line ? el('p', { className: `flow-result-line${!running && f.lastRun?.result === 'error' ? ' is-error' : ''}`, textContent: line }) : null,
       r ? putText(el('div', { className: `flow-result-text is-md${open ? '' : ' is-folded'}`, id: tid }), r.text) : null,
@@ -1767,7 +1767,7 @@
       voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
       // ?tour=<step>: the guided tour going on here at that step, as handed over by the panel.
       tour: { active: p.has('tour'), stepId: p.get('tour'), resumeStep: null, seen: [], offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
-        conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true },
+        conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true, facts: !p.has('empty'), chats: !p.has('empty'), flows: !p.has('empty'), flowResult: !p.has('empty') },
         keys: { talk: 'Control + Option', write: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S' }, platform: 'mac', hint: false },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
@@ -1958,7 +1958,7 @@
         ['Conferir a planilha de gastos', 'Toda sexta às 17h, confere a planilha de gastos e avisa a equipe no Slack', 'Toda sexta às 17:00']],
       fs: ['Buscar os e-mails não lidos da última semana', 'Escrever um resumo curto, uma linha por e-mail', 'Salvar o resumo como documento no Google Docs', 'Enviar o resumo para você por e-mail'],
       fs2: ['Ler a planilha de gastos de dezembro', 'Comparar com o mês passado e achar o que mudou', 'Postar um aviso no canal da equipe no Slack'],
-      fnote: 'O passo 3 pede sua aprovação em Aguardando você.',
+      fnote: 'O passo 3 pede sua aprovação em Aguardando você.', fres: '**Gastos de dezembro:** R$ 3.120, 8% a mais que em novembro.\n\n- Mercado subiu R$ 180\n- Energia caiu R$ 45\n- Uma assinatura nova de R$ 90',
       fplan: ['Ler o que você pediu e juntar o que precisa', 'Fazer a tarefa', 'Mandar o resultado por e-mail'],
       files: ['Contrato de aluguel 2026.pdf', 'Notas da reunião de segunda.txt', 'Foto do quadro branco.jpg', 'Orçamento da reforma.xlsx'], about: 'Sobre',
       fanswer: 'Os pontos principais: prazo de 12 meses, reajuste anual pelo IPCA e aviso de 30 dias para sair.',
@@ -1978,7 +1978,7 @@
         ['Check the expenses sheet', "Every Friday at 5 pm, check the expenses sheet and tell the team on Slack", 'Every Friday at 5:00 pm']],
       fs: ["Find last week's unread emails", 'Write a short summary, one line per email', 'Save the summary as a Google Docs document', 'Send the summary to you by email'],
       fs2: ["Read December's expenses sheet", 'Compare it with last month and find what changed', "Post a note in the team's Slack channel"],
-      fnote: 'Step 3 asks for your approval in Waiting for you.',
+      fnote: 'Step 3 asks for your approval in Waiting for you.', fres: '**December expenses:** $620, 8% more than in November.\n\n- Groceries went up $36\n- Power went down $9\n- One new $18 subscription',
       fplan: ['Read what you asked for and gather what it needs', 'Do the task', 'Send you the result by email'],
       files: ['Lease agreement 2026.pdf', "Monday's meeting notes.txt", 'Whiteboard photo.jpg', 'Renovation budget.xlsx'], about: 'About',
       fanswer: 'The main points: a 12-month term, a yearly rent adjustment and 30 days notice to leave.',
@@ -2033,7 +2033,7 @@
     const flow = (id, [name, ask, when], steps, state, more) => ({ id, title: name, text: ask, steps, schedule: { repeat: 'weekly', due: null, label: when }, state, approvedAt: null,
       estimate: { steps: steps.length, changes: steps.filter((x) => x.change).length, claudeRequests: steps.length + 1, minutes: steps.length - 1, apps: [...new Set(steps.map((x) => x.app).filter(Boolean))] }, lastRun: null, runs: [], ...more });
     const ran = { at: ago(3, 17, 0), result: 'waiting', note: T.fnote };
-    const flows = empty ? [] : [flow('f1', T.fl[0], f1, 'draft'), flow('f2', T.fl[1], f2, 'active', { approvedAt: ago(10), lastRun: ran, runs: [ran] })];
+    const flows = empty ? [] : [flow('f1', T.fl[0], f1, 'draft'), flow('f2', T.fl[1], f2, 'active', { approvedAt: ago(10), lastRun: ran, runs: [ran], lastResult: { at: ago(10, 17, 0), text: T.fres } })];
     const planSteps = T.fplan.map((x, i) => ({ text: x, change: i === 2, app: i === 2 ? 'Gmail' : null }));
     // Files: a PDF, a text, a photo and a spreadsheet (a kind Balu may not read), newest first.
     const fileKinds = [['pdf', 'application/pdf', 2516582, ago(0, 9, 40)], ['text', 'text/plain', 18432, ago(1, 16, 5)], ['image', 'image/jpeg', 3250585, ago(4, 11, 20)],
