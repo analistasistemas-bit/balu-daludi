@@ -23,6 +23,13 @@ static LAST_ESC: Mutex<Option<Instant>> = Mutex::new(None);
 const DOUBLE_ESC: Duration = Duration::from_millis(700);
 /// Id of the Esc hotkey, held only while Jarvis is on screen (0 when it isn't).
 static ESC_ID: AtomicU32 = AtomicU32::new(0);
+/// Jarvis wants Esc held (hold_esc); it's let go anyway while a screenshot is open.
+static ESC_WANTED: AtomicBool = AtomicBool::new(false);
+/// A screenshot is open right now (watch_shots), and when there was last a sign of one.
+static SHOT_OPEN: AtomicBool = AtomicBool::new(false);
+static SHOT_SEEN: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long after a screenshot an Esc may still be its own: its windows can be gone by the time the key gets here.
+const SHOT_ESC: Duration = Duration::from_millis(1500);
 
 thread_local! {
     // The hotkey manager must live on the main thread; it also owns the current show/hide hotkey.
@@ -157,6 +164,105 @@ pub(crate) fn esc_press(tour: bool, prev: Option<Instant>, now: Instant) -> (boo
     (pair, if pair { None } else { Some(now) })
 }
 
+/// Whether an Esc is a screenshot's own (it cancels one, or macOS sends it as one ends), so Jarvis does nothing with it:
+/// any press while one is open; just after one (seen), a single press. A pair then still stops everything, so the
+/// emergency stop never waits.
+pub(crate) fn esc_is_shots(open: bool, seen: Option<Instant>, pair: bool, now: Instant) -> bool {
+    open || (!pair && seen.is_some_and(|s| now.saturating_duration_since(s) <= SHOT_ESC))
+}
+
+/// Whether a window belongs to a screenshot being taken. macOS's `screencapture` has windows only then; the toolbar's
+/// process (`screencaptureui`) also shows the small thumbnail left afterwards, when Esc is Jarvis's again.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn is_shot(owner: &str, width: f64, height: f64) -> bool {
+    owner == "screencapture" || (owner == "screencaptureui" && width.max(height) >= 400.0)
+}
+
+/// Open screenshots, read from the window list (owners and sizes need no permission) and the keys held.
+#[cfg(target_os = "macos")]
+mod shots {
+    use super::*;
+    use crate::snapshot::ns_string;
+    use objc2::rc::autoreleasepool;
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    use std::ffi::{c_char, c_void, CStr};
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
+        fn CGEventSourceFlagsState(state: i32) -> u64;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+    }
+
+    /// The first screenshot window on screen, as "owner WxH" for the log.
+    pub(super) fn open() -> Option<String> {
+        autoreleasepool(|_| unsafe {
+            let list = CGWindowListCopyWindowInfo(1 | 1 << 4, 0); // on screen, without the desktop
+            if list.is_null() {
+                return None;
+            }
+            let windows = list as *mut AnyObject; // toll-free bridged to NSArray of NSDictionary
+            let (owner_key, bounds_key) = (ns_string(c"kCGWindowOwnerName"), ns_string(c"kCGWindowBounds"));
+            let count: usize = msg_send![windows, count];
+            let found = (0..count).find_map(|i| {
+                let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+                let owner: *mut AnyObject = msg_send![w, objectForKey: owner_key];
+                if owner.is_null() {
+                    return None;
+                }
+                let utf8: *const c_char = msg_send![owner, UTF8String];
+                if utf8.is_null() {
+                    return None;
+                }
+                let owner = CStr::from_ptr(utf8).to_string_lossy();
+                if !owner.starts_with("screencapture") {
+                    return None;
+                }
+                let bounds: *mut AnyObject = msg_send![w, objectForKey: bounds_key];
+                let size = |key: &CStr| -> f64 {
+                    let n: *mut AnyObject = msg_send![bounds, objectForKey: ns_string(key)];
+                    msg_send![n, doubleValue]
+                };
+                let (width, height) = (size(c"Width"), size(c"Height"));
+                is_shot(&owner, width, height).then(|| format!("{owner} {width}x{height}"))
+            });
+            CFRelease(list);
+            found
+        })
+    }
+
+    /// Cmd+Shift held: the start of every screenshot shortcut (Cmd+Shift+3 shows no window at all).
+    fn shortcut_keys() -> bool {
+        const CMD_SHIFT: u64 = 1 << 20 | 1 << 17;
+        unsafe { CGEventSourceFlagsState(0) & CMD_SHIFT == CMD_SHIFT }
+    }
+
+    /// While Jarvis wants Esc: notes screenshots, and lets go of the hotkey while one is open, so Esc reaches it.
+    pub(super) fn watch(app: AppHandle) {
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(100));
+            let open = ESC_WANTED.load(Ordering::Relaxed) && open().is_some();
+            // Not while the agent works: it presses shortcuts too, and one Esc must stop it.
+            if open || (shortcut_keys() && !ESC_GUARD.load(Ordering::Relaxed)) {
+                *SHOT_SEEN.lock().unwrap() = Some(Instant::now());
+            }
+            if SHOT_OPEN.swap(open, Ordering::Relaxed) != open {
+                let _ = app.run_on_main_thread(|| hold_esc(ESC_WANTED.load(Ordering::Relaxed)));
+            }
+        });
+    }
+}
+#[cfg(not(target_os = "macos"))]
+mod shots {
+    pub(super) fn open() -> Option<String> {
+        None
+    }
+}
+
 /// Where a single Esc goes while the global Esc is held (the key never reaches the focused window on its own).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum EscTo {
@@ -194,6 +300,8 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
         Ok(m) => HOTKEYS.with(|h| *h.borrow_mut() = Some((m, [None, None, None, None]))),
         Err(e) => return eprintln!("hotkeys unavailable: {e}"),
     }
+    #[cfg(target_os = "macos")]
+    shots::watch(app.clone());
     let app = app.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
         if e.state() != HotKeyState::Pressed {
@@ -208,12 +316,24 @@ pub(crate) fn init_hotkeys(app: &AppHandle) {
             // A second Esc soon after the first also stops everything (the agent, speech, control of the Mac); not while
             // the guided tour is open, when Esc only closes the tour.
             let tour = TOUR_ACTIVE.load(Ordering::Relaxed);
+            let shot = shots::open();
             let pair = {
                 let mut last = LAST_ESC.lock().unwrap();
                 let (pair, next) = esc_press(tour, *last, Instant::now());
-                *last = next;
+                // One pressed into an open screenshot doesn't pair with the next either.
+                *last = if shot.is_some() { None } else { next };
                 pair
             };
+            let seen = {
+                let mut seen = SHOT_SEEN.lock().unwrap();
+                if shot.is_some() {
+                    *seen = Some(Instant::now());
+                }
+                *seen
+            };
+            if esc_is_shots(shot.is_some(), seen, pair, Instant::now()) {
+                return eprintln!("esc: left to a screenshot ({})", shot.as_deref().unwrap_or("just taken"));
+            }
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || {
                 let focused = |label: &str| app2.get_webview_window(label).is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
@@ -324,9 +444,11 @@ pub(crate) fn set_esc_guard(app: &AppHandle, on: bool) {
     hold_esc(up || on);
 }
 
-/// Registers the global Esc (any) or lets it go.
+/// Registers the global Esc (any) or lets it go (also while a screenshot is open: watch registers it again after).
 fn hold_esc(any: bool) {
     use global_hotkey::hotkey::{Code, HotKey};
+    ESC_WANTED.store(any, Ordering::Relaxed);
+    let any = any && !SHOT_OPEN.load(Ordering::Relaxed);
     HOTKEYS.with(|h| {
         let mut h = h.borrow_mut();
         let Some((manager, _)) = h.as_mut() else { return };
@@ -523,6 +645,32 @@ mod tests {
         assert!(!double_esc(Some(t), t + Duration::from_secs(2)));
         // The first press, or one after a pair (which clears it), is a single Esc.
         assert!(!double_esc(None, t));
+    }
+
+    #[test]
+    fn the_esc_of_a_screenshot_is_left_to_it() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        // No screenshot, now or lately: Jarvis's, as always.
+        assert!(!esc_is_shots(false, None, false, t));
+        assert!(!esc_is_shots(false, Some(t), false, ms(1501)));
+        // One open: the screenshot's, pressed once or twice.
+        assert!(esc_is_shots(true, Some(t), false, t));
+        assert!(esc_is_shots(true, Some(t), true, ms(300)));
+        // Just closed (the Esc that cancelled it gets here late, or macOS sends one): a single press isn't for Jarvis...
+        assert!(esc_is_shots(false, Some(t), false, ms(200)));
+        assert!(esc_is_shots(false, Some(t), false, ms(1500)));
+        // ...but pressed twice, it still stops everything.
+        assert!(!esc_is_shots(false, Some(t), true, ms(500)));
+    }
+
+    #[test]
+    fn only_a_screenshot_being_taken_counts() {
+        assert!(is_shot("screencapture", 1512.0, 982.0));
+        assert!(is_shot("screencapture", 80.0, 40.0));
+        assert!(is_shot("screencaptureui", 640.0, 60.0));
+        assert!(!is_shot("screencaptureui", 180.0, 120.0), "the thumbnail left after one");
+        assert!(!is_shot("Preview", 1512.0, 982.0));
     }
 
     #[test]
