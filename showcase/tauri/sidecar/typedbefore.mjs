@@ -57,13 +57,24 @@ export const plainTitle = (title, app = '') => {
   const at = isBrowserApp(app) ? t.search(new RegExp(`\\s[-–—]\\s${quoted(app)}(?:\\s|$)`, 'iu')) : -1;
   return at > 0 ? t.slice(0, at) : t;
 };
-/** Whose chat a window's title says is open (only that part of it), or '' ("WhatsApp"). */
-const titleWho = (title, app) => plainTitle(title, app).split(/\s+[-–—|•·]\s+|\s*[|•]\s*/).map((x) => x.trim()).find((x) => !NOBODY.test(x) && !MESSAGING.test(x) && name(x) !== name(app)) ?? '';
+// A title that tells of something else than the chat that's open: a message that came, or a page of the app.
+const ELSE = /^(?:friends|amigos|later|mais tarde|drafts?|rascunhos?|calls?|chamadas?|calendar|calend[áa]rio|(?:new|nov[ao]) (?:message|mensagem)\s.*|\(?\d+\)? (?:new|unread|nov[ao]s?|mensage(?:m|ns)|messages?)(?:\s.*)?|.*\s(?:sent|messaged|replied|reacted|mentioned|enviou|mandou|respondeu|reagiu|mencionou|is calling|est[áa] (?:te )?ligando)(?:\s.*)?)$/iu;
+const APP_PART = new RegExp(`^(?:${MESSAGING.source.replace(/\\b/g, '')}|microsoft teams|whatsapp (?:web|business|beta))$`, 'i');
+/** Whose chat a window's title says is open, all it has but for the app's own name ("Obra 12 - Cliente"), or '' when it
+ *  doesn't start with that ("WhatsApp", "Threads - Acme - Slack"). parts: that, and its first part. */
+const titleWho = (title, app) => {
+  const parts = plainTitle(title, app).split(/(\s+[-–—|•·]\s+|\s*[|•]\s*)/);
+  const its = parts.flatMap((x, i) => (i % 2 || !x.trim() || APP_PART.test(x.trim()) || name(x) === name(app) ? [] : [[parts[i - 1] ?? '', x.trim()]]));
+  if (its.length > 1 && /^chats?$/i.test(its[0][1])) its.shift(); // Teams: "Chat | Ana | Microsoft Teams"
+  const first = its[0]?.[1] ?? '';
+  return !first || NOBODY.test(first) || ELSE.test(first) ? [] : [its.map(([gap, x], i) => (i ? gap : '') + x).join(''), first];
+};
 /** Text as it's compared before it's sent: runs of spaces and line breaks count as one. */
 const flat = (s) => String(s ?? '').normalize('NFC').replace(/[\u200b-\u200d\u2060\ufeff]+/g, '').replace(/\s+/g, ' ').trim();
 
 // Lines that change on their own: somebody typing, or being there, and how long ago.
 const LIVELY = /^(?:.{0,40}\s)?(?:typing|digitando|escrevendo|recording|gravando)(?: (?:audio|[áa]udio))?(?:…|\.{3})?$|^online$|^(?:last seen|visto por [uú]ltimo)\b.*$|^(?:h[áa] )?\d+\s*(?:s|seg|segundos?|min|minutos?|h|horas?|sec|seconds?|minutes?|hours?)(?: (?:ago|atr[áa]s))?$|^(?:agora|just now|now)$/iu;
+const linesOf = (list) => [...new Set((list ?? []).map(flat))].filter((l) => l && !/^…\(\d+ more/.test(l) && !LIVELY.test(l));
 /** The lines the window had are still there, in the same order, number by number (more may have come). */
 const sameLines = (a, b) => {
   const on = b.lines.filter((l) => a.lines.includes(l));
@@ -97,6 +108,31 @@ export function sameSend(a, b, place = false) {
   return place || (a.unread ? a.kind === 'page' || !a.todo || !!b.todo : !b.unread && flat(a.text) === flat(b.text));
 }
 
+// What a read says of the fields, and of one thing it found.
+const fieldsOf = (controls) => JSON.stringify(controls.filter(isField).map((c) => [c.role, c.label ?? '', c.value ?? '', !!c.focused]));
+const mark = (m) => JSON.stringify([m.role, m.bounds, m.name ?? m.text, !!m.cut]);
+/**
+ * The last read before something is sent, or a text replaced: one look at the window, which must still be as the reads
+ * just before it had it (seen: its win, title, fields, lines, and again, the long texts and the name found in it).
+ */
+export async function asSeen(hands, seen, ms = READ_MS) {
+  const spec = `window:${seen.win}`;
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(r, ms, []); });
+  const [ui, ...found] = await Promise.race([Promise.all([['ui', spec], ...(seen.again ?? []).map(([q]) => ['find-text', spec, q])].map((x) => hands(x, ms))).catch(() => []), late]);
+  clearTimeout(timer);
+  const w = ui?.window;
+  if (w?.id !== seen.win || plainTitle(w.title, w.app) !== seen.title || !Array.isArray(ui.controls) || fieldsOf(ui.controls) !== seen.fields) return false;
+  if ((seen.again ?? []).some(([, was], i) => !(found[i]?.matches ?? []).some((m) => mark(m) === was))) return false;
+  return !(seen.kind === 'chat' || (seen.kind === 'mail' && seen.unread)) || !seen.lines || (Array.isArray(ui.texts) && sameLines(seen, { lines: linesOf(ui.texts), off: linesOf(ui.elsewhere) }));
+}
+/** Is this text in one of the window's fields now? */
+export async function inField(hands, spec, text, ms = READ_MS) {
+  if (landed((await hands(['ui', spec, 'controls'], ms).catch(() => null))?.controls, text)) return true;
+  const r = await hands(['find-text', spec, String(text).trim().split('\n')[0].slice(0, 200)], ms).catch(() => null);
+  return (r?.matches ?? []).some((m) => isField(m) && has(m.name ?? m.text, text));
+}
+
 /**
  * What an act typed, marked for a later request: its request, its window and the field it went in, when `controls` (what
  * the act gave back) tells. items: { field, text }, as addMail (tools.mjs) makes them; the marked ones stay as they are.
@@ -127,12 +163,17 @@ export function markTyped(items, { turn, win = null, controls = [] }) {
  * chat's or an e-mail's fields when the card has no text of them (null: some of it couldn't be read). A window that can't be read still says its title.
  * touch: [{ field, to, over, cut }], where the plan is about to type (over: in the place of what's there; cut: a key that
  * only takes it away). old: the text that's there now, '' (none, for sure) or null (nobody could tell). search: it's only a
- * search box. over: what the plan types would replace a text that's in the window now.
+ * search box. over: what the plan types would replace a text that's in the window now. fields, again: for the last look
+ * (asSeen). mixed: the window changed between one read and the next.
  */
 export async function readTyped(hands, spec, { kept = [], next = [], kind = 'page', sends = false, key = false, moved = false, typing = false, names = [], touch = [], about = null, ms = READ_MS } = {}) {
   const end = Date.now() + ms;
-  const ask = (...args) => hands(args, Math.max(1, end - Date.now()));
-  const at = {}, found = new Map();
+  const ask = async (...args) => {
+    const r = await hands(args, Math.max(1, end - Date.now())), w = r?.window ?? r?.matches?.[0]?.window;
+    if (w && at.win != null && (w.id !== at.win || plainTitle(w.title, w.app) !== at.title)) at.mixed = true;
+    return r;
+  };
+  const at = { again: [] }, found = new Map();
   let timer, got = UNREAD;
   const late = new Promise((r) => { timer = setTimeout(r, ms); });
   try { await Promise.race([all().catch(() => {}), late]); } finally { clearTimeout(timer); }
@@ -150,7 +191,7 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
   async function all() {
     const ui = await ask('ui', spec, 'controls'), win = ui?.window;
     if (win?.id == null || !Array.isArray(ui.controls)) return;
-    Object.assign(at, { win: win.id, title: plainTitle(win.title, win.app), app: win.app, controls: ui.controls });
+    Object.assign(at, { win: win.id, title: plainTitle(win.title, win.app), app: win.app, controls: ui.controls, fields: fieldsOf(ui.controls) });
     const isChat = kind === 'chat', cursor = ui.controls.find((c) => c.focused); // `look` may find that it's an e-mail
     if (isChat && (key || typing) && !touch.some((x) => x.field || x.to) && cursor && isField(cursor) && aside(cursor)) at.search = true;
     const [read, held] = await Promise.all([look(ui, win).catch(() => UNREAD), kind === 'page' || !touch.length ? undefined : heldNow(ui, win).catch(() => null)]);
@@ -178,6 +219,7 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     if ([...start].length < SHOWN) return start;
     const m = only((await find(win, start)).filter((x) => x.role === c.role && String(x.bounds) === String(c.bounds)));
     const text = String(m?.name ?? m?.text ?? '');
+    if (m) at.again.push([start, mark(m)]);
     return m && !m.cut && text.startsWith(start) ? text : null;
   }
 
@@ -211,8 +253,8 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     const boxes = ui.controls.filter((c) => isField(c) && !aside(c));
     if (kind === 'page' || at.search) return;
     const own = [...ui.controls.filter(isField).flatMap((c) => [flat(c.label), flat(c.value)]), flat(at.old), ...kept.flatMap((k) => k.items.map((x) => flat(x.text)))].filter(Boolean);
-    const lines = (list) => [...new Set((list ?? []).map(flat))].filter((l) => l && !/^…\(\d+ more/.test(l) && !LIVELY.test(l) && !own.some((o) => o === l || (l.length >= 12 && o.includes(l))));
-    const all = ask('ui', `window:${win.id}`).then((r) => { if (Array.isArray(r?.texts)) Object.assign(at, { lines: lines(r.texts), off: lines(r.elsewhere) }); return r?.texts ?? []; });
+    const lines = (list) => linesOf(list).filter((l) => !own.some((o) => o === l || (l.length >= 12 && o.includes(l))));
+    const all = ask('ui', `window:${win.id}`).then((r) => { if (Array.isArray(r?.controls) && fieldsOf(r.controls) !== at.fields) at.mixed = true; if (Array.isArray(r?.texts)) Object.assign(at, { lines: lines(r.texts), off: lines(r.elsewhere) }); return r?.texts ?? []; });
     if (isChat && kind === 'chat') { const who = await named(ui, win, boxes, all).catch(() => ''); await all; at.who = at.lines ? who : ''; if (!read?.parts) at.whole = await textsOf(boxes, (c) => [c.label, !!c.focused]); return; }
     const typed = [...kept.flatMap((k) => k.items.filter((x) => x.here)), ...next].map((x) => name(x.field || x.to)).filter(Boolean);
     at.who = boxes.filter((c) => RECIPIENT.test(name(c.label)) && !typed.some((t) => name(c.label).includes(t)) && filled(c)).map((c) => `${name(c.label)}: ${flat(c.value)}`).join('\n');
@@ -236,23 +278,26 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     const top = bar?.bottom ?? win.bounds?.[1], end = top + (web ? (bar ? WEB_TOP : TOP + WEB_TOP) : TOP);
     const atTop = (m) => m && b && m.bottom <= b.y && m.midY >= top && m.midY < end && m.midX > b.x - 160 && m.x < b.right;
     const beside = (m) => m && b && !atTop(m) && (m.right <= b.x || m.x >= b.right);
-    const hits = async (q) => (await find(win, q)).map((m) => ({ ...box(m), at: box(m), said: said(m) }));
-    // How many of the list it is: rows, one over the other; a row's name may come with its last message ("Ana, See you").
+    const hits = async (q) => (await find(win, q)).map((m) => ({ ...box(m), at: box(m), said: said(m), is: m }));
+    // How many of the list it is: rows, one over the other; a row's name may come with more ("Ana, See you", "Ana 10:32"),
+    // but a text right under the name is that row's own last message.
     const rows = (list, q) => {
       const side = list.filter((m) => beside(m.at)), same = side.filter((m) => m.said.toLowerCase() === q.toLowerCase());
-      const its = (same.length ? same : side.filter((m) => /^[,\n]/.test(m.said.slice(q.length)) && m.said.toLowerCase().startsWith(q.toLowerCase()))).sort((x, y) => x.y - y.y);
+      const more = side.filter((m) => /^\s*(?:[,\n]|\d)/.test(m.said.slice(q.length)) && m.said.toLowerCase().startsWith(q.toLowerCase()) && !(/^(?:static )?text$/i.test(m.is.role ?? '') && same.some((x) => m.y >= x.y && m.y < x.bottom + x.h)));
+      const its = [...same, ...more].sort((x, y) => x.y - y.y);
       return Math.max(0, ...its.map((m) => { let n = 0, low = -Infinity; for (const x of its) if (Math.abs(x.x - m.x) <= 12 && x.y >= low - 2) { n++; low = x.bottom; } return n; }));
     };
     const alone = async (q) => (rows(await hits(q), q) > 1 ? '' : q);
-    const sure = titleWho(win.title, win.app) || NAMED_BOX.exec(String(only(boxes)?.label ?? ''))?.[1]?.trim();
-    if (sure) return alone(sure);
+    const [full, start] = titleWho(win.title, win.app), sure = full || NAMED_BOX.exec(String(only(boxes)?.label ?? ''))?.[1]?.trim();
+    // The list has all of the title, or only its start ("Ana - Acme" is Ana there).
+    if (sure) return start && start !== sure && !rows(await hits(sure), sure) && !(await alone(start)) ? '' : alone(sure);
     if (!b || !Number.isFinite(top)) return '';
     const first = (list) => list.filter((m) => atTop(m.at)).sort((x, y) => x.y - y.y)[0];
     const words = [...new Set(names.map(name))].filter((x) => x && x.length <= 60).slice(-4);
-    const opened = first((await Promise.all(words.map(async (q) => (await hits(q)).filter((m) => m.said.length <= 60 && ` ${name(m.said)} `.includes(` ${q} `))))).flat());
+    const opened = first((await Promise.all(words.map(async (q) => (await hits(q)).filter((m) => name(m.said) === q)))).flat());
     const isName = (t) => t.length <= 60 && /\p{L}|\d{4}/u.test(t) && !NOBODY.test(t) && !HEADER_WORDS.test(t) && !MESSAGING.test(t);
     const heads = ui.controls.filter((c) => !isField(c) && atTop(box(c))).map((c) => ({ ...box(c), said: String(c.label ?? '').split(/[,\n]/)[0].trim() })).filter((c) => isName(c.said)).sort((x, y) => x.y - y.y);
-    if (opened) return heads.some((h) => h.bottom <= opened.y && name(h.said) !== name(opened.said)) ? '' : alone(opened.said);
+    if (opened) return heads.some((h) => h.bottom <= opened.y && name(h.said) !== name(opened.said)) ? '' : at.again.push([opened.said, mark(opened.is)]) && alone(opened.said);
     const texts = (await all).map((t) => String(t).trim()), seen = heads.map((h) => h.said);
     const more = texts.filter((t) => isName(t) && !seen.includes(t)).slice(0, 12), tries = [...new Set([...seen.slice(0, 3), ...more])];
     for (let i = 0; i < tries.length; i += 4) {
@@ -262,6 +307,7 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
       // Only seen at the top: some of what was said there must be in sight too.
       const talk = (at.lines ?? []).filter((l) => l !== got.q).slice(-6);
       const there = await Promise.all(talk.map(async (l) => (await hits(l)).some((m) => m.at && !atTop(m.at) && m.at.bottom <= b.y && m.at.midY >= end && m.at.midX > b.x - 160 && m.at.x < b.right)));
+      at.again.push([got.q, mark(got.head.is)]);
       return there.includes(true) ? got.q : '';
     }
     return '';

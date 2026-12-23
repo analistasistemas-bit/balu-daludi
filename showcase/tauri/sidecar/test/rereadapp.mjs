@@ -15,16 +15,18 @@ const file = path.join(TMP, 'hands.mjs');
 // id } }, untitled (the window's title has no name), header (the chat's name is at the top of the window; a text: that one
 // instead), extra (more texts at the top), sidebar (the list of chats is plain text, not buttons), hide (no list), fail (what
 // can't be read), sel (all the text is selected), second ({ label, text, focused }: another field), box (the message
-// field's label), half (typing stops after this many letters, with an error), delay (ms, for ui and find-text), at (what opens by itself: { call, n, open }, before the n-th such call) }.
+// field's label), half (typing stops after this many letters, with an error), delay (ms, for ui and find-text), at (what changes
+// by itself: { call, n, open (which one opens), set: { key: what changes in it } }, before the n-th such call), app (the app's
+// name), rows ({ key: how the list shows it }), tops ([text, y]: texts at the top), stuck (this many clicks on a name do nothing) }.
 // A line break typed sends, as Return does. The log has each call, and what was sent.
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), S = process.env.SCENE;
 const s = JSON.parse(fs.readFileSync(S, 'utf8')), log = (o) => fs.appendFileSync(S + 'l', JSON.stringify(o) + '\\n'), save = () => fs.writeFileSync(S, JSON.stringify(s));
 log({ a, t: Date.now() });
 if (s.delay && ['ui', 'find-text'].includes(a[0])) await new Promise((r) => setTimeout(r, s.delay));
-if (s.at?.length) { for (const x of s.at) if (x.call === a[0] && --x.n === 0) s.open = x.open; save(); }
+if (s.at?.length) { for (const x of s.at) if (x.call === a[0] && --x.n === 0) { if (x.open) s.open = x.open; for (const [c, v] of Object.entries(x.set ?? {})) Object.assign(s.chats[c], v); } save(); }
 const now = () => s.chats[s.open], cut = (t, n = 80) => [...t].slice(0, n).join(''), named = (k) => s.chats[k].name ?? k;
-const window = () => ({ id: now().id ?? 7, app: s.mail ? 'Microsoft Outlook' : 'WhatsApp', title: now().title ?? (s.untitled ? 'WhatsApp' : named(s.open)), bounds: [0, 0, 800, 600] });
-const list = s.hide ? [] : Object.keys(s.chats).map((k, i) => ({ label: named(k), bounds: s.mail ? [620, 100 + 30 * i, 160, 24] : [10, 90 + 30 * i, 180, 24] }));
+const window = () => ({ id: now().id ?? 7, app: s.app ?? (s.mail ? 'Microsoft Outlook' : 'WhatsApp'), title: now().title ?? (s.untitled ? 'WhatsApp' : named(s.open)), bounds: [0, 0, 800, 600] });
+const list = s.hide ? [] : Object.keys(s.chats).map((k, i) => ({ label: s.rows?.[k] ?? named(k), bounds: s.mail ? [620, 100 + 30 * i, 160, 24] : [10, 90 + 30 * i, 180, 24] }));
 const all = () => { const c = now(), b = s.mail
   ? [...(s.noTo ? [] : [['text field', 'Para', c.to, [60, 60, 540, 24]]]), ['text field', 'Assunto', c.subject ?? 'Resumo', [60, 90, 540, 24]], ['text area', 'Corpo da mensagem', c.text, [10, 120, 590, 200], !s.away]]
   : [['text field', 'Pesquisar', '', [10, 40, 180, 24]], ['text area', s.box ?? 'Digite uma mensagem', c.text, [210, 560, 400, 30], !s.away && !s.second?.focused], ...(s.second ? [['text area', s.second.label, s.second.text, [210, 400, 400, 30], s.second.focused]] : [])];
@@ -33,7 +35,7 @@ const all = () => { const c = now(), b = s.mail
 const controls = () => all().map((c) => (c.value ? { ...c, value: cut(c.value) } : c));
 // Plain texts, from the top down.
 const words = () => [...(s.sidebar ? list.map((x) => [x.label, x.bounds]) : []), ...(s.mail ? [['Para', [10, 62, 40, 20]]] : [['Conversas', [10, 10, 80, 20]]]),
-  ...(s.header ? [[s.header === true ? named(s.open) : s.header, [220, 20, 60, 20]]] : []), ...(s.extra ?? []).map((t, i) => [t, [300 + 90 * i, 20, 80, 20]]),
+  ...(s.header ? [[s.header === true ? named(s.open) : s.header, [220, 20, 60, 20]]] : []), ...(s.tops ?? []).map(([t, y]) => [t, [220, y, 200, 16]]), ...(s.extra ?? []).map((t, i) => [t, [300 + 90 * i, 20, 80, 20]]),
   ...(now().lines ?? []).map((t, i) => [t, [s.mail ? 10 : 220, (s.mail ? 330 : 100) + 30 * i, 300, 20]])].map(([text, bounds]) => ({ text, role: 'static text', bounds })).sort((x, y) => x.bounds[1] - y.bounds[1] || x.bounds[0] - y.bounds[0]);
 const texts = () => [...new Set(words().map((x) => cut(x.text, 160)))];
 let o;
@@ -52,7 +54,9 @@ if (a[0] === 'act') {
     else if (/^(backspace|delete)$/.test(key)) { box().text = s.sel ? '' : box().text.slice(0, -1); s.sel = false; }
     else if (['type', 'fill', 'set'].includes(x.do)) { const to = x.do === 'fill' && s.mail && /para/i.test(x.field) ? null : x.do === 'type' ? box() : now(); if (!to) now().to = x.text; else { if (x.do !== 'type' || s.sel) to.text = ''; s.sel = false; x.text.split('\\n').forEach((t, j, l) => { to.text += t; if (j < l.length - 1 && !s.mail) send(x); else if (j < l.length - 1) to.text += '\\n'; }); } }
     else if (['Enviar', 'Pronto'].includes(x.text) || /return|enter/.test(key) || x.do === 'click_at') send(x);
-    else { const k = Object.keys(s.chats).find((k) => named(k) === x.text); if (k) s.open = k; }
+    else if (/^(Selecionar tudo|Select All)$/.test(x.text)) s.sel = true;
+    else if (/^(Recortar|Cut)$/.test(x.text)) { if (s.sel) box().text = ''; s.sel = false; }
+    else { const k = Object.keys(s.chats).find((k) => named(k) === x.text); if (s.stuck) s.stuck--; else if (k) s.open = k; }
     done.push(x.do);
   }
   save();
@@ -70,8 +74,8 @@ console.log(JSON.stringify(o));
 export const type = (text) => ({ do: 'type', text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });
 export const LEFT = 'Rascunho guardado. ', NEW = 'Segue o resumo de hoje.', OTHER = 'Texto de outra conversa.';
 const WORDS = {
-  en: { unread: "I couldn't read the text. Check it in the window before approving.", left: 'The text stayed there as a draft, not sent.', field: "I couldn't read the field.", none: 'Nothing was written.', noName: "I couldn't tell whose chat this is", three: "I asked 3 times and couldn't confirm the chat and the text, so I didn't send it." },
-  'pt-BR': { unread: 'Não consegui ler o texto. Confira na janela antes de aprovar.', left: 'O texto ficou lá como rascunho, sem enviar.', field: 'Não consegui ler o campo.', none: 'Nada foi escrito.', noName: 'Não confirmei de quem é esta conversa', three: 'Perguntei 3 vezes e não consegui confirmar a conversa e o texto, então não enviei.' },
+  en: { unread: "I couldn't read the text. Check it in the window before approving.", left: 'The text stayed there as a draft, not sent.', field: "I couldn't read the field.", none: 'Nothing was written.', lost: "I didn't send it. Check whether the text is still in the window.", first: "The message before this one was sent. This one wasn't.", noName: "I couldn't tell whose chat this is", three: "I asked 3 times and couldn't confirm the chat and the text, so I didn't send it." },
+  'pt-BR': { unread: 'Não consegui ler o texto. Confira na janela antes de aprovar.', left: 'O texto ficou lá como rascunho, sem enviar.', field: 'Não consegui ler o campo.', none: 'Nada foi escrito.', lost: 'Não enviei. Confira se o texto ainda está na janela.', first: 'A mensagem anterior foi enviada. Esta não.', noName: 'Não confirmei de quem é esta conversa', three: 'Perguntei 3 vezes e não consegui confirmar a conversa e o texto, então não enviei.' },
 };
 const failures = [], model = await scriptedModel();
 let k = 0;
@@ -94,7 +98,7 @@ export async function app(lang, skipAllow, env = {}) {
     fs.writeFileSync(`${S}l`, '');
     const marker = `r${++k}`, from = s.out.length, cards = [];
     const plans = Array.isArray(steps[0]) ? steps : [steps];
-    model.queue(marker, 'act_in_app', plans.map((p) => ({ target: scene.mail ? 'Microsoft Outlook' : 'WhatsApp', steps: p })));
+    model.queue(marker, 'act_in_app', plans.map((p) => ({ target: scene.app ?? (scene.mail ? 'Microsoft Outlook' : 'WhatsApp'), steps: p })));
     s.send({ type: 'voice', text: `please [[${marker}]]` });
     for (let seen = from, say; ;) {
       const m = await s.next((x) => isAsk(x) || isDone(x) || (say === 'stop' && x.msg?.kind === 'stopped'), `${marker} asking or finishing`, seen, 60000);

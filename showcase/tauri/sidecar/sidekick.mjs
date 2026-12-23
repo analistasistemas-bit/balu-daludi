@@ -2239,7 +2239,8 @@ function actionReason(result, rv, stopped, name) {
   const why = whyNot(result, rv, stopped, name);
   // A Send they said no to after the text was typed (tools.mjs LEFT_AS_DRAFT).
   const left = /What was typed stays in the window as a draft/.test(String(result)), none = /Nothing was written\.$/.test(String(result));
-  return stopped || !(left || none) ? why : `${why} ${left ? $t('The text stayed there as a draft, not sent.') : $t('Nothing was written.')}`;
+  const lost = /What was typed couldn't be found in the window/.test(String(result)), sent = /The message before this one was sent;/.test(String(result));
+  return stopped || !(left || none || lost || sent) ? why : `${why} ${lost ? $t('Check whether the text is still in the window.') : left ? $t('The text stayed there as a draft, not sent.') : sent ? $t("The message before this one was sent. This one wasn't.") : $t('Nothing was written.')}`;
 }
 function whyNot(result, rv, stopped, name) {
   if (stopped || rv?.how === 'stop') return $t('Stopped before it finished.');

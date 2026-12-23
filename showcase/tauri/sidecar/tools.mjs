@@ -18,7 +18,7 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
-import { READ_MS, SECRET, landed, loses, markTyped, readTyped, sameSend, unnamed } from './typedbefore.mjs';
+import { READ_MS, SECRET, asSeen, inField as typedIn, landed, loses, markTyped, readTyped, sameSend, unnamed } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -506,6 +506,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // The text typed in a window by an earlier act_in_app call this request, for a Send clicked in a later one. items: the
   // same, by field, for a Send in a later request (addEarlier).
   let lastTyped = null;
+  let sentIn = null;   // the last request a message went in
+  let selected = null; // the request that left a text selected, and whether it's all of it: { turn, all }
   const typedEarlier = (app) => (lastTyped && lastTyped.turn === turn && app && lastTyped.app.toLowerCase() === String(app).toLowerCase() ? lastTyped.text : '');
   // Where a click happens, for the card: the app, and its window's title when this request read it (often the chat or
   // the recipient's name).
@@ -529,6 +531,21 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Gives what the card is about, to be read again just before it's sent (settle), or null when it sends no message.
   const thisTurn = (x) => x.turn == null || x.turn === turn;
   const cantRead = (review) => { delete review.text; review.risk = [$t("I couldn't read the text. Check it in the window before approving."), review.risk].filter(Boolean).join(' '); };
+  const reader = () => {
+    const signal = handsSignal();
+    return async (args, ms) => {
+      if (signal?.aborted) throw new Error('Stopped by the user.');
+      const r = await runHands(args, { timeout: ms, ...(signal ? { signal } : {}) });
+      return JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+    };
+  };
+  const readMs = (after) => (Number(process.env.JARVIS_TYPED_MS) || READ_MS) * (after ? 3 : 1);
+  // The last look, a short one, right before a Send or a text is replaced (asSeen).
+  const still = async (seen) => {
+    const signal = handsSignal(), yes = await asSeen(reader(), seen, readMs(true));
+    if (signal?.aborted) throw new Error('Stopped by the user.');
+    return yes;
+  };
   async function addEarlier(review, spec, { app = '', draft = [], wrote = [], ran = [], own = false, key = false, moved = false, kind = '', typing = false, names = [], touch = [], guard = false, after = false } = {}) {
     const erases = review.kind === 'delete' && touch.length > 0;
     if ((['delete', 'pay'].includes(review.kind) && !erases) || (review.kind === 'other' && review.targetKind === 'button')) return null; // sends nothing ("Sign out")
@@ -547,10 +564,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const watch = kind !== 'terminal' && (messaging || sends || (['page', 'unknown'].includes(kind) && !!review.text));
     if (words && !watch) return null;
     const signal = handsSignal(), about = {}, is = mail ? 'mail' : messaging ? 'chat' : 'page';
-    const got = await readTyped(async (args, ms) => {
-      const r = await runHands(args, { timeout: ms, ...(signal ? { signal } : {}) });
-      return JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
-    }, spec, { kept, next, kind: is, sends: sends && messaging, key: key && review.targetKind !== 'button', moved, typing, names, touch, about: watch ? about : null, ms: (Number(process.env.JARVIS_TYPED_MS) || READ_MS) * (after ? 3 : 1) });
+    const got = await readTyped(reader(), spec, { kept, next, kind: is, sends: sends && messaging, key: key && review.targetKind !== 'button', moved, typing, names, touch, about: watch ? about : null, ms: readMs(after) });
     if (signal?.aborted) throw new Error('Stopped by the user.');
     let unread = false;
     if (words || erases); // only the window is told
@@ -578,16 +592,22 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // type it, guard says nothing is sent, so it only asks about a text that would be replaced.
   const SEND_CARDS = 3;
   // What they are told, on screen and aloud, when a message stays unsent.
-  const leftText = (unsure, words, wanted) => (unsure === 'break' ? $t("I couldn't tell whose chat this is, and typing a line break would send it. I wrote nothing.")
+  // words: the text is there; lost: it was typed, but it isn't (or can't be read); sent: a message of this request went before.
+  const leftText = (unsure, words, wanted, { lost = false, sent = false } = {}) => (unsure !== 'mail' && (lost || (sent && !words)) ? [unsure && $t("I couldn't tell whose chat this is, so I didn't send it."), lost ? (unsure ? $t('Check whether the text is still in the window.') : $t("I didn't send it. Check whether the text is still in the window.")) : $t("The message before this one was sent. This one wasn't.")].filter(Boolean).join(' ')
+    : unsure === 'break' ? $t("I couldn't tell whose chat this is, and typing a line break would send it. I wrote nothing.")
     : unsure && unsure !== 'mail' ? (words ? $t("I couldn't tell whose chat this is, so I didn't send it. The text is there: check it and press Send.") : wanted ? $t("I couldn't tell whose chat this is, so I didn't write or send anything.") : $t("I couldn't tell whose chat this is, so I didn't send it. Check it and press Send."))
     : unsure ? $t("I couldn't confirm the e-mail, so I didn't send it. Check it and press Send.")
     : words ? $t('The text stayed there as a draft, not sent.') : $t('Nothing was written.'));
   const LEFT_AS_DRAFT = 'What was typed stays in the window as a draft', NOTHING_WRITTEN = 'Nothing was written';
+  const LOST = "What was typed couldn't be found in the window", ONE_SENT = "The message before this one was sent; this one wasn't, and nothing of it was written";
   const OTHER_WAY = "Don't try it another way (a key, click_at, another app or another call), now or if they ask again, while it can't be told";
+  const CHAT_UNKNOWN = (typing) => `I couldn't tell whose chat is open${typing ? ', and the text has a line break, which would send it' : ''}, so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check whose chat it is and send it themselves.`;
+  const MAIL_CHANGED = `The e-mail couldn't be confirmed after the yes (it changed, or couldn't be read whole), so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check it and press Send themselves.`;
+  const isMessage = (seen) => ['chat', 'mail'].includes(seen?.kind);
   const stopAt = (g, now, message, more = {}) => Object.assign(new Error(message), { refused: true, start: g.start, about: now.seen?.kind, ...more });
   async function showCard(g, now) {
     if (unnamed(now.seen)) {
-      throw stopAt(g, now, `I couldn't tell whose chat is open${g.typing ? ', and the text has a line break, which would send it' : ''}, so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check whose chat it is and send it themselves.`, { unsure: g.typing ? 'break' : 'chat' });
+      throw stopAt(g, now, CHAT_UNKNOWN(g.typing), { unsure: g.typing ? 'break' : 'chat' });
     }
     g.n = (g.n ?? 0) + 1;
     let yes;
@@ -595,15 +615,28 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     if (!yes) throw Object.assign(g.no(), { refused: true, start: g.start, about: now.seen?.kind });
     g.seen = now.seen;
   }
-  async function settle(g, place = false) {
-    for (;;) {
-      const now = await g.look();
-      if (g.guard && !loses(now.seen)) { g.seen = now.seen; return now.seen; }
-      if (g.n && (!g.seen || (now.seen && sameSend(g.seen, now.seen, place)))) return now.seen;
-      // An e-mail approved with only the warning isn't asked about again: it goes as it was, or not at all.
-      if (g.seen?.kind === 'mail' && g.seen.unread && !g.seen.todo && !place) throw stopAt(g, now, `The e-mail couldn't be confirmed after the yes (it changed, or couldn't be read whole), so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check it and press Send themselves.`, { unsure: 'mail' });
-      if (g.n >= SEND_CARDS) throw stopAt(g, now, `${userName} was asked ${SEND_CARDS} times, but the chat and the text couldn't be confirmed (they changed, or couldn't be read), so nothing was sent (nothing after it ran either). Tell them that in a few words; don't try again unless they ask.`);
-      await showCard(g, now);
+  // ready: what is done in the window before the last look at it.
+  async function settle(g, place = false, ready = null) {
+    for (let late = 0; ;) {
+      const now = await g.look(), seen = now.seen, free = g.guard && !loses(seen);
+      if (!seen?.mixed) {
+        if (free) g.seen = seen;
+        if (free || (g.n && (!g.seen || (seen && sameSend(g.seen, seen, place))))) {
+          await ready?.(seen);
+          // (Typing where nothing could be read, which only adds to what's there, has nothing to look at again.)
+          if (!g.seen || (free && seen.win == null) || (place && !seen.fields && !seen.over) || (await still(seen))) return seen;
+        } else {
+          // An e-mail approved with only the warning isn't asked about again: it goes as it was, or not at all.
+          if (g.seen?.kind === 'mail' && g.seen.unread && !g.seen.todo && !place) throw stopAt(g, now, MAIL_CHANGED, { unsure: 'mail' });
+          if (g.n >= SEND_CARDS) throw stopAt(g, now, `${userName} was asked ${SEND_CARDS} times, but the chat and the text couldn't be confirmed (they changed, or couldn't be read), so nothing was sent (nothing after it ran either). Tell them that in a few words; don't try again unless they ask.`);
+          await showCard(g, now);
+          continue;
+        }
+      }
+      // It changed between one read and the next: look again.
+      if (++late < 3) continue;
+      if (seen?.kind === 'mail') throw stopAt(g, now, MAIL_CHANGED, { unsure: 'mail' });
+      throw stopAt(g, now, seen?.kind === 'chat' ? CHAT_UNKNOWN(false) : 'The window kept changing while it was read, so nothing was sent (nothing after it ran either). Tell them that in a few words.', seen?.kind === 'chat' ? { unsure: 'chat' } : {});
     }
   }
   // What a plan that stopped at step i typed before it (before: in the plan it goes on from), in the window as it is now.
@@ -812,17 +845,18 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
       const did = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
-      if (!s.confirmed && isRiskyClick(words)) await settle({
+      const seen = !s.confirmed && isRiskyClick(words) ? await settle({
         look: async () => {
           const review = clickReview(words, planApp(plan), typedSoFar(plan, i, before));
           return { review, seen: await addEarlier(review, where, { app: planApp(plan), ran: ranItems(plan, i, before), names: openedWith(plan, i), after: true }) };
         },
         ask: (review) => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true),
         no: () => new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`),
-      }).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); });
+      }).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
       let res;
       try { res = await runAct({ ...plan, names: openedWith(plan, i + 1), steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before)); }
       catch (e) { throw Object.assign(e, { partial: true }); }
+      if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...did, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
     }
   }
@@ -835,7 +869,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
     const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
     const spec = win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front';
-    await settle({
+    const seen = await settle({
       look: async () => {
         const review = known ? clickReview(c, app, text) : blindReview(s.key, app, text);
         return { review, seen: await addEarlier(review, spec, { app, ran: ranItems(plan, i, before), key: s.do === 'key' && !known, names: openedWith(plan, i), after: true }) };
@@ -845,6 +879,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     }).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
     try {
       const res = await runAct({ ...plan, names: openedWith(plan, i), ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text);
+      if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...(err.done ?? []), ...(res.done ?? [])] };
     } catch (e) { throw Object.assign(e, { partial: true, done: [...(err.done ?? []), ...(e.done ?? [])] }); }
   }
@@ -1229,7 +1264,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const presses = (x) => (x.do === 'key' ? String(x.key ?? '') : ['type', 'fill', 'set'].includes(x.do) && /[\n\r]/.test(String(x.text ?? '')) ? 'return' : '');
           const changes = (x) => ['click', 'click_text', 'press_button', 'click_at', 'choose', 'key'].includes(x.do);
           // Ctrl+A on a Mac only goes to the start of the line.
-          const selectsAll = (x) => x.do === 'key' && (process.platform === 'darwin' ? /^(?:cmd|command)\+a$/i : /^(?:ctrl|control)\+a$/i).test(plainKey(x.key));
+          const selectsAll = (x) => /^\s*(?:select all|selecionar tudo)\s*$/i.test((x.do === 'click_text' ? x.text : x.do === 'click' ? x.label : '') ?? '') || x.do === 'key' && (process.platform === 'darwin' ? /^(?:cmd|command)\+a$/i : /^(?:ctrl|control)\+a$/i).test(plainKey(x.key));
           const inField = (x, name) => !!name && x.do !== 'choose' && (FIELD_ROLE.test(x.role ?? '') || mailFieldKind(name) === 'mail');
           const first = mapped.findIndex((x) => changes(x) || presses(x)), looked = first >= 0 && dialogKey(presses(mapped[first])) !== 'other';
           let dialog = looked ? (await hands('dialog', spec).catch(() => null))?.dialog ?? null : null;
@@ -1247,18 +1282,21 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const since = (list) => Math.max(...list.filter((x) => x <= ranTo));
           // Where the plan types in a message, in one go: { start, touch: [{ step, field, to, over, cut }] } (addEarlier). A
           // text that's there is only replaced after a yes: the Send's own, or, when nothing is sent, one for that (guard).
-          let pen = null, picked = null; // picked: the first of the keys that select, just before
+          let pen = null, picked = null; // picked: the first of the steps that select, just before
+          let held = selected?.turn === turn ? selected : null; // a text an act before this one left selected
           const inMessage = () => mail || messaging || ['message', 'email', 'unknown'].includes(kind);
           const PICKS = /^(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*shift\+(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*(?:arrow)?(?:left|right|up|down|home|end|page_?up|page_?down)$/i;
-          const CUTS = /^(?:cmd|command|ctrl|control)\+(?:shift\+)?[xzykuwv]$/i;
-          const cuts = (x) => x.do === 'key' && (DELETE_KEY.test(plainKey(x.key).toLowerCase()) || CUTS.test(plainKey(x.key)));
+          const MOVES = /^(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*(?:arrow)?(?:left|right|up|down|home|end)$/i;
+          const CUTS = /^(?:cmd|command|ctrl|control)\+(?:shift\+)?[xzykuwv]$|^(?:ctrl|control)\+h$/i;
+          const cuts = (x) => (x.do === 'key' ? DELETE_KEY.test(plainKey(x.key).toLowerCase()) || CUTS.test(plainKey(x.key)) : x.do === 'click_text' && /^\s*(?:cut|recortar)\s*$/i.test(x.text ?? ''));
+          const selects = (x) => selectsAll(x) || (x.do === 'key' && PICKS.test(plainKey(x.key)));
           function touches(i, s) {
-            if (s.do === 'key' && (selectsAll(s) || PICKS.test(plainKey(s.key)))) { picked ??= i; return; }
-            const from = picked ?? i, text = ['type', 'fill', 'set'].includes(s.do), over = picked != null || s.do === 'fill' || s.do === 'set' || cuts(s);
+            if (selects(s)) { picked ??= i; return; }
+            const from = picked ?? i, text = ['type', 'fill', 'set'].includes(s.do), over = picked != null || !!held || s.do === 'fill' || s.do === 'set' || cuts(s);
             const field = text && s.do !== 'type' ? String((s.do === 'fill' ? s.field ?? s.label : s.label ?? s.id) ?? '') : '', to = field ? '' : spot;
             // Selected by anything but "select all" right before it: what is left of the text isn't told.
-            const cut = cuts(s) || (picked != null && s.do === 'type' && !(picked === i - 1 && selectsAll(mapped[i - 1])));
-            if (s.do !== 'wait') picked = null;
+            const cut = cuts(s) || (s.do === 'type' && (picked != null ? !(picked === i - 1 && selectsAll(mapped[i - 1])) : !!held && !held.all));
+            if (s.do !== 'wait') picked = held = null;
             if (!inMessage() || !(cuts(s) || (text && (s.do !== 'type' || String(s.text ?? '') !== ''))) || mailFieldKind(field || to) === 'search') return;
             pen ??= { start: from, touch: [] };
             pen.touch.push({ step: i, field, to, over, cut });
@@ -1267,7 +1305,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           function leaves(upTo) {
             const p = pen;
             pen = null;
-            if (!p?.touch.some((x) => x.over)) return;
+            if (!p) return;
+            // Only adding to a message: nothing to ask, but a text the person selected isn't typed over (atEnd). A key of the
+            // plan that moves the cursor leaves nothing selected.
+            const put = mapped.slice(0, p.start).findLast((x) => x.do !== 'wait');
+            if (!p.touch.some((x) => x.over)) { if ((mail || messaging) && !(put?.do === 'key' && MOVES.test(plainKey(put.key)))) gates.push({ i: p.start, end: true }); return; }
             const steps = mapped.slice(p.start, upTo), names = openedWith({ steps: mapped }, p.start), was = { draft, wrote };
             const base = { kind: 'other', action: $t('Replace the text in the field'), app: here, text: typedBefore(steps), textKind: 'message' };
             const at = kind, g = { i: p.start, start: p.start, guard: true,
@@ -1297,11 +1339,16 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           async function runTo(end) {
             while (ranTo < end) {
               const g = gates.find((x) => !x.passed && x.i < end), to = g ? g.i : end;
+              if (g?.end) {
+                if (ranTo < to) await runPart(to);
+                const had = (await hands('ui', whereNow(), 'controls').catch(() => null))?.controls;
+                if (!had || had.some((c) => c.focused && FIELD_ROLE.test(c.role ?? '') && c.value)) await atEnd({ old: null }).catch(() => {}); // not open yet: the typing opens it, or says why not
+                g.passed = true;
+                continue;
+              }
               if (g?.seen?.win != null && !g.seen.moved && mapped.slice(ranTo, to).some((x) => writes(x) || cuts(x))) {
                 if (ranTo < g.start) await runPart(g.start);
-                const now = await settle(g, true);
-                goTo(g.seen.win);
-                await atEnd(now);
+                await settle(g, true, async (now) => { goTo(g.seen.win); await atEnd(now); });
               }
               if (ranTo < to) await runPart(to);
               if (!g) return;
@@ -1312,12 +1359,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           // Typing is added at the end of a text that's there: with some of it selected, it would take its place.
           async function atEnd(seen) {
-            if (seen?.old && !seen.over) await hands('act', JSON.stringify({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }));
+            if (seen && (seen.old || seen.old === null) && !seen.over) await hands('act', JSON.stringify({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }));
           }
           function goTo(win) { if (win != null) { delete into.app; into.window = win; } }
           async function runPart(end) {
             if (ctx?.signal?.aborted) throw new Error('Stopped by the user.');
-            const from = ranTo, part = mapped.slice(from, end), sending = gates.some((g) => g.passed && g.i === from);
+            const from = ranTo, part = mapped.slice(from, end), sending = gates.some((g) => g.passed && !g.end && g.i === from);
             // An id is from the list read before the plan: after a part of it, the same control may have another.
             if (from && part.some((_, j) => byId.has(from + j))) {
               const fresh = (await hands('ui', `window:${into.window}`, 'controls')).controls ?? [];
@@ -1432,7 +1479,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
                 const opened = moved && (sending || erases), later = opened || (broke && sending);
                 const base = review, at = later && ['unknown', 'page'].includes(kind) ? '' : kind === 'unknown' ? place.kind : kind, was = { draft, wrote, moved: moved || later };
                 const names = mapped.slice(0, hold).map((x, j) => clicked(j) || (writes(x) && mapped.slice(j + 1, hold).some((y) => changes(y) && !selectsAll(y)) ? String(x.text) : '')).filter(Boolean);
-                const g = { i, start, typing,
+                const g = { i, start, typing, sends: sending,
                   ask: (card) => confirm(question, ctx, card, true),
                   no: () => new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`),
                   look: async () => {
@@ -1444,13 +1491,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
                 if (later) { await runTo(start); moved = broke = false; }
                 let now = await g.look();
                 // Whose chat it is, or what its field has, didn't come: what was just opened may still be coming up.
-                for (let k = later ? 0 : 1; k < 2 && (unnamed(now.seen) || now.seen?.old === null); k++) { g.again = true; await new Promise((r) => setTimeout(r, 300)); now = await g.look(); }
+                for (let k = later ? 0 : 1; k < 2 && (now.seen?.mixed || unnamed(now.seen) || now.seen?.old === null); k++) { g.again = true; await new Promise((r) => setTimeout(r, 300)); now = await g.look(); }
                 // Typing first, so that the card has all that goes, only where it takes the place of nothing.
                 const { kind: is, old, unread } = now.seen ?? {}, inOne = ['chat', 'mail'].includes(is);
                 if (sending && start < hold && !(typing && inOne) && (inOne ? typeof old === 'string' && !loses(now.seen) && (later || unread || unnamed(now.seen)) : later || (unread && !now.seen.over && !typing))) {
                   if (now.seen?.win != null && (inOne || (!ran && into.app == null))) goTo(now.seen.win); // the one just looked at
                   await atEnd(now.seen);
-                  await runTo(hold);
+                  // In the place of a text that wasn't there a moment ago: the card first.
+                  if (!inOne || !now.seen.over || (await still(now.seen))) await runTo(hold);
                   now = await g.look();
                 }
                 if (erases && !loses(now.seen)) now.seen = null; // no text of theirs: the card is about the key alone
@@ -1493,7 +1541,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               if (changes(s) && !selectsAll(s) && !inField(s, label) && !(label && s.do !== 'choose' && OPENS_SEND.test(label))) moved = true;
               // A message this plan sends leaves its chat open. But the next one's text is only there after this one goes,
               // once the plan has started; and of a text with a line break, a chat only keeps the end.
-              if (gates.at(-1)?.i === i && !gates.at(-1).guard && gates.at(-1).seen.kind !== 'page') { moved = wasMoved; broke = ran || (gates.at(-1).typing && gates.at(-1).seen.kind === 'chat'); }
+              if (gates.at(-1)?.i === i && !gates.at(-1).guard && !gates.at(-1).end && gates.at(-1).seen.kind !== 'page') { moved = wasMoved; broke = ran || (gates.at(-1).typing && gates.at(-1).seen.kind === 'chat'); }
               if (['fill', 'set', 'focus'].includes(s.do) || inField(s, label)) spot = String((s.do === 'fill' ? s.field ?? s.label : s.label ?? s.text) ?? '');
               else if (changes(s) && !selectsAll(s)) spot = '';
               delete s.label; delete s.role; delete s.name; delete s.cut;
@@ -1501,7 +1549,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             leaves(mapped.length);
             await runTo(mapped.length);
           } catch (err) {
-            let words = '';
+            let words = '', lost = false;
+            const went = Math.max(0, ...gates.filter((g) => g.passed && g.sends && isMessage(g.seen) && g.i < Math.max(ranTo, err.typedTo ?? 0)).map((g) => g.i + 1));
+            if (went) sentIn = turn;
             if (ran) {
               if (!gone) lastRead = back; // the ids the model knows are that list's
               if (ranTo && !err.partial) Object.assign(err, { partial: true, ranNothing: false, done: [...done] }); // a card's no, in the middle
@@ -1513,17 +1563,25 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               // The text is only said to be there when it was typed: all of it, or the start, when that's what stopped.
               const at = Math.max(...froms.filter((x) => x <= upTo), err.start ?? 0), half = !err.refused && inMessage() && writes(mapped[upTo] ?? {}) ? mapped[upTo] : null;
               words = err.refused || inMessage() ? typedBefore(mapped.slice(at, upTo)) : '';
-              if (half && landed((await hands('ui', whereNow(), 'controls').catch(() => null))?.controls, half.text)) words = [words, String(half.text)].filter(Boolean).join('\n');
+              // Said to be there only once it's read there.
+              const put = mapped.slice(at, upTo).filter(writes).at(-1), there = !!put && !SECRET.test(put.field ?? put.label ?? '') && (() => typedIn(reader(), whereNow(), put.text, readMs(false)).catch(() => false));
+              const some = half && landed((await hands('ui', whereNow(), 'controls').catch(() => null))?.controls, half.text);
+              if (some) words = [words, String(half.text)].filter(Boolean).join('\n');
+              else if (words) lost = !(there && (await there()));
               if (words && err.refused) lastTyped = { turn, app: last?.window?.app ?? here, text: words, items: typed(at, []) };
             }
             if (!ctx?.signal?.aborted && (err.refused ? words || (['chat', 'mail'].includes(err.about) && (err.unsure || mapped.some(writes))) : inMessage() && mapped.some(writes))) {
-              err.message += words ? ` ${LEFT_AS_DRAFT}: ${err.refused ? "tell them it wasn't sent; don't type it again, clear it or send it unless they ask" : "it wasn't sent, so don't type that part again"}.` : mapped.some(writes) ? ` ${NOTHING_WRITTEN}.` : '';
-              if (err.refused) ui({ kind: 'say', first: true, text: leftText(err.unsure, !!words, mapped.some(writes)) });
+              const wanted = mapped.some(writes), sent = sentIn === turn;
+              err.message += lost ? ` ${LOST}: tell them it wasn't sent and to check the window; don't type it again unless they ask.` : words ? ` ${LEFT_AS_DRAFT}: ${err.refused ? "tell them it wasn't sent; don't type it again, clear it or send it unless they ask" : "it wasn't sent, so don't type that part again"}.` : sent ? (err.refused || mapped.slice(went).some(writes) ? ` ${ONE_SENT}.` : '') : wanted ? ` ${NOTHING_WRITTEN}.` : '';
+              if (err.refused) ui({ kind: 'say', first: true, text: leftText(err.unsure, !!words && !lost, wanted, { lost, sent }) });
             }
+            if (mapped.some(selects)) selected = { turn, all: false }; // what of it ran isn't known here
             throw err;
           } finally {
             if (ran && lastShot && mapped.some((s) => s.do !== 'wait')) lastShot.used = true;
           }
+          if (gates.some((g) => g.sends && isMessage(g.seen))) sentIn = turn;
+          selected = picked != null ? { turn, all: selectsAll(mapped.findLast((s) => s.do !== 'wait')) } : held;
           return finish({ ...last, done });
           function finish(res) {
             // Only what was typed after the plan's last card: what that card showed has gone (sent, submitted).
