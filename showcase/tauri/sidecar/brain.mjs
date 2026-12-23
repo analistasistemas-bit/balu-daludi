@@ -114,8 +114,16 @@ export function memoryInput({ facts, turns }) {
 
 let secrets;
 const redact = (t) => redactText(String(t), { secrets: (secrets ??= environmentSecrets(process.env)) });
-// Things redactText doesn't know (it catches keys and tokens): card-like digit runs and named secrets.
-const SECRETISH = /\b(?:\d[ -]?){12,19}\b|\b(?:password|passcode|passphrase|pin code|api key|secret key|access token|2fa code|one-time code)\b/i;
+// Things redactText doesn't know (it catches keys and tokens): card-like digit runs and named secrets, in English and
+// in Portuguese. Read without accents and in lower case.
+const SECRETISH = new RegExp([
+  String.raw`\b(?:\d[ -]?){12,19}\b`,
+  String.raw`\b(?:pass ?words?|passwd|pwd|passcodes?|pass ?phrases?|pin|pin (?:code|number)|api[ -]?keys?|(?:secret|private|recovery|encryption) keys?|(?:access |auth |login |api )?token|(?:2fa|one-time|verification|security|recovery|backup|access|login) codes?|otp|cvv2?|cvc2?|(?:seed|recovery|secret) phrases?|card number)\b`,
+  String.raw`\b(?:senhas?|contra-?senhas?|palavras?[ -]passe|chaves? (?:de |da |do )?(?:api|acesso|secretas?|privadas?|seguranca|recuperacao|criptografia)|tokens? (?:de|do|da)|frases?[ -](?:de |da )?(?:recuperacao|seguranca|sementes?|secretas?)|numeros? d[oe] (?:meu )?cartao)\b`,
+  String.raw`\bcodigos? (?:de |do |da |dos )?(?:meu |minha )?(?:acesso|verificacao|seguranca|autenticacao|confirmacao|recuperacao|ativacao|desbloqueio|uso unico|login|sms|cofre|alarme|portao|porta|predio|cartao|banco|celular|2fa|secretos?)\b`,
+].join('|'));
+/** Something that's never kept in memory: a password, a card number, a code or a key? */
+export const isSecret = (text) => SECRETISH.test(String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()) || redact(text).includes(REDACTION_MARKER);
 
 /** The model's JSON → { summary, facts: [{ text, replaces? }] }. Throws if there's no usable JSON. */
 export function parseBrain(text, { knownIds = [], wantSummary = false } = {}) {
@@ -126,7 +134,7 @@ export function parseBrain(text, { knownIds = [], wantSummary = false } = {}) {
   const known = new Set(knownIds);
   const facts = (Array.isArray(j.facts) ? j.facts : []).flatMap((f) => {
     const t = redact(typeof f === 'string' ? f : f?.text ?? '').replace(/\s+/g, ' ').trim();
-    if (t.length < 3 || t.length > 240 || t.includes(REDACTION_MARKER) || SECRETISH.test(t)) return [];
+    if (t.length < 3 || t.length > 240 || t.includes(REDACTION_MARKER) || isSecret(t)) return [];
     const replaces = typeof f?.replaces === 'string' && known.has(f.replaces) ? f.replaces : undefined;
     return [replaces ? { text: t, replaces } : { text: t }];
   }).slice(0, 20);

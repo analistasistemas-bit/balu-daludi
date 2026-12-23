@@ -18,10 +18,10 @@ const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) =>
 
 /** The scripted model. calls: marker → {name, args, words?} (one tool call answers that marker, or a message with those
  *  words, once; args can be a list: several calls in one answer, the second one's id ends in ".2"); results: tool
- *  results seen. */
+ *  results seen. heard: the last message of every request without a tool result. */
 export async function scriptedModel() {
-  const calls = new Map(), results = [], used = new Set();
-  let n = 0;
+  const calls = new Map(), results = [], used = new Set(), slow = new Map(), heard = [];
+  let n = 0, facts = [];
   const reply = (res, body, msg) => {
     const id = `chatcmpl-${++n}`;
     if (!body.stream) {
@@ -38,6 +38,13 @@ export async function scriptedModel() {
       chunk({}, 'stop');
     }
     res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 1, model: body.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
+    res.end('data: [DONE]\n\n');
+  };
+  // A reply written in two parts, the second one only when the test lets it go.
+  const slowly = async (res, body, w) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: `chatcmpl-${++n}`, object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: 'assistant', content: w.parts[0] }); await w.gate; chunk({ content: w.parts[1] }); chunk({}, 'stop');
     res.end('data: [DONE]\n\n');
   };
   const server = http.createServer((req, res) => {
@@ -59,6 +66,10 @@ export async function scriptedModel() {
           return calls.has(next) && !used.has(next) ? call(next) : reply(res, body, { content: 'Done.' });
         }
         const said = text(last.content);
+        if (msgs.some((m) => /pick out what to remember about/.test(text(m.content)))) return reply(res, body, { content: JSON.stringify({ facts: facts.shift() ?? [] }) }); // the memory pass (brain.mjs)
+        heard.push(said);
+        const s = [...slow.keys()].find((k) => said.includes(`[[${k}]]`));
+        if (s) return slowly(res, body, slow.get(s));
         const marker = [...calls.keys()].find((k) => !used.has(k) && said.includes(calls.get(k).words ?? `[[${k}]]`));
         if (marker && body.tools?.length) return call(marker);
         return reply(res, body, { content: 'Okay.' });
@@ -69,7 +80,11 @@ export async function scriptedModel() {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return {
-    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, results,
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, results, heard,
+    /** What the next memory pass learns: [{ text, replaces? }]. */
+    learns: (list) => facts.push(list),
+    /** The answer to a message with that marker comes in two parts; → lets the second one go. */
+    slow: (marker, ...parts) => { let go; slow.set(marker, { parts, gate: new Promise((r) => { go = r; }) }); return go; },
     queue: (marker, name, args, words) => calls.set(marker, { name, args, words }),
     resultFor: (marker) => results.find((r) => r.id === `call_${marker}`)?.content,
     close: () => { server.closeAllConnections?.(); server.close(); },

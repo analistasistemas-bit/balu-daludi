@@ -255,6 +255,17 @@ html, body { height: 100%; background: transparent; }
 .usage { margin: 0; font-size: var(--t-small); line-height: 1.4; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A long list: a search field once there are more than a page, and "Show more" at the end. */
+.remember { display: grid; gap: var(--step); min-width: 0; }
+.remember > label { font-size: var(--t-body); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+.remember .btn { height: 100%; }
+.remember .btn:disabled { pointer-events: none; } /* the pointer is on its holder, which says why */
+.remember-says { margin: 0; display: flex; align-items: baseline; gap: 12px; font-size: var(--t-body); line-height: 1.4; color: var(--accent); }
+.remember-says[hidden] { display: none; }
+.remember-says.bad { color: var(--danger); }
+.remember-says > span { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.remember-says > .link { flex: none; padding: 0; }
+/* The one just saved, for 2 seconds. */
+.item.mem.lit { background: #08261f; box-shadow: inset 3px 0 0 var(--accent); padding-inline-start: 10px; }
 .find { display: flex; }
 .find .field { flex: 1; }
 .group > .link { justify-self: start; }

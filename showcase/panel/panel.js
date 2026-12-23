@@ -18,7 +18,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, conn: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' }, skip: false };
+  const ui = { key: null, conn: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', remember: '', saving: null, lit: null, tabs: {}, q: '', bindShown: new Set(), sync: { asked: false, done: '' }, skip: false };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -489,10 +489,46 @@
     { label: $t('Skills'), empty: $t`None yet. Say “remember how to do this” after I've done something.` });
     return { body: [el('div', { className: 'group paged' }, box)], foot: foot(k.length ? el('p', { className: 'usage', textContent: $n(k.length, '{0} skill', '{0} skills') }) : null, nav) };
   }
+  // The field that saves a memory at once ("Say or type “remember that…”"), and under it what became of it.
+  const FACT_MAX = 240;
+  function rememberBox() {
+    const input = el('input', { type: 'text', id: 'remember', maxLength: FACT_MAX, value: ui.remember, placeholder: $t('E.g. my meeting is every Tuesday'), 'aria-label': $t('Save a memory'), autocomplete: 'off', spellcheck: false });
+    const sendIt = () => {
+      input.focus();
+      if (!ui.remember.trim() || ui.saving) return;
+      ui.saving = { text: ui.remember, was: state.remember?.at };
+      setTimeout(() => { ui.saving = null; ready(); }, 5000);
+      ready(); act(`remember:${ui.remember.trim()}`);
+    };
+    const save = btn($t('Save§memory'), sendIt, { kind: 'primary', k: 'remember-save' }), hold = el('span', {}, save);
+    const ready = () => { const b = document.querySelector('[data-k="remember-save"]') ?? save, empty = !ui.remember.trim(); b.disabled = empty || !!ui.saving; if (empty) b.parentElement.dataset.tip = $t('Write something first.'); else delete b.parentElement.dataset.tip; };
+    input.addEventListener('input', () => { ui.remember = input.value; ready(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendIt(); if (!ui.remember.trim()) showTip(document.querySelector('[data-k="remember-save"]').parentElement); } });
+    save.disabled = !ui.remember.trim() || !!ui.saving; if (!ui.remember.trim()) hold.dataset.tip = $t('Write something first.');
+    return el('div', { className: 'remember' },
+      el('label', { htmlFor: 'remember', textContent: $t('Say or type “remember that…” and I keep it right away. Or write it here:') }),
+      el('div', { className: 'keyform' }, el('span', { className: 'px field' }, input), hold), rememberSays());
+  }
+  function rememberSays() {
+    const n = state.remember, good = ['saved', 'known', 'undone'].includes(n?.what);
+    return el('p', { id: 'remember-says', role: 'status', className: `remember-says${n && !good ? ' bad' : ''}`, hidden: !n },
+      n ? el('span', { dir: 'auto', textContent: n.line }) : null,
+      n?.undo ? link($t('Undo'), () => act(`unsave:${n.id}`), { k: 'remember-undo', aria: $t`Undo: ${n.line}` }) : null);
+  }
+  // A new answer came: a saved one clears the field, and its row, at the top, stays lit for 2 seconds.
+  function remembered(before) {
+    const n = state.remember;
+    if (!n || n.at === before) return;
+    const sent = ui.saving?.text; ui.saving = null;
+    if (['saved', 'known'].includes(n.what) && ui.remember === sent) { ui.remember = ''; const i = $('remember'); if (i) i.value = ''; }
+    if (n.what !== 'saved') return;
+    ui.pg.facts = 0; ui.q = ''; ui.lit = n.id;
+    setTimeout(() => { if (ui.lit === n.id) ui.lit = null; document.querySelector('#facts-box .lit')?.classList.remove('lit'); }, 2000);
+  }
   function factList() {
     const f = state.facts, q = ui.q.trim().toLowerCase();
     const hits = q ? f.filter((x) => x.text.toLowerCase().includes(q)) : f;
-    const { box, nav } = paged('facts', hits, (x) => el('li', { className: 'item mem' },
+    const { box, nav } = paged('facts', hits, (x) => el('li', { className: `item mem${x.id === ui.lit ? ' lit' : ''}` },
       el('span', { className: 'text', dir: 'auto', textContent: x.text, title: x.text }),
       el('span', { className: 'row-btns icons' }, iconArmed('bin', $t('Forget'), `forget:${x.id}`, `forget:${x.id}`, $t`Forget: ${x.text}`))), { label: $t('What I remember'), empty: q ? $t`No match for "${ui.q.trim()}".` : EMPTY, id: 'facts-box' });
     // Search once there's more than a page: it looks through all of them, and the pages follow the matches.
@@ -500,17 +536,20 @@
       el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: $t`Search ${f.length} memories`, 'aria-label': $t('Search what I remember'), autocomplete: 'off', spellcheck: false,
         on: { input: (e) => { ui.q = e.target.value; ui.pg.facts = 0; refreshFacts(); }, keydown: (e) => { if (e.key === 'Escape' && ui.q) { e.preventDefault(); e.stopPropagation(); e.target.value = ui.q = ''; refreshFacts(); } } } }))) : null;
     return [
-      el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-facts' }, search, box),
+      el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-facts' }, rememberBox(), search, box),
       foot(f.length ? armed($t('Forget everything'), $n(f.length, 'Forget all {0}§one', 'Forget all {0}'), 'forget-all', 'forgetall:yes', $n(f.length, 'Forget the one thing I remember', 'Forget all {0} things I remember')) : null, nav, 'facts-foot'),
     ];
   }
-  // Searching redraws just the list and its footer, so the search field keeps its focus and caret.
+  // Searching or saving redraws just the list, its footer and the answer, so the field keeps its focus and caret.
   function refreshFacts() {
     const [panel, ft] = factList(), box = $('facts-box');
     if (!box) return render();
     box.replaceWith(panel.querySelector('#facts-box'));
     const old = $('facts-foot');
     if (old && ft) old.replaceWith(ft); else if (old) old.remove(); else if (ft) $('mem-panel').after(ft);
+    $('remember-says')?.replaceWith(rememberSays());
+    const b = document.querySelector('[data-k="remember-save"]'); if (b) b.disabled = !ui.remember.trim() || !!ui.saving;
+    keepGone();
     if (fit()) refreshFacts();
   }
   function commitList() {
@@ -523,7 +562,7 @@
     return [el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-commits' }, box), foot(n ? el('p', { className: 'usage', textContent: $t`${n} open` }) : null, nav)];
   }
   // A page arrow: the search field (if it has focus) is kept by redrawing only the list.
-  const refresh = (focusKey) => (tab === 'memory' && ui.mtab === 'facts' && document.activeElement?.id === 'find-facts' ? refreshFacts() : render(focusKey));
+  const refresh = (focusKey) => (tab === 'memory' && ui.mtab === 'facts' && ['find-facts', 'remember'].includes(document.activeElement?.id) ? refreshFacts() : render(focusKey));
 
   // ---------------------------------------------------------------- Settings
   // A masked key field that opens in place. id: a provider, or a voice service ('fish', 'gemini'). kinds: the kinds of key it takes
@@ -1260,7 +1299,11 @@
     if (!state) return;
     const active = document.activeElement;
     // Never rebuild under someone typing a key: catch up when they leave the field.
-    if (!focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) { deferred = true; return; }
+    if (!focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) {
+      deferred = true;
+      if (active.id === 'remember') refreshFacts(); // what they just saved shows at once
+      return;
+    }
     deferred = false;
     const keep = focusKey ?? active?.dataset?.k ?? (active?.id?.startsWith('key-') ? active.id : null);
     hideTip();
@@ -1415,7 +1458,8 @@
   window.__panel = (m) => {
     if (m.kind === 'state') {
       if (m.state.appLang && JARVIS_I18N.reload(m.state.appLang, { tab })) return; // the language changed: draw again in it
-      const first = !state, asked = syncAsked(); state = m.state;
+      const first = !state, asked = syncAsked(), said = state?.remember?.at; state = m.state;
+      remembered(said);
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       if (!state.sync?.paused) ui.sync.asked = false;
       const ask = syncAsked();
@@ -1596,6 +1640,8 @@
       // Removing a row (a skill, connection, job, fact or commitment) comes back as new state, as from the sidecar.
       const gone = [[/^skill:forget:(.+)$/, 'skills', (x, v) => x.slug === v], [/^mcp:remove:(.+)$/, 'connections', (x, v) => x.name === v], [/^job:remove:(.+)$/, 'jobs', (x, v) => x.id === v],
         [/^forget:(.+)$/, 'facts', (x, v) => x.id === v], [/^(?:done|drop):(.+)$/, 'commitments', (x, v) => x.id === v]].find(([re]) => re.test(id));
+      if (id.startsWith('remember:')) { const f = { id: `f${Date.now()}`, text: id.slice(9) }; s.facts = [f, ...s.facts]; s.remember = { what: 'saved', id: f.id, line: $t('Saved: “{0}”.', f.text), at: Date.now(), undo: true }; setTimeout(() => window.__panel({ kind: 'state', state: { ...s } }), 120); }
+      if (id.startsWith('unsave:')) { s.facts = s.facts.filter((x) => x.id !== id.slice(7)); s.remember = { what: 'undone', line: $t('Undone. I did not keep it.'), at: Date.now() }; setTimeout(() => window.__panel({ kind: 'state', state: { ...s } }), 120); }
       if (gone) { const v = id.match(gone[0])[1]; s[gone[1]] = s[gone[1]].filter((x) => !gone[2](x, v)); setTimeout(() => window.__panel({ kind: 'state', state: s }), Number(q.get('lag') ?? 120)); }
       if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       return null;

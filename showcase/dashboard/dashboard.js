@@ -32,6 +32,32 @@
     n.append(...filled(...kids));
     return n;
   };
+  // Balu's own words with their bold, lists, code and links (jarvis/markdown.js): elements and text only, never HTML.
+  // A link opens in the browser, on the person's click alone, and says where it goes when its words say another address.
+  function link(sp) {
+    const go = (e) => { e.preventDefault(); if (e.type === 'click' && e.isTrusted) send({ type: 'open_link', url: sp.href }); };
+    const a = el('a', { className: 'md-link', href: sp.href, title: sp.href, on: { click: go, auxclick: go } }, spansOf(sp.c));
+    a.draggable = false;
+    return sp.to ? [a, el('span', { className: 'md-to', textContent: ` (${sp.to})` })] : [a];
+  }
+  const spansOf = (list) => list.flatMap((sp) => (sp.t === 'text' ? [document.createTextNode(sp.s)] : sp.t === 'code' ? [el('code', { textContent: sp.s })]
+    : sp.t === 'a' ? link(sp) : [el(sp.t === 'b' ? 'strong' : sp.t === 'i' ? 'em' : 's', {}, spansOf(sp.c))]));
+  const listOf = (b) => el(b.t, { ...(b.t === 'ol' ? { start: b.start } : {}) }, b.items.map((it) => el('li', { dir: 'auto' }, spansOf(it.c), it.sub ? listOf(it.sub) : null)));
+  const blockOf = (b) => (b.items ? listOf(b)
+    : b.t === 'h' ? el('h4', { dir: 'auto' }, spansOf(b.c))
+      : b.t === 'code' ? el('pre', { tabIndex: 0 }, el('code', { textContent: b.s }))
+        : b.t === 'hr' ? el('hr')
+          : b.t === 'quote' ? el('blockquote', {}, b.c.map(blockOf))
+            : b.t === 'table' ? el('div', { className: 'md-table', tabIndex: 0 }, el('table', {}, el('thead', {}, el('tr', {}, b.head.map((c) => el('th', { scope: 'col' }, spansOf(c))))), el('tbody', {}, b.rows.map((r) => el('tr', {}, r.map((c) => el('td', {}, spansOf(c))))))))
+              : el('p', { dir: 'auto' }, spansOf(b.c)));
+  // Only the blocks that changed are drawn again, so a reply still being written doesn't flicker.
+  function putText(box, text, partial = false) {
+    const all = window.Jarvis.md.chat(text, { partial }), was = box.drawn ?? [], now = all.map((b) => JSON.stringify(b));
+    all.forEach((b, i) => { if (was[i] === now[i]) return; if (box.children[i]) box.children[i].replaceWith(blockOf(b)); else box.append(blockOf(b)); });
+    while (box.children.length > all.length) box.lastElementChild.remove();
+    box.drawn = now;
+    return box;
+  }
   // Line icons, drawn in the text's colour.
   const SVG = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const icon = (d) => { const s = document.createElement('span'); s.style.display = 'contents'; s.innerHTML = SVG(d); return s.firstChild; };
@@ -60,6 +86,7 @@
     open: '<path d="M14 5h5v5M19 5l-8 8"/><path d="M17 14v5H5V7h5"/>',
     key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2 2M14 9l2 2"/>',
     speaker: '<path d="M5 10v4h3l4 3.5v-11L8 10z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
     chart: '<path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-7"/>',
     reset: '<path d="M5 12a7 7 0 1 0 2.05-4.95"/><path d="M5 4.5V9h4.5"/>',
     pause: '<path d="M9 6v12M15 6v12"/>',
@@ -90,6 +117,7 @@
   // What the sidecar sent: the conversation now (its last 200 items), what Balu is doing, the cards waiting for a click,
   // this session's log, and the history list (null until it comes).
   const MAX = 200;
+  let room = MAX; // how many items the conversation holds here: all of them once earlier ones were asked for
   let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90, forgot = null;
   let draft = '', stick = true, histQuery = '', histTimer = 0, confirmId = null, shownReview = null;
   let keepWant = null, keepAsk = null; // the period picked and not in use yet, and the sidecar's question about it
@@ -161,6 +189,7 @@
     else if (page === 'files') filesPage(sec);
     else homePage(sec);
     center.replaceChildren(sec);
+    if (page === 'flows') foldResults();
     if (page === 'chat') toBottom(true);
   }
 
@@ -196,11 +225,12 @@
         : null;
     return el('li', { className: `msg ${user ? 'from-user' : 'from-balu'}`, 'data-id': it.id },
       el('div', { className: 'msg-meta' }, el('span', { className: 'who', textContent: user ? $t('You§chat') : state?.name || 'Balu' }), via, time),
-      el('div', { className: 'bubble', textContent: it.text ?? '' }));
+      user ? el('div', { className: 'bubble', textContent: it.text ?? '' }) : putText(el('div', { className: 'bubble is-md' }), it.text, it.partial));
   }
   function chatPage(sec) {
     const list = el('ol', { className: 'chat-list', id: 'chat-list', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions text', 'aria-label': $t('Messages') }, chat.items.map(itemNode));
     const scroller = el('div', { className: 'chat-scroll', id: 'chat-scroll', tabIndex: 0, 'aria-label': $t('Conversation'), on: { scroll: onChatScroll } },
+      el('button', { className: 'btn ghost chat-more', id: 'chat-more', type: 'button', hidden: !earlier(), on: { click: askEarlier } }, icon(ICONS.history), el('span', { textContent: $t('Show earlier messages') })),
       list, el('p', { className: 'chat-empty', id: 'chat-empty', hidden: chat.items.length > 0, textContent: $t('Say something or type below. The conversation shows up here.') }));
     const jump = el('button', { className: 'chat-jump', id: 'chat-jump', type: 'button', hidden: true, on: { click: () => { toBottom(true); $('chat-input')?.focus(); } } },
       icon(ICONS.down), el('span', { textContent: $t('New messages') }));
@@ -248,6 +278,39 @@
     if (force) stick = true;
     if (stick) { s.scrollTop = s.scrollHeight; $('chat-jump').hidden = true; } else $('chat-jump').hidden = false;
   }
+  // The window gets the last 200 messages. An item's id ends in its number in the conversation: the first one's says how
+  // many came before it, and those come 200 at a time when asked for, with what's being read staying in place.
+  const earlier = () => Number(/:(\d+)$/.exec(String(chat.items[0]?.id ?? ''))?.[1] ?? 0);
+  function askEarlier() { $('chat-more').disabled = true; send({ type: 'history_open', id: chat.id, before: earlier() }); }
+  // A message shown on its own (a flow's result): earlier ones are asked for until it's here.
+  let finding = null, found = null; // found: { id, at }, shown again if the conversation is redrawn right after (just opened)
+  function openItem(id) {
+    if (String(id).startsWith(`${chat.id}:`)) findItem(id);
+    else { finding = id; send({ type: 'history_open', id: String(id).split(':')[0] }); }
+  }
+  function findItem(id) {
+    if (page !== 'chat') show('chat');
+    const li = $('chat-list').querySelector(`[data-id="${CSS.escape(String(id))}"]`), n = Number(/:(\d+)$/.exec(String(id))?.[1]);
+    finding = null;
+    if (!li) { if (n < earlier()) { finding = id; askEarlier(); } return; }
+    found = { id, at: Date.now() };
+    stick = false;
+    li.scrollIntoView({ block: 'start' });
+    li.classList.add('is-found');
+    li.tabIndex = -1; li.focus({ preventScroll: true });
+  }
+  function gotEarlier(m) {
+    const have = new Set(chat.items.map((x) => x.id)), items = m.id === chat.id && Array.isArray(m.items) ? m.items.filter((x) => x?.id != null && !have.has(x.id)) : [];
+    const list = $('chat-list'), s = $('chat-scroll'), from = s ? s.scrollHeight - s.scrollTop : 0, more = $('chat-more'), had = more && document.activeElement === more;
+    room = Infinity; chat.items.unshift(...items);
+    if (!list) return;
+    list.prepend(...items.map(itemNode));
+    more.disabled = false; more.hidden = !earlier();
+    drawForgot();
+    s.scrollTop = s.scrollHeight - from;
+    if (had && more.hidden) s.focus({ preventScroll: true });
+    if (finding && items.length) findItem(finding);
+  }
   // New and changed items go in place (the field, your selection and the scroll stay as they are).
   function putItem(it) {
     if (!it || it.id == null) return;
@@ -258,17 +321,18 @@
       const old = list.querySelector(`[data-id="${CSS.escape(String(it.id))}"]`);
       if (old) old.replaceWith(itemNode(it)); else list.append(itemNode(it));
     }
-    while (chat.items.length > MAX) { const gone = chat.items.shift(); list?.querySelector(`[data-id="${CSS.escape(String(gone.id))}"]`)?.remove(); }
+    while (chat.items.length > room) { const gone = chat.items.shift(); list?.querySelector(`[data-id="${CSS.escape(String(gone.id))}"]`)?.remove(); }
+    if ($('chat-more')) $('chat-more').hidden = !earlier();
     if ($('chat-empty')) $('chat-empty').hidden = chat.items.length > 0;
     toBottom(false);
   }
   // The reply Balu is speaking: its text so far replaces what's shown (the item may not exist yet).
   function updateItem(itemId, text) {
     let it = chat.items.find((x) => x.id === itemId);
-    if (!it) { putItem({ id: itemId, role: 'assistant', via: null, text, at: Date.now() }); return; }
-    it.text = text;
+    if (!it) { putItem({ id: itemId, role: 'assistant', via: null, text, at: Date.now(), partial: true }); return; }
+    it.text = text; it.partial = true;
     const b = $('chat-list')?.querySelector(`[data-id="${CSS.escape(String(itemId))}"] .bubble`);
-    if (b) b.textContent = text ?? '';
+    if (b) putText(b, text, true);
     toBottom(false);
   }
 
@@ -973,8 +1037,9 @@
       last ? el('p', { className: 'flow-last' },
         el('span', { textContent: $t('Last run: {0}', when(last.at)) }),
         el('span', { className: `badge is-${res}` }, icon(RUN_ICONS[res]), el('span', { textContent: $t(RUN_RESULTS[res]) })),
-        last.note ? el('span', { className: 'flow-last-note', textContent: String(last.note) }) : null) : null);
+        last.note && typeof last.text !== 'boolean' ? el('span', { className: 'flow-last-note', textContent: String(last.note) }) : null) : null);
     if (editing) { card.append(...filled(editForm(f), flowSay(f.id))); return card; }
+    card.append(...filled(resultNode(f, running)));
     const list = el('ol', { className: 'flow-steps', 'aria-label': $t('Steps') }, steps.map((s) => el('li', { className: s.change ? 'is-change' : null },
       el('span', { className: 'step-text', textContent: s.text }),
       s.app ? el('span', { className: 'step-app', textContent: String(s.app) }) : null,
@@ -983,6 +1048,56 @@
     else card.append(el('details', { className: 'flow-more' }, el('summary', { textContent: $n(steps.length, '{0} step', '{0} steps') }), list));
     card.append(...filled(flowAsk?.id === f.id ? askNode(f, title) : actionsNode(f, st, running), flowSay(f.id)));
     return card;
+  }
+  // What the last run found, or how it is going or ended (runs from before 1.3.0 have no `text`: nothing shown). A
+  // result starts with its first 3 lines, and stays, with its time, when a later run doesn't make it to the end.
+  const openResults = new Set(); // the flows whose whole result is shown
+  let resultCopied = null; // { id, ok }: the last Copy, said on its card
+  function runLine(f, running) {
+    const l = f.lastRun;
+    if (running) return f.asking ? $t('Stopped, waiting for your Approve in Live, on the right.') : $t('Running now. The result shows up here when it is done.');
+    if (typeof l?.text !== 'boolean' || l.text) return '';
+    if (l.result === 'ok') return $t('It finished with no text to show. The steps are just below.');
+    if (l.result === 'stopped') return $t('You stopped it before the end.');
+    return l.result === 'waiting' ? String(l.note || $t(RUN_RESULTS.waiting)) : $t('It did not work: {0}', String(l.note || $t(RUN_RESULTS.error)));
+  }
+  function resultNode(f, running) {
+    const r = f.lastResult && typeof f.lastResult.text === 'string' && f.lastResult.text.trim() ? f.lastResult : null, line = runLine(f, running);
+    if (!r && !line) return null;
+    const open = openResults.has(f.id), tid = `fr-${f.id}`, copied = resultCopied?.id === f.id ? resultCopied : null;
+    const see = () => { if (open) openResults.delete(f.id); else openResults.add(f.id); redraw('flows'); };
+    return el('div', { className: 'flow-result', role: 'group', 'aria-labelledby': `${tid}-t` },
+      el('p', { className: 'flow-result-head' }, el('span', { className: 'flow-result-title', id: `${tid}-t`, textContent: $t('Last result') }), r ? el('time', { dateTime: iso(r.at), textContent: when(r.at) }) : null),
+      line ? el('p', { className: `flow-result-line${!running && f.lastRun?.result === 'error' ? ' is-error' : ''}`, textContent: line }) : null,
+      r ? putText(el('div', { className: `flow-result-text is-md${open ? '' : ' is-folded'}`, id: tid }), r.text) : null,
+      r ? el('div', { className: 'flow-buttons' },
+        el('button', { className: 'btn ghost flow-see', id: `fb-see-${f.id}`, type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': tid, on: { click: see } }, el('span', { textContent: open ? $t('Show less') : $t('See all') })),
+        el('button', { className: 'btn ghost flow-copy', id: `fb-copy-${f.id}`, type: 'button', on: { click: () => copyResult(f.id, window.Jarvis.md.clean(r.text)) } }, icon(ICONS.copy), el('span', { textContent: $t('Copy') })),
+        r.item ? el('button', { className: 'btn ghost flow-chat', id: `fb-chat-${f.id}`, type: 'button', on: { click: () => openItem(r.item) } }, icon(ICONS.chat), el('span', { textContent: $t('Open in Conversation') })) : null,
+        el('span', { className: 'flow-copied', role: 'status', textContent: copied ? (copied.ok ? $t('Copied') : $t("Couldn't copy. Select the text and copy it.")) : '' })) : null);
+  }
+  // "See all" only where there's more than the 3 lines.
+  function foldResults() {
+    for (const t of $('center').querySelectorAll('.flow-result-text.is-folded')) {
+      t.parentNode.querySelector('.flow-see').hidden = t.scrollHeight <= t.clientHeight + 2;
+      const end = t.getBoundingClientRect().bottom;
+      for (const a of t.querySelectorAll('a, pre, .md-table')) a.tabIndex = a.getBoundingClientRect().top >= end - 2 ? -1 : 0; // Tab skips what isn't shown
+    }
+  }
+  addEventListener('resize', foldResults);
+  async function copyResult(id, text) {
+    const mine = resultCopied = { id, ok: await copyText(text) };
+    redraw('flows');
+    setTimeout(() => { if (resultCopied === mine) { resultCopied = null; redraw('flows'); } }, 4000);
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* the webview didn't allow it */ }
+    const t = el('textarea', { className: 'sr-only', value: text }), had = document.activeElement;
+    document.body.append(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    t.remove(); had?.focus?.();
+    return ok;
   }
   // What it will take: the steps, how many ask for your click, about how many requests to Claude and minutes, the apps.
   // No money is ever shown: it runs on your Claude subscription (no paid API), and Composio bills by your own plan.
@@ -1044,7 +1159,7 @@
   }
   function runFlow(f) {
     send({ type: 'flow_run', id: f.id, via: 'click' });
-    flowAsk = null; flowTell(f.id, $k('Running. Follow it in Live, on the right.'));
+    flowAsk = null; flowTell(f.id, $k('Running. Follow it in Live, on the right. The result shows up on this card.'));
     redraw('flows');
     focusIn(f.id, '.flow-run');
     showTold();
@@ -1594,8 +1709,9 @@
       tour?.update(state); // after the page is drawn, so the lit place is there
     } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); }
     else if (m?.kind === 'chat') {
-      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] };
+      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] }; room = MAX;
       if (page === 'chat') drawPage(); else if (page === 'history') drawHistoryList();
+      if (page === 'chat' && found?.id.startsWith(`${chat.id}:`) && Date.now() - found.at < 3000) findItem(found.id);
     } else if (m?.kind === 'chat_add') {
       if (m.id != null && chat.id != null && m.id !== chat.id) return; // another conversation's: a 'chat' brings the new one
       if (chat.id == null) chat.id = m.id ?? null;
@@ -1603,10 +1719,12 @@
     } else if (m?.kind === 'chat_update') {
       if (m.id != null && chat.id != null && m.id !== chat.id) return;
       updateItem(m.itemId, m.text);
+    } else if (m?.kind === 'chat_earlier') { gotEarlier(m);
     } else if (m?.kind === 'history_open') {
-      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] };
+      chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] }; room = MAX;
       show('chat');
       $('chat-input')?.focus();
+      if (finding?.startsWith(`${chat.id}:`)) findItem(finding);
     } else if (m?.kind === 'now') { now = m.text || null; drawNow(); }
     else if (m?.kind === 'reviews') { reviews = Array.isArray(m.items) ? m.items.filter((v) => v && v.id != null) : []; drawWait(false); }
     else if (m?.kind === 'forgot') { forgot = m; drawForgot(); toBottom(false); }
@@ -1628,7 +1746,8 @@
     }
   };
   drawAll();
-  send({ type: 'dashboard', action: 'open' });
+  send({ type: 'dashboard', action: 'open' }); // the shell's: the last state again
+  send({ type: 'home_get', open: true }); // the sidecar's: the conversation, the requests waiting, the log and every page
   if (page === 'history') askHistory();
   else if (page === 'connections') { send({ type: 'connections_get' }); send({ type: 'bridge_get' }); }
   else if (page === 'assistant') send({ type: 'assistant_get' });

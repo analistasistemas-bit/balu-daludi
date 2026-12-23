@@ -175,6 +175,26 @@ console.log('store tests: all passed');
   console.log('fact relevance tests: passed');
 }
 
+// The list holds 150: with it full nothing new is added, and no old one goes to make room.
+{
+  const S5 = await import(STORE + '?full');
+  await S5.clearFacts();
+  for (let i = 1; i <= 150; i++) await S5.addFact(`Fact number ${i}`);
+  const all = S5.listFacts().map((f) => f.text);
+  assert.equal(all.length, 150);
+  assert.equal(await S5.addFact('One too many'), null);
+  assert.deepEqual(S5.listFacts().map((f) => f.text), all, 'the oldest is still there');
+  assert.equal((await S5.rememberFact('One too many')).what, 'full');
+  assert.equal((await S5.rememberFact('fact number 7!')).what, 'known');
+  const f = await S5.replaceFact(S5.listFacts()[3].id, 'Fact number 4, changed');
+  assert.deepEqual([S5.listFacts().length, S5.listFacts()[3].text, S5.listFacts()[3].id], [150, 'Fact number 4, changed', f.id], 'a changed one still takes its place');
+  assert.equal(await S5.replaceFact('gone', 'x y'), null);
+  await S5.forgetFact(f.id);
+  assert.equal((await S5.rememberFact('One too many')).what, 'saved');
+  assert.deepEqual([S5.listFacts().length, S5.listFacts()[0].text], [150, 'Fact number 1']);
+  console.log('full memory tests: passed');
+}
+
 // Regression: older messages kept changing between requests, which broke the prompt cache every time.
 // Now everything before the newest request is rewritten the same way on every call.
 {

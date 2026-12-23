@@ -62,7 +62,7 @@ function open(search) { // tour=<step's name> in it: the tour is on at that step
     ...LANG,
     matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 1200, innerHeight: 760, devicePixelRatio: 1,
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
-    btoa, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+    btoa, URL, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
     CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document,
   };
   for (const k of ['Event', 'Node', 'HTMLElement']) page[k] = w.window[k];
@@ -71,7 +71,7 @@ function open(search) { // tour=<step's name> in it: the tour is on at that step
   const c = vm.createContext(page);
   vm.runInContext(read('i18n/tutorial.js'), c, { filename: 'i18n/tutorial.js' });
   page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE);
-  for (const f of ['jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
+  for (const f of ['jarvis/markdown.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
   const $ = (q) => w.document.querySelector(q);
   const click = (q) => $(q).dispatchEvent(new page.Event('click', { bubbles: true, cancelable: true }));
   const tours = () => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === 'tour' || (m.type === 'dashboard' && m.action !== 'open'))));

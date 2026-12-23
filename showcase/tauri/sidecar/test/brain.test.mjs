@@ -42,6 +42,14 @@ assert.equal(sideThinking('huggingface', 'deepseek-ai/DeepSeek-V4.1-Flash', 'low
   assert.ok(!/sk-ant/.test(parseBrain('{"summary": "They pasted sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 by mistake and were told to rotate it."}', { wantSummary: true }).summary), 'the summary is redacted too');
 }
 
+// Never a secret, in Portuguese too, with or without accents; a word that only has one inside it is fine.
+{
+  const kept = (t) => parseBrain(JSON.stringify({ facts: [{ text: t }] })).facts.length === 1;
+  for (const t of ['A senha do Ken é girafa', 'Minha senha é: girafa', 'As senhas do banco sao gato e rato', 'O codigo de acesso do prédio é 4412', 'O código de verificação é 112233', 'A chave de API do Ken é girafa', 'Chave secreta: girafa', 'O token do Ken é girafa',
+    'O PIN do Ken é 4412', 'A frase de recuperação é gato rato pato', 'O CVV é 123', 'A palavra-passe é girafa', 'O número do cartão do Ken termina em 12', 'My password is giraffe', "Ken's PIN is 4412", 'The recovery phrase is cat rat duck', 'The CVV is 123', 'The security code is 4412']) assert.ok(!kept(t), t);
+  for (const t of ['Ken comprou uma pinça nova', 'Ken escreve uma resenha por semana', 'Ken estuda código Morse', 'Ken coleciona chaves antigas', 'Ken likes pineapple and spinning', 'Ken is a secretary', 'Ken desenha com pincel', 'Ken escreve código em Rust']) assert.ok(kept(t), t);
+}
+
 // What the side calls read: words and tool names, results cut short, notes stripped.
 {
   const msgs = [

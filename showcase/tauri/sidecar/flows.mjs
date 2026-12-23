@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { slugKind } from './composio.mjs';
+import { redact } from './history.mjs';
 import { $k, $t, dateLocale } from './i18n.mjs';
 import { claudeTalk } from './liveclaude.mjs';
 import { REVIEW_TIMED_OUT, computerName, isRiskyClick, reviewKind } from './safety.mjs';
@@ -18,6 +19,7 @@ import { DIR, nextOccurrence, parseDue, parseRepeat, readJson, repeatLabel, repe
 export const MAX_FLOWS = 20;
 export const MAX_STEPS = 10;
 export const MAX_RUNS = 10; // the last runs kept on each flow
+const MAX_RESULT = 20_000; // characters of a run's result kept for the flow's card
 const PLAN_MS = 120_000;
 const STEP_MS = 10 * 60_000; // a step may wait for a click on a review card
 const TICK_MAX_MS = 60_000; // the timer wakes at least once a minute (a computer that slept catches up)
@@ -108,11 +110,12 @@ class FlowError extends Error {
  *   one per step that changes something, for its first call that needs approval (the exact call), never another.
  * connectionTools(ask): the connection tools (use_connection, connection_tools) asking through `ask`, never skipping it.
  * about(): the connections there are now (names only). emit(msg): to the dashboard. progress(item): the action log (Live).
- * show(text): the conversation. → { handles, handle, send, tools, tick, schedule, stopAll, list }
+ * show(text): the conversation (→ the message, with its id). keepDays(): how long the History keeps things (0: always).
+ * hasItem(id): is that message still in the conversation? → { handles, handle, send, tools, tick, schedule, stopAll, list }
  */
 export function createFlows({
   file = path.join(DIR, 'flows.json'), claude = {}, review = async () => false, connectionTools = () => [], about = () => '',
-  emit = () => {}, progress = () => {}, show = () => {}, log = () => {}, userName = 'the user',
+  emit = () => {}, progress = () => {}, show = () => {}, log = () => {}, userName = 'the user', keepDays = () => 0, hasItem = () => true,
   now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t),
 } = {}) {
   let data = null, planning = false, lastError = null, timer = null;
@@ -124,6 +127,18 @@ export function createFlows({
     return data;
   };
   const save = () => writeJson(file, load(), { backup: true });
+  // The last result of each flow, for its card on the Flows page only: never a model's, nor in the logs. In a file of its
+  // own with no backup, so a result deleted (with its flow, or older than the History keeps things) is off the disk.
+  const resultsFile = path.join(path.dirname(file), 'flow-results.json');
+  let results = null; // { flow id: { at, text, item } }
+  const loadResults = () => { if (!results) { const j = readJson(resultsFile); results = j?.version === 1 && j.results && typeof j.results === 'object' ? j.results : {}; } return results; };
+  const saveResults = () => writeJson(resultsFile, { version: 1, results: loadResults() });
+  function expire() {
+    const all = loadResults(), days = keepDays(), ids = new Set(load().flows.map((f) => f.id));
+    const gone = Object.keys(all).filter((id) => !ids.has(id) || (days > 0 && now() - all[id].at > days * 864e5));
+    for (const id of gone) delete all[id];
+    if (gone.length) saveResults();
+  }
   // The person's change to a flow: one that didn't reach the disk is taken back, and the page says so.
   const keep = async (f, change) => {
     const all = load().flows, i = all.indexOf(f), { title, steps, schedule, estimate, state, approvedAt } = structuredClone(f);
@@ -148,17 +163,21 @@ export function createFlows({
     if (s.due == null) return $t('No next run');
     return `${whenShown(s.due)}${s.repeat ? $t` · repeats ${repeatShown(s.repeat)}` : ''}`;
   };
-  const shownRun = (r) => (r ? { at: r.at, result: r.result, note: r.note ? $t(r.note) : '' } : null);
+  const shownRun = (r) => (r ? { at: r.at, result: r.result, note: r.note ? $t(r.note) : '', ...(typeof r.text === 'boolean' ? { text: r.text } : {}) } : null);
+  // Its place in the conversation goes only while the message is still there.
+  const shownResult = (r) => (r ? { at: r.at, text: r.text, ...(r.item && hasItem(r.item) ? { item: r.item } : {}) } : null);
   const shown = (f) => ({
     id: f.id, title: f.title, text: f.text, steps: f.steps.map((s) => ({ id: s.id, text: s.text, change: !!s.change, app: s.app ?? null })),
     schedule: f.schedule ? { repeat: f.schedule.repeat, due: f.schedule.due, label: label(f.schedule) } : null,
     state: f.state, approvedAt: f.approvedAt, estimate: { ...f.estimate, apps: [...f.estimate.apps] },
-    lastRun: shownRun(f.lastRun), runs: (f.runs ?? []).map(shownRun),
+    lastRun: shownRun(f.lastRun), runs: (f.runs ?? []).map(shownRun), lastResult: shownResult(loadResults()[f.id]),
+    ...(running.get(f.id)?.asking ? { asking: true } : {}),
   });
   const busy = () => (planning ? 'plan' : running.keys().next().value);
   const list = () => load().flows.map(shown);
   function send() {
     const b = busy();
+    expire();
     emit({ type: 'flows', flows: list(), max: MAX_FLOWS, maxSteps: MAX_STEPS, ...(b ? { busy: b } : {}), ...(lastError ? { error: lastError.shown() } : {}) });
   }
   const fail = (key, ...args) => new FlowError(key, ...args);
@@ -306,6 +325,7 @@ export function createFlows({
     stopRun(f.id);
     const all = load().flows, i = all.indexOf(f);
     if (i >= 0) await keep(f, () => { all.splice(i, 1); });
+    expire();
   }
 
   const TYPES = new Set(['flows_get', 'flow_plan', 'flow_approve', 'flow_pause', 'flow_resume', 'flow_run', 'flow_edit', 'flow_delete']);
@@ -369,7 +389,9 @@ export function createFlows({
       if (!step.s.change) { log('flow_refused', { id: f.id, step: step.i + 1, why: 'read_only' }); halt(READ_ONLY_CHANGED); return null; }
       if (step.asked) { log('flow_refused', { id: f.id, step: step.i + 1, why: 'second_call' }); halt(NEEDED_ANOTHER); return null; }
       step.asked = true; // before the await: a call alongside it is the second one
+      r.asking = true; send(); // its card is up: the page says it waits for a click
       const v = await review({ agent: title, question: $t`Flow "${title}", step ${step.i + 1}: ${step.s.text}`, review: opts.review }, sig ?? signal);
+      r.asking = false; send();
       if (v === true && cur === step && !signal.aborted) { step.approved = true; return 'yes'; }
       halt(NEEDED_APPROVAL);
       return v?.timedOut ? REVIEW_TIMED_OUT : null;
@@ -390,7 +412,7 @@ export function createFlows({
         progress({ at: now(), what: $t`${title}: step ${i + 1} of ${n}`, app: String(s.app || computerName()).slice(0, 40), result: 'ok', ...(step.approved ? { approved: true } : {}), agent: title.slice(0, 60) });
       }
       if (done === n && !signal.aborted) {
-        summary = await talk.ask(`All ${n} steps are done. Write the result for ${userName}, in the language of the steps: lead with what matters, short and clear. Don't call any tool.`, signal);
+        summary = await talk.ask(`All ${n} steps are done. Write the result for ${userName}, in the language of the steps: lead with what matters, short and clear. Don't call any tool.`, signal).catch((e) => { if (/an empty reply/.test(e?.message ?? '')) return ''; throw e; }); // every step is done: finished, with nothing to show
       }
     } catch (e) {
       result = 'error';
@@ -400,12 +422,19 @@ export function createFlows({
       talk?.stop();
     }
     if (r.stopped) { result = 'stopped'; note = STOPPED; } else if (r.waiting) { result = 'waiting'; note = r.waiting; } else if (result === 'ok' && summary == null) { result = 'error'; note = RUN_FAILED; }
-    const last = { at: now(), result, note };
+    const last = { at: now(), result, note, text: result === 'ok' && !!String(summary).trim() }; // text: did it leave a result?
     try {
       const g = find(f.id);
       if (g) { g.lastRun = last; g.runs = [last, ...(g.runs ?? [])].slice(0, MAX_RUNS); await save(); }
       log('flow_end', { id: f.id, result, steps: done });
-      if (result === 'ok') show(summary);
+      if (result === 'ok') {
+        const item = last.text ? show(summary)?.id : null, text = redact(summary);
+        if (g) {
+          if (last.text) loadResults()[g.id] = { at: last.at, text: text.length > MAX_RESULT ? `${text.slice(0, MAX_RESULT)}…` : text, ...(item ? { item } : {}) };
+          else delete loadResults()[g.id];
+          await saveResults();
+        }
+      }
       else if (result === 'waiting') {
         show(note === NEEDED_ANOTHER ? $t`"${title}" stopped: a step needed a second approval.` : note === READ_ONLY_CHANGED ? $t`"${title}" stopped: a read-only step tried to change something.` : $t`"${title}" stopped: it needed your approval.`);
       }

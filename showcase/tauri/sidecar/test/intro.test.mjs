@@ -45,6 +45,10 @@ assert.deepEqual(splitTurn('[warm] Night shifts and exam prep, wow. What does a 
 assert.deepEqual(splitTurn('Okay, last one: have you used AI helpers before?'), { lead: '', question: 'Okay, last one: have you used AI helpers before?', hint: '' });
 assert.deepEqual(splitTurn('Thanks Ken! Passing your boards is a great place to start.'), { lead: 'Thanks Ken! Passing your boards is a great place to start.', question: '', hint: '' });
 assert.equal(plain('[hype] [chuckling] Nice one! [break] Go.'), 'Nice one! Go.');
+// A list inside a list and code keep their spaces (the big window shows them); the rest is as before.
+assert.equal(plain('[warm] A:  x ,  y\n- one\n  - in   one\n\t- [hype] too\n'), 'A: x, y\n- one\n  - in one\n    - too');
+assert.equal(plain('Do  this:\n```py\nif a:\n    b(1,  2) .c\n```\nthen   go .'), 'Do this:\n```py\nif a:\n    b(1,  2) .c\n```\nthen go.');
+assert.equal(plain('```\n  still   on'), '```\n  still   on');
 assert.ok(endsChat('[warm] Sure, we can stop [chuckling].'), 'cues are not questions');
 console.log('intro tests: passed');
 // The welcome tour: plain draw beats that pass the draw tool's checks, with a medal only when there's a goal.

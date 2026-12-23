@@ -103,7 +103,7 @@ const claudeScript = (asked) => {
 
 // The clock, the timers, the review card, the connected app.
 const T0 = new Date(2026, 11, 21, 9, 0).getTime(); // a Monday, 9:00
-function harness({ route = signedIn, review: answer = () => true } = {}) {
+function harness({ route = signedIn, review: answer = () => true, keepDays } = {}) {
   const h = { t: T0, timers: [], emits: [], logs: [], shown: [], progress: [], reviews: [], appCalls: [], appAsks: [], answer };
   h.claude = fakeClaude(claudeScript);
   // The connection tools as mcp.mjs makes them: a call that changes something asks through `ask` with its review.
@@ -125,7 +125,7 @@ function harness({ route = signedIn, review: answer = () => true } = {}) {
   h.flows = createFlows({
     claude: { route, cwd: '/tmp', query: (...a) => (h.queryHook?.(), h.claude.query(...a)), startup: async () => null },
     review: async (o, signal) => { h.reviews.push(o); return h.answer(o, signal); },
-    connectionTools, about: () => '- composio: Gmail', emit: (m) => h.emits.push(m), progress: (i) => h.progress.push(i), show: (t) => h.shown.push(t),
+    connectionTools, about: () => '- composio: Gmail', emit: (m) => h.emits.push(m), progress: (i) => h.progress.push(i), show: (t) => { h.shown.push(t); return { id: `h1:${h.shown.length - 1}` }; }, ...(keepDays ? { keepDays } : {}),
     log: (kind, data) => h.logs.push([kind, data]), userName: 'Ana', now: () => h.t,
     setTimer: (fn, ms) => { const x = { fn, ms }; h.timers.push(x); return x; }, clearTimer: (x) => { const i = h.timers.indexOf(x); if (i >= 0) h.timers.splice(i, 1); },
   });
@@ -442,6 +442,61 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   assert.deepEqual(r.shown, [SIGNED_OUT]);
   await r.flows.handle({ type: 'flow_delete', id: fid });
   ok('Claude signed out: a clear message when planning and running, and no other model steps in');
+}
+
+// ---------- the last result, kept for the flow's card ----------
+{
+  const DAY = 864e5, RESULTS = path.join(DIR, 'flow-results.json');
+  let days = 90;
+  const g = harness({ keepDays: () => days });
+  const onDisk = () => fs.readdirSync(DIR).filter((n) => /^flow/.test(n)).map((n) => fs.readFileSync(path.join(DIR, n), 'utf8')).join('\n');
+  let answer = '# Resumo\n- Ana: **reunião** às 10h\n- chave: ghp_abcdefghijklmnopqrstuvwx';
+  g.claude = fakeClaude((asked) => (/All \d+ steps are done/.test(asked) ? { text: answer } : claudeScript(asked)));
+  planReply = () => JSON.stringify({ ...PLAN, schedule: null });
+  const make = async () => { await g.flows.handle({ type: 'flow_plan', text: 'lê meus e-mails' }); const fid = g.last().flows.at(-1).id; await g.flows.handle({ type: 'flow_approve', id: fid, via: 'click', from: 'dashboard' }); return fid; };
+  const run = async (fid) => { const n = g.get(fid).runs.length; await g.flows.handle({ type: 'flow_run', id: fid, via: 'click', from: 'dashboard' }); await until(() => g.get(fid).runs.length > n && !g.flows.running.length); };
+  const a = await make(), b = await make();
+  assert.equal(g.get(a).lastResult, null, 'no run yet: no result');
+  await run(a);
+  const r = g.get(a).lastResult;
+  assert.equal(r.at, T0); assert.equal(r.item, 'h1:0', 'where it is in the conversation');
+  assert.match(r.text, /^# Resumo\n- Ana: \*\*reunião\*\* às 10h/); assert.ok(!r.text.includes('ghp_abc'), 'a key is not kept, as in the History');
+  assert.equal(g.last().flows.find((f) => f.id === a).lastResult.text, r.text, 'the page gets it');
+  assert.equal(g.get(b).lastResult, null, "another flow's is its own");
+  assert.equal(g.get(a).lastRun.text, true);
+  ok("a run that went well leaves its result on the flow, with its time, its place in the conversation and no secrets");
+
+  let asking = null;
+  g.answer = () => { asking = g.last().flows.find((f) => f.id === a).asking; return false; }; g.t = T0 + 60_000;
+  await run(a);
+  assert.equal(asking, true, 'while its card is up, the page knows'); assert.equal(g.get(a).asking, undefined);
+  assert.equal(g.get(a).lastRun.text, false);
+  assert.equal(g.get(a).lastRun.result, 'waiting'); assert.equal(g.get(a).lastResult.at, T0, 'the last one that worked stays');
+  g.answer = () => true;
+  assert.ok(!(await g.call('flow_list', {})).includes('reunião'), "the model's list says nothing of it");
+  assert.ok(!JSON.stringify(g.logs).includes('reunião'), 'nor the logs (they go in the diagnostics file)');
+  await flushWrites();
+  const again = harness({ keepDays: () => days }); again.t = T0 + DAY;
+  assert.equal(again.get(a).lastResult.text, r.text, 'still there after a restart');
+  answer = 'x'.repeat(50_000); await run(b);
+  assert.ok(g.get(b).lastResult.text.length <= 20_001, 'a huge one is cut');
+  ok('a run that stops keeps the last result; never in the model\'s list nor in the logs; read back after a restart; at most 20,000 characters');
+
+  answer = 'segredo do segundo fluxo'; await run(b);
+  await g.flows.handle({ type: 'flow_delete', id: b }); await flushWrites();
+  assert.ok(!onDisk().includes('segredo do segundo'), 'deleting the flow deletes its result, in the backup too');
+  assert.ok(onDisk().includes('reunião'));
+  g.t = T0 + 89 * DAY; g.flows.send(); assert.ok(g.get(a).lastResult);
+  days = 30; g.flows.send(); await flushWrites();
+  assert.equal(g.last().flows.find((f) => f.id === a).lastResult, null, 'older than the History keeps: gone');
+  assert.ok(!onDisk().includes('reunião'));
+  answer = 'para sempre'; await run(a); days = 0; g.t += 5000 * DAY; g.flows.send();
+  assert.equal(g.get(a).lastResult.text, 'para sempre', '"Always" keeps it');
+  await g.flows.handle({ type: 'flow_delete', id: a }); await flushWrites();
+  { const c = await make(), n = g.shown.length; answer = 'x'; await run(c); assert.ok(g.get(c).lastResult); answer = ' '; await run(c); assert.equal(g.get(c).lastRun.result, 'ok'); assert.equal(g.get(c).lastRun.text, false); assert.equal(g.get(c).lastResult, null, 'finished with no text'); assert.equal(g.shown.length, n + 1, 'no empty message'); await g.flows.handle({ type: 'flow_delete', id: c }); }
+  await flushWrites();
+  assert.deepEqual(JSON.parse(fs.readFileSync(RESULTS, 'utf8')).results, {});
+  ok('deleting the flow, or the History keeping less time, takes the result off the disk');
 }
 
 // ---------- nothing goes to Gemini ----------

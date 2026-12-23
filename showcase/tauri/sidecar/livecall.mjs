@@ -78,10 +78,12 @@ const frameLevel = (data) => {
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
  * enough (MIN_LEARN_CHARS), and never when the app quits. onSaid(who, text): each finished turn of the call as it's
  * kept ('user': his words, 'jarvis': hers), once, for the dashboard's conversation and the History (local only).
+ * onHeard(text, from, over): his words so far this turn, as they come; from: where the ones after her last answer
+ * started begin; over: the turn is complete (or the call ended), before onSaid.
  * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. speak(text): says a
  * line aloud (the app's own voice), for a failure that card alone would leave unexplained by ear (quota).
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, notice = null, paused = () => false, onPaused = () => {}, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, speak = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false;
   let noticing = null, offer = null; // the questions up (AbortControllers): the first call's, and Switch to Classic
   // Hanging up a quiet call: active is when anything last happened in it (his words, hers, a tool).
@@ -119,7 +121,9 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     try { onSaid(who, t); } catch (err) { console.error('[live] said', err?.message); }
   };
   const keepAll = () => { keep('user'); keep('jarvis'); };
-  const turnDone = (who) => { keep(who); words[who] = { text: '', kept: 0 }; };
+  let heardFrom = 0;
+  const heard = (over = false) => { if (words.user.text) try { onHeard(words.user.text, heardFrom, over); } catch (err) { console.error('[live] heard', err?.message); } };
+  const turnDone = (who) => { if (who === 'user') heard(true); keep(who); words[who] = { text: '', kept: 0 }; if (who === 'user') heardFrom = 0; };
   const release = (id, voiced) => {
     const h = held.get(id);
     if (!h) return;
@@ -204,9 +208,11 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         endTurn();
         return;
       case 'caption':
+        if (e.who !== 'user' && !words.jarvis.text) heardFrom = words.user.text.length; // her answer starts
         words[e.who === 'user' ? 'user' : 'jarvis'].text = e.text;
         if (e.done) turnDone(e.who === 'user' ? 'user' : 'jarvis');
         if (e.who === 'user') stats.heard = Math.max(stats.heard, e.text.length);
+        if (e.who === 'user' && !e.done) heard();
         if (e.who === 'user') { if (!e.done) ui({ kind: 'live', heard: e.text }); return; }
         startTurn();
         if (e.text.length > turn.shown.length && e.text.startsWith(turn.shown)) {
@@ -266,12 +272,12 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     wakeAfter = Math.max(now(), playEnd) + WAKE_SETTLE_MS;
     closed();
     log('live_end', { why, ...callStats() });
-    keepAll();
+    heard(true); keepAll();
     const said = messages; messages = [];
     // Quitting cuts a pass off at exit (maybe after forgetting a fact, before adding its replacement); a call where he
     // said under ~20 characters ("Hey", "Stop") has nothing to learn.
-    const heard = said.filter((m) => m.role === 'user').reduce((n, m) => n + m.content.length, 0);
-    if (why !== 'quit' && heard >= MIN_LEARN_CHARS) {
+    const letters = said.filter((m) => m.role === 'user').reduce((n, m) => n + m.content.length, 0);
+    if (why !== 'quit' && letters >= MIN_LEARN_CHARS) {
       try { Promise.resolve(onEnd(said, why)).catch((err) => console.error('[live] memory pass', err?.message)); } catch (err) { console.error('[live] memory pass', err?.message); }
     }
     return true;
@@ -317,7 +323,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       opening = false;
       brain = b;
       stats = newStats();
-      messages = []; words = { user: { text: '', kept: 0 }, jarvis: { text: '', kept: 0 } };
+      messages = []; heardFrom = 0; words = { user: { text: '', kept: 0 }, jarvis: { text: '', kept: 0 } };
       log('live_start', {});
       stirred(); idleCheck();
       await b.start();

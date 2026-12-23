@@ -211,8 +211,9 @@
   }
   // ---------- the notice after forgetting ----------
   // Beside the mascot (host.js) and in the big window's Conversation (dashboard.js). m, from the sidecar (sidekick.mjs
-  // sendForgot): { items: [{ id, text, at }] (forgotten, each with Undo while it lasts), note: { what, at } | null }.
-  const FORGOT = $k('Forgotten: “{0}”.'), UNDO = $k('Undo'), MISSING = $k('I could not find that memory.'), SEE = $k('See what I remember'), BACK = $k('I remember it again.');
+  // sendForgot): { items: [{ id, text, at }] (forgotten, or just saved with saved: true, each with
+  // Undo while it lasts), note: { what, at, text? } | null } (text: a line of its own, already in their language).
+  const FORGOT = $k('Forgotten: “{0}”.'), UNDO = $k('Undo'), MISSING = $k('I could not find that memory.'), SEE = $k('See what I remember'), BACK = $k('I remember it again.'), SAVED = $k('Saved: “{0}”.');
   const NOTICE_CSS = `
 .balu-forgot { box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 14px; border-radius: 12px;
   background: #11151A; color: #E6F1F0; border: 1px solid rgba(0, 194, 168, 0.55); font: 400 13px/1.4 "Inter", system-ui, sans-serif; text-align: start; }
@@ -229,9 +230,10 @@
       if (label) { const b = doc.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', (e) => { e.preventDefault(); b.disabled = true; press(); }); el.append(b); }
       return el;
     };
-    const out = (m?.items ?? []).map((f) => ({ id: `forgot:${f.id}`, at: f.at, el: box(t(FORGOT, f.text), t(UNDO), () => act('forget_undo', f.id)) }));
+    const out = (m?.items ?? []).map((f) => ({ id: `forgot:${f.id}`, at: f.at, el: box(t(f.saved ? SAVED : FORGOT, f.text), t(UNDO), () => act('forget_undo', f.id)) }));
     if (m?.note?.what === 'missing') out.push({ id: `missing:${m.note.at}`, at: m.note.at, el: box(t(MISSING), t(SEE), () => act('see_memory')) });
     if (m?.note?.what === 'back') out.push({ id: `back:${m.note.at}`, at: m.note.at, el: box(t(BACK)) });
+    if (m?.note?.text) out.push({ id: `${m.note.what}:${m.note.at}`, at: m.note.at, el: m.note.what === 'full' ? box(m.note.text, t(SEE), () => act('see_memory')) : box(m.note.text) });
     return out.sort((a, b) => a.at - b.at);
   }
   window.BaluLive = Object.assign(window.BaluLive || {}, { renderReview, forgotNotices, REVIEW_TITLES: TITLES });

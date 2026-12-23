@@ -63,8 +63,11 @@ export function questionIn(reply, fallback = $t('Type your answer…')) {
 }
 
 const TAGS = new RegExp(`\\[(?:${EMOTES.join('|')})\\]`, 'gi');
+// Runs of spaces become one, but not where they mean something: before a line (a list inside a list) and in ``` code.
+const oneSpace = (s) => s.split(/(^[ \t]*```[^\n`]*\n[\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S])))/m)
+  .map((x, i) => (i % 2 ? x : x.replace(/(\n[ \t]+)(?=\S)|[ \t]+/g, (_, lead) => lead?.replace(/\t/g, '    ') ?? ' ').replace(/(?<=\S) ([,.!?])/g, '$1'))).join('');
 /** A reply as plain text: no body tags, no voice cues. */
-export const plain = (reply) => String(reply ?? '').replace(TAGS, '').replace(CUE, '').replace(/[ \t]+/g, ' ').replace(/ ([,.!?])/g, '$1').trim();
+export const plain = (reply) => oneSpace(String(reply ?? '').replace(TAGS, '').replace(CUE, '')).trim();
 
 /** One turn for the guide window: the reaction (lead), the question (the heading) and the nudge after it (hint). */
 export function splitTurn(reply) {

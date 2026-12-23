@@ -64,7 +64,7 @@ function open(search, more = {}) {
     ...LANG,
     matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 1200, innerHeight: 760, devicePixelRatio: 1,
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
-    btoa, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+    btoa, URL, location: { search }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
     CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }, document: w.document, ...more,
   };
   for (const k of ['Event', 'Node', 'HTMLElement']) page[k] = w.window[k];
@@ -73,7 +73,7 @@ function open(search, more = {}) {
   w.window.HTMLElement.prototype.focus = function () { w.document.__focus = this; };
   Object.defineProperty(w.document, 'activeElement', { configurable: true, get() { return this.__focus ?? null; } });
   const c = vm.createContext(page);
-  for (const f of ['jarvis/live-status.js', 'jarvis/review-card.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
+  for (const f of ['jarvis/markdown.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
   const $ = (q) => w.document.querySelector(q), $$ = (q) => [...w.document.querySelectorAll(q)];
   const ev = (type, props = {}) => { const e = new page.Event(type, { bubbles: true, cancelable: true }); for (const [k, v] of Object.entries(props)) Object.defineProperty(e, k, { value: v }); return e; };
   const sent = (type) => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === type))); // out of the page's realm
@@ -84,7 +84,8 @@ function open(search, more = {}) {
 {
   const { page, $, $$, ev, sent } = open('?page=chat&reviews=2');
   await tick(40);
-  assert.deepEqual(sent('dashboard'), [{ type: 'dashboard', action: 'open' }], 'asks for the chat, now, reviews and log');
+  assert.deepEqual(sent('dashboard'), [{ type: 'dashboard', action: 'open' }], "the shell's: the last state");
+  assert.deepEqual(sent('home_get'), [{ type: 'home_get', open: true }], "the sidecar's: asks for the chat, now, reviews and log");
   assert.equal($$('#chat-list > li').length, 11, 'the conversation');
   assert.ok($$('.from-user .via').length >= 4, 'your messages say how they came');
   assert.equal($$('.from-user .via svg rect[x="9"]').length, 2, 'two by voice (the mic)');
@@ -275,7 +276,7 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   assert.ok(!$('#chart-empty'), 'not empty');
   // Back on Home from another page, it asks again.
   $('#nav-history').dispatchEvent(ev('click')); $('#nav-home').dispatchEvent(ev('click'));
-  assert.deepEqual(sent('home_get'), [{ type: 'home_get' }], 'asks for the numbers');
+  assert.deepEqual(sent('home_get').filter((m) => !m.open), [{ type: 'home_get' }], 'asks for the numbers');
   await tick(200);
   // Reset: asks first; Esc and Cancel step back without sending anything.
   $('#home-reset').dispatchEvent(ev('click'));
@@ -316,7 +317,7 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   const { page, $, $$, ev, sent } = open('?page=home&nohome&reviews=0', { setTimeout: fast });
   await tick(10);
   assert.match($('#page-home').textContent, /Loading…/, 'Loading… at first');
-  assert.equal(sent('home_get').length, 0);
+  assert.equal(sent('home_get').filter((m) => !m.open).length, 0);
   await tick(100);
   assert.ok(!/Loading…/.test($('#page-home').textContent), 'not Loading… forever');
   assert.match($('#home-hello').textContent, /^Good (morning|afternoon|evening)$/, 'a greeting, with no name');
@@ -324,10 +325,10 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   assert.equal($$('.chart-cols > .col').length, 14, '14 empty days');
   assert.ok($('#chart-empty') && $('#home-reset').disabled, 'the empty chart, nothing to reset');
   assert.equal($('#home-note').textContent, "The numbers haven't loaded yet. They show up here when they arrive.", 'says so');
-  assert.deepEqual(sent('home_get'), [{ type: 'home_get' }], 'asks once more');
+  assert.deepEqual(sent('home_get').filter((m) => !m.open), [{ type: 'home_get' }], 'asks once more');
   // Away and back: no Loading… again, and it asks.
   $('#nav-history').dispatchEvent(ev('click')); $('#nav-home').dispatchEvent(ev('click'));
-  assert.ok($('#home-stats') && sent('home_get').length === 2);
+  assert.ok($('#home-stats') && sent('home_get').filter((m) => !m.open).length === 2);
   // The real numbers, late: they replace it, and the note goes.
   page.__dashboard({ type: 'home', name: 'Ana', totals: { conversations: 3, messages: 9, approved: 1 }, days: [], since: null });
   assert.deepEqual($$('#home-stats .stat-n').map((x) => x.textContent), ['3', '9', '1']);
@@ -343,7 +344,7 @@ for (const [q, want, pressed] of [['?paused', 'Resume listening', 'true'], ['?co
   const { $, sent } = open('?page=home&reviews=0', { setTimeout: fast });
   await tick(150);
   assert.equal($('#home-note').textContent, '');
-  assert.equal(sent('home_get').length, 0, 'the opening brought them');
+  assert.equal(sent('home_get').filter((m) => !m.open).length, 0, 'the opening brought them');
 }
 
 // Connections, before a key: how to get one (3 lines), a password field, the featured apps not connected yet, the lock.

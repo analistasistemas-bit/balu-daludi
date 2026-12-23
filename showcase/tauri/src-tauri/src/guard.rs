@@ -40,7 +40,8 @@ const DASHBOARD: &[&str] = &[
     "connection_refresh", "connection_toggle", "connections_get", "dashboard", "file_ask", "file_cancel", "file_chunk",
     "file_delete", "file_done", "files_get", "flow_approve", "flow_delete", "flow_edit", "flow_pause", "flow_plan",
     "flow_resume", "flow_run", "flows_get", "forget_undo", "history_list", "history_open", "history_remove",
-    "history_retention", "home_get", "mic_pause_toggle", "see_memory", "stats_reset", "stop_all", "talk", "tour",
+    "history_retention", "home_get", "mic_pause_toggle", "open_link", "see_memory", "stats_reset", "stop_all", "talk",
+    "tour",
 ];
 
 /// onboarding/onboarding.js (ob_autolisten, ob_wake and ob_lite from its switches, ob_fishkey and ob_geminikey from TTS).
@@ -140,6 +141,15 @@ mod tests {
         for ty in ["forget_undo", "see_memory"] {
             assert!(may_send("overlay", ty) && may_send("dashboard", ty) && !may_send("panel", ty), "{ty}");
         }
+    }
+
+    #[test]
+    fn a_link_opens_from_every_page_that_shows_one() {
+        // The big window's: in a reply or a flow's result, on a click. The sidecar opens only http and https from there.
+        for kind in ["overlay", "panel", "dashboard", "onboarding"] {
+            assert!(may_send(kind, "open_link"), "{kind}");
+        }
+        assert!(!may_send("nobody", "open_link") && !may_send("dashboard", "open_url") && !may_send("dashboard", "menu"));
     }
 
     #[test]

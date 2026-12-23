@@ -502,21 +502,49 @@ export async function applySynced({ commitments, facts }, basis) {
 
 // ---------- facts (long-term memory about the user) ----------
 
-const FACT_CAP = 150;
+export const FACT_CAP = 150; // past it nothing new is added: an old one is never dropped to make room
+export const FACT_MAX = 240; // letters in one fact
 export const listFacts = () => loadMemory().facts.slice();
+// The same words, whatever the accents, the punctuation or a leading "the".
+const factKey = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim().replace(/^(?:as?|os?|the) /, '');
+const factText = (t) => String(t).trim().replace(/\s+/g, ' ').slice(0, FACT_MAX);
+const sameFact = (t) => { const key = factKey(t); return key ? loadMemory().facts.find((f) => factKey(f.text) === key) : undefined; };
 
-/** Saves a fact; a near-duplicate of an existing one replaces it instead of piling up. */
+/** Saves a fact; a near-duplicate of an existing one replaces it instead of piling up. null: the list is full. */
 export async function addFact(text) {
-  const t = String(text).trim().replace(/\s+/g, ' ').slice(0, 240);
-  const key = t.toLowerCase().replace(/[^a-z0-9 ]/g, '');
-  const facts = loadMemory().facts;
-  const same = facts.find((f) => f.text.toLowerCase().replace(/[^a-z0-9 ]/g, '') === key);
+  const t = factText(text), same = sameFact(t);
   if (same) { same.updatedAt = Date.now(); await saveMemory(); return same; }
+  const facts = loadMemory().facts;
+  if (facts.length >= FACT_CAP) return null;
   const f = { id: newId('f'), text: t, createdAt: Date.now() };
   facts.push(f);
-  if (facts.length > FACT_CAP) facts.splice(0, facts.length - FACT_CAP); // oldest go first
   await saveMemory();
   return f;
+}
+
+/** The same fact in new words, in its place (a full list too): its id stays. null when it's gone. */
+export async function replaceFact(id, text) {
+  const t = factText(text), f = loadMemory().facts.find((x) => x.id === id);
+  if (!f) return null;
+  const same = sameFact(t);
+  if (same && same !== f) { await forgetFact(id); return same; }
+  if (f.text !== t) { f.text = t; f.updatedAt = Date.now(); }
+  await saveMemory();
+  return f;
+}
+
+/** Saves what they asked to remember, and says what became of it: { what: 'saved' | 'known' | 'full' | 'failed', fact }.
+ *  'saved' only once it's in the file. */
+export async function rememberFact(text) {
+  const facts = loadMemory().facts, known = sameFact(factText(text));
+  if (known) return { what: 'known', fact: known };
+  if (memoryReadOnly) return { what: 'failed' };
+  if (facts.length >= FACT_CAP) return { what: 'full' };
+  const f = { id: newId('f'), text: factText(text), createdAt: Date.now() };
+  facts.push(f);
+  if (await saveMemory()) return { what: 'saved', fact: f };
+  memory.facts = memory.facts.filter((x) => x !== f);
+  return { what: 'failed' };
 }
 
 // Picks which facts go into the prompt: the newest few always, then the ones that share words with
