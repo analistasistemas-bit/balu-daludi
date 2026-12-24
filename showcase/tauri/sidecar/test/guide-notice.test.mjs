@@ -16,7 +16,8 @@ import { killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.
 
 const PAGE = new URL('../../../onboarding/index.html', import.meta.url).href, SHOTS = process.env.BALU_SHOTS;
 const PT = (await import('../../../i18n/pt-BR.js'), globalThis.JARVIS_PT_BR);
-const KEYS = 6, AI = 3, DEMO = 5; // the guide's steps (onboarding.js ALL)
+const KEYS = 'keys', AI = 'ai', DEMO = 'demo'; // the guide's steps (onboarding.js ALL)
+const ALL = ['welcome', 'perms', 'ai', 'voice', 'chat', 'find', 'personalize', 'looks', 'keys', 'secondbrain', 'demo'];
 const W = 780, H = 540; // main.rs, the guide's window
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'balu-guide-notice-')));
 process.on('exit', () => { killAll(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -192,7 +193,7 @@ await scenario('a question while the drawing demo has the guide out of the way b
 for (const lang of ['en', 'pt-BR']) await scenario(`${lang}: every text fits the guide's window, on every step, and a screen reader gets it`, async (a) => {
   const texts = [SCREEN, ...['key', 'quota', 'network', 'dropped', 'mic', 'mic_permission'].map((r) => liveErrorText(r))];
   const tr = (t) => (lang === 'en' ? t : PT[t] ?? PT[t.replace(APP_NAME, '{0}')].replace('{0}', APP_NAME));
-  for (let i = 0; i < 10; i++) {
+  for (const i of ALL) {
     a.s.send({ type: 'ob_step', step: i, from: 'onboarding' }); await a.page.reload(); await a.page.locator('section.step:not([hidden])').waitFor(); await settle(500);
     for (const [n, t] of texts.entries()) {
       const label = lang === 'en' ? (n ? 'Switch to Classic' : 'Continue') : n ? 'Mudar para o Clássico' : 'Continuar';

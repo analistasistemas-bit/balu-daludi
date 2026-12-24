@@ -78,14 +78,15 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   g.reply(state({ step: 0 }));
   await tick();
   assert.deepEqual(g.visible(), ['step-welcome'], 'CP-11: a fresh setup opens on Welcome');
-  assert.deepEqual(g.steps(), [0]);
+  assert.deepEqual(g.steps(), ['welcome']);
   for (let n = 0; n < 30 && !g.sent.some((m) => m.type === 'ob_done'); n++) {
     g.click(g.$('next').disabled ? 'skip' : 'next');
     await tick(5);
   }
-  const order = ['step-welcome', 'step-perms', 'step-brain', 'step-ai', 'step-voice', 'step-demo', 'step-keys', 'step-chat', 'step-secondbrain', 'step-find'];
-  assert.deepEqual(g.steps(), order.map((_, i) => i), 'CP-11: every step, in order, none skipped or repeated');
-  assert.deepEqual(g.visible(), ['step-find'], 'CP-11: ends on Find me');
+  // The essentials, then what's personal. No AI connected here: the first talk (chat) has nobody to answer it, so it isn't one of them.
+  const order = ['welcome', 'perms', 'ai', 'voice', 'find', 'personalize', 'looks', 'keys', 'secondbrain', 'demo'];
+  assert.deepEqual(g.steps(), order, 'CP-11: every step, in order, none skipped or repeated');
+  assert.deepEqual(g.visible(), ['step-demo'], 'CP-11: ends on What I can do');
   assert.ok(g.sent.some((m) => m.type === 'ob_done'), 'CP-11: Done finishes setup');
   assert.deepEqual(g.sent.filter((m) => m.type === 'ob_brain'), [{ type: 'ob_brain', choice: 'desktop' }], 'CP-11: going straight through makes the default second brain');
   await tick();
@@ -100,7 +101,7 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   g.reply(state({ step: 3 }));
   await tick();
   assert.deepEqual(g.visible(), ['step-ai'], 'CP-11: resumes at the saved step (Connect AI)');
-  assert.deepEqual(g.steps(), [3], 'CP-11: without replaying the earlier steps');
+  assert.deepEqual(g.steps(), ['ai'], 'CP-11: without replaying the earlier steps');
   assert.equal(g.$('providers').hidden, false, 'CP-11: Classic shows the sign-in cards');
   const pick = (name) => [...g.$('ai-version').querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
   pick('Live').onclick();
@@ -209,14 +210,15 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   assert.equal(g.$('next').disabled, true, 'CP-12: still not connected');
   assert.ok(!g.logs.some((l) => l.includes('bad')), 'CP-12: the bad key is not logged');
 }
-// Your second brain: just before Find me. Create one on the Desktop is picked by default (where it goes shown),
-// and Continue makes it (ob_brain), waiting for the sidecar before moving on.
+// Your second brain. From an older guide's step 8, whose next one was Find me: that one still comes.
+// Create one on the Desktop is picked by default (where it goes shown), and Continue makes it (ob_brain), waiting for
+// the sidecar before moving on.
 {
   const g = openGuide({ brainAuto: false });
   await tick();
   g.reply(state({ step: 8 }));
   await tick();
-  assert.deepEqual(g.visible(), ['step-secondbrain'], 'the second brain step is step 8');
+  assert.deepEqual(g.visible(), ['step-secondbrain'], 'an older guide\'s step 8 is the second brain');
   assert.match(g.$('h-secondbrain').textContent, /Your second brain/);
   const radios = [...g.$('brain-choices').querySelectorAll('[role="radio"]')];
   assert.deepEqual(radios.map((b) => b.querySelector('span').textContent), ['Create one on the Desktop', 'Use an existing folder', 'Skip for now'], 'three choices');
@@ -276,5 +278,23 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   assert.match(checked.textContent, /^Use an existing folder/, 'a saved one opens as Use an existing folder');
   assert.match(h.$('brain-folder').textContent, /\/Users\/sam\/Notes/, 'with its folder');
   assert.equal(h.$('next').disabled, false);
+}
+// The first talk left out while its question was still on the way: the question comes too late, and Continue goes on.
+{
+  const g = openGuide();
+  await tick();
+  g.reply(state({ step: 'chat', connected: { provider: 'Anthropic', model: 'Claude' } }));
+  await tick();
+  assert.deepEqual(g.visible(), ['step-chat']);
+  g.click('skip');
+  assert.equal(g.sent.filter((m) => m.type === 'chat_skip').length, 1);
+  g.reply({ kind: 'chat_state', status: 'thinking', n: 0, total: 4 });
+  g.reply({ kind: 'chat_turn', n: 0, total: 4, lead: 'Hi.', question: 'What do you do?', hint: '' });
+  await tick();
+  assert.equal(g.$('chat-form').hidden, true, 'no question comes back');
+  assert.equal(g.$('next').disabled, false);
+  g.click('next');
+  await tick(5);
+  assert.deepEqual(g.visible(), ['step-find'], 'on to the next step');
 }
 console.log('cp11-12-guide: CP-11 onboarding flow and CP-12 pasted keys ok');

@@ -1094,10 +1094,10 @@
       items: ['sync-memory'],
     }),
     step({
-      id: 'geral-ajuda-guia', menu: 'geral', rev: 2, target: '[data-k="setup"]',
+      id: 'geral-ajuda-guia', menu: 'geral', rev: 3, target: '[data-k="setup"]',
       title: T('Setup guide', 'Guia de configuração'),
-      text: T('Opens the first-run screens again: computer permissions, AI account, voice and shortcuts. Use it when something is not working or when you change accounts. You go through the screens again, one by one.',
-        'Abre de novo as telas do primeiro uso: permissões do computador, conta de IA, voz e atalhos. Use quando algo não estiver funcionando ou quando trocar de conta. Você passa pelas telas de novo, uma por uma.'),
+      text: T('Opens the first-run screens again: language, computer permissions, AI account and voice. At the end, you choose if you also want to see the look, the shortcuts and the second brain. Use it when something is not working or when you change accounts.',
+        'Abre de novo as telas do primeiro uso: idioma, permissões do computador, conta de IA e voz. No fim, você escolhe se quer ver também o visual, os atalhos e o segundo cérebro. Use quando algo não funcionar ou quando trocar de conta.'),
       example: T('Example: is the microphone not working? Check the permissions here.',
         'Exemplo: o microfone não funciona? Reveja as permissões aqui.'),
       items: ['help-links'],

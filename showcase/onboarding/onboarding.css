@@ -488,3 +488,86 @@ input:focus-visible { outline: none; }
   .step, .mb-me, .summon.recording .caps, .led.busy { animation: none; }
   .px, .px::before, .link, .switch::after, .quip, .quip-tail, .progress li, .dl i, .pen-keys .cap { transition: none; }
 }
+
+/* ---------- the guide's own page ----------
+   The Balu panel uses this file too, so what's only for the guide sits under .guide: nothing smaller than 12px, nothing
+   to click smaller than 24px, and no reason, privacy line or option name cut short (it wraps instead). */
+.guide .top { margin-bottom: 16px; }
+.guide .panel { padding-top: 40px; padding-bottom: 18px; }
+.guide .nav { gap: 12px; padding-top: 12px; }
+.guide .nav .btn { padding-block: 9px; }
+.guide h1 { font-size: 20px; line-height: 1.25; margin-bottom: 6px; }
+.guide .lead { margin-bottom: 12px; font-size: 13px; line-height: 1.5; }
+.guide .note { margin-top: 6px; }
+.guide :is(.row p, .note, .kline p, .keyrow-head p, .tip, .bind-line, .bind-cmd, .prov small, .chat-hint, .count) { font-size: 12px; }
+.guide :is(.status, .waiting) { font-size: 12px; letter-spacing: 0.02em; text-transform: none; }
+.guide :is(.chord .cap, .try-label .cap, .chat-talk .cap) { font-size: 12px; }
+.guide .prov { font: 600 13px/1.3 var(--display); }
+.guide .providers { margin-bottom: 10px; }
+.guide .providers.keys .prov { white-space: normal; }
+.guide .prov > span { min-width: 0; overflow-wrap: anywhere; }
+.guide .row p { white-space: normal; overflow: visible; }
+.guide .row .btn { padding-block: 8px; }
+.guide .link { min-height: 24px; }
+.guide :is(.label-row .link, .tts-row .link, #find-show) { padding: 4px 0; }
+.guide #find-show { margin-top: -8px; }
+.guide .brand { min-height: 26px; }
+.guide .label-row label { white-space: normal; overflow: visible; }
+.guide :is(.fact, .heard) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.guide .error { align-items: center; gap: 6px 12px; }
+.guide .error > span { display: block; overflow: visible; overflow-wrap: anywhere; }
+.guide .error > .btn { flex: none; padding: 7px 12px; }
+.guide .more button { height: 24px; bottom: -8px; }
+.guide .more:has(~ #perm-missing:not([hidden])) button { bottom: 0; }
+
+/* One green button at a time: with the step done, it's the footer's; with a question up, the question's. */
+.guide .panel:has(#next:enabled) .step .btn.primary:not(:disabled) { --bc: var(--line-hi); --fill: var(--panel); color: var(--ink); }
+.guide .panel:has(#next:enabled) .step .btn.primary:not(:disabled):hover { --bc: var(--line-hot); }
+.guide .panel:has(#notice:not([hidden])) :is(.step, .nav) .btn.primary { --bc: var(--line-hi); --fill: var(--panel); color: var(--ink); }
+
+/* Permissions: every row and what it's for on one screen. */
+.guide #perm-rows { margin-top: 10px; }
+.stack { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.status.denied { color: var(--danger); }
+.guide #perm-missing { flex: none; margin: 0; padding: 8px 10px 0 0; color: var(--ink-2); }
+.guide #perm-missing[hidden] { display: none; }
+
+/* Connect AI */
+.guide #step-ai .note { margin-top: 4px; }
+.guide #ai-kinds { margin: -4px 0 10px; }
+.guide :is(#ai-kinds, #ai-progress)[hidden] { display: none; }
+.guide #ai-progress { margin: -4px 0 10px; color: var(--ink-2); }
+
+/* First talk: what I say, the question and its field together, the same distance apart on every turn. */
+/* Nothing to count any more: no gap over the title. */
+.guide .count:empty { display: none; }
+.guide .chat-card { display: flex; flex-direction: column; margin: 0; padding: 14px 16px; flex: none; }
+.guide .chat-card:has(:focus-visible) { --bc: var(--line); --bw: 2px; }
+.guide .chat-card:has(:focus-visible)::before { box-shadow: none; }
+.guide #step-chat h1 { font-size: 20px; line-height: 1.25; margin: 0 0 10px; display: block; overflow: visible; }
+.guide #step-chat.over h1 { order: -1; margin-bottom: 6px; }
+.guide .chat-lead { display: block; overflow: visible; margin-bottom: 8px; min-height: 0; }
+.guide .chat-busy { margin-bottom: 8px; }
+.guide .chat-form { margin: 0; padding: 0; }
+.guide .chat-hint { display: block; overflow: visible; min-height: 0; margin-top: 6px; }
+.guide .chat-hint.empty { display: none; }
+.guide .chat-facts { margin-top: 12px; }
+.guide .chat-facts h2 { margin-top: 0; }
+
+/* Shortcuts: each name beside its keys, what it does on a line of its own under both. */
+.guide #step-keys .keyrow { padding: 7px 14px; }
+.guide #step-keys .kline { gap: 0 8px; }
+.guide #step-keys .kline > div:first-child { display: contents; }
+.guide #step-keys .kline > .summon { grid-column: 2; grid-row: 1; gap: 8px; }
+.guide #step-keys .kline p { grid-column: 1 / -1; }
+.guide #step-keys .kline > .chords { margin-top: 6px; }
+.guide #step-keys .btn { padding: 7px 10px; }
+
+/* Now or later: what the rest is. */
+.guide .later { display: grid; gap: 8px; margin: 10px 0 0; list-style: none; font: 600 13px/1.35 var(--display); }
+
+/* The eight looks, each standing still over its name: two rows of four. */
+.guide #looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.look { flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; }
+.look-pic { width: 74px; height: 64px; }
+.guide #step-looks .keyrow { margin: 0; padding-block: 10px; }

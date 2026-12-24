@@ -2717,10 +2717,10 @@ function stopAll(via) {
 let loggingIn = null, loginStatus = '', loginSeq = 0, loginRun = null;
 // Claude's sign-in progress as shown (the status itself stays as it came: onboarding reads it too).
 const loginShown = () => {
-  const s = loginStatus, pct = /(\d+)%/.exec(s)?.[1], mb = /(\d+) MB/.exec(s)?.[1];
-  if (/^Downloading/.test(s)) return pct ? $t`Downloading ${pct}%` : mb ? $t`Downloading ${mb} MB` : $t('Downloading…');
-  if (/^Checking/.test(s)) return $t('Checking download…');
-  if (/^Unpacking/.test(s)) return $t('Unpacking…');
+  const s = loginStatus, [, pct, done, total] = /(\d+)%(?: \((\d+) of (\d+) MB\))?/.exec(s) ?? [];
+  // From its check to its last file the download names the program (as the guide does: onboarding.js ai.progress).
+  if (/^(Checking|Downloading|Unpacking)/.test(s)) return !pct ? $t('Downloading Claude Code…') : total ? $t`Downloading Claude Code, the program that links me to your Claude account: ${pct}% (${done} of ${total} MB)`
+    : $t`Downloading Claude Code, the program that links me to your Claude account: ${pct}%`;
   return /^Opening/.test(s) ? $t('Opening the sign-in…') : s;
 };
 function cancelLogin(id) {
@@ -2779,8 +2779,10 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     // What OpenAI said when it refused the one-time code, so a report of it can be answered.
     if (err?.name === 'ChatGPTSignInError') logLine('signin_refused', { provider, reason: String(err.reason ?? ''), status: err.status ?? null, detail: redact(String(err.detail ?? '')).slice(0, 300), registration: err.returning ? 'returning' : 'new', retried: !!err.retried, callbackToExchangeMs: err.callbackToExchangeMs ?? null });
     const p = problem('sign-in', err, { who: SIGNIN_NAMES[provider] ?? PROVIDER_LABELS[provider] });
-    if (onboarding) tell({ phase: 'error', error: p.text, ...linked(p) });
-    else say(p.text, 'concerned');
+    // Claude Code's download stopped half way: say that, not that the sign-in failed.
+    const text = provider === 'anthropic' && /^(Checking|Downloading)/.test(loginStatus) ? $t('I could not download it. Check the internet.') : p.text;
+    if (onboarding) tell({ phase: 'error', error: text, ...linked(p) });
+    else say(text, 'concerned');
   } finally {
     if (live()) { loginRun = null; loggingIn = null; loginStatus = ''; menu(); }
   }
@@ -3341,12 +3343,17 @@ const askShell = () => shellAsk ??= new Promise((resolve) => {
 }).finally(() => { shellAsk = null; });
 // What Home's Teach me still needs from macOS to see the screen and find the place to click ('screen', 'accessibility'
 // or null), looked at each time the panel opens. No answer: null, it never says one is missing without knowing.
-let teachNeeds = null;
+// permsMissing: all that isn't allowed yet (speech only on a Mac that needs it), for whoever put it off in the guide.
+// Looking never asks macOS for anything.
+let teachNeeds = null, permsMissing = [];
 async function checkTeachNeeds() {
-  if (!MAC || !HANDS_OK) return;
-  const p = (await askShell()).permissions ?? {}, was = teachNeeds;
-  teachNeeds = ['screen', 'accessibility'].find((k) => p[k] && p[k] !== 'granted') ?? null;
-  if (teachNeeds !== was) panel();
+  if (!MAC) return;
+  const p = (await askShell()).permissions ?? {}, was = JSON.stringify([teachNeeds, permsMissing]);
+  const no = (k) => p[k] && p[k] !== 'granted';
+  teachNeeds = HANDS_OK ? ['screen', 'accessibility'].find(no) ?? null : null;
+  const files = Object.keys(p).length ? Object.values(await filesStatus(false)) : [];
+  permsMissing = [...['mic', ...(p.speechNeeded === false ? [] : ['speech']), 'screen', 'accessibility'].filter(no), ...(files.some((f) => f !== 'granted') ? ['files'] : [])];
+  if (JSON.stringify([teachNeeds, permsMissing]) !== was) panel();
 }
 
 async function saveDiagnostics() {
@@ -3711,7 +3718,7 @@ function panelState() {
     update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
     // The guided tour (tourState) and whether the OpenBot team bridge is on (its items show only then).
-    tour: tourState(), bridge: config.openbotBridge === true, teachNeeds,
+    tour: tourState(), bridge: config.openbotBridge === true, teachNeeds, permsMissing,
     // The latest error anyone saw, for Copy last error.
     problem: lastProblem ? { code: lastProblem.code, at: lastProblem.at } : null,
   };
@@ -4381,6 +4388,7 @@ async function filesStatus(request) {
   return out;
 }
 
+const GUIDE_STEPS = ['welcome', 'perms', 'ai', 'voice', 'chat', 'find', 'personalize', 'looks', 'keys', 'secondbrain', 'demo'];
 let keysBefore = null;
 async function onGuide(m) {
   // Drawn again (the language changed): what it was asking went with the page, a no.
@@ -4397,7 +4405,8 @@ async function onGuide(m) {
   else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetFact(m.id); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
   else if (m.type === 'ob_voicemode') { switchVoiceMode(m.mode); obState(); } // Classic or Live, picked on step 2
   else if (m.type === 'ob_lang') setAppLang(m.lang);
-  else if (m.type === 'ob_step') { config.onboardStep = Math.max(0, Math.min(9, m.step | 0)); saveConfig(); } // 0 to 9: the guide's ten steps
+  // Where the guide comes back to: a step's name, or the number it had before 1.3.0 (0 to 9), kept while on that step.
+  else if (m.type === 'ob_step') { config.onboardStep = GUIDE_STEPS.includes(m.step) ? m.step : Math.max(0, Math.min(9, m.step | 0)); saveConfig(); }
   // Voice needs a working key first: without one, the guide asks for it (ob_fishkey or ob_geminikey) instead.
   else if (m.type === 'ob_replies' && (m.mode === 'text' || (m.mode === 'voice' && speech.on))) { await voiceKeysLoaded; await setReplies(m.mode); }
   // A service picked in the guide that already has its key: it speaks from now on (voice goes on if it was text).

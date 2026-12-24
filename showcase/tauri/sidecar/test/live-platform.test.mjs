@@ -32,9 +32,9 @@ async function guide(s, lang) {
 /** On the guide's Connect AI step: no pick of a version, no gap where it was, and no word of Live. */
 async function noPick(page, what) {
   await page.waitForSelector('#step-ai:not([hidden]) #providers button');
-  const m = await page.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); return { pick: r('ai-version').height, lead: r('ai-lead').top - r('h-2').bottom, cards: r('providers').top - r('ai-lead').bottom }; });
+  const m = await page.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); return { pick: r('ai-version').height, why: r('brain-why').top - r('h-2').bottom, lead: r('ai-lead').top - r('brain-why').bottom, cards: r('providers').top - r('ai-lead').bottom }; });
   assert.equal(m.pick, 0, `${what}: no Classic or Live`);
-  assert.ok(m.lead >= 0 && m.lead < 30 && m.cards >= 0 && m.cards < 30, `${what}: no gap (${JSON.stringify(m)})`);
+  assert.ok([m.why, m.lead, m.cards].every((n) => n >= 0 && n < 30), `${what}: no gap (${JSON.stringify(m)})`);
   await page.waitForFunction(() => document.body.innerText.length > 40);
   await settle(900); // the line it says on arriving
   assert.doesNotMatch(await seen(page), LIVE, what);

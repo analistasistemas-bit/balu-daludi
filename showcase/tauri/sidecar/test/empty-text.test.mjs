@@ -78,9 +78,9 @@ add(BIG, 'dashboard', { lang: 'en', page: 'home' }, NAV, { tauri: true });
 const TABS = ['[id^="nav-"]', '.pane:not([hidden]) [role="tab"]']; // the pages, and the tabs inside one (Abilities, Memory)
 for (const more of [{ lang: 'pt' }, {}, { empty: '' }, { many: '', busy: '' }, { local: '', update: '1', updates: 'on' }, { problem: '', update: 'failed' }, { studio: 'on', tts: 'gemini', shared: '' }, { voiceoff: '', nokeys: '', paused: '' }]) add(PANEL, 'panel', { lang: 'en', ...more }, TABS);
 // ---------- the first setup ----------
-const STEPS = (fs.readFileSync(new URL('onboarding/index.html', SHOW), 'utf8').match(/id="step-/g) ?? []).length;
-assert.ok(STEPS >= 8, 'the steps are read from the page');
-for (let step = 0; step < STEPS; step++) {
+const STEPS = [...fs.readFileSync(new URL('onboarding/index.html', SHOW), 'utf8').matchAll(/<section class="step" id="step-(\w+)"/g)].map((m) => m[1]);
+assert.ok(STEPS.length >= 11 && STEPS.includes('personalize'), 'the steps are read from the page');
+for (const step of STEPS) {
   add(GUIDE, 'onboarding', { lang: 'pt', step, platform: 'win32', model: 'error', replies: 'voice' });
   add(GUIDE, 'onboarding', { lang: 'en', step, granted: '1', claude: '1', gemini: '1', voicemode: 'live' });
 }

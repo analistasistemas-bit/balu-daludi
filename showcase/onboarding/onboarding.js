@@ -1,4 +1,5 @@
-// Setup guide: Welcome → Permissions → Connect AI → Replies → What I can do → Shortcuts → About you → Find me.
+// Setup guide. What's needed: Welcome → Permissions → Connect AI → Replies → About you → Find me. Then a choice: later, or
+// now: Look and size → Shortcuts → Second brain → What I can do.
 // The Sidekick lives on the left: it drops in on each step, points at what needs doing, cheers when
 // something gets done and listens when you test your voice. Talks to the app through Tauri commands;
 // opened in a plain browser it runs a simulated preview instead.
@@ -25,9 +26,10 @@
     safe: { left: 30, right: W - 290, top: 70, bottom: 50 },
     mouse: { x: 0, y: 0, inside: false, active: false }, sleepy: 0, reduced: reduced.matches,
   };
+  const PAL = [[5, 5, 5], [0, 107, 94], [0, 194, 168], [0, 245, 196], [230, 241, 240]];
   const sidekick = Jarvis.ditherKit({
     id: 'guide', label: 'Guide', matrix: true, pixel: 1.3, glow: 0.55, speed: 80,
-    pal: [[5, 5, 5], [0, 107, 94], [0, 194, 168], [0, 245, 196], [230, 241, 240]],
+    pal: PAL,
     // busy: no random acts; pose: whatever the current step wants, except while acting something out.
     // calm while a quip is up: the act keeps its gesture but drops its icon, which would sit on the bubble.
     plugin: (kit) => { K = kit; return { busy: () => true, calm: () => !!quipText && clock < quipUntil, pose: () => (clock < actUntil ? null : poseFn?.(clock) ?? null) }; },
@@ -129,12 +131,13 @@
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null && k !== false)); return n; };
   const okMark = (label) => el('span', { className: 'status' }, led(), label);
   // An error row: the line as the app worded it and, when it has more to tell than fits (copy), a link that puts
-  // the full error on the clipboard to send with a report. The link says how copying went.
+  // the full error on the clipboard to send with a report. The link says how copying went. again: a Try again button.
   let copyLink = null;
-  function showError(id, text, copy = false) {
+  function showError(id, text, copy = false, again = null) {
     const e = $(id);
     const link = copy ? el('button', { className: 'link', type: 'button', textContent: $t('Copy details'), onclick: () => { copyLink = link; send({ type: 'copy_problem' }); } }) : null;
-    e.replaceChildren(el('span', { textContent: text, title: text }), ...(link ? [link] : []));
+    const retry = again && el('button', { className: 'px btn ghost', type: 'button', textContent: $t('Try again'), onclick: again });
+    e.replaceChildren(el('span', { textContent: text, title: text }), ...(link ? [link] : []), ...(retry ? [retry] : []));
     e.removeAttribute('title'); e.hidden = false;
   }
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -171,6 +174,7 @@
     sys: { mic: 'unknown', speech: 'granted', speechNeeded: false, screen: 'unknown', accessibility: 'unknown' },
     files: { Desktop: 'unknown', Documents: 'unknown', Downloads: 'unknown' },
     asked: {}, waiting: null, poll: null, since: 0, seen: new Set(), guiding: null,
+    known: false, // the computer has said what's allowed
     // Screen Recording only turns green after one test screenshot works: idle → checking → ok | failed.
     shot: 'idle',
     rows() {
@@ -184,7 +188,7 @@
         ];
       }
       return [
-        { id: 'mic', title: $t('Microphone'), desc: $t('So you can talk to me.'), pane: 'Privacy_Microphone' },
+        { id: 'mic', title: $t('Microphone'), desc: state?.wakeOk ?? true ? $t('To hear you. With the wake word on, it stays open waiting for my name.') : $t('So you can talk to me.'), pane: 'Privacy_Microphone' },
         ...(this.sys.speechNeeded ? [{ id: 'speech', title: $t('Speech recognition'), desc: $t('Turns your voice into text.'), pane: 'Privacy_SpeechRecognition' }] : []),
         { id: 'screen', title: $t('Screen recording'), pane: 'Privacy_ScreenCapture', bad: this.shot === 'failed',
           desc: this.shot === 'failed' ? $t("Can't see yet. Reopen me.") : this.shot === 'checking' ? $t('Taking one test screenshot.') : $t('So I can see your screen.') },
@@ -203,6 +207,8 @@
     },
     // A voice download that's under way counts: it carries on after the guide closes.
     done() { return this.rows().every((r) => this.status(r.id) === 'granted' || (r.id === 'voice' && state.voiceModel.status === 'downloading')); },
+    // What to name as missing: not the screen while its test screenshot is being taken.
+    missing() { return !this.known ? [] : this.rows().filter((r) => this.status(r.id) !== 'granted' && !(r.id === 'voice' && state.voiceModel.status === 'downloading') && !(r.id === 'screen' && this.sys.screen === 'granted' && this.shot !== 'failed')); },
     async allow(r) {
       if (r.id === 'voice') { send({ type: 'ob_voice_model' }); act('hype'); quip($t('Downloading! Keep going'), 3); return; }
       this.waiting = r.id; this.asked[r.id] = true; this.render();
@@ -231,6 +237,7 @@
     openSettings(r) { invoke('open_settings', { pane: r.pane }); if (r.id === 'screen' || r.id === 'accessibility') this.guide(r.id); },
     apply(res) {
       if (!res || res.unsupported || res.error) return;
+      this.known = true;
       for (const k of ['mic', 'speech', 'screen', 'accessibility']) if (res[k]) this.sys[k] = res[k];
       this.sys.speechNeeded = !!res.speechNeeded;
       if (typeof res.input === 'boolean') this.sys.input = res.input;
@@ -251,8 +258,9 @@
     render() {
       const list = $('perm-rows');
       const rows = this.rows();
-      $('perm-lead').textContent = isMac() ? $t('Only used when you ask me something.') : rows.length ? $t`One download so I can hear you. Your voice never leaves ${thisPC()}.` : $t('Nothing to allow here. Just one choice below.');
+      $('perm-lead').textContent = isMac() ? $t('Each permission is for one thing. You can change it later.') : rows.length ? $t`One download so I can hear you. Your voice never leaves ${thisPC()}.` : $t('Nothing to allow here. Just one choice below.');
       const firstPending = rows.find((r) => this.status(r.id) !== 'granted');
+      const settings = (r) => el('button', { className: 'px btn ghost', type: 'button', textContent: isMac() ? $t('Open Mac Settings') : $t('Open Settings'), onclick: () => { this.openSettings(r); quip(isMac() ? $t`Switch ${APP} on!` : $t('Turn on desktop apps!'), 4); } });
       list.replaceChildren(...rows.map((r) => {
         const st = this.status(r.id);
         let side;
@@ -263,14 +271,15 @@
         else if (r.id === 'screen' && this.shot === 'failed') side = el('span', { className: 'pair' },
           el('button', { className: 'px btn ghost', type: 'button', textContent: $t('Reopen'), onclick: () => { quip($t('Be right back!')); setTimeout(() => invoke('relaunch'), 400); } }),
           el('button', { className: 'px btn primary', type: 'button', textContent: $t('Try again'), onclick: () => { this.shot = 'idle'; this.checkShot(); } }));
-        else if (st === 'granted') side = okMark(this.asked[r.id] || !isMac() ? $t('Allowed') : $t('Already allowed'));
-        else if (this.waiting === r.id) side = el('span', { className: 'waiting', textContent: $t('Waiting for you…') });
+        else if (st === 'granted') side = okMark($t('Done§perm'));
+        else if (this.waiting === r.id) side = el('span', { className: 'waiting', textContent: $t('Waiting for the Mac…') });
         else if (r.id === 'screen' && this.asked.screen) side = el('span', { className: 'pair' },
           el('button', { className: 'px btn ghost', type: 'button', textContent: $t('Settings'), onclick: () => { this.openSettings(r); quip($t`Switch on ${APP}`); } }),
           el('button', { className: 'px btn primary', type: 'button', textContent: $t('Reopen'), onclick: () => { quip($t('Be right back!')); setTimeout(() => invoke('relaunch'), 400); } }));
-        else if (st === 'denied' || this.asked[r.id]) side = el('button', { className: 'px btn ghost', type: 'button', textContent: $t('Open Settings'), onclick: () => { this.openSettings(r); quip(isMac() ? $t`Switch ${APP} on!` : $t('Turn on desktop apps!'), 4); } });
+        else if (st === 'denied') side = el('span', { className: 'stack' }, el('span', { className: 'status denied', textContent: $t('Denied') }), settings(r));
+        else if (isMac() && this.asked[r.id]) side = el('span', { className: 'stack' }, el('span', { className: 'waiting', textContent: $t('Waiting for the Mac…') }), settings(r));
         else if (!isMac()) side = el('span', { className: 'waiting', textContent: $t('Checking…') });
-        else side = el('button', { className: 'px btn primary', type: 'button', textContent: $t('Allow'), onclick: () => this.allow(r) });
+        else side = el('button', { className: `px btn ${r === firstPending ? 'primary' : 'ghost'}`, type: 'button', textContent: $t('Allow'), onclick: () => this.allow(r) });
         const li = el('li', { className: `px row${st === 'granted' ? ' granted' : r === firstPending ? ' focus' : ''}`, id: `perm-${r.id}` },
           el('div', {}, el('h2', { textContent: r.title }), el('p', { textContent: r.desc, title: r.desc, className: r.bad || (r.id === 'voice' && state.voiceModel.status === 'error') ? 'bad' : '' })), side);
         return li;
@@ -306,6 +315,8 @@
         if (firstPending && this.waiting == null) { poseFn = POSE.point(1.7, -0.1); aim($(`perm-${firstPending.id}`)); }
         else if (!firstPending) { poseFn = null; moveTo(HOME.x, HOME.y); }
       }
+      const names = this.missing().map((r) => r.title).join(', '), line = names ? $t`Missing: ${names}. You can go on and do it later.` : '';
+      if ($('perm-missing').textContent !== line) $('perm-missing').textContent = line;
       nav();
     },
     enter() {
@@ -317,7 +328,7 @@
       // Hint after the first status check, so it matches what's actually left to allow.
       setTimeout(() => {
         if (!at('perms')) return;
-        const left = perms.rows().filter((r) => perms.status(r.id) !== 'granted').length;
+        const left = perms.known ? perms.missing().length : perms.rows().length; // not one that's only being checked
         if (!isMac()) quip(left === 0 ? $t('Already sorted!') : perms.status('mic') === 'denied' ? $t('Unblock the mic') : $t('Grab my voice!'));
         else quip(left === 0 ? $t('Already sorted!') : left === 1 ? $t('Just one to allow') : $t('Tap Allow on each one'));
       }, 900);
@@ -382,7 +393,7 @@
     render() {
       const live = ai.ver() === 'live';
       if (live) ai.key = 'gemini';
-      $('ai-version').hidden = !isMac();
+      $('ai-version').hidden = $('ai-kinds').hidden = !isMac();
       const kept = $('ai-version').contains(document.activeElement); // a re-render keeps keyboard focus on the pick
       $('ai-version').replaceChildren(...[['classic', $t('Classic'), $t('Type or talk, any AI you have')], ['live', $t('Live'), $t('Talk out loud in real time, uses Gemini')]].map(([id, name, sub]) => {
         const checked = ai.ver() === id;
@@ -397,6 +408,9 @@
       $('ai-lead').textContent = live ? (!gemOn ? $t('Paste a free Gemini key for my voice, then sign in with Claude.') : claudeOn ? $t("Gemini is my voice, Claude does the thinking. You're set.") : $t('Gemini is my voice. Now sign in with Claude to think.'))
         : ai.mode === 'key' ? $t('Pick where your key is from, then paste it.') : $t("Sign in with an AI account you have.");
       // Live: two steps on one row, Gemini (voice, its key field below) and Claude (thinking, optional).
+      const far = ai.progress();
+      if ($('ai-progress').textContent !== far) $('ai-progress').textContent = far;
+      $('ai-progress').hidden = !far;
       $('providers').hidden = !live && ai.mode !== 'signin';
       $('providers').classList.toggle('two', live);
       $('claude-skip').hidden = !live || claudeOn;
@@ -463,13 +477,15 @@
       quip(id === 'live' ? $t('Ooh, real-time talk!') : $t('Classic it is'), 2.4);
       ai.render();
     },
-    // What the waiting card says: Claude's download progress, else how to get out of it.
-    waitText() {
-      const st = ai.status, pct = /(\d+)%/.exec(st)?.[1], mb = /(\d+) MB/.exec(st)?.[1];
-      if (/^Downloading/.test(st)) return pct ? $t`Downloading ${pct}%` : mb ? $t`Downloading ${mb} MB` : $t('Downloading…');
-      if (/^Checking/.test(st)) return $t('Checking download…');
-      if (/^Unpacking/.test(st)) return $t('Unpacking…');
-      return $t('Waiting… click to cancel');
+    // Claude's one-time download (gg-core's words): from its check to its last file, the card names the program.
+    fetching: () => /^(Checking|Downloading|Unpacking)/.test(ai.status),
+    // What the waiting card says: the download, else how to get out of it.
+    waitText: () => (ai.fetching() ? $t('Downloading Claude Code…') : $t('Waiting… click to cancel')),
+    // How far the download is, under the cards: what is known of it, else nothing (the card says it's on).
+    progress() {
+      const [, pct, done, total] = /^Downloading .*?(\d+)%(?: \((\d+) of (\d+) MB\))?/.exec(ai.busy ? ai.status : '') ?? [];
+      return !pct ? '' : total ? $t`Downloading Claude Code, the program that links me to your Claude account: ${pct}% (${done} of ${total} MB)`
+        : $t`Downloading Claude Code, the program that links me to your Claude account: ${pct}%`;
     },
     login(p) {
       if (ai.busy) ai.stop();
@@ -477,7 +493,7 @@
       ai.busy = p.id; ai.status = ''; ai.loginId = `g${Date.now().toString(36)}`;
       $('login-error').hidden = true; ai.render();
       poseFn = POSE.think();
-      quip(p.id === 'anthropic' ? $t('Claude takes a minute') : $t("Sign in there. I'll wait!"), 3.2);
+      quip($t("Sign in there. I'll wait!"), 3.2);
       send({ type: 'ob_login', provider: p.id, id: ai.loginId });
       ai.arm();
     },
@@ -491,10 +507,16 @@
     },
     cancel(why) {
       if (!ai.busy) return;
+      const cut = ai.cut();
       ai.stop();
-      if (why) { showError('login-error', why); quip($t('Hmm. Try again?')); }
+      if (why) { showError('login-error', ...(cut ?? [why])); quip($t('Hmm. Try again?')); }
       else quip($t('Okay, stopped.'));
       ai.render();
+    },
+    // The download itself stopped (not its unpacking, nor the sign-in after it): what to say, and the way to try again.
+    cut(copy = false) {
+      const p = (state?.oauth ?? []).find((x) => x.id === ai.busy);
+      return p && /^(Checking|Downloading)/.test(ai.status) ? [$t('I could not download it. Check the internet.'), copy, () => ai.login(p)] : null;
     },
     pickKey(p) {
       ai.key = p.id; $('login-error').hidden = true; ai.render();
@@ -503,12 +525,13 @@
     onLogin(msg) {
       // A key save has no id; a sign-in's messages carry the one this guide gave it. Older attempts are ignored.
       if (msg.id == null ? ai.keyBusy !== msg.provider : msg.id !== ai.loginId) return;
-      if (msg.phase === 'browser') return;
+      if (msg.phase === 'browser') { ai.status = ''; ai.render(); return; } // any download is over
       if (msg.phase === 'status') { ai.status = String(msg.text ?? ''); ai.arm(); ai.render(); return; }
       clearTimeout(ai.timer);
+      const cut = msg.id != null && ai.cut(msg.copy);
       ai.busy = null; ai.loginId = null; ai.status = ''; ai.keyBusy = null; poseFn = null;
-      if (msg.phase === 'done') { act('hype'); quip($t('Ooh, a brain!')); $('code-form').hidden = true; }
-      else { showError('login-error', msg.error || $t("That didn't work. Try again."), msg.copy); quip($t('Hmm. Try again?')); }
+      if (msg.phase === 'done') { chat.none = false; act('hype'); quip($t('Ooh, a brain!')); $('code-form').hidden = true; }
+      else { showError('login-error', ...(cut || [msg.error || $t("That didn't work. Try again."), msg.copy])); quip($t('Hmm. Try again?')); }
       ai.render();
     },
     enter() {
@@ -558,7 +581,7 @@
   $('notice-yes').addEventListener('click', (e) => { if (e.isTrusted && e.detail > 0 && performance.now() - notice.at >= ARM_MS) notice.answer('yes'); });
   $('notice-no').addEventListener('click', () => notice.answer(null));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.repeat && !e.defaultPrevented) notice.answer(null); });
-  for (const [id, type, line] of [['autolisten-switch', 'ob_autolisten', $t("I'll listen right after.")], ['wake-switch', 'ob_wake', $t('Just say hey!')], ['lite-switch', 'ob_lite', $t('Light and quick!')]]) {
+  for (const [id, type, line] of [['autolisten-switch', 'ob_autolisten', $t("I'll listen right after.")], ['wake-switch', 'ob_wake', $t('Just say hey!')]]) {
     $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-checked') !== 'true'; $(id).setAttribute('aria-checked', String(on)); send({ type, on }); if (on) quip(line); });
   }
   $('key-toggle').addEventListener('click', () => {
@@ -619,7 +642,7 @@
     hasKey: (p = replies.tts()) => (TTS[p]?.local ? state?.tts === p && !!state?.studio?.ok : !!state?.[`${p}Key`]),
     // Voice is on with the service shown here.
     on: () => state?.replies === 'voice' && replies.hasKey() && (state?.tts ?? 'fish') === replies.tts(),
-    // Live (picked on the brain step) talks back itself in Gemini's voice: no Text or Voice pick, no service, no key
+    // Live (picked on the AI step) talks back itself in Gemini's voice: no Text or Voice pick, no service, no key
     // (Live already has its Gemini key), just which voice. It's saved as the Live voice (ob_livevoice).
     live: () => isMac() && state?.voiceMode === 'live',
     ready: () => replies.live() || replies.mode() === 'text' || replies.on(),
@@ -629,7 +652,7 @@
       $('replies').hidden = false;
       const mode = replies.mode(), on = replies.on(), t = TTS[replies.tts()];
       const CARDS = [
-        ['text', $t('Text only'), $t('Answers in my bubbles')],
+        ['text', $t('Text only'), $t('I answer in writing. You can turn the voice on whenever you like.')],
         ['voice', $t('Voice + text'), on ? $t('Voice is on') : mode === 'voice' ? (t.local ? $t('Needs VoiceStudio open') : $t`Needs a ${t.name} key`) : $t('Said out loud too')],
       ];
       $('replies').replaceChildren(...CARDS.map(([id, name, sub]) => {
@@ -1066,7 +1089,7 @@
       const recap = $('recap');
       recap.replaceChildren();
       const b = bind();
-      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? [$t('Your talk key')] : capsFor(k.talk))), el('dd', { textContent: b ? $t('Press to talk to me, again to send') : canCircle() && !isMac() ? $t('Hold to talk to me. Circle something to mark it') : $t('Hold to talk to me') }));
+      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? [$t('Your talk key')] : capsFor(k.talk))), el('dd', { textContent: b ? $t('Press to talk to me, again to send') : replies.live() ? $t('Tap to start a call, again to hang up') : canCircle() && !isMac() ? $t('Hold to talk to me. Circle something to mark it') : $t('Hold to talk to me') }));
       if (state?.voice && isMac() && circleKeys()) recap.append(el('dt', {}, capsEl(capsFor(circleKeys()))), el('dd', { textContent: $t('Hold and circle something to mark it') }));
       if (k?.write && !b) recap.append(el('dt', {}, capsEl(capsFor(k.write))), el('dd', { textContent: $t('Tap, then type to me') }));
       if (k) recap.append(el('dt', {}, capsEl(b ? [$t('Your show key')] : accelCaps(k.summon))), el('dd', { textContent: $t('Show or hide me') }));
@@ -1164,6 +1187,7 @@
 
   const chat = {
     status: 'idle', // idle → thinking ⇄ asking → done | skipped | no_model | failed
+    none: false, // no AI to ask it after all: the step is passed over until one is connected
     n: 0, total: 4, text: '', facts: [], heard: false, before: '', fixed: '',
     enter() {
       if (chat.status === 'idle') {
@@ -1178,9 +1202,8 @@
     over: () => ['done', 'skipped', 'no_model', 'failed'].includes(chat.status),
     nav() {
       const over = chat.over();
-      $('next').textContent = over ? (cur === STEPS.length - 1 ? $t('Done§finish') : $t('Continue')) : $t('Send');
+      $('next').textContent = over ? (after() < 0 ? $t('Done§finish') : $t('Continue')) : $t('Send');
       $('next').disabled = !over && (chat.status !== 'asking' || !$('chat-input').value.trim());
-      $('back').disabled = cur === 0 || !over;
       $('skip').hidden = over;
       $('skip').textContent = $t('Skip these questions');
     },
@@ -1212,8 +1235,11 @@
         else if (e.type === 'emote' && at('chat')) act(e.action);
         return;
       }
+      if (chat.status === 'skipped' && msg.kind !== 'chat_facts') return; // a question that was on its way when it was skipped
       if (msg.kind === 'chat_state') {
         if (msg.status === 'busy') return;
+        // Nothing to say it with: on to the next step, not a page that says so.
+        if (msg.status === 'no_model' && MODE !== 'chat') { chat.status = 'idle'; chat.none = true; if (at('chat')) forward(); else nav(); return; }
         chat.status = msg.status;
         if (msg.n != null) { chat.n = msg.n; chat.total = msg.total; }
       } else if (msg.kind === 'chat_turn') {
@@ -1266,6 +1292,7 @@
       if (FIXED[st] && chat.fixed !== st) { chat.fixed = st; reveal.now('chat-q', FIXED[st][0]); reveal.now('chat-lead', FIXED[st][1]); reveal.now('chat-hint', ''); }
       else if (thinking && !chat.n && !reveal.shown('chat-q')) reveal.now('chat-q', $t('Getting to know you'));
       $('chat-form').hidden = chat.over();
+      $('step-chat').classList.toggle('over', chat.over()); // its last words: the title, then the text
       $('chat-input').disabled = !asking;
       chat.slots();
       if (at('chat') && !$('chat-talk').classList.contains('on')) poseFn = thinking ? POSE.think() : asking ? POSE.wait() : null;
@@ -1278,9 +1305,9 @@
       }));
       nav();
     },
-    // The talk keys answer too: hold, speak, let go.
+    // The talk keys answer too: hold, speak, let go. (In Live they open a call instead.)
     voiceHint() {
-      const can = !!(state?.voice && state.keys && (isMac() || state.voiceModel?.status === 'ready'));
+      const can = !!(state?.voice && state.keys && !replies.live() && (isMac() || state.voiceModel?.status === 'ready'));
       $('chat-talk').hidden = !can;
       if (can) $('chat-talk-keys').replaceChildren(capsEl(capsFor(state.keys.talk)));
     },
@@ -1383,7 +1410,7 @@
   });
 
   // ---------------------------------------------------------------- flow
-  // ---------------------------------------------------------------- step 0: look and size
+  // ---------------------------------------------------------------- language, look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
   const LOOKS = [['jarvis', 'Balu'], ['hexa', 'Hexa'], ['anel', 'Anel'], ['bit', 'Bit'], ['tuba', 'Tuba'], ['mangue', 'Mangue'], ['orbita', 'Órbita'], ['holo', 'Holo']], SIZES = [['default', $t('Default')], ['small', $t('Small')], ['cursor', $t('Cursor')]];
   const LOOK_QUIPS = { jarvis: $t('Balu here! What are we doing today?'), hexa: $t('Everything in order. Where do we start?'), anel: $t("Go ahead, I'm listening."), bit: $t('Bit online. Ready to compute!'), tuba: $t("Let's dive right in!"), mangue: $t("Sideways or straight ahead, we'll get there."), orbita: $t('All set for liftoff!'), holo: $t('Projection on. How can I help?') }, SIZE_QUIPS = { default: $t('Full size!'), small: $t('Fun size!'), cursor: $t('Tiny pointer me!') };
@@ -1397,35 +1424,79 @@
         return b;
       }));
     },
-    render() {
+    // Each look standing still, drawn once by the code that draws me and kept.
+    pics: {},
+    pic(v) {
+      if (look.pics[v]) return look.pics[v];
+      const c = look.pics[v] = el('canvas', { className: 'look-pic', width: 176, height: 152, ariaHidden: 'true' }), g = c.getContext('2d'), z = 0.8, w = c.width / z, h = c.height / z;
+      const still = { w, h, dpr: 1, t: 0, unit: 520, transparent: true, spawn: { x: w / 2, y: h * 0.54 }, safe: { left: 0, right: 0, top: 0, bottom: 0 }, mouse: { x: w / 2, y: h * 0.3, inside: true, active: true }, sleepy: 0, reduced: true };
+      const it = Jarvis.ditherKit({ id: 'guide-pic', label: 'Guide', matrix: true, pixel: 1.3, glow: 0.55, speed: 80, pal: PAL, plugin: () => ({ busy: () => true, pose: () => null }) }).create(still);
+      it.setLook?.(v); it.setForm?.('default'); it.resize(still);
+      if (it.mover) it.mover.anchor = { ...still.spawn, r: 1.5 };
+      for (let i = 0; i < 30; i++) { still.t += 1 / 30; it.update(1 / 30, still); }
+      g.setTransform(z, 0, 0, z, 0, 0); g.save(); it.draw(g, still); g.restore();
+      return c;
+    },
+    hello() {
       $('h-0').textContent = $t`Hi, I'm ${(LOOKS.find(([v]) => v === (state?.look ?? 'jarvis')) ?? LOOKS[0])[1]}.`;
       look.radios('langs', Object.entries(JARVIS_I18N.LANGS), JARVIS_I18N.lang, (v) => send({ type: 'ob_lang', lang: v })); // the state comes back in it, and the guide draws again
+    },
+    render() {
       look.radios('looks', LOOKS, state?.look ?? 'jarvis', (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
+      [...$('looks').children].forEach((b, i) => { b.classList.add('look'); b.prepend(look.pic(LOOKS[i][0])); });
       look.radios('sizes', SIZES, state?.size ?? 'default', (v) => { state.size = v; sidekick.setForm?.(v); send({ type: 'ob_size', size: v }); quip(SIZE_QUIPS[v]); look.render(); });
     },
+    enter() { look.render(); poseFn = POSE.point(1.7, 0.05); aim($('looks')); },
+    leave() { poseFn = null; },
   };
 
+  // skip: what the button beside Continue says while the step isn't done. personal: only for who picks Now.
   const ALL = [
-    { name: 'welcome', enter: 'drop', next: $t("Let's go"), onEnter: () => { look.render(); setTimeout(() => { if (at('welcome')) { act('wave'); quip($t('Hi there!')); } }, 650); } },
-    // Windows: the voice download is optional, so it can be skipped.
-    { name: 'perms', enter: 'materialize', next: $t('Continue'), onEnter: perms.enter, onLeave: perms.leave, ready: () => perms.done(), get skip() { return !isMac(); } },
-    // Why the model matters (Jarvis isn't a chatbot): read before picking one.
-    { name: 'brain', enter: 'drop', next: $t('Got it'), onEnter: () => setTimeout(() => { if (at('brain')) quip($t('I need a good brain!')); }, 650) },
-    { name: 'ai', enter: 'crt', next: $t('Continue'), onEnter: ai.enter, onLeave: ai.leave, ready: () => ai.ready(), skip: true },
-    { name: 'voice', enter: 'materialize', next: $t('Continue'), onEnter: replies.enter, onLeave: replies.leave, ready: () => replies.ready(), skip: true },
-    { name: 'demo', enter: 'crt', next: $t('Continue'), onEnter: demo.enter, onLeave: demo.leave },
-    { name: 'keys', enter: 'materialize', next: $t('Continue'), onEnter: keys.enter, onLeave: keys.leave },
-    { name: 'chat', enter: 'crt', next: $t('Send'), onEnter: () => chat.enter(), onLeave: () => chat.leave(), nav: () => chat.nav(), onNext: () => chat.next(), onSkip: () => chat.skip() },
-    // Before Find me, so a straight run through makes the default one on the Desktop.
-    { name: 'secondbrain', enter: 'materialize', next: $t('Continue'), onEnter: brain.enter, ready: () => brain.ready(), onNext: () => brain.next() },
-    { name: 'find', enter: 'drop', next: $t('Done§finish'), onEnter: find.enter, onLeave: find.leave },
+    { name: 'welcome', enter: 'drop', next: $t("Let's go"), onEnter: () => { look.hello(); setTimeout(() => { if (at('welcome')) { act('wave'); quip($t('Hi there!')); } }, 650); } },
+    { name: 'perms', enter: 'materialize', next: $t('Continue'), onEnter: perms.enter, onLeave: perms.leave, ready: () => perms.done(), skip: $t('Do it later') },
+    { name: 'ai', enter: 'crt', next: $t('Continue'), onEnter: ai.enter, onLeave: ai.leave, ready: () => ai.ready(), skip: $t('Skip for now') },
+    { name: 'voice', enter: 'materialize', next: $t('Continue'), onEnter: replies.enter, onLeave: replies.leave, ready: () => replies.ready(), skip: $t('Skip for now') },
+    // The first talk needs an AI: without one there is no such step.
+    { name: 'chat', enter: 'crt', next: $t('Send'), show: () => MODE === 'chat' || (!!state?.connected && !chat.none), onEnter: () => chat.enter(), onLeave: () => chat.leave(), nav: () => chat.nav(), onNext: () => chat.next(), onSkip: () => chat.skip() },
+    { name: 'find', enter: 'drop', next: $t('Continue'), onEnter: find.enter, onLeave: find.leave },
+    // Later is the end of the setup: all of it is in the panel too.
+    { name: 'personalize', enter: 'materialize', next: $t('Now§guide'), skip: $t('Later'), onEnter: () => { poseFn = POSE.think(); }, onLeave: () => { poseFn = null; },
+      nav: () => { $('next').textContent = $t('Now§guide'); $('skip').hidden = false; }, onNext: () => { personal = true; }, onSkip: () => { finish(); return true; } },
+    { name: 'looks', personal: true, enter: 'drop', next: $t('Continue'), onEnter: look.enter, onLeave: look.leave },
+    { name: 'keys', personal: true, enter: 'materialize', next: $t('Continue'), onEnter: keys.enter, onLeave: keys.leave },
+    { name: 'secondbrain', personal: true, enter: 'materialize', next: $t('Continue'), onEnter: brain.enter, ready: () => brain.ready(), onNext: () => brain.next() },
+    { name: 'demo', personal: true, enter: 'crt', next: $t('Continue'), onEnter: demo.enter, onLeave: demo.leave },
   ];
   // ?mode=chat: only the get-to-know-you chat (from the menu's Get to Know Me…).
   const STEPS = MODE === 'chat' ? ALL.filter((s) => s.name === 'chat') : ALL;
+  let personal = false; // Now was picked
+  const on = (s) => (s.personal ? personal : !s.show || s.show());
+  // The next step there is, and the one before: -1 at the end.
+  const after = () => STEPS.findIndex((s, i) => i > cur && on(s)), before = () => STEPS.findLastIndex((s, i) => i < cur && on(s));
+  // Where to come back to: a step's name, or what the versions before 1.3.0 saved, its number in their order.
+  const WAS = ['welcome', 'perms', 'ai', 'ai', 'voice', 'demo', 'keys', 'chat', 'secondbrain', 'find'];
+  function resume(saved) {
+    const n = typeof saved === 'string' ? null : clamp(saved | 0, 0, WAS.length - 1), s = STEPS.find((x) => x.name === (n == null ? saved : WAS[n])) ?? STEPS[0];
+    if (s.personal && n == null) personal = true;
+    // Those three came earlier then, and what follows wasn't seen yet: this one keeps that place this time.
+    else if (s.personal) { s.personal = false; s.old = n; STEPS.splice(STEPS.indexOf(s), 1); STEPS.splice(STEPS.findIndex((x) => x.name === (s.name === 'secondbrain' ? 'find' : 'chat')), 0, s); }
+    const i = STEPS.indexOf(s);
+    return on(s) ? i : STEPS.findIndex((x, j) => j > i && on(x));
+  }
   const sectionOf = (s) => $(`step-${s.name}`);
   for (const s of ALL) if (!STEPS.includes(s)) sectionOf(s).hidden = true;
   const sections = STEPS.map(sectionOf);
-  $('progress').replaceChildren(...STEPS.map(() => el('li')));
+  // The LED bar and the count: only the steps there are.
+  function bar() {
+    if (MODE === 'chat') return { n: 1, of: 1 }; // its own bar (chat.render)
+    const list = STEPS.filter((s, i) => i === cur || on(s)), at = list.indexOf(STEPS[cur]);
+    if ($('progress').childElementCount !== list.length) $('progress').replaceChildren(...list.map(() => el('li')));
+    [...$('progress').children].forEach((li, j) => {
+      li.className = j < at ? 'done' : '';
+      if (j === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    return { n: at + 1, of: list.length };
+  }
 
   // A step with more than the window shows says so (onboarding.css), as it scrolls, grows, or loses room to a question.
   function moreSign() {
@@ -1442,19 +1513,21 @@
   });
   if (room) for (const s of sections) { room.observe(s); for (const c of s.children) room.observe(c); s.addEventListener('scroll', moreSign); }
   $('more-down').addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays where it was
-  $('more-down').addEventListener('click', () => { const s = sections[cur]; s.scrollBy({ top: s.clientHeight - 72, behavior: reduced.matches ? 'auto' : 'smooth' }); });
+  $('more-down').addEventListener('click', () => { const s = sectionOf(STEPS[cur]); s.scrollBy({ top: s.clientHeight - 72, behavior: reduced.matches ? 'auto' : 'smooth' }); });
 
   // Required steps unlock after a while anyway, so a missed permission event can never trap anyone.
   let stuckTimer = null, escape = false;
   function nav() {
     const s = STEPS[cur]; if (!s) return;
     const ready = !s.ready || s.ready();
-    $('next').textContent = s.next;
+    bar();
+    $('next').textContent = after() < 0 ? $t('Done§finish') : s.next;
     $('next').disabled = !ready && !escape;
-    $('back').disabled = cur === 0;
+    $('back').disabled = before() < 0;
     $('back').hidden = STEPS.length === 1;
     $('skip').hidden = !(s.skip && !ready) && !(escape && !ready);
-    $('skip').textContent = s.skip ? $t('Skip for now') : $t('Continue anyway');
+    $('skip').textContent = s.skip || $t('Continue anyway');
+    $('perm-missing').hidden = s.name !== 'perms' || !$('perm-missing').textContent;
     s.nav?.();
     // Under a question with a Continue of its own, this one isn't another, nor the one that stands out.
     if (notice.id && $('next').textContent === $t('Continue')) $('next').textContent = $t('Next step');
@@ -1465,20 +1538,19 @@
     notice.answer(null);
     STEPS[cur]?.onLeave?.();
     clearTimeout(stuckTimer); escape = false;
-    sections.forEach((sec, j) => { sec.hidden = j !== i; });
-    [...$('progress').children].forEach((li, j) => {
-      li.className = j < i ? 'done' : '';
-      if (j === i) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-    });
-    // Screen readers only: sighted users read the LED bar.
-    $('step-name').textContent = $t`Step ${i + 1} of ${STEPS.length}: ${sections[i].dataset.name}`;
+    const sec = sectionOf(STEPS[i]);
+    for (const x of sections) x.hidden = x !== sec;
     cur = i;
-    send({ type: 'ob_step', step: i });
+    // Screen readers only: sighted users read the LED bar.
+    const { n, of } = bar();
+    $('step-name').textContent = $t`Step ${n} of ${of}: ${sec.dataset.name}`;
+    // Where to come back to if the guide is closed here. The chat on its own isn't the setup.
+    if (MODE !== 'chat') send({ type: 'ob_step', step: STEPS[i].old ?? STEPS[i].name });
     enter(STEPS[i].enter);
     STEPS[i].onEnter?.();
     if (STEPS[i].ready) stuckTimer = setTimeout(() => { escape = true; nav(); }, 25000);
     nav();
-    const h = sections[i].querySelector('h1');
+    const h = sec.querySelector('h1');
     h.tabIndex = -1; h.focus({ preventScroll: true });
   }
   async function finish() {
@@ -1491,12 +1563,12 @@
     const canTalk = state?.voice && state.keys && (isMac() || state.voiceModel?.status === 'ready');
     const talk = canTalk ? capsFor(state.keys.talk).join(' + ') : null;
     const where = isMac() ? $t('click my icon up here') : isLinux() ? $t("open my tray icon's menu") : $t('click my icon down here');
-    const how = bind() ? $t('Press your talk shortcut to talk') : $t`Hold ${talk} to talk`;
+    const how = bind() ? $t('Press your talk shortcut to talk') : replies.live() ? $t`Tap ${talk} to start a call` : $t`Hold ${talk} to talk`;
     invoke('onboarding_finish', { text: talk ? $t`Here I am! ${how}, or ${where} anytime.` : $t`Here I am! ${where[0].toUpperCase()}${where.slice(1)} anytime.` });
   }
-  const forward = () => (cur === STEPS.length - 1 ? finish() : go(cur + 1));
+  const forward = () => (after() < 0 ? finish() : go(after()));
   $('next').addEventListener('click', () => { if (!STEPS[cur]?.onNext?.()) forward(); });
-  $('back').addEventListener('click', () => go(cur - 1));
+  $('back').addEventListener('click', () => go(before()));
   $('skip').addEventListener('click', () => { if (!STEPS[cur]?.onSkip?.()) forward(); });
 
   // ---------------------------------------------------------------- messages from the app
@@ -1518,12 +1590,11 @@
         if (msg.appLang && JARVIS_I18N.reload(msg.appLang)) return;
         const first = !state;
         state = msg;
-        $('lite-switch').setAttribute('aria-checked', String(!!msg.lite));
         if (Jarvis.sfx) Jarvis.sfx.enabled = msg.sound !== false;
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }
-        if (at('welcome')) look.render();
-        if (first) go(MODE === 'chat' ? 0 : clamp(msg.step | 0, 0, STEPS.length - 1));
-        else { if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('keys')) keys.render(); if (at('find')) find.recap(); }
+        if (at('welcome')) look.hello();
+        if (first) go(MODE === 'chat' ? 0 : resume(msg.step));
+        else { nav(); if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('looks')) look.render(); if (at('keys')) keys.render(); if (at('find')) find.recap(); }
         break;
       }
       case 'login': ai.onLogin(msg); break;
@@ -1553,7 +1624,7 @@
       case 'live': voice.live(msg); break;
       case 'speech': Jarvis.voiceOut?.handle(msg); break;
       case 'chat': case 'chat_state': case 'chat_turn': case 'chat_done': case 'chat_facts': chat.on(msg); break;
-      case 'mode': if (msg.mode === 'chat' && !at('chat')) { const i = STEPS.findIndex((s) => s.name === 'chat'); if (i >= 0) go(i); } break;
+      case 'mode': if (msg.mode === 'chat' && !at('chat')) { const chatStep = STEPS.find((s) => s.name === 'chat'); go(STEPS.indexOf(on(chatStep) ? chatStep : STEPS.find((s) => s.name === 'ai'))); } break; // no AI yet: to connect one
       case 'voice_model':
         if (!state) break;
         state.voiceModel = { status: msg.status, done: msg.done, total: msg.total, error: msg.error, size: msg.size };
@@ -1573,13 +1644,14 @@
     // ?speech=1 previews an older Mac that also needs Speech recognition; ?granted=1 a Mac that already allowed everything.
     const old = q.get('speech') === '1', pre = q.get('granted') === '1' ? 'granted' : 'unknown';
     const win = q.get('platform') === 'win32' || q.get('platform') === 'linux';
-    // ?platform=win32 previews Windows (&blocked=1: microphone switched off in Privacy settings; &model=downloading|ready|error).
+    // &blocked=1: the microphone was denied. ?platform=win32 previews Windows (&blocked=1: microphone switched off in Privacy settings; &model=downloading|ready|error).
     // ?platform=linux&session=wayland previews a Wayland desktop (commands to bind instead of shortcuts).
-    const sys = win ? { type: 'perms', mic: q.get('blocked') === '1' ? 'denied' : 'granted', input: true } : { type: 'perms', mic: pre, speech: old ? pre : 'granted', speechNeeded: old, screen: pre, accessibility: pre };
+    const sys = win ? { type: 'perms', mic: q.get('blocked') === '1' ? 'denied' : 'granted', input: true } : { type: 'perms', mic: q.get('blocked') === '1' ? 'denied' : pre, speech: old ? pre : 'granted', speechNeeded: old, screen: pre, accessibility: pre };
     const st = {
       appLang: JARVIS_I18N.lang,
       // &filesAsked=1: Allow was tapped for the folders in an earlier run. &replies=voice&fish=1: voice already on.
-      kind: 'state', platform: q.get('platform') || 'darwin', circle: q.get('platform') !== 'linux', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
+      kind: 'state', platform: q.get('platform') || 'darwin', circle: q.get('platform') !== 'linux', step: /^\d+$/.test(q.get('step') ?? '') ? +q.get('step') : q.get('step') || 'welcome', // a step's name, or an earlier version's number
+       sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
       // &tts=gemini&gemini=1: Gemini as the voice, its key saved.
       replies: q.get('replies') === 'voice' ? 'voice' : 'text', fishKey: q.get('fish') === '1',
       bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Balu - Daludi 0.1.33.AppImage' --${k}`])) : null,
@@ -1615,18 +1687,20 @@
       else if (m.type === 'ob_login') {
         // Claude: the one-time download, then the browser. &login=hang: the browser never comes back (cancel or time out).
         // &login=error: a failure Jarvis doesn't recognise (its code, and Copy details); &login=refused: one it does,
-        // still worth reporting; &login=offline and &login=long (the longest line): ones with nothing to report. &copy=fail: copying the details fails.
+        // still worth reporting; &login=download: Claude Code's download stops half way; &login=offline and &login=long (the longest line): ones with nothing to report. &copy=fail: copying the details fails.
         const fail = {
           error: { error: $t("Sign-in didn't work (E10). Try again."), code: 'E10', copy: true },
           refused: { error: $t("ChatGPT sign-in didn't finish. Try again."), code: 'E13', copy: true },
           offline: { error: $t("Can't reach ChatGPT. Check your internet."), code: 'E1A', copy: false },
           long: { error: $t("ChatGPT didn't come back from the browser. Try again."), code: 'E15', copy: false },
+          download: { error: $t("Can't reach ChatGPT. Check your internet."), copy: false },
         }[q.get('login')];
+        const cut = q.get('login') === 'download';
         const id = m.id, t = [], at = (ms, f) => t.push(setTimeout(f, ms));
         logins.set(id, t);
         let ms = 300;
-        if (m.provider === 'anthropic') for (const pct of [0, 12, 31, 55, 78, 100]) at((ms += 450), () => window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'status', text: `Downloading Claude Code… ${pct}% (${Math.round(pct * 1.4)} of 140 MB)` }));
-        at((ms += 300), () => window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'browser' }));
+        if (m.provider === 'anthropic') for (const pct of cut ? [0, 12, 31] : [0, 12, 31, 55, 78, 100]) at((ms += 450), () => window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'status', text: `Downloading Claude Code… ${pct}% (${Math.round(pct * 1.4)} of 140 MB)` }));
+        if (!cut) at((ms += 300), () => window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'browser' }));
         if (fail) at(ms + 1500, () => window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'error', ...fail }));
         else if (q.get('login') !== 'hang') at(ms + 1500, () => { st.connected = { provider: 'Anthropic', model: 'Claude Haiku 5.5' }; st.oauth.find((p) => p.id === m.provider).connected = true; window.__onboard?.({ kind: 'login', provider: m.provider, id, phase: 'done' }); window.__onboard?.({ ...st }); });
       } else if (m.type === 'copy_problem') reply({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }, 150);

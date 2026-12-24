@@ -15,7 +15,7 @@ const bad = [];
 const look = (page) => page.evaluate(() => {
   const s = document.getElementById('step-keys'), b = s.getBoundingClientRect(), more = document.getElementById('more-down'), m = more?.getBoundingClientRect();
   const f = document.activeElement, r = f.getBoundingClientRect(), style = getComputedStyle(s), mask = style.maskImage || style.webkitMaskImage || 'none';
-  const parts = [...s.querySelectorAll('.kline > *, .try, .chord')].map((n) => n.getBoundingClientRect()).filter((q) => q.height);
+  const parts = [...s.querySelectorAll('.kline > *, .kline :is(h2, p), .try, .chord')].map((n) => n.getBoundingClientRect()).filter((q) => q.height);
   return { below: parts.filter((q) => q.bottom > b.bottom + 1).length, above: parts.filter((q) => q.top < b.top - 1).length,
     sign: !!m?.height && document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)?.closest('#more-down') === more && m.top < b.bottom && m.bottom <= innerHeight, fade: mask !== 'none',
     focus: s.contains(f) ? f.id || f.getAttribute('aria-label') : '', inside: r.top >= b.top + (s.scrollTop > 4 ? 28 : 0) && r.bottom <= b.bottom - (s.scrollHeight - s.clientHeight - s.scrollTop > 4 ? 34 : 0),

@@ -57,7 +57,7 @@ net.Socket.prototype.connect = function (...a) { // nothing leaves this computer
 };
 registerHooks({ load(url, context, next) { // looks at the permissions as on a Mac
   const out = next(url, context);
-  return url.endsWith('/sidecar/sidekick.mjs') ? { ...out, source: String(out.source).replace('if (!MAC || !HANDS_OK) return;', '') } : out;
+  return url.endsWith('/sidecar/sidekick.mjs') ? { ...out, source: String(out.source).replace('if (!MAC) return;', '').replace('teachNeeds = HANDS_OK ?', 'teachNeeds = true ?') } : out;
 } });
 `);
 const model = await scriptedModel();
