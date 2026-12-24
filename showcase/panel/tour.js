@@ -618,6 +618,7 @@
     V.addEventListener?.('click', onClick, true);
     V.addEventListener?.('resize', queuePlace);
     V.addEventListener?.('scroll', queuePlace, true);
+    D?.fonts?.addEventListener?.('loadingdone', queuePlace); // the first card may be placed before its letters are here
 
     // ---- the sidecar's state
     function update(state) {
@@ -708,7 +709,7 @@
       get open() { return open && !away; },
       get step() { return cur; },
       get pane() { return pane; },
-      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('click', onClick, true); V.removeEventListener?.('resize', queuePlace); V.removeEventListener?.('scroll', queuePlace, true); root?.remove(); hideHint(); hintBox?.remove(); },
+      destroy() { V.removeEventListener?.('keydown', onKey, true); V.removeEventListener?.('click', onClick, true); V.removeEventListener?.('resize', queuePlace); V.removeEventListener?.('scroll', queuePlace, true); D?.fonts?.removeEventListener?.('loadingdone', queuePlace); root?.remove(); hideHint(); hintBox?.remove(); },
     };
   }
 

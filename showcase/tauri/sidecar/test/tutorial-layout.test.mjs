@@ -294,15 +294,17 @@ async function blank() {
 }
 async function done(page) { await page.mouse.move(0, 0); await page.goto('about:blank'); idle.push(page); }
 // A page of the app with its preview's state kept in window.__last, to send it again with something changed.
-async function open(file, query, viewport) {
+async function open(file, query, viewport, late = false) { // late: the letters come after the first card
   const page = idle.pop() ?? await blank(), sent = page.sent = [];
   await page.setViewportSize(viewport);
+  await page.unroute('**/*.woff2');
+  if (late) await page.route('**/*.woff2', async (r) => { await new Promise((ok) => setTimeout(ok, 250)); await r.continue(); });
   await page.goto(url(file, query));
   await page.waitForFunction(() => !!window.__last);
   return { page, sent };
 }
 const push = (page, bridge, change) => page.evaluate(([name, x]) => { Object.assign(window.__last, x); window[name]({ kind: 'state', state: window.__last }); }, [bridge, change]);
-const settled = (page) => page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }));
+const settled = (page) => page.evaluate(async () => { await document.fonts.ready; return new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }); });
 // The card of a step whose counter isn't `than`'s: up, placed, and drawn. Its counter, or null when none comes.
 async function cardAfter(page, than) {
   try { await page.waitForFunction((t) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count span'); return n && n.textContent !== t; }, than); } catch { return null; }
@@ -553,7 +555,7 @@ async function bigReopened(lang, size) {
 // in the menu; a press on it changes nothing; the last one finishes.
 async function bigReal(lang, size, empty) {
   const steps = T.steps.filter((s) => s.window === 'dashboard' && !(empty && s.when.includes('flowResult'))), label = `big window ${size.width}x${size.height} ${lang}${empty ? ', empty' : ''}`;
-  const { page, sent } = await open('dashboard/index.html', `lang=${lang}&page=home&tour=${steps[0].id}${empty ? '&empty' : ''}`, size);
+  const { page, sent } = await open('dashboard/index.html', `lang=${lang}&page=home&tour=${steps[0].id}${empty ? '&empty' : ''}`, size, empty);
   for (const [i, s] of steps.entries()) {
     const mine = steps.filter((x) => x.menu === s.menu), menu = menuOf(s.menu);
     await page.waitForFunction(([m, c]) => { const n = document.querySelector('.bt-root:not([hidden]) .bt-step .bt-count'); return n?.querySelector('b').textContent === m && n.querySelector('span').textContent === c; }, [menu.title[lang], fill(T.ui.stepOf[lang], mine.indexOf(s) + 1, mine.length)]);
