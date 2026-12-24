@@ -64,6 +64,16 @@
       voiceKey: ['tts', (v) => v === 'voicestudio' || !!s[v === 'gemini' ? 'geminiKey' : 'fishKey']], voiceShared: ['tts', (v) => v === 'gemini' && !!(s.geminiKey && s.geminiShared)],
       fishFree: ['fishFree', (v) => !!v], studioOk: ['studio', (v) => !!v?.ok && !v.checking], studioBusy: ['tts', (v) => v === 'voicestudio' && (!s.studio || !!s.studio.checking)], studioVoices: ['studio', (v) => !!v?.voices?.length],
     };
+    // The top of Home and the lists, and Model: an account, what's on, and whether its rows are there.
+    const on = (p) => !!p?.on, account = !!s.providers?.some(on), helper = (id) => !!(s.subagents?.crew?.some((x) => x.id === id));
+    Object.assign(drawn, {
+      account: ['providers', () => account], signedOut: ['model', (v) => !!v && !!s.providers && !s.providers.some((p) => p.id === v.provider && p.on)],
+      strip: ['providers', () => !account || (!!s.model && !s.providers.some((p) => p.id === s.model.provider && p.on)) || (!!s.permsMissing?.length && !(s.atLimit && !s.fallbacks?.on))],
+      recent: ['recent', (v) => !!v?.length], skills: ['skills', (v) => !!v?.length], jobs: ['jobs', (v) => !!v?.length],
+      effort: ['model', (v) => (s.providers?.find((p) => p.id === v?.provider && p.on)?.models?.find((m) => m.id === v.id)?.levels?.length ?? 0) > 0],
+      hybridOn: ['hybrid', (v) => account && on(v)], helpersOn: ['subagents', (v) => (account || !!v?.codex?.ok) && on(v)], backupsOn: ['fallbacks', (v) => account && on(v)],
+      reviewer: ['subagents', () => helper('reviewer')], tidier: ['subagents', () => helper('tidier')],
+    });
     const conds = { ...guess, mac: os === 'mac', ...c };
     for (const [name, [key, is]] of Object.entries(drawn)) if (key in s) conds[name] = is(s[key]);
     const lang = normLang(tour.lang) ?? normLang(langOverride) ?? normLang(G.JARVIS_I18N?.lang) ?? 'en';
@@ -392,8 +402,8 @@
         }
       }
       // Its name above it, in a group of several (the panel's .sub, or the group's own heading for its first option).
-      const name = out === n && option ? (n.closest('.px.field') ?? n).previousElementSibling : null;
-      return name?.matches('.sub, .ghead') ? [name, n.closest('.px.field') ?? n] : [out];
+      const field = n.closest('.px.field') ?? n, name = (out === n || out === field) && option ? field.previousElementSibling : null;
+      return name?.matches('.sub, .ghead') ? [name, field] : [out];
     }
     // Every place a step lights, its target's first: the target's row and those of `also` that are on screen.
     function litOf(step) {
@@ -508,6 +518,7 @@
     // The box of the page that scrolls a place, if one does (one drawn a page at a time, as Memory, does while it's lit).
     function scrollerOf(n) {
       for (let a = n.parentElement; a && a !== D.body; a = a.parentElement) {
+        if (a.matches('.pagebox')) continue; // the list's own box: its page scrolls instead, over the card
         if (/auto|scroll/.test(V.getComputedStyle?.(a)?.overflowY ?? '') || a.matches('.pane.paged')) return a.closest(COLUMN.sel) ? a : null;
       }
       return null;
@@ -524,7 +535,8 @@
       if (!s) return;
       room = s;
       const list = s.matches('.pane.paged') && !s.classList.contains('bt-room') ? s.querySelector('.group.paged') : null;
-      if (list) s.style.setProperty('--bt-list', `${list.offsetHeight}px`); // its own height, so it keeps the rows it has
+      const rows = list?.querySelector('.pagebox');
+      if (list) s.style.setProperty('--bt-list', `${list.offsetHeight + (rows ? rows.scrollHeight - rows.clientHeight : 0)}px`); // its own height, so it keeps the rows it has, with all of them in it
       s.classList.add('bt-room'); s.style.setProperty('--bt-room', `${s.clientHeight}px`);
       const top = Math.max(0, box(s).top), q = around(lit[0].nodes.map(box));
       const move = q.top - top - clamp((floor - top - q.height) / 2, EDGE, 60);

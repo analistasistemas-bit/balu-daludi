@@ -42,7 +42,7 @@ const CAT = {
   themes: [{ id: 'talk', title: L('Talk', 'Falar') }, { id: 'screen', title: L('Screen', 'Tela') }, { id: 'remind', title: L('Reminders', 'Lembretes') }, { id: 'bridge', title: L('OpenBot team', 'Equipe OpenBot') }],
   items: [
     item('ask', 'talk', L('Ask by voice', 'Perguntar por voz'), { tryIt: true, step: 'ask' }),
-    item('area', 'screen', L('Ask about an area', 'Perguntar sobre uma área'), { platforms: ['mac', 'windows'], when: ['snap'], synonyms: { en: ['screenshot', 'print'], pt: ['print', 'captura'] }, step: 'area' }),
+    item('area', 'screen', L('Ask about an area', 'Marcar uma área'), { platforms: ['mac', 'windows'], when: ['snap'], synonyms: { en: ['screenshot', 'print'], pt: ['print', 'captura'] }, step: 'area' }),
     item('circle', 'screen', L('Circle while talking', 'Circular enquanto fala'), { platforms: ['mac'], when: ['circle'] }),
     item('remind', 'remind', L('Reminders', 'Lembretes'), { tryIt: true, step: 'remind', rev: 2, say: L('Remind me in 10 minutes to stretch.', 'Me lembra em 10 minutos de alongar.') }),
     item('files', 'screen', L('Work with files', 'Mexer em arquivos'), { when: ['notLite'], off: { flag: 'allowActions', where: L('General', 'Geral') }, tryIt: true, step: 'files' }),
@@ -79,6 +79,7 @@ for (const [name, on, off] of [['problem', { problem: { code: 'E1' } }, { proble
   ['login', { login: { on: false } }, { login: null }], ['sync', { sync: { dir: '' } }, { sync: null }], ['syncOn', { sync: { dir: '/x' } }, { sync: { dir: '' } }], ['syncPaused', { sync: { paused: true } }, { sync: { paused: false } }],
   ['learnSkills', { learnSkills: false }, { learnSkills: null }], ['updateIdle', { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }],
   // Speaking's: how it talks, what speaks, its key, and VoiceStudio.
+  ['account', { providers: [{ id: 'a', on: true }] }, { providers: [{ id: 'a' }] }], ['recent', { recent: [{ id: 'a' }] }, { recent: [] }], ['skills', { skills: [{ id: 'a' }] }, { skills: [] }], ['jobs', { jobs: [{ id: 'a' }] }, { jobs: [] }],
   ['live', { voiceMode: 'live' }, { voiceMode: 'classic' }], ['geminiKey', { geminiKey: true }, { geminiKey: false }], ['speaks', { replies: 'voice' }, { replies: 'text' }],
   ['fish', { tts: 'fish' }, { tts: 'gemini' }], ['gemini', { tts: 'gemini' }, { tts: 'fish' }], ['studio', { tts: 'voicestudio' }, { tts: 'gemini' }],
   ['voiceKey', { tts: 'fish', fishKey: true }, { tts: 'fish', fishKey: false, geminiKey: true }], ['voiceKey', { tts: 'gemini', geminiKey: true }, { tts: 'gemini', geminiKey: false, fishKey: true }], ['voiceKey', { tts: 'voicestudio' }, { tts: 'fish' }],
@@ -175,18 +176,19 @@ const VOICES = [
   [{ tts: 'voicestudio', studio: null }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio being looked for'],
 ].map(([s, more, what]) => [{ ...FRESH, ...s }, ['fala-modo', 'fala-respostas', 'fala-servico', ...more], what]);
 // What goes before Speaking and after General, with nothing conditional on.
-const BEFORE = ['inicio-ensina', 'memoria-guardar', 'memoria-lembro'], AFTER = ['grande-mensagens', 'grande-fluxo-lista'];
+const MODEL = ['modelo-padrao', 'modelo-leve', 'modelo-contas', 'modelo-contas-locais', 'modelo-contas-lmstudio', 'modelo-contas-servidor', 'modelo-avancado'], SWITCHES = ['modelo-hibrido', 'modelo-subagentes', 'modelo-reservas'];
+const BEFORE = ['inicio-ensina', 'inicio-recentes', 'memoria-guardar', 'memoria-lembro', 'recursos-habilidades', 'recursos-agendadas', ...MODEL, ...SWITCHES], AFTER = ['grande-mensagens', 'grande-fluxo-lista'];
 // General as the panel draws it: 14 options, or up to 17 with the ones that come and go.
 const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: true }, sync: { dir: '' }, actions: false, problem: null, update: { on: false, available: null } };
 {
   const real = (s = {}, o = {}, c = {}) => B.ctxOf({ ...stateOf(o, c), ...GENERAL, ...s });
   const whole = (s, o, c) => ids(B.visibleSteps(REAL, real(s, o, c))), run = (...a) => whole(...a).filter((id) => id.startsWith('geral-'));
   const base = run();
-  eq(REAL.menus.map((m) => m.id), ['inicio', 'memoria', 'fala', 'geral', 'g-conversa', 'g-fluxos'], 'the menus, in the sidebar\'s order, then the big window\'s');
-  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...BEFORE, ...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform }), ...AFTER], `${what}: exactly its options, between Memory's and General's (${platform})`);
+  eq(REAL.menus.map((m) => m.id), ['inicio', 'memoria', 'recursos', 'modelo', 'fala', 'geral', 'g-conversa', 'g-fluxos'], 'the menus, in the sidebar\'s order, then the big window\'s');
+  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...BEFORE, ...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform }), ...AFTER], `${what}: exactly its options, between Model's and General's (${platform})`);
   assert.equal(base.length, 14);
   // This version's: Check for updates only in a build that updates, waiting or not; a flow's result once there is one.
-  for (const available of [null, '9.9.9']) eq(whole({ update: { on: true, available } }, {}, { updater: true }).slice(0, 2), ['inicio-ensina', 'topo-atualizar'], `the menu's update button (waiting: ${available})`);
+  for (const available of [null, '9.9.9']) eq(whole({ update: { on: true, available } }, {}, { updater: true }).slice(0, 3), ['inicio-ensina', 'inicio-recentes', 'topo-atualizar'], `the menu's update button (waiting: ${available})`);
   eq(whole({}, {}, { flowResult: true }).slice(-2), ['grande-fluxo-lista', 'grande-fluxo-resultado']);
   assert.ok(whole({ lite: true }).includes('inicio-ensina') && whole({}, {}, { claude: false }).includes('inicio-ensina'), 'Teach me shows its step where it can\'t be used yet, as its button does');
   eq([run({ update: { on: true, available: null } }), run({ actions: true }), run({ problem: { code: 'E1' } })].map((x) => x.filter((id) => !base.includes(id))),
@@ -194,12 +196,28 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   assert.equal(run({ update: { on: true, available: '9.9.9' } }).length, 14, 'an update waiting: the link is gone, and its step');
   assert.equal(run({ notch: null, gameMode: null, login: null, sync: null, learnSkills: null }).length, 9, 'and what this computer has no option for');
   eq(base.slice(0, 2), ['geral-idioma', 'geral-sons']);
+  // The strip over Home, and Model: what shows with no account, with one that went out, with a permission off, and with each
+  // of Advanced's three on (its own page then, with a step per row).
+  const CLAUDE = { id: 'anthropic', on: true, models: [{ id: 'm', levels: ['low', 'high'] }] }, WITH = { providers: [CLAUDE], model: { provider: 'anthropic', id: 'm' } }, OUT = { ...WITH, providers: [{ ...CLAUDE, on: false }] };
+  const model = (s, c) => whole(s, {}, c).filter((id) => id.startsWith('modelo-')), strip = (s, c) => whole(s, {}, c)[0] === 'inicio-conectar';
+  eq([{ providers: [] }, OUT, WITH, { ...WITH, permsMissing: [] }, { ...WITH, permsMissing: ['mic'] }, { ...WITH, permsMissing: ['mic'], atLimit: true }, { ...WITH, permsMissing: ['mic'], atLimit: true, fallbacks: { on: true } }].map((s) => strip(s)), [true, true, false, false, true, false, true], 'the strip\'s step only while there is a strip');
+  eq(model({ providers: [] }), MODEL, 'no account: none of the switches that need one');
+  eq(model(WITH), ['modelo-padrao', 'modelo-esforco', ...MODEL.slice(1), ...SWITCHES], 'a model with levels: its Effort too');
+  const ON = { hybrid: [{ on: true }, ['modelo-hibrido-todas', 'modelo-hibrido-codigo', 'modelo-hibrido-computador', 'modelo-hibrido-web', 'modelo-hibrido-desenho', 'modelo-hibrido-agentes']],
+    subagents: [{ on: true, crew: [{ id: 'reviewer' }, { id: 'tidier' }] }, ['modelo-delegar', 'modelo-explorador', 'modelo-construtor', 'modelo-redator', 'modelo-revisor', 'modelo-organizador']],
+    fallbacks: [{ on: true }, ['modelo-primeira-reserva', 'modelo-segunda-reserva']] };
+  for (const [k, [on, own]] of Object.entries(ON)) {
+    const got = model({ ...WITH, [k]: on }), at = SWITCHES[Object.keys(ON).indexOf(k)];
+    eq(got.filter((id) => !model(WITH).includes(id)), own, `${k} on: its own rows`);
+    assert.equal(got[got.indexOf(at) + 1], own[0], `${k}: right after its switch`);
+    eq(model({ ...WITH, [k]: { ...on, on: false } }), [...model(WITH)], `${k} off: none of them`);
+  }
   // The key's step is named after the service that speaks, as its row is.
   const key = (s, lang) => B.stepText(REAL.steps.find((st) => st.id === 'fala-chave'), real({ ...FRESH, ...s }, { lang })).title;
   for (const s of [{}, { fishKey: true }]) eq([key(s, 'en'), key(s, 'pt')], ['Fish Audio key', 'Chave Fish Audio']);
   for (const s of [{}, { geminiKey: true }, { geminiKey: true, geminiShared: true }]) eq([key({ tts: 'gemini', ...s }, 'en'), key({ tts: 'gemini', ...s }, 'pt')], ['Gemini key', 'Chave Gemini']);
   // Every wording is one some state shows, and none shows a raw key.
-  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, { lite: true }, { facts: [] }, { facts: [{ id: 'a' }] }, { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }, ...VOICES.map(([s]) => s)], said = new Set();
+  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, { lite: true }, { facts: [] }, { facts: [{ id: 'a' }] }, { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }, { providers: [], recent: [], skills: [], jobs: [], facts: [] }, OUT, { ...WITH, permsMissing: ['mic'], recent: [{ id: 'a' }], skills: [{ id: 'a' }], jobs: [{ id: 'a' }] }, ...Object.entries(ON).map(([k, [on]]) => ({ ...WITH, [k]: on })), ...VOICES.map(([s]) => s)], said = new Set();
   for (const s of states) for (const st of REAL.steps) for (const c of [{}, { hands: false }, { claude: false }, { updater: true, chats: true, flows: true, flowResult: true }]) for (const platform of ALL) { const x = real(s, { platform }, c); if (B.visibleSteps(REAL, x).includes(st)) said.add(B.stepText(st, x).text); }
   for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(v.text.en), `real: ${st.id} shows its wording ${i} in some state`);
   const none = real({}, { keys: {} }, { hotkeys: false });
@@ -599,16 +617,18 @@ for (const win of ['panel', 'dashboard']) {
   box.BALU_TUTORIAL = CAT;
 }
 
-// The page with every place a real step lights, wherever it is: "[data-k="x"]", one that starts so (^=), a "#place", or an option in one page.
-const realPage = () => REAL.steps.map((s) => {
-  const [, id, any, k] = s.target.match(/^(?:#([\w-]+))?(?: ?\[data-k(\^?)="([^"]+)"\])?$/) ?? []; assert.ok(id || k, `a target this test can draw: ${s.target}`);
-  const option = k ? `<div data-k="${k}${any ? 'x' : ''}">x</div>` : 'x'; return id ? `<div id="${id}">${option}</div>` : option;
-}).join('');
+// The page with every place a real step lights, wherever it is, drawn from its selector (the first, when it names two): "#place",
+// [data-k="x"] or one that starts so (^=), .class, and one inside another.
+const realPage = () => REAL.steps.map((s) => s.target.split(', ')[0].split(/ (?:> )?/).reduceRight((inside, part) => {
+  const [, id, k, any, value, cls, rest] = part.match(/^(?:#([\w-]+))?(\[data-k(\^?)="([^"]+)"\])?((?:\.[\w-]+)*)(:last-child)?$/) ?? []; assert.ok(id || k || cls, `a target this test can draw: ${s.target}`);
+  return `<div${id ? ` id="${id}"` : ''}${k ? ` data-k="${value}${any ? 'x' : ''}"` : ''}${cls ? ` class="${cls.slice(1).replaceAll('.', ' ')}"` : ''}>${inside}</div>`;
+}, 'x')).join('');
 // Every real step's card in each language, as the sidecar sends the state: its own words, nothing missing in them. General
 // with all its options, and Speaking with each voice.
 {
   box.BALU_TUTORIAL = REAL;
-  const html = realPage(), done = new Set(), all = { ...GENERAL, actions: true, problem: { code: 'E1' }, update: { on: true, available: null } };
+  const html = realPage(), done = new Set(), all = { ...GENERAL, actions: true, problem: { code: 'E1' }, update: { on: true, available: null }, permsMissing: ['mic'], model: { provider: 'anthropic', id: 'm' },
+    providers: [{ id: 'anthropic', on: true, models: [{ id: 'm', levels: ['low', 'high'] }] }], hybrid: { on: true }, fallbacks: { on: true }, subagents: { on: true, crew: [{ id: 'reviewer' }, { id: 'tidier' }] } };
   for (const lang of ['pt', 'en']) for (const [s, talk] of VOICES) {
     const st = { ...stateOf({ lang, newItems: [] }, { updater: true, flowResult: true }), ...all, ...s }, c = B.ctxOf(st), wins = { panel: mount({ html, st }), dashboard: mount({ win: 'dashboard', html, st }) };
     for (const menu of REAL.menus) {
@@ -631,7 +651,7 @@ const realPage = () => REAL.steps.map((s) => {
   box.BALU_TUTORIAL = CAT;
 }
 
-// The real menus, one after the other: Home and Memory, then Speaking's last step names General and marks Speaking as seen; Back from General's
+// The real menus, one after the other: from Home to Model, then Speaking's last step names General and marks Speaking as seen; Back from General's
 // first is Speaking's last; Skip goes on with nothing seen. And each taken up again in the middle and at its longest step.
 {
   box.BALU_TUTORIAL = REAL;
@@ -639,10 +659,11 @@ const realPage = () => REAL.steps.map((s) => {
   for (const lang of ['pt', 'en']) for (const [s, talk, what] of VOICES) {
     const [fala, geral] = ['fala', 'geral'].map((id) => REAL.menus.find((x) => x.id === id).title[lang]), st = { ...stateOf({ lang }), ...GENERAL, ...s }, m = mount({ html, st }), end = talk.at(-1), n = talk.length;
     const count = (x, of) => m.at().startsWith(`${x} ${of}: `) || assert.fail(`${what} (${lang}): "${m.at()}", not ${x} ${of}`), of = (x, y) => B.t('stepOf', lang, x, y);
-    m.tour.begin(); await m.on(BEFORE[0]); // Home and Memory first
+    m.tour.begin(); await m.on(BEFORE[0]); // from Home to Model first
     assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps[0].open[lang]);
     for (const id of [...BEFORE.slice(1), 'fala-modo']) { m.press('next'); await m.on(id); }
-    eq(m.sent.splice(0), [start(BEFORE[0]), saw('inicio'), told('memoria-guardar'), told('memoria-lembro'), saw('memoria'), told('fala-modo')], 'Home and Memory, each seen at its last');
+    const menuOf = (id) => REAL.steps.find((x) => x.id === id)?.menu;
+    eq(m.sent.splice(0), [...BEFORE.flatMap((id, i) => [i ? told(id) : start(id), ...(menuOf(BEFORE[i + 1]) !== menuOf(id) ? [saw(menuOf(id))] : [])]), told('fala-modo')], 'each menu before Speaking, seen at its last');
     assert.ok(!m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps.find((x) => x.id === 'fala-modo').open[lang]);
     for (const id of talk.slice(1)) { assert.equal(m.btn('next').textContent, B.t('next', lang)); m.press('next'); await m.on(id); }
     count(fala, of(n, n));
@@ -653,7 +674,7 @@ const realPage = () => REAL.steps.map((s) => {
     assert.ok(!m.btn('back').disabled && m.$('.bt-open'), 'General opens with its own line, and Back goes to the menu before');
     m.press('back'); await m.on(end); count(fala, of(n, n));
     eq(m.sent.splice(0), [told('geral-idioma'), told(end)], 'seen once');
-    eq([...new Set(m.pages)], ['home', 'memory', 'speaking', 'general'], 'each menu\'s page is opened');
+    eq([...new Set(m.pages)], ['home', 'memory', 'abilities:skills', 'abilities:routines', 'model:default', 'model:accounts', 'model:accounts:ollama', 'model:accounts:lmstudio', 'model:accounts:local-add', 'model:advanced', 'speaking', 'general'], 'each menu\'s page is opened, its tab, and the account it is about');
     m.tour.destroy();
     // Skip this menu, from the first step and from the middle.
     for (const from of [talk[0], talk[2]]) {
@@ -687,7 +708,7 @@ const realPage = () => REAL.steps.map((s) => {
   // does a tour that had stopped at Voice mode (a config from a Mac).
   for (const platform of ['windows', 'linux']) for (const lang of ['pt', 'en']) {
     const st = { ...stateOf({ lang, platform }), ...GENERAL, ...FRESH }, m = mount({ html, st }), of = (id) => REAL.steps.find((x) => x.id === id), line = of('fala-modo').open[lang];
-    m.tour.startAt('memoria-lembro'); await m.on('memoria-lembro'); m.press('next'); await m.on('fala-respostas');
+    m.tour.startAt(BEFORE.at(-1)); await m.on(BEFORE.at(-1)); m.press('next'); await m.on('fala-respostas');
     assert.equal(m.at(), `${lang === 'pt' ? 'Fala' : 'Speaking'} ${B.t('stepOf', lang, 1, 3)}: ${B.stepText(of('fala-respostas'), B.ctxOf(st)).title}`);
     assert.equal(m.$('.bt-open').textContent, line, `${platform} (${lang}): the menu's line on the first step that shows`);
     m.press('next'); await m.on('fala-servico'); assert.equal(m.$('.bt-open'), null, 'and on no other');

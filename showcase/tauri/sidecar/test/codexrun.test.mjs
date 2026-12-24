@@ -108,7 +108,7 @@ await mgr.start({ type: 'maker', title: 'Another note', brief: 'Write another no
 end = await done;
 assert.equal(end.type, 'fail');
 assert.match(end.agent.reason, /Codex can't use the model gpt-nope on this account/);
-assert.match(end.agent.reason, /Subagents page/);
+assert.match(end.agent.reason, /in Model, Advanced, Helpers\./);
 
 // Stop: a long run ends as stopped, and the Codex process goes with it.
 fs.rmSync(process.env.FAKE_CODEX_LOG);
@@ -127,7 +127,7 @@ if (process.platform !== 'win32') {
   assert.throws(() => process.kill(pid, 0), 'the Codex process ended with the agent');
 }
 
-// The engine's availability on the Subagents page: missing, signed out, ready.
+// The engine's availability on the Helpers page: missing, signed out, ready.
 assert.deepEqual(await probeCodex({ bin: path.join(tmp, 'no-codex-here') }), { ok: false, reason: 'Codex CLI not found. Install it: npm i -g @openai/codex' });
 process.env.FAKE_CODEX_SIGNED_OUT = '1';
 assert.deepEqual(await probeCodex({ bin: process.execPath, args: [fake] }), { ok: false, reason: 'Codex is signed out. Run codex login in a terminal.' });

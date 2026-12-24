@@ -90,7 +90,7 @@ function catalog({ error, stdout }) {
 export function codexError(text, model) {
   const t = String(text ?? '').trim();
   if (/model.{0,80}(not supported|isn't supported|not available|does not exist)|unknown model|model_not_found/i.test(t)) {
-    return `Codex can't use the model ${model} on this account. Pick another Codex model on the Subagents page.`;
+    return `Codex can't use the model ${model} on this account. Pick another Codex model in Model, Advanced, Helpers.`;
   }
   if (/not logged in|not signed in|codex login|401|unauthori[sz]ed/i.test(t)) return SIGNED_OUT;
   return `Codex stopped: ${t.slice(-300) || $k('it exited without a reason')}`;

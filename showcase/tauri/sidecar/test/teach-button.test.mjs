@@ -101,9 +101,13 @@ await needs(null);
 // A permission taken away: noticed as the panel opens, and Fix opens that one's own settings.
 for (const [need, pane] of [['screen', 'Privacy_ScreenCapture'], ['accessibility', 'Privacy_Accessibility']]) {
   perms[need] = 'unknown'; s.send({ type: 'panel_open' });
-  assert.equal((await needs(need)).off, true);
+  // Home's top line names it and has the one button; Teach me, off, points there.
+  const said = await until(async () => { const t = await teach(w.page); return t?.says === 'Teach me needs the permission above.' && t; }, `${need} missing`);
+  assert.deepEqual([said.off, said.fix], [true, null]);
+  const line = w.page.locator('#pane-home .strip');
+  assert.equal(await line.locator('p').innerText(), E[need][0]);
   fs.rmSync(opened, { force: true });
-  await w.page.click('[data-k="teach-fix"]');
+  await line.locator('button').click();
   await until(() => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8'), 'the settings');
   assert.equal(fs.readFileSync(opened, 'utf8').trim(), `x-apple.systempreferences:com.apple.preference.security?${pane}`);
   perms[need] = 'granted'; s.send({ type: 'panel_open' });

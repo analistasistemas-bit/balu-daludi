@@ -13,7 +13,7 @@ import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, reasonShown, wants
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
 import {
-  AUTH_PROVIDERS, AuthStorage, OPENAI_CHATGPT_KEY, apiKeyStorageKeys, claudeCodeEnv, dualAuthProvider, ensureClaudeCodeBinary, getAuthStorageKeys, getContextWindow, getDefaultModel, getModel,
+  AUTH_PROVIDERS, AuthStorage, OPENAI_CHATGPT_KEY, apiKeyStorageKeys, claudeCodeEnv, dualAuthProvider, ensureClaudeCodeBinary, getAppPaths, getAuthStorageKeys, getContextWindow, getDefaultModel, getModel,
   getModelsForProvider, getSupportedThinkingLevels, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
   signOutOfClaudeCode, storageKeyProvider,
 } from '@kenkaiiii/gg-core';
@@ -1229,7 +1229,7 @@ async function agentModel(override) {
   const want = named ? pickOf(named.provider, named.model, null) : turnNamed ?? (gp ? pickOf(gp.provider, gp.model, given.slot) : null) ?? (h ? pickOf(h.provider, h.model, 'agents') : null);
   // A subagent set to Codex runs on the Codex CLI with its own sign-in (codex.mjs): nothing to look up here, no backups.
   if (want?.provider === 'codex') {
-    if (!codexState.ok) throw new Error(`${codexState.reason} (Codex is picked for this subagent on the Subagents page in ${PANEL}.)`);
+    if (!codexState.ok) throw new Error(`${codexState.reason} (Codex is picked for this helper in ${PANEL}, under Model, Advanced, Helpers.)`);
     return { provider: 'codex', model: want.model, route: 'codex', codex: resolveCodex(), budget: 400_000 };
   }
   // The first model in line that can actually start: one whose route fails (Claude Code missing, say) is skipped, so a
@@ -1636,7 +1636,7 @@ async function readyAgent() {
   await resumed;
   await voiceKeysLoaded;
   await refreshAuth({ cached: true });
-  if (!ensureModel()) { openPanel('model'); return $t('Sign in to an AI provider first: I opened the Model page for you. Then ask me again!'); }
+  if (!ensureModel()) return $t('Connect an AI so I can answer.');
   if (config.provider === 'local') {
     if (!getModel(config.model)) await syncLocal();
     const s = serverFor(servers(), config.model), r = s && local.status.get(s.id);
@@ -1765,6 +1765,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   const notReady = await readyAgent();
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
+  // With nothing to answer with, the line has the button that sorts it out (the guide has its own page for it).
+  if (notReady && !onboarding && !ensureModel()) return showStrip('ai', notReady, [[$t('Connect'), () => openPanel('accounts')]]);
   if (notReady) return say(notReady, 'concerned');
   // The big window's conversation and History: what they said (a retry after a usage limit isn't said again).
   chatReview = lastNo = null;
@@ -2561,7 +2563,7 @@ function sayAloud(lines) {
 // ---------- the strip ----------
 // A line of the app's own at the bottom of the screen, with up to two buttons that do something (host.js onStrip). It
 // covers no reply and no question, takes no key, goes by itself, and only a real click on it acts. One at a time.
-// what: 'talk' (listening and Live calls) or 'voice' (the voice of the replies).
+// what: 'talk' (listening and Live calls), 'voice' (the voice of the replies) or 'ai' (nothing to answer with).
 function showStrip(what, text, buttons = []) {
   const id = `t${++stripSeq}`;
   strip = { id, what, acts: buttons.map(([, act]) => act), msg: { kind: 'strip', id, text, choices: buttons.map(([label]) => label) } };
@@ -2590,7 +2592,7 @@ function limitNotice(text, heavy = false) {
   heavyAtLimit = heavy;
   if ((atAiLimit = text)) showStrip('ai', $t('Want to use another AI now?'), [[$t('Change AI'), openAi]]);
   else closeStrip('ai');
-  feed({ kind: 'limit', text });
+  feed({ kind: 'limit', text }); panel();
 }
 const openAi = () => openPanel('model', heavyAtLimit ? 'hybrid' : [...signedIn.values()].filter(Boolean).length < 2 ? 'accounts' : 'default');
 const againIn = (limit) => (limit?.secs ? ` ${limit.secs === 1 ? $t('Try again in 1 second.') : $t`Try again in ${limit.secs} seconds.`}` : '');
@@ -3382,10 +3384,13 @@ async function onFix(m) {
   if (m.what === 'account') return openPanel('model', 'accounts');
   if (m.what === 'listening') return openPanel('listening');
   if (m.what === 'voice') return VOICE_OK && !config.voice ? onMenu('voice', 'click') : undefined;
-  if (m.what !== 'permission' || !Object.hasOwn(PANES, m.id) || !permsMissing.includes(m.id)) return;
+  if (m.what === 'permission') return fixPermission(m.id);
+}
+async function fixPermission(id) {
+  if (!Object.hasOwn(PANES, id) || !permsMissing.includes(id)) return;
   // Folders never asked for: the Mac asks now. Anything else is switched on in its settings.
-  if (m.id === 'files' && !config.filesAsked) { await filesStatus(true); return checkTeachNeeds(); }
-  openUrl(`x-apple.systempreferences:com.apple.preference.security?${PANES[m.id]}`);
+  if (id === 'files' && !config.filesAsked) { await filesStatus(true); return checkTeachNeeds(); }
+  openUrl(`x-apple.systempreferences:com.apple.preference.security?${PANES[id]}`);
 }
 
 async function saveDiagnostics() {
@@ -3547,7 +3552,7 @@ const tourPlatform = () => (MAC ? 'mac' : process.platform === 'win32' ? 'window
 const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oauthOn.get('anthropic') && !keyOn.get('anthropic'));
 // tutorial.js's conditions, from the same settings as the panel's state (the panel checks its own options again there).
 function tourConds() {
-  const fl = flows.list();
+  const fl = flows.list(), account = MENU_PROVIDERS.some(accountOn), out = !!getModel(config.model) && !accountOn(config.provider);
   return {
     snap: SNAP_OK, circle: CIRCLE_OK && SNAP_OK && (!MAC || !!keys().highlight), hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
     notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
@@ -3561,6 +3566,11 @@ function tourConds() {
     studioOk: !!(tts().local && speech.local?.ok), studioBusy: !!tts().local && !speech.local, studioVoices: !!(tts().local && speech.local?.voices?.length),
     // What the lists hold: Memory, the big window's conversation and its flows (a result, or the line that says why there's none).
     facts: listFacts().length > 0, chats: chatConv.n > 0, flows: fl.length > 0, flowResult: fl.some((f) => f.lastResult || typeof f.lastRun?.text === 'boolean'),
+    // The top of Home, its list, Abilities' lists, and what Model shows.
+    account, signedOut: out, strip: !account || out || (permsMissing.length > 0 && !(atAiLimit && !config.backups)), recent: activity.recent.length > 0, skills: listSkills().length > 0, jobs: listJobs().length > 0,
+    effort: accountOn(config.provider) && !!getModel(config.model)?.supportsThinking && levelsOf(config.provider, config.model).length > 0,
+    hybridOn: account && !!config.hybrid, helpersOn: (account || codexState.ok) && !!config.subagents, backupsOn: account && !!config.backups,
+    reviewer: SUBAGENTS.some((x) => x.id === 'reviewer'), tidier: SUBAGENTS.some((x) => x.id === 'tidier'),
   };
 }
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
@@ -3677,6 +3687,11 @@ function onTour(m) {
   else return;
   panel();
 }
+// Claude whose sign-in Claude Code no longer has shows Sign in with Claude; it stays the model (signedIn), so nothing
+// else answers in its place: each request says to sign in (E22) until they do.
+const accountOn = (p) => !!signedIn.get(p) && !(p === 'anthropic' && claudeLogin.stale && !oauthOn.get(p) && !keyOn.get(p));
+// A connection that asks to sign in and had signed in before (its sign-in ran out), from gg's own record of them.
+const hadSignIn = (name) => { try { return !!JSON.parse(readFileSync(getAppPaths().mcpAuthFile, 'utf8')).servers?.[name]?.tokens; } catch { return false; } };
 function panelState() {
   const current = getModel(config.model);
   const doing = activity.doing();
@@ -3702,9 +3717,7 @@ function panelState() {
     model: current ? { provider: config.provider, id: config.model, name: current.name, providerLabel: PROVIDER_LABELS[config.provider] ?? config.provider } : null,
     providers: MENU_PROVIDERS.map((p) => {
       const meta = AUTH_PROVIDERS.find((x) => x.value === p);
-      // Claude whose sign-in Claude Code no longer has shows Sign in with Claude; it stays the model (signedIn), so
-      // nothing else answers in its place: each request says to sign in (E22) until they do.
-      const on = !!signedIn.get(p) && !(p === 'anthropic' && claudeLogin.stale && !oauthOn.get(p) && !keyOn.get(p));
+      const on = accountOn(p);
       return {
         id: p, label: PROVIDER_LABELS[p] ?? p, on,
         method: p === 'local' ? 'local' : OAUTH[p] && (!meta || meta.methods.includes('oauth')) ? 'oauth' : meta?.methods?.includes('apikey') ? 'key' : null,
@@ -3729,7 +3742,7 @@ function panelState() {
     remember: fieldNote && { ...fieldNote, undo: !!fieldNote.id && saved.list().some((x) => x.id === fieldNote.id) },
     jobs: listJobs().map(jobRow),
     // What went wrong in plain words; the raw error is for Copy details (mcp:details below).
-    connections: mcp.status().map((x) => ({ ...x, app: connectionApp(x), error: x.state === 'error' ? explain('connection', x.error).text : null })),
+    connections: mcp.status().map((x) => ({ ...x, app: connectionApp(x), expired: x.state === 'needs-login' && hadSignIn(x.name), error: x.state === 'error' ? explain('connection', x.error).text : null })),
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${whenShown(c.due)}${c.repeat ? $t` · repeats ${repeatShown(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
@@ -3740,7 +3753,7 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkWords() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, gone: voiceGone, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkWords() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -3750,12 +3763,18 @@ function panelState() {
     update: { on: UPDATES_ON && !update.result?.off, available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
     // The guided tour (tourState) and whether the OpenBot team bridge is on (its items show only then).
-    tour: tourState(), bridge: config.openbotBridge === true, teachNeeds, permsMissing,
+    tour: tourState(), bridge: config.openbotBridge === true, teachNeeds, permsMissing, atLimit: atAiLimit, atLimitHeavy: !!atAiLimit && heavyAtLimit,
     // The latest error anyone saw, for Copy last error.
     problem: lastProblem ? { code: lastProblem.code, at: lastProblem.at } : null,
   };
 }
 
+
+// Things to try in an empty list (panel.js tryThis).
+const EXAMPLES = {
+  remind: $k('Remind me in 10 minutes to stretch.'), screen: $k('What is on my screen?'), skill: $k('Remember how to do this.'),
+  weekly: $k('Every Monday at 9, look up news about my industry.'), daily: $k('Every day at 6 pm, remind me to close the register.'),
+};
 
 // The languages talking can be recognised in (macOS). 'auto' follows the Mac's own language list.
 const SPEECH_LANGS = ['auto', 'en-US', 'ar-SA', 'he-IL', 'es-ES', 'fr-FR', 'de-DE', 'it-IT', 'pt-BR', 'ja-JP', 'ko-KR', 'zh-CN', 'hi-IN'];
@@ -3768,7 +3787,7 @@ const replyLine = () => {
 };
 // How the app's pages and buttons are called on screen, for a model that knows them in English.
 const uiNames = () => `\nThe app's screens are in Brazilian Portuguese. Name them as shown: ${[
-  $k('Home'), $k('Memory'), $k('Abilities'), $k('Skills'), $k('Connections'), $k('Routines'), $k('Subagents'), $k('Model'), $k('Appearance'), $k('Speaking'), $k('Listening'), $k('Shortcuts'), $k('General'), $k('Second brain'), $k("What's new"), $k('Save diagnostics'),
+  $k('Home'), $k('Memory'), $k('Abilities'), $k('Skills'), $k('Connections'), $k('Routines'), $k('Helpers'), $k('Model'), $k('Appearance'), $k('Speaking'), $k('Listening'), $k('Shortcuts'), $k('General'), $k('Second brain'), $k("What's new"), $k('Save diagnostics'),
 ].map((w) => `${w} = ${$t(w)}`).join(', ')}; menu bar = barra de menus; System Settings = Ajustes do Sistema.`;
 /** The app's language, picked in the panel or the guide: open windows, the menu and replies change at once. */
 function setAppLang(lang) {
@@ -4111,6 +4130,10 @@ async function onMenu(id, via) {
   else if (id === 'askconnect') await typeToAsk({ value: $t('Connect my ') });
   else if (id === 'teach') await typeToAsk({ value: $t('Teach me to ') }); // Home's Teach me: they finish it and send
   else if (id === 'teachfix' && teachNeeds) openUrl(`x-apple.systempreferences:com.apple.preference.security?${teachNeeds === 'screen' ? 'Privacy_ScreenCapture' : 'Privacy_Accessibility'}`);
+  // An empty list's example, put in the ask field for them to send or not; only these.
+  else if (id.startsWith('example:') && Object.hasOwn(EXAMPLES, id.slice(8))) await typeToAsk({ value: $t(EXAMPLES[id.slice(8)]) });
+  // Home's Fix: the one page of System Settings with the permission it names.
+  else if (id.startsWith('permfix:') && permsMissing.includes(id.slice(8))) await fixPermission(id.slice(8));
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
   else if (id === 'brieftodoist' && HANDS_OK) { config.briefTodoist = !config.briefTodoist; saveConfig(); menu(); }

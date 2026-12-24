@@ -64,7 +64,7 @@ for (const lang of ['pt', 'en']) {
   const s = await sidecar({ settings: { appLang: lang === 'pt' ? 'pt-BR' : 'en' }, prefix: 'balu-wait-', env: { JARVIS_DATA_DIR: data, BALU_CONNECT_MS: '4000' } });
   homes.push(s.home); s.send({ type: 'ui_ready' });
   const w = await panelWindow(browser, s, { lang }), { page } = w;
-  await w.show(); await page.waitForSelector('#pane-model .tabs', { timeout: GUARD });
+  await w.show(); await page.waitForSelector('#home-strip', { timeout: GUARD }); // the first state, with no account yet
   await page.setViewportSize({ width: 960, height: 620 });
   await page.click('#nav-abilities'); await page.click('#tab-connections');
   const small = (name) => `#lbl-mcp-${name} small`;
@@ -83,7 +83,7 @@ for (const lang of ['pt', 'en']) {
   const again = (name) => row(name).getByText(t.again, { exact: true });
   const tried = async (name, n) => { for (const end = Date.now() + GUARD; !fs.existsSync(path.join(at(name), `try-${n}`)); await settle(20)) assert.ok(Date.now() < end, `${lang} ${name}: try ${n}`); };
 
-  const sw = (name) => row(name).locator('[role="switch"]');
+  const sw = (name) => row(name).locator(`[data-k="mcp:sw:${name}"]`); // Connect while it's off, the switch once connected
 
   // Waiting; then the limit, in plain words, with Try again.
   await shows('slack', t.on); await shows('linear', t.off);
@@ -103,7 +103,7 @@ for (const lang of ['pt', 'en']) {
   // Switched off while it waits: a late answer doesn't switch it on.
   await sw('todoist').click(); await shows('todoist', t.off); n = await lines('todoist');
   await sw('todoist').click(); await passed('todoist', t.wait, n); await tried('todoist', 3);
-  await sw('todoist').click(); await shows('todoist', t.off); go('todoist', 3); await settle(1000); await shows('todoist', t.off);
+  await row('todoist').locator('[data-k="mcp:off:todoist"]').click(); await shows('todoist', t.off); go('todoist', 3); await settle(1000); await shows('todoist', t.off);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'mcp.json'), 'utf8')).mcpServers.todoist.enabled, false);
   // A missing key: the app's name, never the key's; with no name known, just the sentence.
   await shows('notion', `${t.key} (Notion)`);

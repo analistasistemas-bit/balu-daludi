@@ -46,7 +46,7 @@ const measure = () => {
     button: whole(b), label: b?.textContent, inMenu: !!b?.closest('.side'), lines: b && lines(b),
     says: $('side-says')?.textContent ?? '', saysWhole: whole($('side-says')), saysLines: $('side-says') && lines($('side-says')),
     beside: b && $('side-says') ? b.getBoundingClientRect().top - $('side-says').getBoundingClientRect().bottom : null,
-    head: [...document.querySelectorAll('.head button, .head h1')].map((e) => [e.id, box(e), whole(e)]),
+    head: [...document.querySelectorAll('.head button:not([hidden]), .head h1')].map((e) => [e.id, box(e), whole(e)]),
     expand: $('head-expand').innerText.trim(),
     menu: [...document.querySelectorAll('.navi')].map((e) => [e.id, box(e), whole(e)]),
   };

@@ -77,7 +77,7 @@ export function liveAgentsText(list, { now = Date.now(), userName = 'The user' }
 const REASONS = [
   [/^Used all its (\d+) turns$/, (n) => $t`Used all its ${n} turns`],
   [/^It crashed \((.*)\)$/, (code) => $t`It crashed (${code})`],
-  [/^Codex can't use the model (.+?) on this account\./, (model) => $t`Codex can't use the model ${model} on this account. Pick another Codex model on the Subagents page.`],
+  [/^Codex can't use the model (.+?) on this account\./, (model) => $t`Codex can't use the model ${model} on this account. Pick another Codex model in Model, Advanced, Helpers.`],
   [/^Codex stopped: (.*)$/s, (why) => $t`Codex stopped: ${$t(why)}`],
 ];
 export function reasonShown(reason) {

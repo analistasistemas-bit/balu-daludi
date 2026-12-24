@@ -114,7 +114,7 @@ function sources() {
   }
 
   // The names on the screens, [English, Portuguese]: the app's own words that its windows, the icon menu and the cards use.
-  const shown = [panelHtml, panelJs, dashHtml, dashJs, sk, read('jarvis/review-card.js')].join('\n');
+  const shown = [panelHtml, panelJs, dashHtml, dashJs, sk, read('tauri/sidecar/subagents.mjs'), read('jarvis/review-card.js')].join('\n');
   const names = Object.entries(globalThis.JARVIS_PT_BR).filter(([en, pt]) => /^\p{Lu}[^{]*[^.!{]$/u.test(en) && typeof pt === 'string' && shown.includes(en)).map(([en, pt]) => [en.replace(/§.*$/, ''), pt]);
   // The languages' buttons, called the same in both; a text may name another one in each ("in English", "em Português (Brasil)").
   const langs = Object.values(globalThis.JARVIS_I18N?.LANGS ?? {});
@@ -128,10 +128,15 @@ function sources() {
   const filled = Object.entries(globalThis.JARVIS_PT_BR).filter(([en, pt]) => typeof pt === 'string' && written.has(en) && /\p{L}/u.test(en.replace('{0}', '')));
   names.splice(0, names.length, ...names.filter((n) => !n.some(half)), ...langs.flatMap((a) => langs.map((b) => [a, b])));
 
-  // Where a step's target must be found.
+  // The tabs inside a page, which a step may open as page:tab: Abilities' and Model's (with what Adjust opens).
+  const tabsOf = (re, id) => { const m = panelJs.match(re); assert.ok(m, `panel.js has ${re}`); return [...m[1].matchAll(id)].map((x) => x[1]); };
+  const subs = new Set([...tabsOf(/const ABILITY_TABS = \[(.*)\];/, /\['(\w+)'/g).map((x) => `abilities:${x}`), ...tabsOf(/const MODEL_PARTS = \{([^}]+)\}/, /(\w+):/g).map((x) => `model:${x}`)]);
+
+  // Where a step's target must be found. ids: what the sidecar calls the rows a page draws from the state.
+  const ids = [read('tauri/sidecar/subagents.mjs'), read('tauri/sidecar/route.mjs'), read('tauri/sidecar/local.mjs'), sk].join('\n');
   const win = {
-    panel: { html: panelHtml, js: panelJs, pages },
-    dashboard: { html: dashHtml, js: dashJs, pages: dashPages },
+    panel: { html: panelHtml, js: panelJs, pages, subs, ids },
+    dashboard: { html: dashHtml, js: dashJs, pages: dashPages, subs: new Set(), ids },
   };
   return { pages, dash, dashPages, tray, tools, keys, flags, options, names, filled, services, win };
 }
@@ -146,12 +151,14 @@ const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/
 // Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, file sizes and the places
 // that hold a page. Anything else there is taken for an option, a page or a button, and must be written as it is shown.
 const PLAIN = new Set(('I|X|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
-  + 'Google|Fish Audio|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Below the panel menu|Embaixo do menu do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+  + 'Google|Anthropic|AIs|IAs|Fish Audio|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Hey Balu|Ei Balu|Esc|Shift+Enter|Portuguese|Big window|Janela grande|Panel header|Topo do painel|Below the panel menu|Embaixo do menu do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+const LOCAL = ['Ollama', 'LM Studio'];
 const plainNames = [...PLAIN].sort((a, b) => b.length - a.length);
 // An option's title: a name on the screen, a voice provider, or a name written with something in it: mine ({name}) or a
 // provider ("Gemini key" / "Chave Gemini"), the same one in both languages.
 function titleShown(o, names, src) {
   if (!o?.en || !o.pt) return false;
+  if (o.en === o.pt && LOCAL.includes(o.en)) return true; // the two local servers, called the same in both
   if (names.some(([en, pt]) => en === o.en && pt === o.pt) || (o.en === o.pt && src.services.includes(o.en))) return true;
   const inside = (tpl, s) => { const [a, b] = tpl.split('{0}'); return s.length > a.length + b.length && s.startsWith(a) && s.endsWith(b) ? s.slice(a.length, s.length - b.length) : null; };
   return src.filled.some(([en, pt]) => { const x = inside(en, o.en); return x && x === inside(pt, o.pt) && (x === '{name}' || src.services.includes(x)); });
@@ -184,9 +191,21 @@ function badNames(o, names, { path = false, starts = false, verbs = starts } = {
   return out;
 }
 
+// page, page:tab, or page:tab:row (one of the rows of a tab's list, by its own name).
+const pageFound = (p, w, src) => src.win[w].pages.has(p) || src.win[w].subs.has(p)
+  || (src.win[w].subs.has(p.replace(/:[\w-]+$/, '')) && new RegExp(`'${esc(p.split(':')[2])}'`).test(src.win[w].js + src.win[w].ids));
 function targetFound(sel, w, src) {
   const where = src.win[w];
-  let m = sel.match(/^#pane-([\w-]+) (\[.*\])$/); // on that page only
+  if (sel.includes(', ')) return sel.split(', ').every((x) => targetFound(x, w, src)); // the first of these that shows
+  let m = sel.match(/^(#[\w-]+)(?: > | |:not\(:has\()((?:\.[\w-]+)+)(?::last-child|\)\))?$/); // a part of a place, by its class
+  if (m) return targetFound(m[1], w, src) && m[2].slice(1).split('.').every((c) => new RegExp(`className: ['\`][^'\`]*\\b${esc(c)}\\b`).test(where.js));
+  m = sel.match(/^#tab-([\w-]+)$/); // a tab of a page
+  if (m && w === 'panel' && [...where.subs].some((x) => x.endsWith(`:${m[1]}`))) return true;
+  m = sel.match(/^\[data-k="((?:[a-z]+:)+|[a-z]+_)([\w-]+)"\]$/); // one of the rows drawn from the state, by its own name
+  if (m && new RegExp(`(?:\\bk: |'data-k': |, )\`${esc(m[1])}\\$\\{`).test(where.js) && (/^\d$/.test(m[2]) || new RegExp(`'${esc(m[2])}'|\\b${esc(m[2])}: '`).test(where.js + where.ids))) return true;
+  m = sel.match(/^\[data-k="(\w+)"\]$/); // a list of models, or a switch of Model > Advanced
+  if (m && w === 'panel' && new RegExp(`\\n      row\\('\\w+', '${esc(m[1])}', |\\bmodelSelect\\([^\\n]*, '${esc(m[1])}', `).test(where.js)) return true;
+  m = sel.match(/^#pane-([\w-]+) (\[.*\])$/); // on that page only
   if (m) return w === 'panel' && where.pages.has(m[1]) && targetFound(m[2], w, src);
   m = sel.match(/^\[data-k\^="([\w-]+):"\]$/); // the first of a group, or a button named after what it is for
   if (m) return new RegExp(`\\bpicks\\([^\\n]*,\\s*'${esc(m[1])}'[,)]|(?:\\bk|'data-k'): \`${esc(m[1])}:\\$\\{`).test(where.js);
@@ -194,7 +213,7 @@ function targetFound(sel, w, src) {
   if (m) {
     const id = m[1], nav = id.match(/^(nav|pane)-([\w-]+)$/);
     if (nav && where.pages.has(nav[2]) && (nav[1] === 'nav' || w === 'panel')) return true;
-    return new RegExp(`\\bid="${esc(id)}"`).test(where.html) || new RegExp(`\\bid: ['\`]${esc(id)}['\`]`).test(where.js);
+    return new RegExp(`\\bid="${esc(id)}"`).test(where.html) || new RegExp(`(?:\\bid: |\\bconst id = |\\btabPanel\\()['\`]${esc(id)}['\`]`).test(where.js);
   }
   m = sel.match(/^\[data-k="([\w-]+):[\w-]+"\]$/); // one choice of a group (picks): the group's name
   if (m) return new RegExp(`\\bpicks\\([^\\n]*,\\s*'${esc(m[1])}'[,)]|\\n\\s*\\}, '${esc(m[1])}', \\{`).test(where.js);
@@ -207,6 +226,8 @@ function targetFound(sel, w, src) {
   return false;
 }
 
+// A step about something with no name of its own: the line at the top of Home says a different thing each time.
+const FREE_TITLES = ['inicio-conectar'];
 function check(T, src) {
   const out = [];
   const bad = (msg) => out.push(msg);
@@ -330,7 +351,7 @@ function check(T, src) {
     else {
       if (typeof st.target !== 'string') bad(`${w}: target missing`);
       for (const sel of [st.target, ...(st.also ?? [])]) if (typeof sel === 'string' && !targetFound(sel, st.window, src)) bad(`${w}: target ${sel} not found in the ${st.window}`);
-      if (st.page !== null && !src.win[st.window].pages.has(st.page) && !PENDING[st.window === 'panel' ? 'pages' : 'dash'].includes(st.page)) bad(`${w}: page ${st.page} not found in the ${st.window}`);
+      if (st.page !== null && !pageFound(st.page, st.window, src) && !PENDING[st.window === 'panel' ? 'pages' : 'dash'].includes(st.page)) bad(`${w}: page ${st.page} not found in the ${st.window}`);
     }
     if (!Array.isArray(st.items)) bad(`${w}: items must be a list`);
     for (const id of st.items ?? []) {
@@ -365,7 +386,7 @@ function check(T, src) {
   }
   for (const st of stepById.values()) {
     const w = `step ${st.id}`;
-    for (const [how, o] of [['title', st.title], ...(st.variants ?? []).flatMap((v, i) => (v.title ? [[`variant ${i} title`, v.title]] : []))]) if (!titleShown(o, names, src)) bad(`${w}: ${how} "${o?.en}" / "${o?.pt}" is not a name on the screen`);
+    if (!FREE_TITLES.includes(st.id)) for (const [how, o] of [['title', st.title], ...(st.variants ?? []).flatMap((v, i) => (v.title ? [[`variant ${i} title`, v.title]] : []))]) if (!titleShown(o, names, src)) bad(`${w}: ${how} "${o?.en}" / "${o?.pt}" is not a name on the screen`);
     for (const [k, o] of [['text', st.text], ['example', st.example], ['open', st.open], ...(st.variants ?? []).flatMap((v, i) => [[`variant ${i}`, v.text], [`variant ${i} example`, v.example]])]) named(o, `${w} ${k}`, { starts: true });
   }
 
@@ -420,7 +441,7 @@ broken((t) => { t.menus.push({ ...geral(t), id: 'empty' }); }, /^menu empty has 
 broken((t, s) => { s.options.geral.add('brandnew'); }, /^menu geral: option brandnew has 0 steps$/, 'a new option without a step');
 broken((t, s) => { s.options.geral.delete('sound'); }, /^menu geral: sound has a step and isn't on the page$/, 'a step for an option that is gone');
 broken((t, s) => { s.options.fala.add('brandnew'); }, /^menu fala: option brandnew has 0 steps$/, 'a new option of Speaking without a step');
-broken((t) => { t.menus.reverse(); }, /^the steps' menus are inicio,memoria,fala,geral,g-conversa,g-fluxos, not in the order of menus$/, 'menus in another order');
+broken((t) => { t.menus.reverse(); }, /^the steps' menus are inicio,memoria,recursos,modelo,fala,geral,g-conversa,g-fluxos, not in the order of menus$/, 'menus in another order');
 broken((t) => { stepOf(t, 'fala-fish-modelo').target = '[data-k^="nomodel:"]'; }, /target \[data-k\^="nomodel:"\] not found/, 'a group named by the app that is gone');
 broken((t) => { stepOf(t, 'fala-chave').target = '#pane-gone [data-k^="addkey:"]'; }, /target #pane-gone \[data-k\^="addkey:"\] not found/, 'a page around a target that is gone');
 broken((t) => { stepOf(t, 'fala-chave').variants[0].title.pt = 'Chave do Gemini'; }, /^step fala-chave: variant 0 title "Gemini key" \/ "Chave do Gemini" is not a name/, 'a wording with another title');
@@ -439,6 +460,11 @@ broken((t) => { item(t, 'composio').covers.dash = ['gone']; }, /covers\.dash gon
 broken((t) => { stepOf(t, 'geral-sons').target = '#no-such-button'; }, /target #no-such-button not found/, 'a step target that is gone');
 broken((t) => { stepOf(t, 'geral-permitir').target = '[data-k="nothing-here"]'; }, /target \[data-k="nothing-here"\] not found/, 'a data-k target that is gone');
 broken((t) => { stepOf(t, 'geral-idioma').target = '[data-k="nogroup:pt-BR"]'; }, /target \[data-k="nogroup:pt-BR"\] not found/, 'a group of choices that is gone');
+broken((t) => { stepOf(t, 'modelo-explorador').target = '[data-k="crew_nobody"]'; }, /target \[data-k="crew_nobody"\] not found/, 'a helper that is gone');
+broken((t) => { stepOf(t, 'modelo-hibrido').target = '[data-k="mixer"]'; }, /target \[data-k="mixer"\] not found/, 'a switch of Advanced that is gone');
+broken((t) => { stepOf(t, 'modelo-hibrido').page = 'model:gone'; }, /page model:gone not found/, 'a tab that is gone');
+broken((t) => { stepOf(t, 'modelo-contas-locais').page = 'model:accounts:nowhere'; }, /page model:accounts:nowhere not found/, 'a row that is gone');
+broken((t) => { stepOf(t, 'modelo-padrao').target = '[data-k="model"], #model-panel .nothinghere'; }, /target \[data-k="model"\], #model-panel \.nothinghere not found/, 'a second place to light that is gone');
 broken((t) => { stepOf(t, 'geral-sons').also = ['#nav-reports']; }, /target #nav-reports not found/, 'an extra lit element that is gone');
 broken((t) => { item(t, 'flows').text.en = 'Plans are made through the API.'; }, /^forbidden word in en: item flows text: API$/, 'a forbidden word');
 broken((t) => { item(t, 'flows').text.pt = 'Use o prompt certo.'; }, /^forbidden word in pt/, 'a forbidden word in pt');

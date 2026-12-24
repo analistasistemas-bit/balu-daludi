@@ -122,7 +122,7 @@ if (browser) await Promise.all(LANGS.map(async (lang) => {
       await more.first().click();
     }
     assert.equal(LIVE.test(all.replace(NOT_OURS, '')), mac, `${here} (${lang}): What's new`);
-    assert.ok(all.length > 5000, `every page was read (${all.length})`);
+    assert.ok(all.length > 1000 && all.includes('v1.0.0'), `every page was read, to 1.0.0 (${all.length})`);
   }
   await ctx.close();
   // The big window's Assistant page, with what each system's sidecar sends it.

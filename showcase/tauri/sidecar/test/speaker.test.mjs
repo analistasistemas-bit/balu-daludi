@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createSpeaker, BEATS, BEATS_PT, bundledBeats, PROVIDERS, trimSilence, voiceProblemText } from '../speaker.mjs';
 import { FISH_MODELS } from '../fish.mjs';
 import { readFileSync } from 'node:fs';
+import { I18N } from '../i18n.mjs';
+
+I18N.set('en'); // this test's own language, whatever JARVIS_LANG says
 
 // A FishVoice stand-in the test drives by hand.
 const made = [];
@@ -342,7 +345,7 @@ console.log('speaker beat variety: passed');
 { // In Portuguese the beats are its own: never an English one, kept under their own name, and for a voice whose beats
   // ship with the app (in English only) none are bought.
   assert.ok(BEATS_PT.length >= 10 && !BEATS_PT.some((b) => BEATS.includes(b)), 'none is also an English one');
-  const { I18N } = await import('../i18n.mjs'), was = I18N.lang;
+  const was = I18N.lang;
   const clip = { rate: 44100, pcm: 'AAAA' }, writes = [];
   const mk = (bundled, out = []) => ({ out, sp: createSpeaker({ emit: (m) => out.push(m), FishVoiceImpl: FakeVoice, account: async () => ({ ok: true, credit: 5 }), bundled, beatStore: { read: () => null, write: (n) => writes.push(n) } }) });
   try {

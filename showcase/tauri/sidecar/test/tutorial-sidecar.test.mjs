@@ -56,9 +56,12 @@ function panelEngine(s, from) {
   const box = { BALU_TUTORIAL: T, navigator: { onLine: true }, setTimeout, clearTimeout };
   box.globalThis = box;
   vm.runInNewContext(tourJs, box);
-  // "#id", '[data-k="x"]', '[data-k^="x:"]' (any that starts so) and '#pane-page [...]' (inside that page).
+  // "#id", '[data-k="x"]', '[data-k^="x:"]' (any that starts so), '#pane-page [...]' (inside that
+  // page) and '#id .class' (a part of it); of a list, the first.
   const places = T.steps.map((x) => x.target).filter(Boolean).map((q) => {
-    const [, id, any, k] = q.match(/^(?:#([\w-]+))?(?:\s*\[data-k(\^?)="([^"]+)"\])?$/), option = k ? `<div data-k="${k}${any ? 'x' : ''}">x</div>` : 'x';
+    const part = q.match(/^#([\w-]+)(?: >)? \.([\w.-]+)/);
+    if (part) return `<div id="${part[1]}"><div class="${part[2].replaceAll('.', ' ')}">x</div></div>`;
+    const [, id, any, k] = q.split(', ')[0].match(/^(?:#([\w-]+))?(?:\s*\[data-k(\^?)="([^"]+)"\])?$/), option = k ? `<div data-k="${k}${any ? 'x' : ''}">x</div>` : 'x';
     return id ? `<div id="${id}">${option}</div>` : option;
   });
   const w = parseHTML(`<!doctype html><html><body>${places.join('')}</body></html>`);

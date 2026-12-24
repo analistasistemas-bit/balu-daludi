@@ -100,7 +100,7 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
 const codex = { bin: process.execPath, args: [fakeCodex] };
 // The Codex models a slot can run on are the ones the probe found on the account (codex debug models), as offered.
 assert.match(side, /const crewRunnable = \(p, id\) => \(p === 'codex' \? codexState\.ok && codexModels\(codexState\)\.some\(\(m\) => m\.id === id\) : runnableSpec\(p, id\)\);/, 'mirrors sidekick crewRunnable');
-assert.match(side, /codex: \{ \.\.\.codexState, reason: \$t\(codexState\.reason\), models: codexModels\(codexState\) \}/, 'the Subagents page offers the same models');
+assert.match(side, /codex: \{ \.\.\.codexState, reason: \$t\(codexState\.reason\), models: codexModels\(codexState\) \}/, 'the Helpers page offers the same models');
 const crewRunnable = (st) => (p, id) => (p === 'codex' ? st.ok && codexModels(st).some((m) => m.id === id) : false);
 const crewCfg = { builder: 'codex:gpt-5.5', scout: 'codex:gpt-bogus' };
 {
@@ -142,7 +142,7 @@ const crewCfg = { builder: 'codex:gpt-5.5', scout: 'codex:gpt-bogus' };
   delete process.env.FAKE_CODEX_SIGNED_OUT;
   assert.deepEqual(st, { ok: false, reason: 'Codex is signed out. Run codex login in a terminal.' });
   assert.deepEqual(activeCrew(crewCfg, crewRunnable(st)), []);
-  assert.match(side, /if \(!codexState\.ok\) throw new Error\(`\$\{codexState\.reason\} \(Codex is picked for this subagent/);
+  assert.match(side, /if \(!codexState\.ok\) throw new Error\(`\$\{codexState\.reason\} \(Codex is picked for this helper/);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -41,7 +41,7 @@ await Promise.all(['pt', 'en'].map(async (lang, L) => {
   s.send({ type: 'ui_ready' });
   const w = await panelWindow(browser, s, { lang }), { page } = w;
   await w.show();
-  await page.waitForSelector('#pane-model .tabs', { timeout: 30000 }); // the first state, with no account yet, opens Model
+  await page.getByText(lang === 'pt' ? 'Falta conectar uma IA para eu responder.' : 'Connect an AI so I can answer.', { exact: true }).waitFor({ timeout: 30000 }); // the first state, with no account yet
   await page.click('#nav-abilities');
   await page.click('#tab-connections');
   const row = (name) => page.locator('li.acct').filter({ has: page.locator(`#lbl-mcp-${name}`) });
@@ -53,6 +53,7 @@ await Promise.all(['pt', 'en'].map(async (lang, L) => {
     for (const name of Object.keys(SAYS)) {
       if (seen.has(name) || !await page.locator(`#lbl-mcp-${name}`).count()) continue;
       seen.add(name);
+      await page.waitForFunction((n) => document.querySelector(`#lbl-mcp-${n} small.late`), name, { timeout: 30000 }); // one of the next page may still be trying
       assert.equal(await said(name), SAYS[name][L], `${lang} ${name}`);
       assert.doesNotMatch(await row(name).innerText(), RAW);
       assert.ok(await page.locator(`#lbl-mcp-${name} small`).evaluate((n) => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1), `${lang} ${name}: the sentence is whole`);
