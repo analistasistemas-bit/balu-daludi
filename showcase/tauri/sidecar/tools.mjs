@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isChatApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, replyKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -18,7 +18,7 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
-import { READ_MS, SECRET, asSeen, inField as typedIn, landed, leftover, loses, markTyped, readTyped, sameSend, unnamed } from './typedbefore.mjs';
+import { READ_MS, SECRET, asSeen, expectOf, inField as typedIn, isField, landed, leftover, loses, markTyped, readTyped, sameSend, titleWho, unnamed } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 /** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
@@ -355,7 +355,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         throw new Error(`Accessibility is off for ${APP_NAME}, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on ${APP_NAME} there, then ask again. Tell the user exactly that, briefly.`);
       }
       // What an act plan did before it stopped, in the helper's words; stopped: the step that needs a yes it doesn't have.
-      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {}, res.stopped ? { stopped: res.stopped } : {});
+      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {}, res.stopped ? { stopped: res.stopped } : {}, res.changed ? { changed: true } : {});
     }
     return res;
   }
@@ -510,6 +510,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   let lastTyped = null;
   let sentIn = null;   // the last request a message went in
   let selected = null; // the request that left a text selected, and whether it's all of it: { turn, all }
+  // A field with text in the window as it was last read in this request, other than a search.
+  const drafted = (app) => lastRead?.turn === turn && !!app && String(lastRead.app).toLowerCase() === String(app).toLowerCase()
+    && (lastRead.controls ?? []).some((c) => isField(c) && String(c.value ?? '').trim() && mailFieldKind(c.label) !== 'search');
   const typedEarlier = (app) => (lastTyped && lastTyped.turn === turn && app && lastTyped.app.toLowerCase() === String(app).toLowerCase() ? lastTyped.text : '');
   // Where a click happens, for the card: the app, and its window's title when this request read it (often the chat or
   // the recipient's name).
@@ -519,7 +522,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // whole below it; one that came cut says so.
   const shortName = (c) => { const name = typeof c === 'string' ? c : wholeName(c), short = [...name.slice(0, 200)].slice(0, 80).join(''); return c.cut || short.length < name.length ? `${short}…` : name; };
   const clickReview = (c, app, typed, own = false) => {
-    const a = appOf(app), title = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
+    const a = appOf(app), read = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
+    // A chat app's title may be a notice or a menu: only one that somebody in its window goes by is shown.
+    const who = titleWho(read, a), title = !read || placeKind(a, read) !== 'message' || (who.length && lastRead.controls?.some((x) => !FIELD_ROLE.test(x.role ?? '') && who.includes(String(x.label ?? '').split(/[,\n]/)[0].trim()))) ? read : '';
     return { kind: reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX)), action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
   };
   // The card of a Send shows the text only as the window has it now, with what the plan types before the Send; when that
@@ -553,7 +558,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     if ((['delete', 'pay'].includes(review.kind) && !erases) || (review.kind === 'other' && review.targetKind === 'button')) return null; // sends nothing ("Sign out")
     const sends = review.kind === 'send', a = app.toLowerCase();
     if (!kind || (sends && isBrowserApp(app) && !['message', 'email', 'page'].includes(kind))) kind = isBrowserApp(app) ? (await placeOf(app, true)).kind : placeKind(app);
-    const mail = kind === 'email' || draft.length > 0, messaging = mail || kind === 'message' || (!isBrowserApp(app) && MESSAGING.test(app));
+    const mail = kind === 'email' || draft.length > 0, messaging = mail || kind === 'message' || (!isBrowserApp(app) && isChatApp(app));
     const near = (x) => !a || a.includes(x.app.toLowerCase()) || x.app.toLowerCase().includes(a);
     // A terminal's text is all it ever printed: only one typed in an earlier request is looked for there.
     const old = (x) => x.turn != null && (kind !== 'terminal' || !thisTurn(x));
@@ -580,12 +585,15 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       else review.risk = [$t("I couldn't read the field. It may have a text there, which would be replaced."), review.risk].filter(Boolean).join(' ');
     }
     // The chat as it is now, not as an earlier look had it.
-    const { controls: _, app: on, ...seen } = about, title = seen.who && is === 'chat' ? seen.who : seen.title, inApp = review.app || on || '';
+    const { app: on, ...seen } = about, title = seen.who && is === 'chat' ? seen.who : seen.title, inApp = review.app || on || '';
     // Before anything ran, a name is only shown when it's sure: whose chat it is, or the window the message goes in.
     const named = is === 'chat' ? seen.who : (sends || mail) && ![on, inApp].some((x) => String(x ?? '').toLowerCase().includes(title?.toLowerCase()));
-    if (title && title !== inApp && !moved && (after || named || / — /.test(inApp))) review.app = `${(after && on) || inApp.split(' — ')[0]} — ${title}`;
+    // (A chat with no name shows none: its title may be a notice.)
+    const adds = !!seen.blind && !touch.some((x) => x.over);
+    if (guard && adds && unnamed({ ...seen, kind: is })) review.app = inApp.split(' — ')[0];
+    else if (title && title !== inApp && !moved && (after || named || / — /.test(inApp))) review.app = `${(after && on) || inApp.split(' — ')[0]} — ${title}`;
     const typedOnly = words && !typing ? mailText(next.filter((x) => !SECRET.test(x.field))) : review.text;
-    return { ...seen, over: seen.over ?? (is === 'page' ? next.some((x) => x.field || x.all) : touch.some((x) => x.over)), kind: is, text: typedOnly, unread: unread || !review.text, before: next.length, todo: touch.length, typing, moved };
+    return { ...seen, over: seen.over ?? (is === 'page' ? next.some((x) => x.field || x.all) : touch.some((x) => x.over)), kind: is, text: typedOnly, unread: unread || !review.text, before: next.length, todo: touch.length, typing, moved, adds };
   }
   // A Send's card, and the look at its window after the yes: only what the card showed goes. When the chat, who it goes to
   // or the text isn't that any more, or can't be read, nothing is sent: a new card shows what's there now, up to
@@ -595,7 +603,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const SEND_CARDS = 3;
   // What they are told, on screen and aloud, when a message stays unsent.
   // words: the text is there; lost: it was typed, but it isn't (or can't be read); sent: a message of this request went before.
-  const leftText = (unsure, words, wanted, { lost = false, sent = false } = {}) => (unsure !== 'mail' && (lost || (sent && !words)) ? [unsure && $t("I couldn't tell whose chat this is, so I didn't send it."), lost ? (unsure ? $t('Check whether the text is still in the window.') : $t("I didn't send it. Check whether the text is still in the window.")) : $t("The message before this one was sent. This one wasn't.")].filter(Boolean).join(' ')
+  const leftText = (unsure, words, wanted, { lost = false, sent = false } = {}) => (unsure === 'changed' ? [$t("The chat or the text changed right before sending, so I didn't send it."), lost ? $t('Check whether the text is still in the window.') : words ? $t('The text stayed there as a draft, not sent.') : ''].filter(Boolean).join(' ')
+    : unsure !== 'mail' && (lost || (sent && !words)) ? [unsure && $t("I couldn't tell whose chat this is, so I didn't send it."), lost ? (unsure ? $t('Check whether the text is still in the window.') : $t("I didn't send it. Check whether the text is still in the window.")) : $t("The message before this one was sent. This one wasn't.")].filter(Boolean).join(' ')
     : unsure === 'break' ? $t("I couldn't tell whose chat this is, and typing a line break would send it. I wrote nothing.")
     : unsure && unsure !== 'mail' ? (words ? $t("I couldn't tell whose chat this is, so I didn't send it. The text is there: check it and press Send.") : wanted ? $t("I couldn't tell whose chat this is, so I didn't write or send anything.") : $t("I couldn't tell whose chat this is, so I didn't send it. Check it and press Send."))
     : unsure ? $t("I couldn't confirm the e-mail, so I didn't send it. Check it and press Send.")
@@ -605,10 +614,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const OTHER_WAY = "Don't try it another way (a key, click_at, another app or another call), now or if they ask again, while it can't be told";
   const CHAT_UNKNOWN = (typing) => `I couldn't tell whose chat is open${typing ? ', and the text has a line break, which would send it' : ''}, so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check whose chat it is and send it themselves.`;
   const MAIL_CHANGED = `The e-mail couldn't be confirmed after the yes (it changed, or couldn't be read whole), so nothing was sent (nothing after it ran either). ${OTHER_WAY}: tell them in a few words to check it and press Send themselves.`;
+  const JUST_CHANGED = `The chat or the text changed right before it was sent, after the yes, so nothing was sent (nothing after it ran either). Tell them that in a few words and to check the window; don't try again unless they ask.`;
   const isMessage = (seen) => ['chat', 'mail'].includes(seen?.kind);
   const stopAt = (g, now, message, more = {}) => Object.assign(new Error(message), { refused: true, start: g.start, about: now.seen?.kind, ...more });
+  // Nothing is sent nor replaced on purpose: only typing where there may be a text of theirs (it's added at its end). It's
+  // asked first even with no name to show.
+  const justAdds = (g, seen) => !!g.guard && !!seen?.adds;
   async function showCard(g, now) {
-    if (unnamed(now.seen)) {
+    if (unnamed(now.seen) && !justAdds(g, now.seen)) {
       throw stopAt(g, now, CHAT_UNKNOWN(g.typing), { unsure: g.typing ? 'break' : 'chat' });
     }
     g.n = (g.n ?? 0) + 1;
@@ -620,7 +633,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // ready: what is done in the window before the last look at it.
   async function settle(g, place = false, ready = null) {
     for (let late = 0; ;) {
-      const now = await g.look(), seen = now.seen, free = g.guard && !loses(seen);
+      const now = await g.look(), seen = now.seen, free = g.guard && (!loses(seen) || (g.n > 0 && justAdds(g, seen) && unnamed(seen) && unnamed(g.seen) && g.seen.win === seen.win));
       if (!seen?.mixed) {
         if (free) g.seen = seen;
         if (free || (g.n && (!g.seen || (seen && sameSend(g.seen, seen, place))))) {
@@ -639,6 +652,19 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (++late < 3) continue;
       if (seen?.kind === 'mail') throw stopAt(g, now, MAIL_CHANGED, { unsure: 'mail' });
       throw stopAt(g, now, seen?.kind === 'chat' ? CHAT_UNKNOWN(false) : 'The window kept changing while it was read, so nothing was sent (nothing after it ran either). Tell them that in a few words.', seen?.kind === 'chat' ? { unsure: 'chat' } : {});
+    }
+  }
+  // Runs the step a yes was for: run(expect) hands the helper what to look at once more in the same breath (expectOf).
+  // When it isn't that any more the helper does nothing: only something that doesn't matter (a counter in the title), as
+  // a new look tells, lets it try again; else it isn't sent.
+  async function sendAs(g, seen, run) {
+    for (let k = 0; ; k++) {
+      try { return await run(expectOf(seen)); } catch (err) {
+        if (!err?.changed) throw err;
+        const now = await g.look();
+        if (k >= 2 || !seen || now.seen?.mixed || !sameSend(seen, now.seen) || !(await still(now.seen))) throw stopAt(g, now, JUST_CHANGED, { unsure: 'changed' });
+        seen = now.seen;
+      }
     }
   }
   // What a plan that stopped at step i typed before it (before: in the plan it goes on from), in the window as it is now.
@@ -856,16 +882,17 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
       const words = String(hits[0].text ?? q).trim() || q;
       const did = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
-      const seen = !s.confirmed && isRiskyClick(words) ? await settle({
+      const g = {
         look: async () => {
           const review = clickReview(words, planApp(plan), typedSoFar(plan, i, before));
           return { review, seen: await addEarlier(review, where, { app: planApp(plan), ran: ranItems(plan, i, before), names: openedWith(plan, i), after: true }) };
         },
         ask: (review) => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true),
         no: () => new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`),
-      }).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
+      };
+      const seen = !s.confirmed && isRiskyClick(words) ? await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
       let res;
-      try { res = await runAct({ ...plan, names: openedWith(plan, i + 1), steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before)); }
+      try { res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i + 1), steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before))); }
       catch (e) { throw Object.assign(e, { partial: true }); }
       if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...did, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
@@ -880,16 +907,17 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
     const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
     const spec = win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front';
-    const seen = await settle({
+    const g = {
       look: async () => {
         const review = known ? clickReview(c, app, text) : blindReview(s.key, app, text);
         return { review, seen: await addEarlier(review, spec, { app, ran: ranItems(plan, i, before), key: s.do === 'key' && !known, names: openedWith(plan, i), after: true }) };
       },
       ask: (review) => confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`, ctx, review, true),
       no: () => new Error(`${userName} said no, so I didn't ${s.do === 'key' ? `press ${s.key}` : `click "${shortName(c)}"`} (nothing after it ran either).`),
-    }).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
+    };
+    const seen = await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
     try {
-      const res = await runAct({ ...plan, names: openedWith(plan, i), ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text);
+      const res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i), ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text));
       if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...(err.done ?? []), ...(res.done ?? [])] };
     } catch (e) { throw Object.assign(e, { partial: true, done: [...(err.done ?? []), ...(e.done ?? [])] }); }
@@ -1260,7 +1288,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             && (/^front$/i.test(asked) || ['email', 'unknown'].includes(placeKind(appOf(asked) || asked)) || isBrowserApp(appOf(asked) || asked));
           const place = await placeOf(asked, mailMaybe || mapped.some((x) => press(x) || breaksIn(x) || (x.do === 'key' && DELETE_KEY.test(plainKey(x.key).toLowerCase()))), mapped.some(breaksIn));
           const here = place.app || appOf(appName), browser = isBrowserApp(here) || /^(?:web |my )?browser$/i.test(asked);
-          const messaging = ['message', 'email'].includes(place.kind) || MESSAGING.test(isBrowserApp(here) ? '' : appOf(appName));
+          const messaging = ['message', 'email'].includes(place.kind) || isChatApp(isBrowserApp(here) ? '' : appOf(appName));
           let from = 0; // the step after the plan's last card
           let shown = 0; // the step after the last one whose text a card showed
           let kind = place.kind; // a browser's page changes when the plan switches tabs
@@ -1299,9 +1327,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const PICKS = /^(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*shift\+(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*(?:arrow)?(?:left|right|up|down|home|end|page_?up|page_?down)$/i;
           const MOVES = /^(?:(?:cmd|command|ctrl|control|alt|opt|option)\+)*(?:arrow)?(?:left|right|up|down|home|end)$/i;
           const CUTS = /^(?:cmd|command|ctrl|control)\+(?:shift\+)?[xzykuwv]$|^(?:ctrl|control)\+h$/i;
-          const cuts = (x) => (x.do === 'key' ? DELETE_KEY.test(plainKey(x.key).toLowerCase()) || CUTS.test(plainKey(x.key)) : x.do === 'click_text' && /^\s*(?:cut|recortar)\s*$/i.test(x.text ?? ''));
+          // The Edit menu's own items, which take what's selected away or put something in its place ("Paste and Match Style").
+          const EDITS = /^\s*(?:cut|recortar|cortar|paste|colar|undo|redo|desfazer|refazer)(?![\p{L}\d]).{0,60}$/iu, edits = new Set();
+          const cuts = (x) => (x.do === 'key' ? DELETE_KEY.test(plainKey(x.key).toLowerCase()) || CUTS.test(plainKey(x.key)) : edits.has(x) || (x.do === 'click_text' && EDITS.test(x.text ?? '')));
           const selects = (x) => selectsAll(x) || (x.do === 'key' && PICKS.test(plainKey(x.key)));
           function touches(i, s) {
+            if (['click', 'choose', 'press_button'].includes(s.do) && !FIELD_ROLE.test(s.role ?? '') && EDITS.test((s.do === 'choose' ? s.option : s.label ?? s.text) ?? '')) edits.add(s); // its label goes, further down
             if (selects(s)) { picked ??= i; return; }
             const from = picked ?? i, text = ['type', 'fill', 'set'].includes(s.do), over = picked != null || !!held || s.do === 'fill' || s.do === 'set' || cuts(s);
             const field = text && s.do !== 'type' ? String((s.do === 'fill' ? s.field ?? s.label : s.label ?? s.id) ?? '') : '', to = field ? '' : spot;
@@ -1320,7 +1351,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             // Only adding to a message: nothing to ask, but a text the person selected isn't typed over (atEnd). A key of the
             // plan that moves the cursor leaves nothing selected.
             const put = mapped.slice(0, p.start).findLast((x) => x.do !== 'wait');
-            if (!p.touch.some((x) => x.over)) { if ((mail || messaging) && !(put?.do === 'key' && MOVES.test(plainKey(put.key)))) gates.push({ i: p.start, end: true }); return; }
+            const adds = !p.touch.some((x) => x.over);
+            if (adds && !(mail || messaging)) return;
             const steps = mapped.slice(p.start, upTo), names = openedWith({ steps: mapped }, p.start), was = { draft, wrote };
             const base = { kind: 'other', action: $t('Replace the text in the field'), app: here, text: typedBefore(steps), textKind: 'message' };
             const at = kind, g = { i: p.start, start: p.start, guard: true,
@@ -1330,7 +1362,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
                 const card = { ...base }, items = asTyped(was.wrote).filter((x) => x.here || (x.step >= p.start && x.step < upTo));
                 return { review: card, seen: await addEarlier(card, whereNow(), { app: (ran && last?.window?.app) || here, wrote: items, ran: items.filter((x) => x.here), kind: at === 'unknown' ? '' : at, names, touch: p.touch, guard: true, after: true }) };
               } };
-            gates.push(g);
+            gates.push(adds ? { i: p.start, end: true, moved: put?.do === 'key' && MOVES.test(plainKey(put.key)), guard: g } : g);
           }
           const whereNow = () => (into.window != null ? `window:${into.window}` : into.app ? `app:${into.app}` : 'front');
           const asTyped = (list) => list.flatMap((x) => (x.step != null && x.step < ranTo ? typedAt[x.step] ?? [] : [x]));
@@ -1352,30 +1384,38 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               const g = gates.find((x) => !x.passed && x.i < end), to = g ? g.i : end;
               if (g?.end) {
                 if (ranTo < to) await runPart(to);
-                const had = (await hands('ui', whereNow(), 'controls').catch(() => null))?.controls;
-                if (!had || had.some((c) => c.focused && FIELD_ROLE.test(c.role ?? '') && c.value)) await atEnd({ old: null }).catch(() => {}); // not open yet: the typing opens it, or says why not
+                const controls = async () => (await hands('ui', whereNow(), 'controls').catch(() => null))?.controls;
+                const its = (list) => list.filter((c) => FIELD_ROLE.test(c.role ?? '') && !/search/i.test(c.role) && mailFieldKind(c.label) !== 'search'), on = (list) => list.find((c) => c.focused);
+                const blind = (list) => (on(list) ? its(list).includes(on(list)) && on(list).unread : !its(list).length || its(list).some((c) => c.unread));
+                let had = await controls();
+                if (had && blind(had)) { await new Promise((r) => setTimeout(r, 300)); had = await controls(); } // may still be coming up
+                // Nobody can tell what the field has: some of it may be selected, and would go. It's asked about first.
+                if (had && blind(had)) await settle(g.guard);
+                if (!g.moved && (!had || blind(had) || its(on(had) ? [on(had)] : had).some((c) => c.value))) await atEnd({ old: null }).catch(() => {}); // not open yet: the typing opens it, or says why not
                 g.passed = true;
                 continue;
               }
+              let was = null;
               if (g?.seen?.win != null && !g.seen.moved && mapped.slice(ranTo, to).some((x) => writes(x) || cuts(x))) {
                 if (ranTo < g.start) await runPart(g.start);
-                await settle(g, true, async (now) => { goTo(g.seen.win); await atEnd(now); });
+                was = { g, seen: await settle(g, true, async (now) => { goTo(g.seen.win); await atEnd(now); }) };
               }
-              if (ranTo < to) await runPart(to);
+              if (ranTo < to) await runPart(to, was);
               if (!g) return;
-              await settle(g);
+              g.now = await settle(g);
               g.passed = true;
               goTo(g.seen?.win); // the one just read
             }
           }
           // Typing is added at the end of a text that's there: with some of it selected, it would take its place.
           async function atEnd(seen) {
-            if (seen && (seen.old || seen.old === null) && !seen.over) await hands('act', JSON.stringify({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }));
+            if (seen && (seen.old || seen.old === null) && (!seen.over || seen.blind)) await hands('act', JSON.stringify({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }));
           }
           function goTo(win) { if (win != null) { delete into.app; into.window = win; } }
-          async function runPart(end) {
+          // was: the look at the window just before this part, when it types there for a Send with a yes.
+          async function runPart(end, was = null) {
             if (ctx?.signal?.aborted) throw new Error('Stopped by the user.');
-            const from = ranTo, part = mapped.slice(from, end), sending = gates.some((g) => g.passed && !g.end && g.i === from);
+            const from = ranTo, part = mapped.slice(from, end), gate = gates.findLast((g) => g.passed && !g.end && g.i === from), sending = !!gate;
             // An id is from the list read before the plan: after a part of it, the same control may have another.
             if (from && part.some((_, j) => byId.has(from + j))) {
               const fresh = (await hands('ui', `window:${into.window}`, 'controls')).controls ?? [];
@@ -1388,7 +1428,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
             if (free && carded) await stillThere(mapped.slice(from));
             if (free && !into.window && place.win != null) { delete into.app; into.window = place.win; }
-            const act = () => runAct({ steps: part, ...into, names: openedWith({ steps: mapped }, from) }, ctx, typedBefore(mapped.slice(since(froms), from)));
+            const run = (expect) => runAct({ steps: part, ...into, expect, names: openedWith({ steps: mapped }, from) }, ctx, typedBefore(mapped.slice(since(froms), from)));
+            const act = () => (was?.seen ?? gate?.now ? sendAs(was?.g ?? gate, was?.seen ?? gate.now, run) : run());
             ran = true;
             try {
               try { last = await act(); } catch (err) {
@@ -1441,10 +1482,15 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               let question = null, review = null, typing = false;
               // The button this step presses in the open dialog: 'go' (none, or a harmless one), 'unknown' or a risky one.
               const answers = dialog && presses(s) ? dialogAsks(presses(s), dialog) : 'go';
-              if (label && (s.do === 'click' ? isRiskyControl(s) : isRiskyClick(label))) {
+              // "Reply" sends what was typed before it, where it doesn't open a box; "Forward" in a chat passes a message on. E-mail
+              // opens both to be written.
+              const back = label && s.do !== 'choose' && kind !== 'email' ? replyKind(label) : '';
+              const passes = back === 'forward' ? ['message', 'unknown'].includes(kind) : !!back && !!(typed || earlier || wrote.some((x) => x.here) || drafted(here));
+              if (label && (passes || (s.do === 'click' ? isRiskyControl(s) : isRiskyClick(label)))) {
                 const c = s.do === 'click' ? s : label;
                 question = $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.`;
                 review = clickReview(c, appName, all || typed, own);
+                if (back === 'forward') review.kind = 'other'; // it goes to whoever is picked next, not to the chat that is open
               } else if (breaksIn(s) && (SENDS.includes(kind) || (kind === 'email' && mailBreakAsks(s, place, land)))) {
                 typing = true;
                 ({ question, review } = breaksCard({ ...place, kind: kind === 'email' ? 'message' : kind }, s.do === 'choose' ? s.option : typedBefore(mapped.slice(Math.max(from, shown), i + 1))));
@@ -1575,7 +1621,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               const at = Math.max(...froms.filter((x) => x <= upTo), err.start ?? 0), half = !err.refused && inMessage() && writes(mapped[upTo] ?? {}) ? mapped[upTo] : null;
               words = err.refused || inMessage() ? typedBefore(mapped.slice(at, upTo)) : '';
               // Said to be there only once it's read there.
-              const put = mapped.slice(at, upTo).filter(writes).at(-1), there = !!put && !SECRET.test(put.field ?? put.label ?? '') && (() => typedIn(reader(), whereNow(), put.text, readMs(false)).catch(() => false));
+              const put = mapped.slice(at, upTo).filter((x) => writes(x) && !SECRET.test(x.field ?? x.label ?? '')).map((x) => x.text), there = put.length > 0 && (() => typedIn(reader(), whereNow(), put, readMs(false)).catch(() => false));
               const fields = async () => (await hands('ui', whereNow(), 'controls').catch(() => null))?.controls;
               let has = half && await fields();
               // Slow to tell what it has: looked at once more before it's said that nothing is there.

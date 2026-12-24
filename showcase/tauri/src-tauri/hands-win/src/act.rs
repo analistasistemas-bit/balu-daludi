@@ -992,6 +992,17 @@ pub fn act(arg: &str) -> ! {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }
     let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false, stopped: RefCell::new(Value::Null) };
+    // expect: what the user said yes to, looked at once more with nothing in between. Changed: nothing is done.
+    if let Some(expect) = plan.get("expect").filter(|e| e.is_object()) {
+        let (on, off) = Tree::of_window(&c.w).scan_text(c.w.r);
+        let lines: std::collections::HashSet<String> = on.into_iter().map(|l| l.2).chain(off.into_iter().map(|l| l.1)).collect();
+        c.controls = walk(&c.w);
+        let fields: Vec<(Value, String)> = c.controls.iter().filter(|(_, i)| text_field(i) && i["offscreen"] != true).map(|(n, i)| (i.clone(), n.text(1_000_001).unwrap_or_default())).collect();
+        let title = resolve(&c.target).map(|w| w.title).unwrap_or_default();
+        if !as_expected(expect, &title, &lines, &fields) {
+            out(json!({ "ok": false, "changed": true, "error": "The window changed right before this step, so nothing was done.", "done": [] }));
+        }
+    }
     progress(json!({ "ev": "start", "window": win_info(&c.w), "steps": steps.len() }));
     let dos: Vec<&str> = steps.iter().map(|s| s_str(s, "do").unwrap_or("")).collect();
     let early = react_waits(&dos);

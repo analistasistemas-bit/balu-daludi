@@ -179,6 +179,13 @@ impl Node {
     pub fn kind(&self) -> String {
         self.role().map_or_else(|| kind_word(self.ct).to_string(), String::from)
     }
+    /// The text a field has (its value, else its document's, up to `max`), or None when it gives none to read.
+    pub fn text(&self, max: i32) -> Option<String> {
+        if self.val_avail || !self.value.is_empty() {
+            return Some(self.value.clone());
+        }
+        unsafe { self.el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.GetText(max)) }.ok().map(|t| t.to_string())
+    }
     /// What the control is called: its name, else its help text (where web pages put a placeholder).
     pub fn label(&self) -> String {
         if !self.name.trim().is_empty() { self.name.clone() } else { self.help.clone() }
@@ -298,8 +305,12 @@ impl Tree {
             let mut item = name_info("label", &label);
             item["role"] = role.into();
             item["bounds"] = json!(f.ints());
-            if !n.password && !n.value.is_empty() {
-                item["value"] = n.value.chars().take(80).collect::<String>().into();
+            // A field whose text can't be told isn't an empty one: it's marked unread.
+            let value = if n.password { Some(String::new()) } else if n.is_field() { n.text(4000) } else { Some(n.value.clone()) };
+            match value {
+                Some(v) if v.is_empty() || (n.value.is_empty() && v.trim().is_empty()) => {}
+                Some(v) => item["value"] = v.chars().take(80).collect::<String>().into(),
+                None => item["unread"] = true.into(),
             }
             if n.focused {
                 item["focused"] = true.into();

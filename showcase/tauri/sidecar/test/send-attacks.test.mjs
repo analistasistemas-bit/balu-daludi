@@ -24,16 +24,16 @@ const nameless = (r, w, left) => {
 async function whose() {
   const { s, request, w } = await app('pt-BR', true);
   await check('1 two chats with the same name, another one opened with the card up', async () => {
-    const r = await request(two({ title: 'Ana', lines: ['oi mae'] }, { title: 'Ana', lines: ['orcamento'] }), send, [swapped, 'no', 'no']);
+    const r = await request(two({ name: 'Ana', lines: ['oi mae'] }, { name: 'Ana', lines: ['orcamento'] }, { hide: true, header: true }), send, [swapped, 'no', 'no']);
     assert.deepEqual([r.cards[0], r.cards.length, r.sent], [one('WhatsApp — Ana', NEW), 2, []], r.result);
   });
-  await check('1b the same name twice in the list of chats', async () => nameless(await request(two({ name: 'Ana', lines: ['oi mae'] }, { name: 'Ana', lines: ['orcamento'] }), send, [swapped]), w, { A: NEW, B: '' }));
+  await check('1b the same name twice in the list of chats', async () => nameless(await request(two({ name: 'Ana', lines: ['oi mae'] }, { name: 'Ana', lines: ['orcamento'] }), send, [swapped, 'yes']), w, { A: NEW, B: '' }));
   await check('2 "Turma (1)" and "Turma (2)" are two names', async () => {
-    const r = await request(two({ title: 'Turma (1)' }, { title: 'Turma (2)' }), send, [swapped, 'no', 'no']);
+    const r = await request(two({ name: 'Turma (1)' }, { name: 'Turma (2)' }), send, [swapped, 'no', 'no']);
     assert.deepEqual([r.cards.map((c) => c.app), r.sent], [['WhatsApp — Turma (1)', 'WhatsApp — Turma (2)'], []], r.result);
   });
   await check('2b the unread count next to the name of the app is no name', async () => {
-    const r = await request(two({ title: 'Ana - WhatsApp (3)' }, {}), send, [[(x) => { x.chats.A.title = '(4) Ana - WhatsApp (4)'; x.chats.A.title = 'Ana - WhatsApp (4)'; }, 'yes']]);
+    const r = await request(two({ name: 'Ana', title: 'Ana - WhatsApp (3)' }, {}), send, [[(x) => { x.chats.A.title = '(4) Ana - WhatsApp (4)'; x.chats.A.title = 'Ana - WhatsApp (4)'; }, 'yes']]);
     assert.deepEqual([r.cards, r.sent], [[one('WhatsApp — Ana', NEW)], [['A', NEW]]], r.result);
   });
   for (const [what, a, b, steps = send] of [
@@ -60,7 +60,7 @@ async function whose() {
     for (const header of ['Detalhes', 'online', 'Pesquisar', 'Bom dia, grupo']) nameless(await request(two({ name: 'Ana', lines: ['ok'] }, { name: 'Bia', lines: ['ok'] }, { ...NOWHERE, header }), send, ['yes']), w, { A: NEW, B: '' });
   });
   await check('two of the names in the list are at the top: nobody can tell which', async () => {
-    for (const lines of [['ok'], []]) await nameless(await request(two({ name: 'Ana', lines }, { name: 'Bia', lines }, { untitled: true, header: 'Ana', extra: ['Bia'] }), send, [swapped, 'yes']), w, { A: NEW, B: '' });
+    for (const lines of [['ok'], []]) nameless(await request(two({ name: 'Ana', lines }, { name: 'Bia', lines }, { untitled: true, header: 'Ana', extra: ['Bia'] }), send, [swapped, 'yes']), w, { A: NEW, B: '' });
   });
   await check('the name goes, or is there twice, after the yes', async () => {
     const there = () => two({ name: 'Ana', lines: ['Bom dia'] }, { name: 'Bia', lines: ['Bom dia'] }, { ...NOWHERE, header: true });
@@ -162,7 +162,7 @@ async function rest() {
     }
   });
   await check('new lines after the yes are fine, a changed one is not', async () => {
-    const there = () => two({ title: 'Ana', lines: ['oi', '150', 'digitando…', 'há 2 min'] }, {});
+    const there = () => two({ name: 'Ana', lines: ['oi', '150', 'digitando…', 'há 2 min'] }, {});
     const more = await request(there(), send, [[(x) => { x.chats.A.lines = ['oi', '150', 'online', 'há 3 min', 'e aí?']; }, 'yes'], 'no']);
     assert.deepEqual([more.cards.length, more.sent.length], [1, 1], more.result);
     for (const lines of [['oi', '900'], ['150', 'oi'], ['oi'], []]) {

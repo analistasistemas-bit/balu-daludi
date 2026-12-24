@@ -327,6 +327,9 @@ const RISKY_RE: &str = concat!(
     r"(?:start|(?:re)?activate|renew|resume|upgrade)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:subscriptions?|memberships?|plan)|(?:ativar|efetivar|iniciar|come[cç]ar|retomar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?<\s+de\s+(?:fundo|treinos?|leitura|aulas?|estudos?)>|assinaturas?)|(?:reativar|renovar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}(?:planos?|assinaturas?)|",
     r"(?:add|deposit)\s+(?:(?:more|some|the|your|my)\s+){0,2}(?:funds?|money|credits?<\s+cards?>|balance)|(?:adicionar|colocar|depositar)\s+(?:(?:mais|[oa]s?|meus?|seus?)\s+){0,2}(?:saldos?|fundos|dinheiro|cr[eé]ditos?)|",
     r"(?:start|(?:re)?activate|launch)\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}campaigns?|(?:(?:re)?ativar|iniciar|come[cç]ar|lan[cç]ar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?)\s+){0,2}campanhas?|",
+    r"(?:concluir|executar|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}boletos?|(?:fazer|efetuar|efetivar|realizar|confirmar|finalizar|concluir|autorizar|aprovar|processar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}(?:devolu[cç](?:[aã]o|[oõ]es)\s+d[aeo]s?\s+(?:pix|teds?|transfer[eê]ncias?|pagamentos?|valor(?:es)?|dinheiro)|transa[cç](?:[aã]o|[oõ]es)|valor(?:es)?\s+d[aeo]s?\s+(?:pix|teds?|transfer[eê]ncias?|pagamentos?|saques?|resgates?|boletos?))|(?:confirm|authori[sz]e|approve|release|submit|process|complete|finish|finali[sz]e|accept|make)\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}transactions?|(?:request|apply\s+for)\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}(?:withdrawals?|redemptions?|loans?)|pedir\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}(?:empr[eé]stimos?|saques?|resgates?<\s+d[eo]s?\s+(?:cupom|c[oó]digo|pontos)>)|(?:quitar|parcelar|antecipar)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}(?:faturas?|parcelas?|d[ií]vidas?|empr[eé]stimos?|financiamentos?|boletos?|contas?|pagamentos?|compras?)|prepay|settle\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}(?:bills?|invoices?|debts?|loans?|balances?)|vender\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}(?:a[cç](?:[aã]o|[oõ]es)|ativos?|cotas?|fundos?|t[ií]tulos?|moedas?|cripto(?:moedas?)?|bitcoins?|tudo)|sell\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}(?:shares?|stocks?|assets?|bonds?|funds?|coins?|crypto|bitcoins?|positions?|all|everything)|",
+    r"reenviar<\s+(?:(?:o|um)\s+)?c[oó]digo(?:\s+(?:de\s+(?:verifica[cç][aã]o|seguran[cç]a|confirma[cç][aã]o|acesso)|por\s+(?:sms|e[-‑–]?mail)))?>|resend<\s+(?:(?:the|a|my)\s+)?(?:(?:verification|security|confirmation|access)\s+)?code>|",
+    r"zerar|resetar|limpar\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|outr[oa]s?|est[ea]s?|ess[ea]s?|nov[oa]s?)\s+){0,3}(?:carrinhos?|cestas?|sacolas?)|(?:clear|empty)\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}(?:shopping\s+)?(?:carts?|baskets?|bags?)|",
     r"doar|donate|impulsionar|",
     r"assinar|subscribe|contratar|",
     r"(?:programar|(?:re)?agendar|(?:re)?schedule)\s+(?:(?:tod[oa]s?|[oa]s?|uma?|meus?|minhas?|seus?|suas?|est[ea]s?|ess[ea]s?|an|the|your|my|our|this|all)\s+){0,2}(?:nov[oa]s?\s+|new\s+)?(?:envios?|sends?|mensage(?:m|ns)|messages?|e[-‑–]?mails?|publica[cç](?:[aã]o|[oõ]es)|posts?|postage(?:m|ns)|tweets?|campanhas?|campaigns?|respostas?|repl(?:y|ies)|sms|newsletters?|stor(?:y|ies)|reels?)|post\s+(?:(?:an?|the|your|my|our|this|all)\s+){0,2}(?:comment|reply)|(?:re)?schedule\s+for\s+later|",
@@ -353,13 +356,13 @@ const TO_TRASH: &str = concat!(
 );
 // Risky only as the whole label. The second ones, also with an ellipsis or dots at the end.
 const RISKY_WHOLE: &str = "substituir|replace|sobrescrever|overwrite";
-const RISKY_WHOLE_DOTS: &str = "upgrade|renovar|renew|reservar|reserve|depositar|deposit|refund|empty|programar|agendar|schedule|post|tweet|repost|repostar";
+const RISKY_WHOLE_DOTS: &str = "upgrade|renovar|renew|reservar|reserve|depositar|deposit|refund|empty|programar|agendar|schedule|post|tweet|repost|repostar|submit|clear|limpar|sell|vender";
 // The same, and dots may follow: a wire ("Confirm wire"), not what only begins like one ("Start wire drawing").
-const WIRE: &str = r"(?:cancel|confirm|complete|finish|finali[sz]e|authori[sz]e|approve|release|submit|process|start|repeat|accept|initiate|(?:re)?schedule|make)\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}wires?";
+const WIRE: &str = r"(?:cancel|confirm|complete|finish|finali[sz]e|authori[sz]e|approve|release|submit|process|start|repeat|accept|initiate|(?:re)?schedule|make)\s+(?:(?:an?|the|your|my|our|this|all|new)\s+){0,3}wires?|(?:full|partial|total)\s+refund|(?:reembolso|estorno|devolu[cç][aã]o)\s+(?:total|parcial|integral)|(?:full|total|early|partial)\s+(?:redemption|withdrawal)";
 // And closing without saving. "Não salvar senha" isn't it.
 const NOT_SAVED: &str = r"(?:n[aã]o\s+(?:salvar|guardar)|(?:don['’]?t|do\s+not)\s+save|(?:fechar|sair|continuar|encerrar|prosseguir)\s+sem\s+(?:salvar|guardar)|(?:close|exit|quit|leave|continue)\s+without\s+saving)(?:\s+(?:(?:todas|as|suas|minhas|all|the|my|your)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as|changes))?|reverter\s+(?:(?:todas|as|suas|minhas)\s+){0,3}(?:altera[cç][oõ]es|mudan[cç]as)|revert\s+(?:(?:all|the|my|your)\s+){0,3}changes";
 // Risky only as the label's first words.
-const BET: &str = r"apostar|bet\s+(?:now|r?[$€£¥]|[0123456789])|refund\s+(?:now|all|r?[$€£¥]|[0123456789])|(?:finalizar|concluir|dobrar|aumentar|registrar)\s+(?:(?:as?|uma|minhas?|suas?)\s+){0,2}apostas?|(?:place|submit|confirm|make|double|raise)\s+(?:(?:an?|the|my|your|all)\s+){0,2}(?:bets?|wagers?)|cash(?:[-‑–]|\s+)?out|investir|resgatar<\s+(?:(?:os?|um)\s+)?(?:cupom|c[oó]digo|pontos)>";
+const BET: &str = r"apostar|bet\s+(?:now|r?[$€£¥]|[0123456789])|refund\s+(?:now|all|r?[$€£¥]|[0123456789])|(?:finalizar|concluir|dobrar|aumentar|registrar)\s+(?:(?:as?|uma|minhas?|suas?)\s+){0,2}apostas?|(?:place|submit|confirm|make|double|raise)\s+(?:(?:an?|the|my|your|all)\s+){0,2}(?:bets?|wagers?)|cash(?:[-‑–]|\s+)?out|investir|resgatar<\s+(?:(?:os?|um)\s+)?(?:cupom|c[oó]digo|pontos)>|redeem<\s+(?:(?:an?|the|your|my)\s+)?(?:coupons?|codes?|points|vouchers?|gift\s+cards?)>|resgate\s+(?:total|parcial|antecipado)|(?:sell|vender)\s+(?:r?[$€£¥]|[0123456789])";
 // Left out after "sair": "Sair da tela cheia". After "formatar": "Formatar texto". Both only before a non-letter.
 const SAIR_NOT: &str = r"\s+d[aeo]s?\s+(?:telas?|modo|apresenta[cç][aã]o|visualiza[cç][aã]o)";
 const FORMATAR_NOT: &str = r"\s+(?:[oa]s?\s+)?(?:textos?|par[aá]grafos?|c[eé]lulas?|fontes?)";
@@ -710,6 +713,29 @@ pub fn nearest_after(anchor: &Rect, cands: &[Rect]) -> Option<usize> {
     let cost = |r: &Rect| (r.y - anchor.y) + (r.x - anchor.x).abs() * 0.2;
     let below = (0..cands.len()).filter(|&i| cands[i].y >= anchor.y - 4.0).min_by(|&a, &b| cost(&cands[a]).total_cmp(&cost(&cands[b])));
     below.or_else(|| (0..cands.len()).min_by(|&a, &b| (anchor.y - cands[a].max_y()).total_cmp(&(anchor.y - cands[b].max_y()))))
+}
+
+/// A field with text that isn't a password (the sidecar's isField, typedbefore.mjs).
+pub fn text_field(item: &Value) -> bool {
+    let role = item["role"].as_str().unwrap_or("");
+    !role.contains("password") && ["field", "area", "combo"].iter().any(|w| role.contains(w))
+}
+/// A short sum of a text (FNV-1a, 32 bits, over its UTF-8), as the sidecar makes it (typedbefore.mjs sumOf).
+pub fn text_sum(s: &str) -> u32 {
+    s.bytes().fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+/// Is the window as the sidecar just read it (typedbefore.mjs expectOf)? Its title, its fields in order (role, label,
+/// the start of their text, and the sum of a long one) and the words it had. fields: the ones in view now, each with all
+/// of its text.
+pub fn as_expected(x: &Value, title: &str, lines: &std::collections::HashSet<String>, fields: &[(Value, String)]) -> bool {
+    let (Some(want), Some(said)) = (x["fields"].as_array(), x["lines"].as_array()) else { return false };
+    x["title"].as_str() == Some(title)
+        && said.iter().all(|l| l.as_str().is_some_and(|l| lines.contains(l)))
+        && fields.len() == want.len()
+        && fields.iter().zip(want).all(|((item, text), w)| {
+            ["role", "label", "value"].iter().enumerate().all(|(i, k)| w[i].as_str() == Some(item[*k].as_str().unwrap_or("")))
+                && w.get(3).map_or(true, |h| h.as_u64() == Some(text_sum(text) as u64))
+        })
 }
 
 /// On-screen text lines (y, x, text), top to bottom, capped.
@@ -1186,6 +1212,25 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
 mod tests {
     use serde_json::{json, Value};
 
+    // The sums and the cases of sidecar/test/last-look-swift.test.mjs.
+    #[test]
+    fn last_look() {
+        use super::{as_expected, text_sum};
+        assert_eq!((text_sum(""), text_sum("a"), text_sum("Olá, Ana 👩‍👩‍👧")), (2166136261, 3826002220, 1421645657));
+        let x = json!({ "title": "WhatsApp - Ana", "fields": [["text field", "Pesquisar", ""], ["text field", "Mensagem", "oi", text_sum("oi, tudo")]], "lines": ["Ana"] });
+        let f = |a: &str, label: &str, v: &str, all: &str| vec![(json!({ "role": "text field", "label": "Pesquisar", "value": a }), a.to_string()), (json!({ "role": "text field", "label": label, "value": v }), all.to_string())];
+        let same = |title: &str, l: &[&str], f: &[(Value, String)]| as_expected(&x, title, &l.iter().map(|s| s.to_string()).collect(), f);
+        let ok = f("", "Mensagem", "oi", "oi, tudo");
+        assert!(same("WhatsApp - Ana", &["Ana", "Nova"], &ok));
+        assert!(!same("WhatsApp - Bia", &["Ana"], &ok));
+        assert!(!same("WhatsApp - Ana", &["Bia"], &ok));
+        assert!(!same("WhatsApp - Ana", &["Ana"], &ok[..1]));
+        assert!(!same("WhatsApp - Ana", &["Ana"], &f("b", "Mensagem", "oi", "oi, tudo")));
+        assert!(!same("WhatsApp - Ana", &["Ana"], &f("", "Bia", "oi", "oi, tudo")));
+        assert!(!same("WhatsApp - Ana", &["Ana"], &f("", "Mensagem", "oi", "oi, tudo!")));
+        assert!(!as_expected(&json!({}), "", &Default::default(), &[]));
+    }
+
     #[test]
     fn self_test_passes() {
         let bad: Vec<_> = super::self_test().into_iter().filter(|c| !c.1).map(|c| c.0).collect();
@@ -1202,6 +1247,14 @@ mod tests {
         vec![s.to_string(), s.to_uppercase(), nfd.clone(), nfd.to_uppercase()]
     }
     const RISKY: &[&str] = &[
+        "Concluir boleto", "Executar boleto", "Processar o boleto", "Fazer devolução do Pix", "Fazer devolucao do Pix", "Fazer a devolução de Pix", "Realizar devolução do valor", "Confirmar devolução do pagamento", "Full refund", "Partial refund", "Partial refund…", "Total refund", "Reembolso total", "Reembolso parcial",
+        "Estorno parcial", "Devolução total", "Autorizar transação", "Autorizar transacao", "Confirmar transação", "Confirmar a transação", "Aprovar transações", "Approve transaction", "Approve this transaction", "Confirm transaction", "Authorize transactions", "Confirmar valor do Pix", "Confirmar o valor da transferência", "Resgate total",
+        "Resgate antecipado", "Resgate parcial", "Resgate total…", "Full redemption", "Early redemption", "Early withdrawal", "Partial withdrawal", "Redeem", "Redeem…", "Redeem now", "Redeem code and pay", "Request withdrawal", "Request a withdrawal", "Request redemption",
+        "Pedir empréstimo", "Pedir um emprestimo", "Pedir saque", "Request loan", "Request a loan", "Apply for a loan", "Quitar fatura", "Quitar a fatura", "Quitar dívida", "Parcelar fatura", "Parcelar a minha fatura", "Parcelar compra", "Pay off loan", "Settle balance",
+        "Settle the bill", "Antecipar parcelas", "Antecipar todas as parcelas", "Antecipar parcela", "Prepay", "Prepay loan", "Vender ações", "Vender acoes", "Vender minhas ações", "Vender cotas", "Vender tudo", "Vender", "Vender…", "Vender 10 ações",
+        "Vender R$ 100", "Sell", "Sell…", "Sell shares", "Sell all", "Sell all shares", "Sell 10", "Sell $100", "Submit", "Submit…", " Submit ", "Reenviar", "Reenviar…", "Reenviar mensagem",
+        "Reenviar o e-mail", "Reenviar convite", "Reenviar código do boleto", "Resend", "Resend email", "Resend the message", "Resend code to everyone", "Clear", "Clear…", " Clear ", "Limpar", "Limpar…", "Zerar", "Zerar tudo",
+        "Zerar contador", "Resetar", "Resetar tudo", "Resetar configurações", "Limpar carrinho", "Limpar o carrinho", "Limpar meu carrinho", "Limpar a sacola", "Clear cart", "Clear the cart", "Clear shopping cart", "Empty cart", "Empty your cart", "Empty basket",
         "Efetivar boleto", "Efetuar o boleto", "Realizar boletos", "Finalizar meu boleto", "Devolver dinheiro", "Devolver o valor", "Devolver R$ 50", "Devolver pagamento", "Devolver a transferência", "Estornar", "Estornar…", "Estornar Pix", "Reembolsar", "Reembolsar cliente", "Reembolsar R$ 50,00", "Fazer um estorno", "Emitir reembolso", "Confirmar o reembolso", "Refund", " Refund… ", "Refund payment", "Refund the customer", "Refund now", "Refund $50", "Refund R$ 50", "Issue refund", "Issue a full refund", "Approve refund request", "Submit refund", "Return Pix", "Return the payment", "Return money",
         "Efetivar Pix", "Efetivar o Pix", "Efetivar TED", "Efetivar a transferência", "Efetivar transferencia", "Efetivar pagamento", "Efetivar o pagamento",
         "Efetivar compra", "Efetivar o pedido", "Efetivar assinatura", "Devolver Pix", "Devolver o Pix", "Devolver meu Pix",
@@ -1302,13 +1355,17 @@ mod tests {
         "Place wager", "Place a wager", "Double bet", "Raise bet", "Bet $10", "Bet 10", "Bet R$ 10", "Cash out", "Cashout",
     ];
     const SAFE: &[&str] = &[
+        "Reenviar código", "Reenviar o código", "Reenviar código de verificação", "Reenviar código por SMS…", "Resend code", "Resend the code", "Resend verification code", "Reenviado", "Reenviados", "Redeem coupon", "Redeem the code", "Redeem gift card", "Redeemed", "Redeemable",
+        "How to redeem", "Full refund policy", "Transações", "Ver transações", "Últimas transações", "Transactions", "View transactions", "Sort transactions", "Quitado", "Parcelas", "Ver parcelas", "Quitar", "Parcelar", "Ver ações",
+        "Ações", "Shares", "Sold", "Selling", "Vendas", "Vendido", "Submitted", "Submission", "Clear sky", "Clearly", "Cleared", "Limpar borda", "Limpeza", "Carrinho",
+        "Ver carrinho", "Cart", "View cart", "Cart is empty", "Solicitar devolução", "Pedir devolução", "Pedir resgate de cupom", "Resgate", "Valor do Pix", "Confirmar valor", "Processar imagem", "Concluir", "Executar",
         "Solicitar reembolso", "Solicitar um reembolso", "Pedir reembolso", "Política de devolução", "Política de reembolso", "Ver estorno", "Ver reembolso", "Estorno", "Estornos", "Meus reembolsos", "Status do reembolso", "Comprovante de estorno", "Devoluções", "Devolução", "Devolver item", "Devolver pedido", "Valor", "Dinheiro devolvido", "Request a refund", "Request refund", "Request refund now", "Get a refund", "Refund policy", "View refund", "View refunds", "Refund status", "Refund details", "Refund history", "Refunds", "Refunded", "Submit refund request", "Submit a refund request…", "Complete refund form", "Return", "Returns", "Return item", "Return order", "Return policy", "Return to payment", "Return payment method", "Gerar boleto", "Ver boleto", "Baixar boleto",
         "Efetivar", "Efetivar cadastro", "Efetivar matrícula", "Efetivar inscrição", "Efetivar reserva", "Devolver", "Devolver produto", "Devolver ligação",
         "Confirmar resgate de cupom", "Confirmar o resgate do cupom", "Realizar resgate de pontos", "Realizar resgate dos pontos…", "Solicitar resgate do código", "Solicitar um resgate de codigo", "Agendar resgate de pontos", "Ver investimentos", "Ver investimento", "Saiba mais sobre investimento", "Meus investimentos", "Simular investimento", "Meus empréstimos", "Ver empréstimo", "Simular empréstimo", "Ver depósito", "Comprovante de depósito", "Ver resgates", "Histórico de resgates", "Ver fatura", "Baixar fatura", "Baixar a fatura", "Fatura", "Confirmar fatura", "Confirmar aplicação", "Realizar aplicação", "Autorizar aplicação", "Dinheiro", "Meu dinheiro", "Gerar Pix", "Receber Pix", "Cobrar Pix", "Copiar Pix", "Solicitar Pix", "Solicitar um Pix", "Receber dinheiro", "Gerar boleto", "Generate Pix", "Receive Pix", "Request Pix", "View Pix", "Copy Pix", "Confirm Pix key", "Money", "Money tips", "View bill", "Download bill", "Bill", "View loan", "My loans", "Loan calculator", "View deposits", "Deposits", "Request money", "Receive money", "Solicitar depósito", "Solicitar transferência de titularidade", "View investments", "Investment tips", "Complete your investment profile", "Submit redemption code", "Confirm redemption of points", "Redemption history", "Redeem coupon", "Redeem code", "Redeem points", "Redeem gift card", "Move file", "Move window",
         "Resgatar cupom", "Resgatar o cupom", "Resgatar um cupom", "Resgatar cupom…", " Resgatar cupom ...", "Atualizar plano de aula", "Atualizar o plano de aula", "Atualizar plano de aula…", "Alterar plano de aula", "Aceitar proposta de horário", "Aceitar proposta de horario", "Aceitar a proposta de horário", "Aceitar proposta de horário…", "Alterar plano de fundo…", "Alterar o plano de fundo…", "Alterar plano de fundo da mesa", "Alterar o plano de fundo da mesa…", "Mudar plano de fundo da mesa", "Agendar nova reunião", "Agendar novo horário", "Schedule new meeting", "Schedule a new appointment", "Novo post", "Nova mensagem", "New post", "Campanhas agendadas", "Boletos agendados", "Ver boletos", "Respostas", "Newsletter", "Stories", "Reels", "SMS", "Scheduled bills", "Billing schedule", "Agendar docência", "Programar smartphone", "Schedule history", "Resgatar código", "Resgatar o código", "Resgatar codigo…", "Resgatar pontos", "Resgatar os pontos", "Atualizar plano de estudos", "Atualizar o plano de estudos", "Atualizar plano de projeto", "Atualizar o plano de projeto…", "Alterar assinatura de e-mail", "Alterar a assinatura do e-mail", "Alterar assinatura de email…", "Alterar o plano de fundo da área de trabalho", "Alterar plano de fundo da area de trabalho…", "Post comments", "View post comments", "Post replies", "Comment", "Reply", "Add a comment",
         "Add credit card", "Add credit cards…", "Make payment method default", "Make payment method as default", "Ativar plano de fundo", "Ativar o plano de fundo", "Iniciar plano de treino", "Começar plano de treino", "Clear data filters", "Clear the data filters", "Limpar dados do formulário", "Limpar os dados do formulário", "Limpar dados de formulario", "Sobrescrito", "Overwrite existing files", "Perguntar antes de sobrescrever", "Restaurar", "Restaurar padrões", "Fábrica", "Premium", "Go to Premium page", "Upgraded", "Top", "Top update", "Back to top", "Retomar", "Resume", "Resume download", "Começar",
         "Order", "Orders", "Pedidos", "Pedido", "Meus pedidos", "Order by date", "Sort order", "Order history", "View order", "Ver pedido", "Track order",
-        "Reorder", "Complete", "Submit", "Payments", "Payment", "Pagamentos", "Payment methods", "Métodos de pagamento", "Plano", "Plan", "Planos",
+        "Reorder", "Complete", "Payments", "Payment", "Pagamentos", "Payment methods", "Métodos de pagamento", "Plano", "Plan", "Planos",
         "Plans", "Ver planos", "View plans", "Campanhas", "Campaigns", "Ver campanha", "View campaign", "Saldo", "Ver saldo", "Balance", "View balance",
         "Lance", "Lances", "Bids", "Data", "Dados", "Import data", "Importar dados", "Spam", "Junk", "Lixo eletrônico", "Spam folder",
         "Alugar", "Alugar um carro", "Rent", "Rent for a week", "Rents", "Book", "Bookmark", "Hire", "Subscription",
@@ -1322,7 +1379,7 @@ mod tests {
         "Assinaturas", "Settings", "Information", "Sender", "Formatting", "Sair do modo de edição", "Sair da apresentação",
         "Abrir Lixo", "Open Trash", "Lixo", "Trash", "OK", "Salvar", "Save", "Mover", "Move", "Mover para Projetos", "Move to Projects", "Mover da Lixeira para Documentos",
         "Put Back", "Mover para lixo@casa.com", "Mover para Lixões", "Localizar e substituir", "Substituir tudo", "Find and Replace", "Replace all",
-        "Clear", "Clear the my your history", "Limpar", "Histórico", "Assinado", "Subscribers", "Leave",
+        "Clear the my your history", "Histórico", "Assinado", "Subscribers", "Leave",
         "Lixeira", "Bin", "Recycle Bin", "Itens Excluídos", "Empty folder", "Empty chat", "Empty binder", "The Bin is empty", "Clear the my your Trash", "Limpar filtros", "Limpar formatação",
         "Limpar pasta", "Clear filters", "Clear search", "Conversa", "Dados de navegação", "Jogar", "Exit", "Exit full screen", "Channel", "Start", "Iniciar", "Teste grátis",
         "Trial", "Start day trial", "Start 7-day plan", "Começar", "Começar teste", "Iniciar teste", "Iniciar avaliação", "Clear browser", "Excluídos", "Eliminados",
@@ -1334,7 +1391,7 @@ mod tests {
         "Turbinar", "Promover", "Promover a administrador", "Promote to admin", "Boost", "Boost volume", "View first order", "View my last order", "Sort first order",
         "Ativar plano de fundo", "Ativar o plano de fundo", "Iniciar plano de treino", "Iniciar meu plano de treino", "Começar plano de treinos",
         "Reserva", "Reservas", "Minhas reservas", "Ver reserva", "Booking", "View booking", "My reservations", "Reservation", "Oferta", "Ofertas", "Ver ofertas", "Offers", "View offers", "Special offer", "Planos", "Garantia", "Garantir",
-        "Investimentos", "Vender", "Invest", "Sell", "Trade", "Sell on eBay", "Pedir", "Pedir ajuda", "Encomendar", "Adquirir", "Compre", "Upgrade to admin", "Upgrade to macOS", "Impulsionado", "Impulsione", "Storage", "Armazenamento",
+        "Investimentos", "Invest", "Trade", "Sell on eBay", "Pedir", "Pedir ajuda", "Encomendar", "Adquirir", "Compre", "Upgrade to admin", "Upgrade to macOS", "Impulsionado", "Impulsione", "Storage", "Armazenamento",
         "Cookies", "Aceitar cookies", "Accept cookies", "Manage cookies", "Limpar cache", "Clear cache and reload", "Cache and data",
         "Submit job offer", "Submit the job offer", "Submit work order", "Confirm sort order", "Confirm reservation details", "Confirm your reservation details…", "Fazer upgrade do navegador", "Retomar plano de leitura", "Retomar o plano de leitura", "Make default payment method", "Make this my default payment method", "Ofertas", "Ver ofertas", "Oferta do dia", "Ativar meu plano de treino", "Finish", "Finish setup", "Change plane", "Change", "Change password",
         "Upgrade available", "Upgrade to macOS 27", "Quero renovar", "Renewals", "Clear all filters", "Clear all the filters", "Clear all my filters…", "Clear all notifications", "Clear all the notifications", "Clear all my notifications", "Clear chat filters", "Auto-renew subscription", "Jogar fora de casa", "Papelera", "Abrir la papelera", "Corbeille", "Papierkorb", "Papierkorb öffnen", "Cestino", "Prullenmand", "Naar prullenmand", "Sampah", "废纸篓", "ゴミ箱", "휴지통", "Mover a la carpeta", "Mover a papelera@casa.com", "Mettre à jour", "Sposta nel documento", "Colocar", "Colocar na pasta", "Put", "Put on desktop", "Throw", "Jogar com amigos",
@@ -1347,7 +1404,7 @@ mod tests {
         "Começar plano de estudos", "Assine nossa newsletter agora", "Assine a newsletter agora", "Accept job offer", "Accept", "Reservado", "Reserved",
         "Reservar mesa", "Depositary", "Depósitos", "Mensagens", "Messages", "Third-party cookies", "Uber", "Minhas viagens", "Moedas", "Business",
         "Max",
-        "Agenda", "Agendado", "Agendados", "Agendamento", "Agendamentos", "Programação", "Programações", "Programa", "Programador", "Posts", "Postagem", "Postagens", "Post anterior", "Próximo post", "Ver post", "Post history", "Posted", "Tweets", "Reposts", "Agendar reunião", "Agendar consulta", "Agendar horário", "Programar lembrete", "Programar gravação", "Schedule a meeting", "Schedule view", "Scheduled", "Schedules", "Mensagens agendadas", "Mensagem", "Envio", "Envios", "Programar em Python", "Débito", "Débito automático", "Cartão de débito", "Proposta", "Propostas", "Ver proposta", "Recusar proposta", "Investidor", "Investidores", "Investimento", "Como investir", "Resgate", "Resgates", "Como resgatar", "Aplicar", "Aplicar filtros", "Aplicar cupom", "Dinheiro", "Minha assinatura", "Meu plano", "Comparar planos", "Plan details", "Atualizar", "Atualizar página", "Atualizar agora", "Atualizar aplicativo", "Alterar", "Alterar senha", "Alterar foto", "Mudar", "Trocar", "Trocar conta", "Change", "Change language", "Alterar plano de fundo", "Trocar plano de fundo", "Downgrade", "Fazer login", "Oferta relâmpago", "Salvar rascunho", "Empty cart", "Empty list", "Emptying",
+        "Agenda", "Agendado", "Agendados", "Agendamento", "Agendamentos", "Programação", "Programações", "Programa", "Programador", "Posts", "Postagem", "Postagens", "Post anterior", "Próximo post", "Ver post", "Post history", "Posted", "Tweets", "Reposts", "Agendar reunião", "Agendar consulta", "Agendar horário", "Programar lembrete", "Programar gravação", "Schedule a meeting", "Schedule view", "Scheduled", "Schedules", "Mensagens agendadas", "Mensagem", "Envio", "Envios", "Programar em Python", "Débito", "Débito automático", "Cartão de débito", "Proposta", "Propostas", "Ver proposta", "Recusar proposta", "Investidor", "Investidores", "Investimento", "Como investir", "Resgate", "Resgates", "Como resgatar", "Aplicar", "Aplicar filtros", "Aplicar cupom", "Dinheiro", "Minha assinatura", "Meu plano", "Comparar planos", "Plan details", "Atualizar", "Atualizar página", "Atualizar agora", "Atualizar aplicativo", "Alterar", "Alterar senha", "Alterar foto", "Mudar", "Trocar", "Trocar conta", "Change", "Change language", "Alterar plano de fundo", "Trocar plano de fundo", "Downgrade", "Fazer login", "Oferta relâmpago", "Salvar rascunho", "Empty list", "Emptying",
         "Reagendar reunião", "Reagendar", "Ver agendamentos", "Reagendamento", "Reschedule", "Reschedule meeting", "Scheduled messages", "Scheduled posts", "Post schedule", "Email schedule", "Envios agendados", "Pix agendados", "Transferências agendadas", "Ver pagamentos", "Pagamentos agendados", "Payment schedule", "Scheduled payments",
         "Mandar boleto", "Iniciar gravação", "Repetir música", "Executar comando", "Aceitar convite", "Aceitar tudo", "Aprovar", "Liberar espaço", "Liberar acesso", "Processar imagem", "Processar DOC", "Aprovar documento", "Ver Pix", "Copiar chave Pix", "Histórico de saques",
         "Start timer", "Repeat", "Release notes", "Wireframe", "Start wireframe", "Start wire drawing", "Accept payment methods", "Approve billing address",

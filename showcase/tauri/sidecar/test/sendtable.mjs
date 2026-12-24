@@ -15,7 +15,8 @@ function scene(mail, opened, field, name) {
     B: { name: 'Bia', text: FIELDS[field], lines, ...(mail ? { id: 11, to: 'bia@exemplo.com', lines: [] } : {}) },
     C: { name: name === 'same name' ? 'Bia' : 'Caio', text: OTHER, lines, ...(mail ? { id: at, to, lines: [] } : {}) },
   };
-  return { mail, open: opened === 'open already' ? 'B' : 'A', chats, ...(mail ? { noTo: name === 'no name' } : { untitled: true, header: name !== 'no name' }) };
+  // (Read whole by today's helper; an older one can't.)
+  return { mail, ...(field === 'unreadable' ? { old: true } : {}), open: opened === 'open already' ? 'B' : 'A', chats, ...(mail ? { noTo: name === 'no name' } : { untitled: true, header: name !== 'no name' }) };
 }
 
 /** Every combination of one app, with the chat open already or not, another one opened with the card up or not, and Skip Allow prompts on or off. */

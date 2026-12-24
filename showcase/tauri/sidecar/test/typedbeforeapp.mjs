@@ -53,7 +53,8 @@ console.log(JSON.stringify(o));
 export const type = (text) => ({ do: 'type', text }), fill = (field, text) => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });
 export const TEXT = 'Oi, Ana! Segue o resumo da reunião.', EDITED = 'Oi, Ana! Segue o resumo de ontem.';
 export const LONG = Array.from({ length: 12 }, (_, i) => `Parágrafo ${i + 1}: o texto deste parágrafo tem algumas palavras, acentuação e um número, ${1000 + i}.`).join('\n\n');
-export const WA = (value, more = {}) => ({ window: { app: 'WhatsApp', title: 'Ana', ...more.window }, fields: [['text field', 'Pesquisar', ''], ['text area', 'Digite uma mensagem', value, true], ...(more.fields ?? [])], ...more.scene });
+// A chat, with whose it is at its top (as the window's title says) and its box at the bottom.
+export const WA = (value, more = {}) => ({ window: { app: 'WhatsApp', title: 'Ana', ...more.window }, texts: [[more.window?.title ?? 'Ana', [230, 12, 80, 20]]], fields: [['text field', 'Pesquisar', '', false, [10, 60, 180, 24]], ['text area', 'Digite uma mensagem', value, true, [220, 540, 500, 40]], ...(more.fields ?? [])], ...more.scene });
 export const MAIL = (value, more = {}) => ({ window: { app: 'Microsoft Outlook', ...more.window }, fields: more.fields ?? [['text field', 'Para', 'ana@exemplo.com'], ['text field', 'Assunto', more.subject ?? 'Resumo'], ['text area', 'Corpo da mensagem', value, true]], ...more.scene });
 export const DOC = (value, more = {}) => ({ window: { app: 'Google Chrome', title: 'Contato' }, url: 'https://www.exemplo.com/contato', fields: [['text field', 'Nome', 'Ana', !!more.name], ['text area', 'Mensagem', value, !more.name]], ...more.scene });
 export const GMAIL = (value) => ({ ...MAIL(value), window: { app: 'Google Chrome', title: 'Escrever - Gmail' }, url: 'https://mail.google.com/mail/u/0/#inbox?compose=new' });
@@ -117,7 +118,7 @@ export async function run(lang, skipAllow, cases) {
       assert.ok(!r.risk?.includes(PHRASE[lang]));
     }
     // Sent, or the fields empty: the next case starts with nothing typed.
-    await request({ ...first, fields: first.fields.map(([role, label]) => [role, label, '']) }, target, [click('Enviar')], 'yes');
+    await request({ ...first, fields: first.fields.map(([role, label, , ...place]) => [role, label, '', ...place]) }, target, [click('Enviar')], 'yes');
   });
   s.child.kill();
 }

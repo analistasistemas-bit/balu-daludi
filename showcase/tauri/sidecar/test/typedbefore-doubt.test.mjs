@@ -38,7 +38,7 @@ const CASES = [
   ['the cursor in an empty reply, Cmd+Enter', 'Outlook', FIRST, mail, REPLY('', true), [key('cmd+return')], NONE],
   ['the cursor in an empty reply, Enter', 'Outlook', FIRST, mail, REPLY('', true), [key('return')], NONE],
   // two alike
-  ['a second box alike, empty, with the cursor', 'WhatsApp', WA(TEXT), [type(TEXT)], { window: { app: 'WhatsApp', title: 'Ana' }, fields: [['text area', 'Digite uma mensagem', TEXT], ['text area', 'Digite uma mensagem', '', true]] }, [click('Enviar')], NONE],
+  ['a second box alike, empty, with the cursor', 'WhatsApp', WA(TEXT), [type(TEXT)], { ...WA(''), fields: [['text area', 'Digite uma mensagem', TEXT, false, [220, 480, 500, 40]], ['text area', 'Digite uma mensagem', '', true, [220, 540, 500, 40]]] }, [click('Enviar')], NONE],
   ['a second box alike, empty', 'WhatsApp', WA(TEXT), [type(TEXT)], WA(TEXT, { fields: [['text area', 'Digite uma mensagem', '']] }), [click('Enviar')], NONE],
   ['a second message, empty, with the cursor', 'Outlook', FIRST, mail, TWICE(TEXT, '', 1), [click('Enviar')], NONE],
   ['a second message, empty, with the cursor, Cmd+Enter', 'Outlook', FIRST, mail, TWICE(TEXT, '', 1), [key('cmd+return')], NONE],
@@ -48,8 +48,9 @@ const CASES = [
   // only the person's text
   ['written by the person, Enviar', 'Telegram', WA('', { window: { app: 'Telegram' } }), [key('esc')], WA('Pode pagar.', { window: { app: 'Telegram' } }), [click('Enviar')], NONE],
   ['written by the person, Enter', 'Telegram', WA('', { window: { app: 'Telegram' } }), [key('esc')], WA('Pode pagar.', { window: { app: 'Telegram' } }), [key('return')], NONE],
-  ['an e-mail written by the person', 'Outlook', MAIL(''), [key('esc')], MAIL(EDITED), [click('Enviar')], NONE],
-  ['web e-mail written by the person', 'Google Chrome', GMAIL(''), [key('esc')], GMAIL(EDITED), [click('Enviar')], NONE],
+  // an e-mail's fields are all read, so its card has the person's text too
+  ['an e-mail written by the person', 'Outlook', MAIL(''), [key('esc')], MAIL(EDITED), [click('Enviar')], `${TO}\nResumo\n${EDITED}`],
+  ['web e-mail written by the person', 'Google Chrome', GMAIL(''), [key('esc')], GMAIL(EDITED), [click('Enviar')], `${TO}\nResumo\n${EDITED}`],
 ];
 
 await check('a window that never answers', async () => {

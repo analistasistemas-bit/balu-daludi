@@ -55,7 +55,8 @@ if (a[0] === 'act') {
   fs.writeFileSync(vals, JSON.stringify(v));
 }
 const list = [['text field', 'Para'], ['text field', 'Assunto'], ['text area', 'Corpo da mensagem'], ['button', 'Enviar'], ['text field', 'Nome'], ...(s.extra ? [s.extra] : [])]
-  .map(([role, label], i) => ({ role, label, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(v[i + 1] ? { value: [...v[i + 1]].slice(0, 80).join('') } : {}), ...(s.focus === i + 1 ? { focused: true } : {}) }));
+  .map(([role, label], i) => ({ role, label, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(v[i + 1] ? { value: [...v[i + 1]].slice(0, 80).join('') } : {}), ...((s.focus ?? (s.row !== undefined ? 3 : 0)) === i + 1 ? { focused: true } : {}) }));
+if (s.row !== undefined) list.push({ id: 9, role: 'button', label: s.row, bounds: [400, 90, 180, 24] }); // the open chat's row, in the list of chats beside the message's box, which has the focus
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list, texts: [] };
 if (a[0] === 'find-text') o = { ok: true, window, matches: list.filter((c) => c.value?.includes(a[2])).map((c) => ({ text: c.value, name: v[c.id], match: 'partial', role: c.role, bounds: c.bounds, window })) };
@@ -66,6 +67,7 @@ if (s.swap && a[0] === 'ui' && a[2] !== 'controls') fs.writeFileSync(file, JSON.
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((x) => x.do), window, controls: list, texts: [] };
 console.log(JSON.stringify(o));
 `);
+const END = process.platform === 'darwin' ? 'cmd+right' : 'end'; // only takes the cursor to the end of a text that's there
 const type = (text) => ({ do: 'type', text }), fill = (field, text) => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });
 const BODY = 'Oi, Ana!\n\nSegue o resumo.\n\nAbraço', TWO = 'Oi, Ana!\nTudo bem?';
 const MAIL = { app: 'Mail', title: 'Nova mensagem', bundle: 'com.apple.mail' }, OUTLOOK = { app: 'Microsoft Outlook', title: 'Sem título', exe: 'olk' };
@@ -100,20 +102,20 @@ const CASES = [
   ['a Tab before the line break', GMAIL, '', [[type('oi\ta\nb')]], [['send', 'oi\ta\nb']]],
   ['a Tab that may stop on Send', GMAIL, '', [[fill('Corpo', 'oi'), key('tab'), type(TWO)]], [['send', `oi\n${TWO}`]]],
   // a chat inside Gmail
-  ['Google Chat in Gmail, by its address', { ...GMAIL, url: 'https://mail.google.com/mail/u/0/#chat/dm/x' }, '', [[type(TWO)]], [['send', TWO]]],
+  ['Google Chat in Gmail, by its address', { ...GMAIL, url: 'https://mail.google.com/mail/u/0/#chat/dm/x', row: 'Escrever' }, '', [[type(TWO)]], [['send', TWO]]],
   ['a chat box open over Gmail', { ...GMAIL, extra: ['text field', 'O histórico está ativado'] }, '', [[type(TWO)]], [['send', TWO]]],
   ['a chat box with the focus', { ...GMAIL, extra: ['text area', 'Message Ana'], focus: 6 }, '', [[type(TWO)]], [['send', TWO]]],
   ['the message itself, with a chat box open', { ...GMAIL, extra: ['text area', 'Message Ana'] }, '', [[fill('Corpo da mensagem', BODY)]], []],
   ['a click on somebody in Gmail first', GMAIL, '', [[click('Ana Souza'), type(TWO)]], [['send', TWO]]],
   ['the focus on a button', { ...GMAIL, focus: 4 }, '', [[type(TWO)]], [['send', TWO]]],
   // B. never by the title
-  ['a chat called e-mail', { app: 'Slack', title: 'E-mail - Ana', bundle: 'com.tinyspeck.slackmacgap' }, 'Slack', [[type(TWO)]], [['send', TWO]]],
-  ['a chat page called e-mail', { app: 'Google Chrome', title: 'Escrever - Gmail', url: 'https://web.whatsapp.com/' }, '', [[type(TWO)]], [['send', TWO]]],
-  ['a chat page called document', { app: 'Google Chrome', title: 'Documento', url: 'https://app.slack.com/client/T1/C1' }, '', [[type(TWO)]], [['send', TWO]]],
-  ['an address that only looks like Gmail', { ...GMAIL, url: 'https://mail.google.com.golpe.com/mail' }, '', [[type(TWO)]], [['send', TWO]]],
+  ['a chat called e-mail', { app: 'Slack', title: 'E-mail - Ana', row: 'E-mail - Ana', bundle: 'com.tinyspeck.slackmacgap' }, 'Slack', [[type(TWO)]], [['send', TWO]]],
+  ['a chat page called e-mail', { app: 'Google Chrome', title: 'Escrever - Gmail', row: 'Escrever', url: 'https://web.whatsapp.com/' }, '', [[type(TWO)]], [['send', TWO]]],
+  ['a chat page called document', { app: 'Google Chrome', title: 'Documento', row: 'Documento', url: 'https://app.slack.com/client/T1/C1' }, '', [[type(TWO)]], [['send', TWO]]],
+  ['an address that only looks like Gmail', { ...GMAIL, url: 'https://mail.google.com.golpe.com/mail', row: 'Escrever' }, '', [[type(TWO)]], [['send', TWO]]],
   ['an address that cannot be read', { ...GMAIL, title: 'Contato', url: 'about:blank' }, '', [[type(TWO)]], [['other', TWO]]],
-  ['Gmail by its title alone', { ...GMAIL, url: undefined }, '', [[type(TWO)]], [['send', TWO]]],
-  ['another window of the browser in front', { ...GMAIL, front: { id: 9 } }, 'Google Chrome', [[type(TWO)]], [['send', TWO]]],
+  ['Gmail by its title alone', { ...GMAIL, url: undefined, row: 'Escrever' }, '', [[type(TWO)]], [['send', TWO]]],
+  ['another window of the browser in front', { ...GMAIL, front: { id: 9 }, row: 'Escrever' }, 'Google Chrome', [[type(TWO)]], [['send', TWO]]],
   ['a Google Doc called e-mail', { app: 'Google Chrome', title: 'Modelo de e-mail - Documentos Google', url: DOCS }, '', [[type(TWO)]], []],
   ['a Google Doc called WhatsApp', { app: 'Safari', title: 'WhatsApp', url: DOCS }, 'Safari', ['read', [type(TWO)]], []],
   ['a page about a bus terminal', { app: 'Safari', title: 'Terminal rodoviário de Curitiba' }, 'Safari', [[fill('Nome', TWO)]], []],
@@ -123,8 +125,8 @@ const CASES = [
   ['the terminal inside the code editor', { app: 'Code', title: 'app.js — projeto', extra: ['text area', 'Terminal 1, zsh'], focus: 6 }, 'Code', [[type('ls\n')]], [['other', 'ls\n']]],
   ['the terminal opened by the plan', { app: 'Code', title: 'app.js — projeto' }, 'Code', [[key('ctrl+`'), type('ls\n')]], [['other', 'ls\n']]],
   // another app between reading and typing
-  ['Mail read, a chat there when typing', MAIL, '', ['read', { app: 'WhatsApp', title: 'Ana' }, [type(TWO)]], [['send', TWO]]],
-  ['Gmail read, another tab when typing', GMAIL, 'browser', ['read', { ...GMAIL, url: 'https://web.whatsapp.com/' }, [type(TWO)]], [['send', TWO]]],
+  ['Mail read, a chat there when typing', MAIL, '', ['read', { app: 'WhatsApp', title: 'Ana', row: 'Ana' }, [type(TWO)]], [['send', TWO]]],
+  ['Gmail read, another tab when typing', GMAIL, 'browser', ['read', { ...GMAIL, url: 'https://web.whatsapp.com/', row: 'Escrever' }, [type(TWO)]], [['send', TWO]]],
 ];
 const MAIN = new Set(['paragraphs in Mail', 'paragraphs in Gmail', 'Send in a later request', 'Command+Return after several requests', 'Ctrl+Enter in Outlook on Windows', 'a chat box open over Gmail', 'a chat page called e-mail', 'an address that cannot be read', 'a Google Doc called e-mail', 'Mail read, a chat there when typing']);
 assert.equal(CASES.filter(([what]) => MAIN.has(what)).length, MAIN.size);
@@ -168,7 +170,7 @@ try {
     const clean = (sc, target) => (/^(?:Mail|Microsoft Outlook|Microsoft Edge|Google Chrome)$/.test(sc.app) ? run('clean', { ...sc, ...(sc.app === 'Google Chrome' ? GMAIL : {}), front: undefined }, target, [[click('Enviar')]], 'yes') : null);
     const on = `${lang}, Skip Allow ${skipAllow ? 'on' : 'off'}`;
     for (const [what, sc, target, calls, want] of CASES.filter(([what]) => every || MAIN.has(what))) await check(`${on}: ${what}`, async () => {
-      const n = calls.filter(Array.isArray).flat().length, steps = (r) => r.ran.flatMap((x) => x.steps).length, yes = await run(what, sc, target, calls, 'yes');
+      const n = calls.filter(Array.isArray).flat().length, steps = (r) => r.ran.flatMap((x) => x.steps).filter((x) => x.key !== END).length, yes = await run(what, sc, target, calls, 'yes');
       assert.deepEqual(yes.cards.map((c) => [c.review?.kind, c.review?.text]), want);
       assert.equal(steps(yes), n, yes.result); // each step once; a Send runs on its own, after the window was read again
       if (!want.length) return clean(sc, target);

@@ -2195,6 +2195,7 @@ globalThis.JARVIS_PT_BR = {
   "Fix": "Resolver",
   "Accessibility": "Acessibilidade",
   "This counts your whole History, not just the search.": "Conta todo o Histórico, não só a busca.",
-  "This AI's limit for the day ran out. Use another one.": "O limite do dia desta IA acabou. Use outra por enquanto.",
-  "Connected apps stop working until you paste the key again.": "Os apps conectados param de funcionar até você colar a chave de novo."
+  "Connected apps stop working until you paste the key again.": "Os apps conectados param de funcionar até você colar a chave de novo.",
+  "The chat or the text changed right before sending, so I didn't send it.": "A conversa ou o texto mudou logo antes do envio, então não enviei.",
+  "This AI's limit for the day ran out. Use another one.": "O limite do dia desta IA acabou. Use outra por enquanto."
 };

@@ -56,8 +56,11 @@ async function drafts(lang, skip) {
     assert.deepEqual([r.cards, r.sent], [[one('WhatsApp — Ana', `Antigo. ${NEW}`)], [['Ana', `Antigo. ${NEW}`]]], r.result);
   });
   await is('a text too long to be read whole is never replaced unseen', async () => {
-    const long = 'Texto comprido. '.repeat(200), r = await request(mine(long), [fill(), click('Enviar')], ['no']);
-    assert.deepEqual([r.cards.map((c) => [c.field, c.draft]), r.left.Ana, r.sent], [[[true, undefined]], long, []], r.result);
+    // (An older helper can't read it whole; the one of now can, and the card has all of it.)
+    for (const old of [true, false]) {
+      const long = 'Texto comprido. '.repeat(200).trim(), r = await request({ ...mine(long), old }, [fill(), click('Enviar')], ['no']);
+      assert.deepEqual([r.cards.map((c) => [c.field, c.draft]), r.left.Ana, r.sent], [[[old || undefined, old ? undefined : long]], long, []], r.result);
+    }
   });
   await is('typing that stops halfway: said to be there only when some of it is', async () => {
     for (const [half, there] of [[8, true], [0, false]]) {

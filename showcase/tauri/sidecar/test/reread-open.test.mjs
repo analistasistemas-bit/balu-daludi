@@ -104,7 +104,7 @@ async function rest() {
     assert.ok(seen);
   });
   await check('open already, a fill that would take the place of a text nobody could read: asked first', async () => {
-    const r = await request(chats(LONG, { open: 'Bia' }), [{ do: 'fill', field: 'Digite uma mensagem', text: NEW }, click('Enviar')], ['no']);
+    const r = await request(chats(LONG, { open: 'Bia', old: true }), [{ do: 'fill', field: 'Digite uma mensagem', text: NEW }, click('Enviar')], ['no']);
     assert.deepEqual([r.cards, r.acts, r.sent, r.left.Bia], [[{ ...one('Bia', NEW), field: true }], ['(no)'], [], LONG], r.result);
   });
   await check('open already, a line break: still asked before it is typed', async () => {

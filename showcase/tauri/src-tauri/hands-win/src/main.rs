@@ -219,7 +219,17 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             let search = || {
                 let mut all: Vec<Value> = vec![];
                 for (z, w) in wins.iter().take(12).enumerate() {
-                    for (i, (_, mut m)) in uia::Tree::of_window(w).find_text(w.r, q, false, 8).into_iter().enumerate() {
+                    let tree = uia::Tree::of_window(w);
+                    let mut hits = tree.find_text(w.r, q, false, 8);
+                    // "off": then the ones scrolled out of view too, marked offscreen.
+                    if arg(3) == Some("off") {
+                        let hidden = tree.find_text(w.r, q, true, usize::MAX).into_iter().filter(|(n, _)| !n.r.is_some_and(|f| w.r.intersects(&f)));
+                        hits.extend(hidden.take(8).map(|(n, mut m)| {
+                            m["offscreen"] = true.into();
+                            (n, m)
+                        }));
+                    }
+                    for (i, (_, mut m)) in hits.into_iter().enumerate() {
                         m["window"] = win_info(w);
                         m["rank"] = (z * 100 + i).into();
                         all.push(m);
@@ -236,7 +246,18 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             // Exact text in any window beats a partial match in the front one.
             let ql = logic::text_fold(q.trim());
             let (exact, rest): (Vec<Value>, Vec<Value>) = all.into_iter().partition(|m| logic::text_fold(m["text"].as_str().unwrap_or("").trim()) == ql);
-            out(json!({ "ok": true, "matches": exact.into_iter().chain(rest).take(8).collect::<Vec<_>>() }))
+            // The ones out of view come last, however many.
+            let (hidden, shown): (Vec<Value>, Vec<Value>) = exact.into_iter().chain(rest).partition(|m| m["offscreen"] == true);
+            out(json!({ "ok": true, "matches": shown.into_iter().take(8).chain(hidden).collect::<Vec<_>>() }))
+        }
+        // field-text <target> <x,y,w,h>: all of the text in the field at that place (`ui` gives its start).
+        "field-text" => {
+            let (Some(w), Some(at)) = (arg(1).and_then(resolve), arg(2)) else { fail("usage: field-text <target> <x,y,w,h>") };
+            let place: Vec<i64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+            let its: Vec<_> = uia::Tree::of_window(&w).walk(w.r, 260).into_iter().filter(|c| logic::text_field(&c.1) && c.1["bounds"] == json!(place)).collect();
+            let [(field, _)] = &its[..] else { fail("No field there that can be read.") };
+            let Some(text) = field.text(1_000_001).filter(|t| t.len() <= 1_000_000) else { fail("No field there that can be read.") };
+            out(json!({ "ok": true, "window": win_info(&w), "text": text }))
         }
         "act" => {
             let Some(plan) = arg(1) else { fail("bad plan") };

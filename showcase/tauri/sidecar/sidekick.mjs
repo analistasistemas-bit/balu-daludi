@@ -2289,6 +2289,7 @@ function whyNot(result, rv, stopped, name) {
   const s = (typeof result === 'string' ? result : '').replace(/\s+/g, ' ').trim();
   // The log only gets the reason, never the name or the text.
   if (/couldn't tell whose chat is open/.test(s)) { logLine('send_stopped', { why: 'chat_name_not_read' }); return $t("I couldn't tell whose chat this is, so I didn't send it."); }
+  if (/changed right before it was sent/.test(s)) { logLine('send_stopped', { why: 'changed_right_before' }); return $t("The chat or the text changed right before sending, so I didn't send it."); }
   if (/e-mail couldn't be confirmed after the yes/.test(s)) { logLine('send_stopped', { why: 'email_not_confirmed' }); return $t("I couldn't confirm the e-mail, so I didn't send it. Check it and press Send."); }
   if (/couldn't be confirmed \(they changed/.test(s)) return $t("I asked 3 times and couldn't confirm the chat and the text, so I didn't send it.");
   logLine('action_error', { name, why: redact(s.slice(0, 300)) });
