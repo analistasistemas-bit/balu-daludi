@@ -188,7 +188,9 @@
 .nc-heard { color: var(--ink-3); }
 /* Each line is its own paragraph with its own direction (Arabic and Hebrew run right to left, in the Arabic font). */
 .nc-line:dir(rtl) { font-family: "Jarvis Arabic RTL", "Martian Mono", "Jarvis Arabic", ui-monospace, Menlo, monospace; }
-.nc-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* As wide as the open card from the start (like the text): measured while it was still widening, the buttons wrapped
+   and the card kept room for lines that weren't there. */
+.nc-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; width: calc(var(--bw, 440px) - 40px); }
 .nc-choices button { font: inherit; letter-spacing: inherit; border-radius: 999px; padding: 4px 14px; cursor: pointer;
   border: 1px solid rgba(0,245,196,.45); background: transparent; color: var(--ink); }
 .nc-choices button:first-child { background: var(--accent); border-color: var(--accent); color: #000; }

@@ -102,6 +102,8 @@
   padding: 8px 34px 8px 12px; background: var(--panel, #11151a); color: var(--accent, #00f5c4); border: 1px solid var(--line-hi, #2e3e4a);
   border-radius: 4px; font: 400 12px/1.4 var(--sans, system-ui, sans-serif); animation: bt-in 160ms ease-out both;
 }
+/* On a page with arrows at its foot (What's new, the lists), just above them. */
+body:has(.pane:not([hidden]) > .pfoot) .bt-hint { bottom: 48px; }
 .bt-hint .bt-x { top: 50%; transform: translateY(-50%); }
 
 /* "New in the tutorial" on Home. */

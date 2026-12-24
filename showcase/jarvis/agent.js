@@ -111,13 +111,14 @@
   // bubble, above the body, just under the bubble (none clear: the one that overlaps least). The spot it had for this
   // bubble is kept while it stays clear, and an earlier one comes back only once it's clear by twice the gap, so the
   // body's small drifts can't flip it back and forth.
-  // tag {w, h}; body {x, y, r}; S: the visible screen {l, t, r, b}; bubble {side, x, y, w, h} or null; had: the spot
-  // it took last time for this bubble. Returns the tag's box {x, y, w, h} and its spot.
+  // tag {w, h}; body {x, y, r}; S: the visible screen {l, t, r, b, chip}; bubble {side, x, y, w, h} or null; had: the spot
+  // it took last time for this bubble. S.chip: how far below the body's middle its status chip reaches (0: none); the
+  // tag goes under that too, or above the body when that leaves the screen. Returns the tag's box {x, y, w, h} and its spot.
   const TAG_GAP = 8;
   const tagPlace = ({ w, h }, { x, y, r }, S, bubble, had) => {
     const fit = (tx, ty) => ({ x: clamp(tx, S.l + TAG_GAP, Math.max(S.l + TAG_GAP, S.r - w - TAG_GAP)), y: clamp(ty, S.t + TAG_GAP, Math.max(S.t + TAG_GAP, S.b - h - TAG_GAP)), w, h });
-    const under = y + r * 1.32, over = y - r * 1.5 - h;
-    const home = fit(x - w / 2, bubble?.side === 'below' ? over : under);
+    const under = Math.max(y + r * 1.32, y + (S.chip || 0)), over = y - r * 1.5 - h;
+    const home = fit(x - w / 2, bubble?.side === 'below' || (S.chip && under + h > S.b - TAG_GAP) ? over : under);
     if (!bubble) return { ...home, spot: 0 };
     const { x: bx, y: by, w: bw, h: bh } = bubble;
     const toRight = bx + bw / 2 >= x; // the bubble's side of the body: the tag moves the other way
@@ -800,8 +801,12 @@
     const tagBox = (st) => {
       const { verb, thing } = tagWords(st);
       const w = Math.round(36 + (verb ? G.textW(verb, TAG_VERB) + 7 : 0) + G.textW(thing, TAG_THING) + 14);
+      // The status chip (host.js) shows 10 px under the body, 22 px tall: the tag stays clear of it, and once moved keeps
+      // that spot until the task ends, so it doesn't hop as the chip comes and goes.
+      const chip = document.getElementById('balu-live-chip');
+      if (chip && !chip.hidden && !chip.classList.contains('is-told') && !R.notch?.active) st.low = true;
       // With a bubble open, placed from where the bubble holds still (its anchor), so the tag holds still with it.
-      const g = tagPlace({ w, h: TAG_H }, { x: b?.ax ?? m.x, y: b?.ay ?? m.y, r: k.R }, bounds(), b && { side: b.side, x: b.x.x, y: b.y.x, w: b.w.x, h: b.h.x }, b?.tagSpot);
+      const g = tagPlace({ w, h: TAG_H }, { x: b?.ax ?? m.x, y: b?.ay ?? m.y, r: k.R }, { ...bounds(), chip: st.low ? m.radius + 36 : 0 }, b && { side: b.side, x: b.x.x, y: b.y.x, w: b.w.x, h: b.h.x }, b?.tagSpot);
       if (b) b.tagSpot = g.spot;
       return g;
     };

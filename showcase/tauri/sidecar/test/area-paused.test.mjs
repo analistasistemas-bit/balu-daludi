@@ -1,6 +1,7 @@
 // "Ask about an area" with listening paused. In Live, no call opens and the mic stays off, whichever way it was asked
 // (the shortcut, the panel's button, a circle the voice helper sent): the notice says how to resume, every time; the
-// picture and its temp file go, and resuming opens no call by itself. Classic goes straight to the typing field.
+// picture and its temp file go, and resuming opens no call by itself. Classic goes straight to the typing field,
+// also when it's paused while already listening for the question.
 // The real sidecar as on a Mac (Live is Mac only): its platform set to darwin, with a fake hands helper and no key, so
 // a call that does open ends there. No network. Pictures: BALU_SHOTS=<folder>. Run: npm test
 import assert from 'node:assert/strict';
@@ -123,6 +124,28 @@ await scenario('Classic, paused: no listening, straight to the typing field', 'c
     assert.deepEqual(a.temps(), []);
   }
 });
+
+await scenario('Classic, paused while it listens for the question: the mic stops and the field opens at once', 'classic', async (a, s) => {
+  const from = a.mark(); s.send({ type: 'snap' });
+  await s.next((m) => m.type === 'listen', 'the mic', from);
+  await settle(300);
+  const at = a.mark(), t = Date.now(); await a.pause(true);
+  await s.next((m) => isAsk(m) && m.msg.placeholder === WORDS.en.field, 'the field', at, 3000);
+  assert.ok(Date.now() - t < 1500, `the field in ${Date.now() - t} ms`);
+  assert.ok(s.out.slice(at).some((m) => m.type === 'listen_cancel'), 'the mic is told to stop');
+  assert.ok(!s.out.slice(at).some((m) => m.type === 'listen'), 'and does not open again');
+}, { settings: { micPaused: false } });
+
+await scenario('Classic, everything stopped (Esc twice) while it listens: no field opens after it', 'classic', async (a, s) => {
+  let from = a.mark(); s.send({ type: 'snap' });
+  await s.next((m) => m.type === 'listen', 'the mic', from);
+  await settle(300);
+  from = a.mark(); s.send({ type: 'stop_all', via: 'esc2' });
+  await s.next((m) => m.type === 'mic_pause' && m.on, 'paused', from);
+  await settle(800);
+  assert.ok(!s.out.slice(from).some(isAsk), 'nothing is asked');
+  await a.until(() => !a.temps().length, 'the temp file');
+}, { settings: { micPaused: false } });
 
 await scenario('Classic, not paused: listens first, as always', 'classic', async (a, s) => {
   const from = a.mark(); s.send({ type: 'snap' });

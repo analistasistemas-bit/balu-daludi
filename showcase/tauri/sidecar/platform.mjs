@@ -97,7 +97,8 @@ export const hasHands = (platform, hands) => platform === 'darwin' || !!hands;
  *  Linux has no hands helper yet, so none of the three below. */
 export const canSnap = (platform, hands) => platform === 'darwin' || (platform === 'win32' && !!hands);
 
-/** Circling something while holding the talk keys: the voice helper draws it, on macOS and Windows. */
+/** Circling something on the screen: the voice helper draws it, on macOS while holding the highlight keys (⌃⌘ unless
+ *  changed, highlightChord below) and on Windows while holding the talk keys. */
 export const canCircle = (platform) => platform === 'darwin' || platform === 'win32';
 
 /** What to say when the voice helper can't use the microphone, from its no_input reason (the Mac helper sends

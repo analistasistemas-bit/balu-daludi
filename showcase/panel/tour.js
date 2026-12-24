@@ -31,7 +31,7 @@
   const UI_KEYS = ['start', 'notNow', 'skipPart', 'next', 'nextMenu', 'back', 'finish', 'close', 'closeTour', 'stepOf', 'resume', 'restart',
     'menus', 'menuSteps', 'menuOneStep', 'seen', 'seeAll', 'onlyNew', 'skip', 'later', 'hint', 'welcome', 'updated', 'onlyShowing', 'litPress', 'searchPlaceholder', 'searchLabel', 'noResults', 'seeInTour',
     'openCatalog', 'tryIt', 'tryNoModel', 'tryNoClaude', 'tryOffline', 'off', 'offPlain', 'lite', 'noHotkeysKeys', 'keys', 'whereLabel', 'sayLabel',
-    'catalogTitle', 'tourTitle', 'newItems'];
+    'catalogTitle', 'tourTitle', 'newItems', 'newOneItem'];
   const normLang = (l) => (/^pt/i.test(String(l ?? '')) ? 'pt' : l === 'en' ? 'en' : null);
   const pick = (v, lang) => (v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? v[lang] ?? v.en ?? v.pt ?? '' : String(v));
   const fill = (s, args) => (args.length ? s.replace(/\{(\d+)\}/g, (all, i) => (+i in args ? String(args[+i]) : all)) : s);
@@ -685,7 +685,7 @@
       const tr = tour();
       if (!(tr.newCount > 0) || tr.offer || tr.active || open || !CAT()) return null;
       return h('div', { className: 'bt-banner', role: 'status' },
-        h('span', { textContent: T('newItems', tr.newCount) }),
+        h('span', { textContent: tr.newCount === 1 ? T('newOneItem') : T('newItems', tr.newCount) }),
         button(T('onlyNew'), () => begin('new'), { kind: 'primary', k: 'banner-new' }));
     }
 

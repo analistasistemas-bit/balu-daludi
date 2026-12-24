@@ -756,7 +756,21 @@
   const chords = () => (isMac() ? MAC_CHORDS : PC_CHORDS);
   const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
   const voice = {
-    level: 0, target: 0, bars: [], listening: false,
+    level: 0, target: 0, bars: [], listening: false, said: '',
+    // Live: the talk keys open a call, and what it hears comes from the call (sidekick.mjs ui), not from the voice helper.
+    live(msg) {
+      if (!at('keys')) return;
+      const heard = $('heard');
+      if (msg.state === 'connecting') { voice.said = ''; heard.textContent = msg.hint || $t('Connecting…'); }
+      else if (msg.state === 'listening' && !voice.said) { heard.textContent = $t('Listening…'); sfx('listen'); }
+      else if (msg.state === 'closed' && !voice.said) heard.textContent = '';
+      if (msg.heard?.trim()) {
+        const first = !voice.said;
+        voice.said = msg.heard.trim(); heard.textContent = `“${voice.said}”`;
+        if (first) { act('hype'); quip(!keys.heard && circleKeys() && !keys.drew ? $t('Now try circling!') : $t('I heard you!')); sfx('heard'); keys.heard = true; keys.tryLabel(); }
+      }
+      if (msg.look) { act('hype'); quip($t('I saw your circle!')); keys.drew = true; keys.tryLabel(); }
+    },
     drawMeter(dt) {
       voice.level += (voice.target - voice.level) * Math.min(1, dt * (voice.target > voice.level ? 30 : 8));
       voice.target *= Math.exp(-dt * 3);
@@ -823,7 +837,7 @@
       $('talk-row').hidden = !state.voice;
       const b = bind();
       $('bind-row').hidden = !b; $('hotkey-row').hidden = !!b; $('talk-now').hidden = !!b;
-      $('talk-hint').textContent = b ? $t('Press your talk key, talk, then press it again (or pause) to send.') : $t('Hold to talk. Tap to listen hands-free.');
+      $('talk-hint').textContent = b ? $t('Press your talk key, talk, then press it again (or pause) to send.') : replies.live() ? $t('Tap to start a call, again to hang up.') : $t('Hold to talk. Tap to listen hands-free.');
       $('keys-lead').textContent = b ? $t('Pick keys for these, and they work from anywhere.') : $t('These work from anywhere. Change them if you like.');
       if (b) keys.renderBind(b);
       keys.pairs('talk', 'chords', k.talk, (x, y) => $t`Hold ${x} and ${y}`, $t('Ooh, fancy.'));
@@ -859,7 +873,7 @@
       else if (circleKeys() && keys.heard && !keys.drew) tl.replaceChildren($t('Now hold '), capsEl(capsFor(circleKeys())), $t(' and circle something as you ask'));
       // Wayland: a button stands in for the talk shortcut, which may not be bound yet.
       else if (bind()) tl.replaceChildren($t('Try it: '), el('button', { className: 'px btn ghost', type: 'button', textContent: voice.listening ? $t('Send') : $t('Talk'), onclick: () => send({ type: 'cli', action: 'talk' }) }), voice.listening ? '' : $t(' and say hi'));
-      else tl.replaceChildren($t('Try it: hold '), capsEl(capsFor(k.talk)), $t(' and say hi'));
+      else tl.replaceChildren(replies.live() ? $t('Try it: tap ') : $t('Try it: hold '), capsEl(capsFor(k.talk)), $t(' and say hi'));
     },
     record(which) {
       if (keys.recording) keys.stop();
@@ -1536,6 +1550,7 @@
       case 'say': quip(msg.text, 3); break;
       case 'showcase': demo.on(msg); break;
       case 'voice': if (at('chat')) chat.voice(msg); else voice.on(msg); break;
+      case 'live': voice.live(msg); break;
       case 'speech': Jarvis.voiceOut?.handle(msg); break;
       case 'chat': case 'chat_state': case 'chat_turn': case 'chat_done': case 'chat_facts': chat.on(msg); break;
       case 'mode': if (msg.mode === 'chat' && !at('chat')) { const i = STEPS.findIndex((s) => s.name === 'chat'); if (i >= 0) go(i); } break;

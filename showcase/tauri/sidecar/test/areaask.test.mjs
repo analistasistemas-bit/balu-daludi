@@ -6,17 +6,17 @@ import fs from 'node:fs';
 import { LISTEN_MS, listenThenAsk } from '../areaask.mjs';
 
 const image = { type: 'image', data: 'x' };
-const run = ({ voice = true, answer = 'what is this button', speakAfter = null, ms = 60 } = {}) => {
+const run = ({ voice = true, answer = 'what is this button', speakAfter = null, ms = 60, paused } = {}) => {
   let snap = { image, at: Date.now() };
-  const listens = [], asks = [], sent = [];
+  const listens = [], stops = [], asks = [], sent = [];
   if (speakAfter != null) setTimeout(() => { snap = null; }, speakAfter); // onSpoken took the area with the words
   const done = listenThenAsk({
-    pending: () => snap, drop: () => { snap = null; }, voice, ms, step: 5,
+    pending: () => snap, drop: () => { snap = null; }, voice, ms, step: 5, paused, stop: () => stops.push('stop'),
     listen: () => listens.push('listen'),
     ask: async (o) => { asks.push(o); return answer; },
     enqueue: (text, o) => sent.push([text, o]),
   });
-  return { done, listens, asks, sent, get snap() { return snap; } };
+  return { done, listens, stops, asks, sent, get snap() { return snap; } };
 };
 
 assert.equal(LISTEN_MS, 12_000, 'the mic waits 12 s for the question, as after ⌃⌥A');
@@ -47,6 +47,14 @@ assert.equal(LISTEN_MS, 12_000, 'the mic waits 12 s for the question, as after �
   const r = run({ voice: false });
   await r.done;
   assert.deepEqual(r.listens, []);
+  assert.equal(r.asks.length, 1);
+}
+{ // Paused while it listens: the wait ends there, the mic is told to stop, and the field opens.
+  let paused = false; setTimeout(() => { paused = true; }, 20);
+  const r = run({ ms: 5000, paused: () => paused }), t = Date.now();
+  assert.equal(await r.done, 'typed');
+  assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+  assert.equal(r.stops.length, 1);
   assert.equal(r.asks.length, 1);
 }
 { // sidekick.mjs: ⌃⌥A and the helper's highlight (Classic, circled, no words) both go through it.

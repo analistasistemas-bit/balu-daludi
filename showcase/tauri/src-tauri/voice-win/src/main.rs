@@ -235,6 +235,8 @@ struct Voice {
     // Wake word: on in settings; held off while Jarvis answers and speaks; resting just after a take.
     wake_on: bool,
     wake_hold: bool,
+    // {"cmd":"pause"}: the mic is paused (the app's pause shortcut, or silence): no wake word, no chord, no auto-listen.
+    mic_paused: bool,
     wake: wake::WakeWord,
     wake_cooldown_until: f64,
     wake_retry_at: f64,
@@ -285,6 +287,7 @@ impl Voice {
             ink: ink::Ink::default(),
             wake_on: false,
             wake_hold: false,
+            mic_paused: false,
             wake: wake::WakeWord::default(),
             wake_cooldown_until: 0.0,
             wake_retry_at: 0.0,
@@ -355,6 +358,14 @@ impl Voice {
             let at = *self.released_at.get_or_insert(now);
             now - at >= RELEASE_DEBOUNCE
         };
+
+        // Paused: the chord is ignored until the app resumes; a new press is told to it, so it can say how to.
+        if self.mic_paused {
+            if chord && !prev && !self.blocked {
+                emit(json!({ "type": "paused_press" }));
+            }
+            return;
+        }
 
         match self.phase {
             Phase::Idle => {
@@ -636,7 +647,7 @@ impl Voice {
     /// Start listening hands-free without a key press (after an area snap). Ends on a pause or a tap.
     fn listen_now(&mut self, wait: Option<f64>) {
         self.stop_wake();
-        if self.phase != Phase::Idle {
+        if self.phase != Phase::Idle || self.mic_paused {
             return;
         }
         let now = self.now();
@@ -651,6 +662,7 @@ impl Voice {
     /// hands-free, the next one sends what was said (so does a pause).
     fn toggle(&mut self) {
         match self.phase {
+            _ if self.mic_paused => emit(json!({ "type": "paused_press" })),
             Phase::Idle | Phase::Wake => self.listen_now(None),
             Phase::Armed | Phase::Holding | Phase::HandsFree => {
                 let now = self.now();
@@ -667,6 +679,21 @@ impl Voice {
             self.cancel();
         }
         self.blocked = true;
+    }
+
+    /// {"cmd":"pause"}: on stops wake listening and closes the mic; a take under way is dropped. Off: the wake word and
+    /// the chord work again. Either way a chord still held (the pause shortcut shares its keys) isn't a talk.
+    fn set_paused(&mut self, on: bool) {
+        self.blocked = true;
+        if on == self.mic_paused {
+            return;
+        }
+        self.mic_paused = on;
+        log(if on { "mic paused" } else { "mic resumed" });
+        self.stop_wake();
+        if on && self.phase != Phase::Idle {
+            self.cancel();
+        }
     }
 
     // ---------- wake word ----------
@@ -698,7 +725,7 @@ impl Voice {
 
     // Never asks for anything: wake listening starts only once the model is there and the mic is allowed.
     fn wake_allowed(&mut self, now: f64) -> bool {
-        if !self.wake_on || self.wake_hold || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
+        if !self.wake_on || self.wake_hold || self.mic_paused || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
             return false;
         }
         if !keys::mic_allowed() {
@@ -840,6 +867,7 @@ impl Voice {
                 }
                 // Jarvis is answering or speaking: don't listen for the phrase (it mustn't wake itself).
                 Some("wake_hold") => self.set_wake_hold(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                Some("pause") => self.set_paused(msg.get("on").and_then(Value::as_bool) == Some(true)),
                 Some("chord") => {
                     let mods: Vec<String> = msg.get("mods").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
                     self.set_chord(&mods);
@@ -1185,6 +1213,56 @@ mod tests {
         wake_cmd(&mut v, "wake", false);
         assert_eq!(v.phase, Phase::Idle);
         assert!(v.source.is_none());
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn pausing_closes_the_mic_and_nothing_opens_it_until_it_resumes() {
+        let (mut v, jobs, wav) = voice();
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        let job = heard_something(&mut v, &jobs);
+        wake_cmd(&mut v, "pause", true);
+        assert_eq!(v.phase, Phase::Idle);
+        assert!(v.source.is_none(), "paused while listening for the phrase: the mic is off");
+        v.handle(Ev::Text { take: job.take, text: "Hey Balu".into(), last: false, wake: true });
+        let keys = |v: &mut Voice, mods: u8| {
+            let now = v.now();
+            v.tick_keys(now, keys::Held { mods, altgr: false });
+        };
+        let chord = v.chord;
+        for _ in 0..2 {
+            v.wake_cooldown_until = 0.0;
+            v.tick();
+            v.handle(Ev::Cmd(json!({ "cmd": "listen" })));
+            v.toggle();
+            keys(&mut v, 0);
+            keys(&mut v, chord);
+            assert_eq!(v.phase, Phase::Idle, "the phrase, a hands-free listen, the shortcut and the talk keys all wait");
+            assert!(v.source.is_none());
+            wake_cmd(&mut v, "pause", true); // told again (the helper or the panel restarted)
+        }
+        // Resumed with the talk keys still down (the pause shortcut has them): that isn't a talk.
+        wake_cmd(&mut v, "pause", false);
+        keys(&mut v, chord);
+        assert_eq!(v.phase, Phase::Wake, "the wake word is back");
+        // A take under way is dropped, also while its last words are being read.
+        for finishing in [false, true] {
+            v.toggle();
+            assert_eq!(v.phase, Phase::HandsFree);
+            v.spoke = true;
+            if finishing {
+                v.toggle();
+                assert_eq!(v.phase, Phase::Finishing);
+            }
+            let take = v.take;
+            wake_cmd(&mut v, "pause", true);
+            assert_eq!(v.phase, Phase::Idle);
+            assert!(v.source.is_none(), "paused mid-take: the mic is off at once");
+            v.on_text(take, "delete it".into(), true);
+            assert_eq!(v.best, "", "and its words go nowhere");
+            wake_cmd(&mut v, "pause", false);
+        }
         let _ = std::fs::remove_file(wav);
     }
 

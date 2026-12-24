@@ -512,6 +512,10 @@ for (const win of ['panel', 'dashboard']) {
   assert.ok(m.tour.catalog().querySelector('.bt-lite'), 'Lite on: the Lite line');
   m.tour.update(stateOf({ newCount: 2 }));
   assert.match(m.tour.banner().textContent, /New in the tutorial: 2 items/);
+  for (const [lang, one] of [['en', 'New in the tutorial: 1 item'], ['pt', 'Novo no tutorial: 1 item']]) {
+    m.tour.update(stateOf({ newCount: 1, lang }));
+    assert.equal(m.tour.banner().querySelector('span').textContent, one, 'one is not "1 items"');
+  }
   m.tour.update(stateOf({ newCount: 2, offer: 'update' }));
   assert.equal(m.tour.banner(), null, 'not with the opening card');
   m.tour.destroy();

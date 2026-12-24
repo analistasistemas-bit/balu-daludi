@@ -91,6 +91,20 @@ await scenario('with a card open: the card stays, the notice comes once after th
   a.say(note, 'yes'); await s.next(isPause(false), 'Resume resumes', from);
 });
 
+await scenario('with a card open: a line says at once that listening is paused, only once, and the card keeps its place', async (a, s) => {
+  const told = (from) => s.out.slice(from).filter((m) => m.type === 'ui' && m.msg?.kind === 'status' && m.msg.status?.told);
+  await a.pause(); let from = a.mark(); a.ask(); const c = await a.card(from), t = Date.now();
+  a.talk(); await s.next((m) => m.type === 'ui' && m.msg?.kind === 'status' && m.msg.status?.told, 'the line', from, 2000);
+  assert.ok(Date.now() - t < 1500, `after ${Date.now() - t} ms`);
+  assert.match(told(from)[0].msg.status.told.text, /^Listening is paused\./);
+  for (let i = 0; i < 3; i++) { a.talk(); await settle(120); }
+  assert.equal(told(from).length, 1);
+  assert.ok(!s.out.slice(from).some((m) => isNotice(m) || closes(c.msg.id)(m)));
+  a.click(c, null); await a.notice(from); // with nothing open, the notice alone
+  await a.pause(false); await a.pause(); from = a.mark(); a.talk(); await a.notice(from);
+  assert.equal(told(from).length, 0);
+});
+
 await scenario('with a card open, resumed before it ends: no notice; the next pause tells', async (a, s) => {
   await a.pause(); const from = a.mark(); a.ask(); const c = await a.card(from);
   a.talk(); await settle(200); await a.pause(false);
@@ -215,6 +229,22 @@ if (browser) {
     await o.page.click('#balu-review-card [data-answer="yes"]'); await s.next(isDone, 'done', from);
     assert.ok(!file.there()); assert.ok(!s.out.slice(from).some(isPause(false)), 'still paused');
     await o.close();
+  });
+  await scenario('with the overlay: a card open, and the line about the pause in full view, clear of it, then gone', async (a, s) => {
+    for (const capsule of [false, true]) {
+      const o = await overlay(s); if (capsule) await o.host({ kind: 'notch', on: true });
+      await a.pause(); const from = a.mark(); a.ask(); await o.page.waitForSelector('#balu-review-card:not([hidden])', { timeout: 8000 });
+      a.talk(); await o.page.waitForFunction(() => /^Listening is paused\./.test(document.getElementById('balu-live-chip').textContent), null, { timeout: 2000 });
+      await settle(100);
+      const [line, card] = await o.page.evaluate(() => ['balu-live-chip', 'balu-review-card'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+      assert.ok(line.r - line.l > 60 && line.l >= 0 && line.t >= 0 && line.r <= 1280 && line.b <= 800, JSON.stringify(line));
+      assert.ok(line.r <= card.l || line.l >= card.r || line.b <= card.t || line.t >= card.b, `over the card: ${JSON.stringify([line, card])}`);
+      if (process.env.BALU_SHOTS) await o.page.screenshot({ path: path.join(process.env.BALU_SHOTS, `pausa-com-cartao-${capsule ? 'capsula' : 'mascote'}.png`) });
+      await o.page.waitForFunction(() => { const e = document.getElementById('balu-live-chip'); return e.hidden || !/Listening is/.test(e.textContent); }, null, { timeout: 9000 });
+      assert.ok(await o.page.$eval('#balu-review-card', (e) => !e.hidden), 'the card stays');
+      await o.page.click('#balu-review-card [data-answer="no"]'); await a.notice(from); await a.pause(false);
+      await o.close();
+    }
   });
   await scenario('with the overlay: a card open, then the notice on screen after the reply, and a click on Resume resumes', async (a, s) => {
     const o = await overlay(s);

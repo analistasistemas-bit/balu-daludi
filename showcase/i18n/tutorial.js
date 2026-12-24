@@ -8,7 +8,7 @@
 //
 // Conditions (an item's or step's `when`; all must hold, an empty list always shows):
 //   snap      Ask about an area exists (platform canSnap: Mac, or Windows with the helper; panel state.snap)
-//   circle    circling while you talk exists (platform canCircle: Mac or Windows)
+//   circle    circling while you talk exists (platform canCircle: the Mac while it has Highlight keys, or Windows)
 //   hotkeys   global keys work (platform hasHotkeys: not Linux Wayland; panel !state.wayland)
 //   wake      a wake word is possible on this computer (platform hasWakeWord; panel state.voice.wake)
 //   hands     Balu can act in other apps (platform hasHands: Mac, or the helper; panel state.focus != null)
@@ -1249,6 +1249,7 @@
     catalogTitle: T('What Balu does', 'O que o Balu faz'),
     tourTitle: T('Guided tour', 'Tutorial guiado'),
     newItems: T('New in the tutorial: {0} items', 'Novo no tutorial: {0} itens'),
+    newOneItem: T('New in the tutorial: 1 item', 'Novo no tutorial: 1 item'),
     // Read by panel/tour.js too (its UI_KEYS).
     onlyShowing: T("I'm only showing you around. To change an option, close with the X, then pick up where you left off.",
       'Aqui eu só mostro. Para mudar uma opção, feche no X e depois continue de onde parou.'),

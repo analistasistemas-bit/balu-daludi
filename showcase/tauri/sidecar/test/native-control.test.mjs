@@ -70,10 +70,12 @@ assert.match(swift, /wakeOn && !wakeHold && !micPaused &&/, 'no wake listening w
 assert.match(swift, /guard phase == \.idle, !liveMode, !micPaused else \{ return \}/, 'no auto-listen while paused');
 assert.match(swift, /if micPaused \{\n\s+if phase == \.wake \{ stopWake\(\) \}\n\s+return\n\s+\}\n\n\s+switch phase \{/, 'the chords are ignored while paused');
 
-// ---------- Windows helper ignores the unknown cmd ----------
+// ---------- Windows and Linux helper: {"cmd":"pause"} too (its cargo tests run it) ----------
 const at = win.indexOf('Ev::Cmd(msg) => match msg.get("cmd")');
 assert.ok(at >= 0, 'voice-win matches on cmd');
 const cmds = win.slice(at);
-assert.match(cmds.slice(0, 4000), /_ => \{\}/, 'an unknown cmd (pause) is ignored');
+assert.match(cmds.slice(0, 4000), /Some\("pause"\) => self\.set_paused\(/);
+assert.match(cmds.slice(0, 4000), /_ => \{\}/, 'an unknown cmd is ignored');
+assert.match(win, /if self\.mic_paused \{\n\s+if chord && !prev && !self\.blocked \{\n\s+emit\(json!\(\{ "type": "paused_press" \}\)\);\n\s+\}\n\s+return;/, 'paused, the chord only tells the app');
 
 console.log('native-control tests: passed');

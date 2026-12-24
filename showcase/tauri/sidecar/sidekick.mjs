@@ -120,6 +120,7 @@ const ui = (msg) => {
     if (msg.stop) { send({ type: 'onboard', msg }); return send({ type: 'ui', msg }); }
     if (guideVoices.has(msg.id)) { if (msg.end) guideVoices.delete(msg.id); return send({ type: 'onboard', msg }); }
   }
+  if (onboarding && msg.kind === 'live') ob(msg); // the guide's try-it line follows the call
   if (intro && msg.kind === 'agent') return send({ type: 'onboard', msg: { kind: 'chat', e: msg.e } });
   send({ type: 'ui', msg });
 };
@@ -474,7 +475,8 @@ function applyKeys(m) {
   return '';
 }
 // The panel's Shortcuts page: a problem shows as the panel's note.
-const keysFromPanel = (m) => { const error = applyKeys(m); if (error) panelNote(error, true); };
+// The setup guide, if it's open, shows the new keys too.
+const keysFromPanel = (m) => { const error = applyKeys(m); if (error) panelNote(error, true); else if (onboarding) ob({ kind: 'keys', keys: keys() }); };
 // keys() says off as write: null; it's saved as 'off', since a missing or bad pair falls back to the default.
 // highlight keeps the saved pick, not the fallback it resolved to, so it comes back once its keys are free again.
 const saveKeys = (k) => { config.keys = { ...k, write: k.write ?? 'off', highlight: config.keys?.highlight ?? DEFAULT_KEYS.highlight }; saveConfig(); sendKeys(); menu(); };
@@ -2458,14 +2460,15 @@ function onHands(m) {
   else return;
   panel();
 }
-// Paused, and they tried to talk anyway (the talk keys, the wake word, a Live tap: the Mac helper's voice_paused_press,
-// or what Windows and Linux, whose helpers have no pause, still send and is dropped): told once per pause, spoken (when
+// Paused, and they tried to talk anyway (the talk keys, the wake word, a Live tap: the voice helper's voice_paused_press,
+// or what a helper with no pause still sends and is dropped): told once per pause, spoken (when
 // replies are spoken) and in a bubble, how to resume, with a Resume button. Later tries are only logged, as before.
 // With a question or a review card open it waits for its answer and the reply (askedOver). One a card then covers
 // (oneYesNoAtATime) doesn't count as told: the next try tells again.
 let pausedTold = false, pausedCard = null; // said in this pause; its bubble, closed when listening resumes another way
+const pauseWords = () => (HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null);
 const pausedText = () => {
-  const k = HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null;
+  const k = pauseWords();
   return k ? $t`Listening is paused. Press ${k} or click Resume.` : $t('Listening is paused. Click Resume to turn it back on.');
 };
 // The Mac's press comes as soon as the talk chord goes down, which is also how the pause shortcut (⌃⌥M) starts: a short
@@ -2489,6 +2492,7 @@ async function pausedNotice(via) {
   }
   pausedTold = true; // from here on, waiting included: one per pause
   const waited = asking('notice'); // then only shown: spoken, it could cut off a reply still being read out
+  if (waited) { const k = pauseWords(); ui({ kind: 'status', status: { ...liveNow, told: { text: k ? $t`Listening is paused. Press ${k} to resume.` : $t('Listening is paused.'), at: Date.now() } } }); } // the chip says it at once
   if (waited && !(await askedOver('notice', still))) { if (gen === pauseGen) pausedTold = false; return; }
   const text = pausedText(), card = (pausedCard = new AbortController());
   logLine('paused_notice', { via });
@@ -3505,7 +3509,7 @@ const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oa
 function tourConds() {
   const fl = flows.list();
   return {
-    snap: SNAP_OK, circle: (MAC || process.platform === 'win32') && SNAP_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
+    snap: SNAP_OK, circle: CIRCLE_OK && SNAP_OK && (!MAC || !!keys().highlight), hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
     notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
     updater: UPDATES_ON && !update.result?.off, live: voiceModeOf(config) === 'live', claude: claudeOn(),
     actions: !!config.allowActions, problem: !!lastProblem, login: login.supported, learnSkills: true, sync: true, syncOn: !!config.syncDir, syncPaused: !!syncInfo.paused,
@@ -4205,6 +4209,7 @@ let snapping = false;
 const askAboutSnap = () => listenThenAsk({
   pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !config.micPaused && !voiceGone,
   listen: () => send({ type: 'listen' }), ask, enqueue,
+  paused: () => !!config.micPaused, stop: () => { send({ type: 'listen_cancel' }); if (pausedWhy === 'stop') snap = null; },
 });
 // Classic: a circle drawn with the highlight keys and nothing said by the time they were let go. The circled area
 // waits like a ⌃⌥A snap: the mic keeps listening hands-free for the question, then the "What about this?" field.
@@ -4579,7 +4584,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'live_cancel') cancelHighlightOpen(liveCall);
   // A circle drawn with the highlight keys in a call: the circled area goes in as a look (the call stays as it is, or opens).
   else if (m.type === 'live_look' && !ownTemp(m.area?.file)) logLine('temp_refused', { type: 'live_look' }); // only the helper's own picture (security review C-1.3)
-  else if (m.type === 'live_look') { if (voiceModeOf(config) === 'live') lookAtArea(liveCall, m.area, { prepare: fitImage, read: (f) => fs.readFile(f), remove: dropTemp, quiet: () => { interruptQuietly('live'); speech.stop(); } }).catch((e) => say(problem('screen', e).text, 'concerned')); else dropTemp(m.area.file); }
+  else if (m.type === 'live_look') { if (voiceModeOf(config) === 'live') lookAtArea(liveCall, m.area, { prepare: fitImage, read: (f) => fs.readFile(f), remove: dropTemp, quiet: () => { interruptQuietly('live'); speech.stop(); } }).then((ok) => { if (ok && onboarding && liveCall.open) ob({ kind: 'live', look: true }); }).catch((e) => say(problem('screen', e).text, 'concerned')); else dropTemp(m.area.file); }
   else if (m.type === 'live_hangup') { if (!liveCall.hangUp(m.via === 'esc' ? 'esc' : 'tap')) ui({ kind: 'live', state: 'closed' }); }
   else if (m.type === 'live_pcm' && typeof m.data === 'string') liveCall.pcm(m.data);
   else if (m.type === 'system_sleep') liveCall.hangUp('sleep');
