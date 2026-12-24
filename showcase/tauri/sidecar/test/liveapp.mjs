@@ -63,6 +63,12 @@ export async function liveApp({ settings = {}, env = {}, ai = true, root = temp(
     strip: async (from, ms) => (await a.next(isStrip, 'the line', from, ms)).msg, strips: (from) => s.out.slice(from).filter(isStrip).map((m) => m.msg),
     press: (m, i) => s.send({ type: 'answer', id: m.id, text: i, via: 'click', from: 'overlay' }),
     say: (text) => s.send({ type: 'chat_send', text, from: 'dashboard' }),
+    /** The voice's key was read (it comes a moment after the app starts, later on a busy computer): replies can be spoken. */
+    voiceReady: async () => {
+      const from = a.mark();
+      await until(async () => { s.send({ type: 'panel_open' }); await settle(100); return s.out.slice(from).some((m) => m.type === 'panel' && m.msg?.kind === 'state' && m.msg.state.geminiKey); }, 'the voice key', 20000);
+      s.send({ type: 'panel_closed' }); await settle(50);
+    },
     settings: () => JSON.parse(fs.readFileSync(kept, 'utf8')),
     logs: () => fs.readdirSync(data, { recursive: true }).map(String).filter((f) => /\.log$/.test(f)).map((f) => fs.readFileSync(path.join(data, f), 'utf8')).join(''),
     /** The app quit and opened again, with what it had saved. */

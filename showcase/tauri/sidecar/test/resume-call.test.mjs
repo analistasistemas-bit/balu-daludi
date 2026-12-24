@@ -49,7 +49,7 @@ await check('tried to talk while paused, then Resume in the notice: the call ope
   from = a.mark(); WAYS['the shortcut'](a); await answers(a, from);
 });
 await check('paused with no call open: resuming opens nothing and says what is left, and its button opens the call', async () => {
-  const a = await liveApp(); await pause(a);
+  const a = await liveApp(); await a.voiceReady(); await pause(a);
   let from = a.mark(); WAYS['the shortcut'](a);
   const s = await a.strip(from);
   assert.match(s.text, /^I am listening again\. To talk, tap .+\.$/); assert.deepEqual(s.choices, ['Talk now']);
