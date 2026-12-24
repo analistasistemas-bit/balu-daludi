@@ -25,7 +25,7 @@ let o = { ok: true, window: win };
 let box = ''; // what the chat's box has, after the acts so far
 for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) box = s.do === 'fill' ? s.text : s.do === 'type' ? box + s.text : ['click_text', 'key'].includes(s.do) ? '' : box;
 if (a[0] === 'act') { const p = JSON.parse(a[1]); o = { ok: true, done: p.steps.map((s) => s.do), window: win }; }
-if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp|Slack|Mail|Outlook|Messages|Telegram/.test(a[1] + win.app) ? [{ id: 1, role: 'text area', label: 'Message', value: box, bounds: [10, 10, 300, 24], focused: true }, { id: 2, role: 'button', label: win.title, bounds: [400, 90, 180, 24] }] : [], texts: [], note: '' }; // the open chat's row too, in the list of chats
+if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp|Slack|Mail|Outlook|Messages|Telegram/.test(a[1] + win.app) ? [{ id: 1, role: 'text area', label: 'Message', value: box, bounds: [220, 540, 500, 40], focused: true }, { id: 2, role: 'button', label: win.title, bounds: [10, 200, 180, 24] }, { id: 3, role: 'button', label: win.title, bounds: [230, 12, 80, 20] }] : [], texts: [], note: '' }; // the open chat's row in the list of chats, and its top
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: win.id, app: win.app, title: win.title }] };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 console.log(JSON.stringify(o));
@@ -79,6 +79,14 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
     await assert.rejects(t.act({ target: app, steps: [{ do: 'key', key: 'return' }] }), /said no/, `return in ${app} asks`);
     assert.equal(t.asked.length, 1, app);
   }
+}
+{ // A chat app's title may be a notice about somebody else: a card that isn't of a Send (nothing looks at the open chat again) doesn't name it.
+  setWin({ app: 'WhatsApp', title: 'Bia' });
+  const t = make({ answers: [null] });
+  await t.tool('read_window').execute({ target: 'WhatsApp' }, ctx);
+  await assert.rejects(t.act({ target: 'WhatsApp', steps: [{ do: 'click_text', text: 'Excluir' }] }), /said no/);
+  assert.equal(t.asked[0].review.app, 'WhatsApp');
+  setWin({ app: 'TextEdit', title: 'notes.txt' });
 }
 { // Normal keys, and Return with nothing typed in an ordinary app: no card.
   const t = make({ answers: [null] });

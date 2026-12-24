@@ -126,6 +126,13 @@ export function isRiskyControl(c) {
   return !!c?.cut || (c?.name == null ? [...label].length >= LABEL_CUT : isRiskyClick(c.name));
 }
 const LABEL_CUT = 80; // where the helpers cut a label
+// Names too common to ask every time, which still publish a text ('post') or settle a payment ('money') in some windows.
+// Only the plan's side knows the window (tools.mjs act_in_app), so they aren't in RISKY_CLICK nor in the helpers. Only the
+// whole name, with no more letters: "✓ Confirmar", "Confirmar R$ 120,00", "Comentar (12)".
+const MAYBE = /^[^\p{L}]*(?:(comentar|comment|tuitar)|confirmar|confirm|aprovar|liquidar|amortizar)(?!\p{L})(?:[^\p{L}]|r(?=\$))*$/iu;
+export const maybeRisky = (name) => { const m = readings(String(name ?? '').slice(0, NAME_MAX)).map((s) => MAYBE.exec(s)).find(Boolean); return !m ? '' : m[1] ? 'post' : 'money'; };
+/** Does this text speak of a payment, a Pix, a transfer or an amount? */
+export const aboutMoney = (text) => /[$€]|(?<!\p{L})(?:pagamentos?|pagar|payments?|pay|pix|transfer[eê]ncias?|transferir|transfers?|valor|amount)(?!\p{L})/iu.test(String(text ?? '').normalize('NFC'));
 const DIALOG_MODS = /^(?:cmd|command|ctrl|control|shift|opt|option|alt|meta|super|win|cmdorctrl)$/;
 /** A key that answers a dialog without a click: 'enter', 'space', 'cmdd' (Don't Save on the Mac), 'letter' (alone or with Alt), or 'other'. */
 export function dialogKey(key) {
@@ -140,13 +147,14 @@ export function dialogKey(key) {
 /**
  * Does this key need a yes with this dialog open (null: none is)? 'go', 'unknown' (nobody can name what it presses: ask)
  * or the risky control it would press. d, from the helper's `dialog`: web, button (the default one), focus (field: text or
- * a list, which it doesn't press) and buttons. The helpers have the same rule (dialogVerdict, dialog_verdict).
+ * a list, which it doesn't press) and buttons. The helpers have the same rule (dialogVerdict, dialog_verdict). also: the
+ * controls that need one here by more than their name (maybeRisky).
  */
-export function dialogAsks(key, d) {
+export function dialogAsks(key, d, also = []) {
   const kind = dialogKey(key);
   if (!d || kind === 'other') return 'go';
   const { web, button, focus } = d, field = !!focus?.field;
-  const named = (c) => !!String(c?.label ?? '').trim(), risky = (c) => isRiskyControl(c && { ...c, role: '' });
+  const named = (c) => !!String(c?.label ?? '').trim(), risky = (c) => also.includes(c) || isRiskyControl(c && { ...c, role: '' });
   if (kind === 'cmdd' || kind === 'letter') {
     if (web || (kind === 'letter' && field && !String(key).includes('+'))) return 'go'; // the browser's, or only typed
     const all = (d.buttons ?? []).filter(named);

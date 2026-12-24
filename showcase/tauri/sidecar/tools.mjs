@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isChatApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, replyKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, aboutMoney, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isChatApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, maybeRisky, replyKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
@@ -396,8 +396,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const FILES_APP = /\b(finder|explorer|nautilus|dolphin|nemo|thunar|files|photos|calendar|reminders|contacts)\b/i;
   const deletesWith = (key, picked) => { const m = DELETE_KEY.exec(String(key ?? '').toLowerCase().replace(/\s+/g, '')); return !!m && (/(?:cmd|command|ctrl|control|shift|meta|super|win|cmdorctrl)\+/.test(m[0]) || picked); };
   // What the focus is on (this request), when Space or Return there needs a yes: { turn, app, label } for a risky
-  // button, label null for something the app can't name (Tab moved the focus, or the control has no name). null: a field,
-  // or a control known to be harmless.
+  // button (or one that may be: maybeRisky), label null for something the app can't name (Tab moved the focus, or the
+  // control has no name). null: a field, or a control known to be harmless.
   let focused = null;
   const TAB_KEY = /^(?:(?:shift|opt|option|alt)\+)*tab$/i, SPACE_KEY = /^(?:(?:shift\+)?space(?:bar)?|)$/i;
   const plainKey = (key) => String(key ?? '').replace(/\s+/g, '');
@@ -409,7 +409,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const c = (controls ?? []).find((x) => x.focused), name = String(c?.label ?? '').trim();
     if (focused?.turn !== turn) focused = null;
     if (!c || (!name && !FIELD_ROLE.test(c.role ?? ''))) return;
-    focused = !FIELD_ROLE.test(c.role ?? '') && isRiskyControl(c) ? { turn, app, label: name, name: c.name, cut: c.cut } : null;
+    focused = !FIELD_ROLE.test(c.role ?? '') && (isRiskyControl(c) || maybeRisky(wholeName(c))) ? { turn, app, label: name, name: c.name, cut: c.cut } : null;
   }
   // Where an act plan types: { app, title, kind, win, controls } (placeKind: message, email, terminal, editor, page,
   // other, or unknown when it can't be told). It goes by the app and, in a browser, the page's address; the title only
@@ -523,9 +523,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const shortName = (c) => { const name = typeof c === 'string' ? c : wholeName(c), short = [...name.slice(0, 200)].slice(0, 80).join(''); return c.cut || short.length < name.length ? `${short}…` : name; };
   const clickReview = (c, app, typed, own = false) => {
     const a = appOf(app), read = a && lastRead?.turn === turn && lastRead.app === a ? lastRead.title : '', name = typeof c === 'string' ? c : wholeName(c);
-    // A chat app's title may be a notice or a menu: only one that somebody in its window goes by is shown.
-    const who = titleWho(read, a), title = !read || placeKind(a, read) !== 'message' || (who.length && lastRead.controls?.some((x) => !FIELD_ROLE.test(x.role ?? '') && who.includes(String(x.label ?? '').split(/[,\n]/)[0].trim()))) ? read : '';
-    return { kind: reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX)), action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
+    const kind = reviewKind(riskyKind(name) ?? name.slice(0, NAME_MAX));
+    // A chat app's title may be a notice about somebody else, or a menu: only a Send shows it, when somebody in its window
+    // goes by it, and nothing is sent until the open chat has that name (addEarlier).
+    const who = titleWho(read, a), title = !read || placeKind(a, read) !== 'message' || (kind === 'send' && who.length && lastRead.controls?.some((x) => !FIELD_ROLE.test(x.role ?? '') && who.includes(String(x.label ?? '').split(/[,\n]/)[0].trim()))) ? read : '';
+    return { kind, action: $t`Click "${shortName(c)}"`, app: title ? `${a} — ${title}` : a, target: c.cut ? `${name}…` : name, targetKind: 'button', text: typed || (own ? '' : typedEarlier(a)), textKind: 'message', ...(c.cut ? { risk: $t("This name came cut, so I can't see all that it does.") } : {}) };
   };
   // The card of a Send shows the text only as the window has it now, with what the plan types before the Send; when that
   // can't be told for sure, it says so (typedbefore.mjs). Changes the review. draft: an e-mail's items; wrote: what the
@@ -890,7 +892,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         ask: (review) => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true),
         no: () => new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`),
       };
-      const seen = !s.confirmed && isRiskyClick(words) ? await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
+      const seen = !s.confirmed && (isRiskyClick(words) || maybeRisky(words)) ? await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
       let res;
       try { res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i + 1), steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before))); }
       catch (e) { throw Object.assign(e, { partial: true }); }
@@ -1313,6 +1315,31 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // first, and the card shows what that window has then. No Send runs before its yes, nor before its window was read
           // again after it (settle).
           const into = t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }; // where the next part runs
+          // The window as it is before the plan, for the names that only ask in some (maybeRisky): has a field a text, does it
+          // speak of money? What can't be read whole counts as both.
+          // stirred: a step before may have changed the window; loose: with a click, so the focus may be anywhere. sure:
+          // is it known what has the focus (focused)?
+          let page = null, stirred = false, loose = false, sure = sameApp;
+          const readPage = async () => {
+            const r = await hands('ui', spec).catch(() => null), controls = Array.isArray(r?.controls) ? r.controls : null, fields = (controls ?? []).filter(isField);
+            const said = [...(r?.texts ?? []), ...(r?.elsewhere ?? [])].map(String), blind = !controls || !r.texts?.length || said.some((x) => /^…\(\d+ more lines/.test(x));
+            // Of a value, only the first 80 characters come.
+            const draft = fields.filter((c) => mailFieldKind(c.label) !== 'search').map((c) => (c.unread ? '…' : String(c.value ?? '').trim())).filter(Boolean).map((x) => ([...x].length >= 80 ? `${x}…` : x)).join('\n');
+            return { controls, blind, draft, money: [r?.window?.title, place.url, ...said, ...(controls ?? []).flatMap((c) => [c.label, c.name, c.value])].some(aboutMoney) };
+          };
+          // written: what this plan, or one before it, typed there.
+          const maybeAsks = async (c, written) => {
+            const kind = maybeRisky(typeof c === 'string' ? c : wholeName(c));
+            if (!kind || stirred || (kind === 'post' ? written : aboutMoney(written))) return !!kind;
+            page ??= await readPage();
+            return page.blind || !page.controls.some((x) => maybeRisky(wholeName(x)) === kind) || (kind === 'post' ? !!page.draft : page.money);
+          };
+          // The whole name of what a click presses, when the step itself doesn't say it: as the window was last read.
+          const nameOf = (s) => {
+            const list = lastRead?.turn === turn ? lastRead.controls ?? [] : [], text = String(s.text ?? '').trim().toLowerCase();
+            if (s.do === 'click') return s.label == null ? list[s.id - 1] : s;
+            return (s.do === 'click_text' && text && !maybeRisky(text) && list.find((c) => maybeRisky(wholeName(c)) && !FIELD_ROLE.test(c.role ?? '') && wholeName(c).toLowerCase().includes(text))) || (s.do === 'choose' ? s.option : s.text);
+          };
           const gates = [];               // the Sends with a yes (showCard): { i, typing, passed, … }
           const froms = [0], sents = [0]; // the step where what the plan types starts again: after a card's step, after a sure Send
           const items = [], typedAt = []; // what each step types (mailItem), and the same once it's typed
@@ -1475,21 +1502,37 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               touches(i, s);
               const all = mailText(draft.filter(thisTurn)); // of an e-mail, everything typed since its last Send (before this request: addEarlier)
               const words = String(s.text ?? ''), earlier = own ? '' : typedEarlier(appOf(appName)) || (browser || /^front$/i.test(asked) ? typedEarlier(here) : '');
+              const written = [all || typed, earlier].filter(Boolean).join('\n'), key = press(s) || (s.do === 'type' && /^\s|[\n\r]/.test(words));
+              const named = ['click', 'click_text', 'choose'].includes(s.do) ? nameOf(s) : null, aField = s.do === 'click' && FIELD_ROLE.test(named?.role ?? '');
+              const maybe = !!named && !aField && (await maybeAsks(named, written));
+              // An id nobody can tell the name of (the list it's from is gone).
+              const nameless = s.do === 'click' && !named && ((page ??= await readPage()).blind || page.money);
+              const also = [];
+              if (dialog && presses(s)) for (const x of [dialog.button, dialog.focus, ...(dialog.buttons ?? [])]) if (x && (await maybeAsks(x, written))) also.push(x);
+              // Return or Space, and nobody looked yet at what has the focus.
+              if (key && !sure && !dialog && !focused && !typed && kind !== 'editor' && !(isSubmitKey(s.key) && (messaging || kind === 'terminal' || earlier))) {
+                page ??= await readPage();
+                if (page.controls && !(loose && (page.money || s.do === 'key' || !words.trim()))) settleFocus(here, page.controls);
+                else focused = { turn, app: here, label: null };
+                sure = true;
+              }
+              if (key && focused?.label && !isRiskyControl(focused) && !(await maybeAsks(focused, written))) focused = null;
               // Typing onto a button presses it: Space or a line break in the text, right after Tab or in the middle of it.
               const pressed = s.do !== 'type' || kind === 'editor' ? null
                 : focused?.label ? /[^\S\t]/.exec(words)?.[0]
                   : (focused && /^[^\S\t]/.exec(words)?.[0]) || /\t([^\S\t])/.exec(words)?.[1];
               let question = null, review = null, typing = false;
               // The button this step presses in the open dialog: 'go' (none, or a harmless one), 'unknown' or a risky one.
-              const answers = dialog && presses(s) ? dialogAsks(presses(s), dialog) : 'go';
+              const answers = dialog && presses(s) ? dialogAsks(presses(s), dialog, also) : 'go';
               // "Reply" sends what was typed before it, where it doesn't open a box; "Forward" in a chat passes a message on. E-mail
               // opens both to be written.
               const back = label && s.do !== 'choose' && kind !== 'email' ? replyKind(label) : '';
               const passes = back === 'forward' ? ['message', 'unknown'].includes(kind) : !!back && !!(typed || earlier || wrote.some((x) => x.here) || drafted(here));
-              if (label && (passes || (s.do === 'click' ? isRiskyControl(s) : isRiskyClick(label)))) {
-                const c = s.do === 'click' ? s : label;
+              if (maybe || (label && (passes || (s.do === 'click' ? isRiskyControl(s) : isRiskyClick(label))))) {
+                const c = maybe ? named : s.do === 'click' ? s : label;
                 question = $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.`;
                 review = clickReview(c, appName, all || typed, own);
+                if (maybe && !review.text && maybeRisky(review.target) === 'post') review.text = page?.draft ?? '';
                 if (back === 'forward') review.kind = 'other'; // it goes to whoever is picked next, not to the chat that is open
               } else if (breaksIn(s) && (SENDS.includes(kind) || (kind === 'email' && mailBreakAsks(s, place, land)))) {
                 typing = true;
@@ -1513,7 +1556,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               } else if (s.do === 'key' && isSubmitKey(s.key) && (typed || messaging || kind === 'terminal' || earlier)) {
                 question = $t`Press ${s.key}${where}? It could send or submit what was typed.`;
                 review = { kind: messaging ? 'send' : 'other', action: $t`Press ${s.key}`, app: here, target: s.key, targetKind: 'item', text: all || typed || earlier, textKind: 'message', risk: $t('It could send or submit what was typed.') };
-              } else if (s.do === 'click_at') {
+              } else if (s.do === 'click_at' || nameless) {
                 question = $t`Click a spot on the screen${where}? I can't tell what is there; it could send, pay or delete.`;
                 review = { kind: 'other', action: $t('Click a spot on the screen'), app: here, text: all || typed || earlier, textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
               } else if (answers === 'unknown') {
@@ -1583,7 +1626,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               if (kind === 'editor' && isCodeEditor(here) && ((label && isShellField(label)) || (s.do === 'key' && /^(?:ctrl|control)\+(?:shift\+)?[`'"]$/i.test(plainKey(s.key))))) kind = 'terminal';
               if (s.do === 'focus') {
                 const name = String(s.label ?? '').trim();
-                focused = FIELD_ROLE.test(s.role ?? '') || (name && !isRiskyControl(s)) ? null : { turn, app: here, label: name || null, name: s.name, cut: s.cut };
+                focused = FIELD_ROLE.test(s.role ?? '') || (name && !isRiskyControl(s) && !maybeRisky(wholeName(s))) ? null : { turn, app: here, label: name || null, name: s.name, cut: s.cut };
                 if (dialog) dialog.focus = { label: s.label ?? '', name: s.name, cut: s.cut, field: FIELD_ROLE.test(s.role ?? '') };
               } else if ((s.do === 'key' && TAB_KEY.test(plainKey(s.key))) || (s.do === 'type' && /\t$/.test(words))) focused = kind === 'editor' ? null : { turn, app: here, label: null };
               else if (!['key', 'wait', 'scroll'].includes(s.do)) focused = null;
@@ -1595,6 +1638,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               if (pen && pen.touch.at(-1).step !== i && changes(s) && !(s.do === 'key' && (selectsAll(s) || TAB_KEY.test(plainKey(s.key)) || PICKS.test(plainKey(s.key)) || /^(?:arrow)?(?:left|right|up|down)$|^(?:home|end|esc|escape)$/i.test(plainKey(s.key)))) && !inField(s, label) && !(label && s.do !== 'choose' && OPENS_SEND.test(label))) leaves(i);
               // Opening a menu of ways to send, or clicking in a field, leaves the text as it is.
               const wasMoved = moved;
+              if ((changes(s) && !selectsAll(s) && !(s.do === 'key' && TAB_KEY.test(plainKey(s.key))) && !inField(s, label) && !aField) || (s.do !== 'key' && presses(s))) { stirred = true; sure = false; loose ||= s.do !== 'key'; }
+              if (s.do === 'focus' || writes(s) || inField(s, label) || aField) sure = true;
               if (changes(s) && !selectsAll(s) && !inField(s, label) && !(label && s.do !== 'choose' && OPENS_SEND.test(label))) moved = true;
               // A message this plan sends leaves its chat open. But the next one's text is only there after this one goes,
               // once the plan has started; and of a text with a line break, a chat only keeps the end.

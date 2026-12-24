@@ -13,7 +13,7 @@ import { slugKind } from './composio.mjs';
 import { redact } from './history.mjs';
 import { $k, $t, dateLocale } from './i18n.mjs';
 import { claudeTalk } from './liveclaude.mjs';
-import { REVIEW_TIMED_OUT, computerName, isRiskyClick, reviewKind } from './safety.mjs';
+import { REVIEW_TIMED_OUT, computerName, isRiskyClick, maybeRisky, reviewKind } from './safety.mjs';
 import { DIR, nextOccurrence, parseDue, parseRepeat, readJson, repeatLabel, repeatShown, writeJson } from './store.mjs';
 
 export const MAX_FLOWS = 20;
@@ -81,7 +81,7 @@ export function readReply(text, schema) {
 export function changes({ text, change, tool }) {
   if (change !== false) return true; // in doubt (missing or null): it changes
   if (tool && slugKind(tool) === 'change') return true;
-  return reviewKind(text) !== 'other' || isRiskyClick(text);
+  return reviewKind(text) !== 'other' || isRiskyClick(text) || !!maybeRisky(text);
 }
 
 /** What a flow will take, before it runs: steps, the ones that ask, Claude requests (each step + the summary), minutes, apps. */
