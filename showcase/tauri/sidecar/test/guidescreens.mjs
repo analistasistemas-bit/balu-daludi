@@ -144,7 +144,8 @@ const SCREENS = [
   ['ai', 'login=error', async (p) => { await p.locator('#providers button').nth(1).click(); await p.locator('#login-error:not([hidden])').waitFor(); await p.waitForTimeout(200); }],
   ['voice'], ['voice', 'replies=voice&fish=1'], ['voice', 'voicemode=live&gemini=1'], ['voice', 'tts=gemini&gemini=1&replies=voice'], ['voice', '', async (p) => { await p.locator('#replies button').nth(1).click(); await p.waitForTimeout(500); }],
   ['chat', 'claude=1', async (p) => { await p.waitForFunction(() => !document.getElementById('chat-input').disabled); await p.waitForTimeout(400); }],
-  ['chat', 'claude=1', async (p) => { for (let i = 0; i < 4; i++) { await p.waitForFunction(() => !document.getElementById('chat-input').disabled); await p.fill('#chat-input', 'x'); await p.keyboard.press('Enter'); await p.waitForFunction(() => document.getElementById('chat-input').disabled); } await p.locator('#chat-facts-list li').first().waitFor(); await p.waitForTimeout(1200); }],
+  // The field shuts while it thinks, about two seconds: counted in the page, since a slow computer may look too late.
+  ['chat', 'claude=1', async (p) => { await p.evaluate(() => { window.shut = 0; new MutationObserver((all) => { window.shut += all.filter((m) => m.oldValue === null).length; }).observe(document.getElementById('chat-input'), { attributeFilter: ['disabled'], attributeOldValue: true }); }); for (let i = 0; i < 4; i++) { await p.waitForFunction(() => !document.getElementById('chat-input').disabled); await p.fill('#chat-input', 'x'); await p.keyboard.press('Enter'); await p.waitForFunction((n) => window.shut > n, i); } await p.locator('#chat-facts-list li').first().waitFor(); await p.waitForTimeout(1200); }],
   ['find'], ['find', 'voicemode=live'], ['find', 'platform=win32&model=ready'], ['find', 'platform=linux&session=wayland&model=ready'],
   ['personalize'], ['looks'], ['looks', 'look=holo&size=cursor'], ['keys'], ['keys', '', click('#talk-change')], ['keys', '', click('#write-change')], ['keys', 'voicemode=live'], ['keys', 'platform=win32&model=ready'], ['keys', 'platform=linux&session=wayland&model=ready'],
   ['secondbrain'], ['secondbrain', '', async (p) => { await p.locator('#brain-choices button').nth(1).click(); await p.waitForTimeout(300); }], ['demo'],
@@ -166,7 +167,8 @@ for (const lang of [LANG]) for (const [i, [step, query, act]] of SCREENS.entries
 for (const lang of [LANG]) {
   const t = T[lang];
   const on = (name, step, query, f) => check(`${lang}: ${name}`, async () => { const page = await open(lang, step, query); try { await f(page); assert.deepEqual(page.errors, []); } finally { await page.close(); } });
-  const row = (page, id) => page.evaluate((x) => { const r = document.getElementById(`perm-${x}`); return { says: [...r.querySelectorAll('.status, .waiting')].map((e) => e.textContent.trim()), buttons: [...r.querySelectorAll('button')].map((b) => b.textContent), primary: !!r.querySelector('.btn.primary') }; }, id);
+  const rowOf = (x) => { const r = document.getElementById(`perm-${x}`); return { says: [...r.querySelectorAll('.status, .waiting')].map((e) => e.textContent.trim()), buttons: [...r.querySelectorAll('button')].map((b) => b.textContent), primary: !!r.querySelector('.btn.primary') }; };
+  const row = (page, id) => page.evaluate(rowOf, id);
 
   on('the opening promises no time', 'welcome', '', async (page) => {
     assert.equal(await words(page, '#step-welcome .lead'), t.open);
@@ -195,8 +197,10 @@ for (const lang of [LANG]) {
     assert.ok(await seen(page, '#skip'), 'and never holds anyone');
   });
   on('the Mac is waited for by name, and the screen keeps Reopen', 'perms', '', async (page) => {
+    // Read as the click ends, in the page: the sample Mac answers in 600 ms, maybe before a slow computer asks.
+    await page.evaluate(`document.addEventListener('click', () => { window.clicked = (${rowOf})('mic'); }, { once: true })`);
     await page.click('#perm-mic button');
-    assert.deepEqual(await row(page, 'mic'), { says: [t.waiting], buttons: [], primary: false });
+    assert.deepEqual(await page.evaluate(() => window.clicked), { says: [t.waiting], buttons: [], primary: false });
     await page.waitForFunction((d) => document.querySelector('#perm-mic .status')?.textContent.trim() === d, t.done);
     await page.click('#perm-screen button');
     assert.ok((await row(page, 'screen')).buttons.includes(t.reopen));
