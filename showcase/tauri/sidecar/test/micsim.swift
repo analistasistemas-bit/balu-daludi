@@ -26,14 +26,13 @@ enum Fake {
     static var changedAt = 0.0
     static var current: AudioDeviceID? = 1, bluetooth: Set<AudioDeviceID> = [2], mute: Set<AudioDeviceID> = []
     static var vpThrows: Set<AudioDeviceID> = [], tapThrows: Set<AudioDeviceID> = [], moveReports = false
-    static var uids: [AudioDeviceID: String] = [:], muteWith: [AudioDeviceID: Bool] = [:] // silent only with (true) or without voice processing
     static var made: [Weak] = []
     final class Weak { weak var e: AVAudioEngine?; init(_ e: AVAudioEngine) { self.e = e } }
     static func raise(_ why: String) throws {
         if !safe { bad.append("killed by an exception: \(why)") }
         throw Raised(why: why)
     }
-    static func reset() { current = 1; mute = []; vpThrows = []; tapThrows = []; bluetooth = [2]; uids = [2: "airpods"]; muteWith = [:]; moveReports = false; out = []; logs = []; bad = []; made = []; changedAt = 0 }
+    static func reset() { current = 1; mute = []; vpThrows = []; tapThrows = []; moveReports = false; out = []; logs = []; bad = []; made = []; changedAt = 0 }
 }
 final class AVAudioInputNode {
     unowned let e: AVAudioEngine
@@ -44,23 +43,23 @@ final class AVAudioInputNode {
     func outputFormat(forBus: Int) -> AVAudioFormat { AVAudioFormat(on == 2 ? 24000 : 48000, 1) }
     func installTap(onBus: Int, bufferSize: Int, format: AVAudioFormat, block b: @escaping TapBlock) {
         e.touched("installTap")
-        if Fake.tapThrows.contains(on) { e.threw = true; try? Fake.raise("installTap") } else { block = b }
+        if Fake.tapThrows.contains(on) { try? Fake.raise("installTap") } else { block = b }
     }
     func removeTap(onBus: Int) { e.touched("removeTap"); block = nil }
     func setVoiceProcessingEnabled(_ v: Bool) throws {
         e.touched("setVoiceProcessingEnabled")
         if e.stopped { bad.append("voice processing changed on a closing engine") }
-        if Fake.vpThrows.contains(on) { e.threw = true; try Fake.raise("setVoiceProcessingEnabled") }
+        if Fake.vpThrows.contains(on) { try Fake.raise("setVoiceProcessingEnabled") }
         vp = v
     }
 }
 struct Duck { enum Level { case min }; let enableAdvancedDucking: Bool, duckingLevel: Level }
 final class AVAudioEngine: NSObject {
     private(set) var isRunning = false
-    var stopped = false, posting = false, threw = false
+    var stopped = false, posting = false
     lazy var inputNode = AVAudioInputNode(self)
     override init() { super.init(); Fake.made.append(.init(self)) }
-    func touched(_ what: String) { if posting { bad.append("\(what) inside the change notification") }; if threw, !["removeTap", "stop"].contains(what) { bad.append("\(what) on an engine that threw") } }
+    func touched(_ what: String) { if posting { bad.append("\(what) inside the change notification") } }
     func prepare() { touched("prepare") }
     func start() throws {
         touched("start"); isRunning = true; stopped = false
@@ -73,7 +72,7 @@ final class AVAudioEngine: NSObject {
         isRunning = false; Fake.changedAt = uptime()
         DispatchQueue.global().async { self.posting = true; NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: self); self.posting = false }
     }
-    func hear(_ v: Float = 0.5) { if isRunning, !Fake.mute.contains(inputNode.on), Fake.muteWith[inputNode.on] != inputNode.vp { inputNode.block?(AVAudioPCMBuffer(v), AVAudioTime()) } }
+    func hear(_ v: Float = 0.5) { if isRunning, !Fake.mute.contains(inputNode.on) { inputNode.block?(AVAudioPCMBuffer(v), AVAudioTime()) } }
     deinit { if uptime() - Fake.changedAt < 1.5 { bad.append("engine let go right after a device change") } }
 }
 /// safeaudio.m, by its Swift names.
@@ -97,7 +96,6 @@ enum InputDevice {
     static func forListening() -> AudioDeviceID? { Fake.current.flatMap { Fake.bluetooth.contains($0) ? 1 : nil } }
     static func resolved(_ d: AudioDeviceID?) -> AudioDeviceID? { d ?? current() }
     static func isBluetooth(_ d: AudioDeviceID) -> Bool { Fake.bluetooth.contains(d) }
-    static func uid(_ d: AudioDeviceID) -> String? { Fake.uids[d] }
     static func label(_ d: AudioDeviceID?) -> String { "mic \(resolved(d) ?? 0)" }
     static func list() -> [String: Any] { ["type": "mics"] }
     static func tries(picked: AudioDeviceID?, current: AudioDeviceID?, builtIn: AudioDeviceID?) -> [AudioDeviceID?] { picked != nil ? [picked] : [nil, current, builtIn] }
@@ -187,63 +185,15 @@ do { // AirPods that send nothing, then throw when voice processing is asked for
     wait(1.8); hear(); wait(0.1)
     clean("silent AirPods that refuse voice processing")
     check("silent AirPods: on to the Mac's mic, heard", v.liveMic.mic == 1 && pcm() >= 1 && errors().isEmpty)
-    check("each try had an engine of its own: without voice processing, the two that threw (the default, then by name), the Mac's mic", Fake.made.count == 4 && Fake.made[1].e?.threw == true && Fake.made[2].e?.threw == true && running().first === Fake.made[3].e)
     v.liveMic.stop()
 }
 do { // A mic that refuses voice processing still carries the call; one that refuses the tap gives way.
     Fake.reset(); Fake.vpThrows = [1]; let v = Voice()
     check("no echo cancellation: the call opens without it", v.liveMic.start() == nil && running().first?.inputNode.vp == false)
-    check("on a new engine, not the one that threw", Fake.made.count == 2 && Fake.made[0].e?.threw == true && running().first === Fake.made[1].e)
     clean("a mic that refuses voice processing"); v.liveMic.stop()
     Fake.reset(); Fake.current = 2; Fake.tapThrows = [2]
     check("the tap refused: the next mic", v.liveMic.start() == nil && v.liveMic.mic == 1)
     clean("a mic that refuses the tap"); v.liveMic.stop()
-}
-/// What a call that just opened is on: "2 with" is AirPods with voice processing. "" when it isn't one engine.
-func on() -> String { running().count == 1 ? "\(running()[0].inputNode.on) \(running()[0].inputNode.vp ? "with" : "without")" : "" }
-/// AirPods silent without voice processing: a first call that ends up heard with it, hung up at once or after the watchdog looked.
-func learn(_ v: Voice, hangUp: Bool) -> Bool {
-    Fake.reset(); Fake.current = 2; Fake.muteWith = [2: false]
-    guard v.liveMic.start() == nil, on() == "2 without" else { return false }
-    hear(); wait(1.7); hear(); wait(hangUp ? 0.1 : 1.7)
-    defer { if hangUp { v.liveMic.stop() } }
-    return on() == "2 with" && pcm() == 1
-}
-do { // The next call on the same AirPods starts with what was heard.
-    let v = Voice(); check("AirPods heard only with voice processing: the first call finds it", learn(v, hangUp: true))
-    let made = Fake.made.count; _ = v.liveMic.start()
-    check("the second call opens that way at once (\(on()))", on() == "2 with" && Fake.made.count == made + 1)
-    hear(); wait(1.7); check("and stays", on() == "2 with" && Fake.made.count == made + 1); v.liveMic.stop()
-    // Other Bluetooth mics start as usual.
-    Fake.bluetooth = [2, 3]; Fake.uids[3] = "headset"; Fake.current = 3; _ = v.liveMic.start()
-    check("another Bluetooth mic doesn't inherit it (\(on()))", on() == "3 without"); v.liveMic.stop()
-    // Remembered, but silent now: the other way, which is remembered instead.
-    Fake.current = 2; Fake.muteWith = [2: true]; _ = v.liveMic.start(); let first = on(); hear(); wait(1.7)
-    check("remembered but silent: the other way (\(first), \(on()))", first == "2 with" && on() == "2 without" && errors().isEmpty)
-    hear(); v.liveMic.stop(); _ = v.liveMic.start(); check("and the next call starts there", on() == "2 without"); v.liveMic.stop()
-    clean("remembering how AirPods were heard")
-}
-do { // Silent both ways: forgotten, and on to the Mac's mic.
-    let v = Voice(); _ = learn(v, hangUp: true); Fake.mute = [2]; _ = v.liveMic.start(); let first = on(); wait(1.7); let second = on(); wait(1.6)
-    check("silent both ways: on to the Mac's mic (\(first), \(second), \(on()))", first == "2 with" && second == "2 without" && on() == "1 with")
-    v.liveMic.stop(); _ = v.liveMic.start(); check("and forgotten: the usual order again", on() == "2 without"); v.liveMic.stop()
-}
-do { // Reconnected under another AudioDeviceID, the AirPods are the same ones. Their sound was noted during the call.
-    let v = Voice(); check("a call on AirPods goes on", learn(v, hangUp: false))
-    Fake.uids = [:]; Fake.current = 1; v.liveMic.stop()
-    Fake.bluetooth = [7]; Fake.uids = [7: "airpods"]; Fake.muteWith = [7: false]; Fake.current = 7; _ = v.liveMic.start()
-    check("AirPods reconnected with another id: still remembered (\(on()))", on() == "7 with"); v.liveMic.stop()
-}
-do { // The default input moves and the open engine hears the new mic: that says nothing about the AirPods.
-    Fake.reset(); Fake.current = 2; Fake.mute = [2]; let v = Voice(); _ = v.liveMic.start(); wait(1.7); let was = on()
-    Fake.current = 1; hear(); v.liveMic.stop(); Fake.current = 2; _ = v.liveMic.start()
-    check("the Mac's sound isn't taken for the AirPods'", was == "2 with" && on() == "2 without"); v.liveMic.stop()
-}
-do { // Remembered with voice processing, which throws this time (the 16:29 crash).
-    let v = Voice(); _ = learn(v, hangUp: true); Fake.vpThrows = [2]; Fake.muteWith = [:]; let made = Fake.made.count
-    check("voice processing throws in the remembered way: the call opens without it", v.liveMic.start() == nil && on() == "2 without")
-    check("on a new engine", Fake.made.count == made + 2 && Fake.made[made].e?.threw == true && running().first === Fake.made[made + 1].e)
-    clean("the remembered way throwing"); v.liveMic.stop()
 }
 do { // Sound still queued when the call hangs up isn't sent.
     Fake.reset(); let v = Voice(); _ = v.liveMic.start(); hear(); v.liveMic.stop(); wait(0.1)

@@ -461,8 +461,6 @@ enum InputDevice {
         let t = transport(dev)
         return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
     }
-    /// The same across reconnections, unlike its AudioDeviceID.
-    static func uid(_ dev: AudioDeviceID) -> String? { text(dev, kAudioDevicePropertyDeviceUID) }
     /// A try's mic by name, for the log and mic_silent.
     static func label(_ dev: AudioDeviceID?) -> String {
         guard let d = resolved(dev) else { return "default input" }
