@@ -60,10 +60,11 @@ final class LivePCM {
 /// A Bluetooth headset (AirPods) opens without voice processing first: its sound is in the ears, so there's no echo to
 /// cancel, and voice processing on its call-quality link is the suspect in AirPods sending nothing (macOS 26).
 /// A mic that opens and sends no sound MicHeard.wait later gives way to the next try (the same Bluetooth mic with voice
-/// processing, then the next mic in tries()). None sends any: {"type":"error","code":"mic_silent","mode":"live"} and
-/// the mic stays closed. A device change that stops the engine (AirPods switching to call quality as they open, at
-/// another sample rate) opens the mic again in the new format once the changes settle: on a new engine, since touching
-/// the old one while the devices still move crashed the helper (changed, reopen).
+/// processing, then the next mic in tries()); a Bluetooth mic's next call starts with the way it was heard (heardWith).
+/// None sends any: {"type":"error","code":"mic_silent","mode":"live"} and the mic stays closed. A device change that
+/// stops the engine (AirPods switching to call quality as they open, at another sample rate) opens the mic again in
+/// the new format once the changes settle: on a new engine, since touching the old one while the devices still move
+/// crashed the helper (changed, reopen).
 final class LiveMic {
     private var engine: AVAudioEngine?
     var running: Bool { engine != nil }
@@ -80,9 +81,12 @@ final class LiveMic {
     // This start's mics by name (for mic_silent), and the (mic, voice processing) pairs that opened but sent no sound.
     private var tried: [String] = []
     private var silent: [(dev: AudioDeviceID?, vp: Bool)] = []
+    /// Voice processing or not, as each Bluetooth mic last sent sound, by UID: its next call tries that first. Never saved.
+    private var heardWith: [String: Bool] = [:]
     private struct Attempt { let dev: AudioDeviceID?; let vp: Bool }
     /// An open mic: its engine, what it was opened as, and the tries left after it (steps, from next on).
     private struct Opened { let eng: AVAudioEngine; let step: Attempt; let mic: AudioDeviceID?; let label: String; let heard: MicHeard; let steps: [Attempt]; let next: Int }
+    private var opened: Opened? // the open mic, for stop
 
     enum Access { case open, ask, refused }
     /// What the call does with the mic permission it finds.
@@ -108,10 +112,11 @@ final class LiveMic {
     private func plan() -> [Attempt] {
         var steps: [Attempt] = []
         for dev in InputDevice.tries(picked: InputDevice.picked(), current: InputDevice.current(), builtIn: InputDevice.builtIn()) {
-            // Bluetooth: without voice processing first, then with it, before the next mic.
+            // Bluetooth: the way it was last heard, else without voice processing; then the other, before the next mic.
             if let mic = InputDevice.resolved(dev), InputDevice.isBluetooth(mic) {
-                steps.append(Attempt(dev: dev, vp: false))
-                steps.append(Attempt(dev: dev, vp: true))
+                let first = InputDevice.uid(mic).flatMap { heardWith[$0] } ?? false
+                steps.append(Attempt(dev: dev, vp: first))
+                steps.append(Attempt(dev: dev, vp: !first))
             } else {
                 steps.append(Attempt(dev: dev, vp: true))
             }
@@ -153,6 +158,7 @@ final class LiveMic {
                 log("live mic: streaming 16 kHz PCM from \(Int(format.sampleRate)) Hz × \(format.channelCount)")
                 log("live mic: on \(label) \(step.vp ? "with" : "without") voice processing")
                 let opened = Opened(eng: eng, step: step, mic: mic, label: label, heard: heard, steps: steps, next: next)
+                self.opened = opened
                 watch(opened)
                 // Only noted here: the notification comes while the engine is still taking itself apart, so nothing
                 // touches it until the changes settle (Apple: never let go of an engine inside this notification).
@@ -233,16 +239,24 @@ final class LiveMic {
     private func watch(_ on: Opened) {
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + MicHeard.wait) { [weak self] in
-            guard let self, self.generation == gen, self.engine === on.eng, !on.heard.sounded else { return }
+            guard let self, self.generation == gen, self.engine === on.eng else { return }
+            if on.heard.sounded { return self.remember(on) }
             // Mid-change (settle): its engine is stopped or about to be, and reopening it checks again.
             if self.settle != nil { return }
             self.giveUp(on, "no audio in \(MicHeard.wait) s from \(on.label)")
         }
     }
 
+    /// Notes how a Bluetooth mic was heard. Not once the default input moved: the sound may be the new mic's.
+    private func remember(_ on: Opened) {
+        guard on.heard.sounded, let mic = on.mic, InputDevice.resolved(on.step.dev) == mic, InputDevice.isBluetooth(mic), let uid = InputDevice.uid(mic) else { return }
+        heardWith[uid] = on.step.vp
+    }
+
     /// Closes a mic that sends nothing and opens the next try; none left is mic_silent.
     private func giveUp(_ on: Opened, _ why: String) {
         silent.append((dev: on.mic, vp: on.step.vp))
+        if let uid = on.mic.flatMap(InputDevice.uid), heardWith[uid] == on.step.vp { heardWith[uid] = nil }
         shut(on.eng)
         let rest = on.steps.dropFirst(on.next).filter { s in !silent.contains(where: { $0.dev == InputDevice.resolved(s.dev) && $0.vp == s.vp }) }
         let nextStep = rest.first.map { "next: \(InputDevice.label($0.dev)) \($0.vp ? "with" : "without") voice processing" } ?? "no other mic to try"
@@ -259,7 +273,7 @@ final class LiveMic {
         if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
         tapped += 1
         ClosedEngines.close(eng)
-        if engine === eng { engine = nil; mic = nil }
+        if engine === eng { engine = nil; mic = nil; opened = nil }
     }
 
     /// The default input is moving: a reopening already waiting waits with it, so the two make one.
@@ -270,6 +284,7 @@ final class LiveMic {
     func stop() {
         generation += 1 // a pending watchdog does nothing now
         guard let eng = engine else { return }
+        if let opened { remember(opened) } // hung up before the watchdog looked
         shut(eng)
         log("live mic: closed")
     }

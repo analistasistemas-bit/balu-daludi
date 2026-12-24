@@ -35,7 +35,8 @@ assert.match(start, /generation \+= 1/, 'each start is a new generation');
 const plan = body(live, 'private func plan() -> [Attempt] {', '\n    }\n');
 assert.match(start, /return tryOpen\(plan\(\), from: 0\)/, 'and tries the mics as they are now');
 assert.match(plan, /InputDevice\.tries\(picked: InputDevice\.picked\(\), current: InputDevice\.current\(\), builtIn: InputDevice\.builtIn\(\)\)/, 'same order as before: picked, else default, then built-in');
-assert.match(plan, /InputDevice\.isBluetooth\(mic\) \{\n\s*steps\.append\(Attempt\(dev: dev, vp: false\)\)\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)\n\s*\} else \{\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)/, 'a Bluetooth mic opens without voice processing first, then with it, before the next mic; others with it');
+assert.match(plan, /InputDevice\.isBluetooth\(mic\) \{\n\s*let first = InputDevice\.uid\(mic\)\.flatMap \{ heardWith\[\$0\] \} \?\? false\n\s*steps\.append\(Attempt\(dev: dev, vp: first\)\)\n\s*steps\.append\(Attempt\(dev: dev, vp: !first\)\)\n\s*\} else \{\n\s*steps\.append\(Attempt\(dev: dev, vp: true\)\)/, 'a Bluetooth mic opens the way it was last heard, else without voice processing, then the other way, before the next mic; others with it');
+assert.match(body(main, 'static func uid(', '\n'), /text\(dev, kAudioDevicePropertyDeviceUID\)/, 'remembered by UID, the same after a reconnection');
 
 const open = body(live, 'private func tryOpen(', '\n    /// Taps the mic');
 assert.match(open, /if step\.vp \{[\s\S]*try SafeAudio\.voiceProcessing\(on: input\)/, 'voice processing only when the try asks for it');
@@ -56,7 +57,7 @@ assert.match(open, /watch\(opened\)/, 'a started mic arms the watchdog');
 
 const watch = body(live, 'private func watch(', '\n    private func shut(');
 assert.match(watch, /asyncAfter\(deadline: \.now\(\) \+ MicHeard\.wait\)/, 'Live waits MicHeard.wait (1.5 s)');
-assert.match(watch, /guard let self, self\.generation == gen, self\.engine === on\.eng, !on\.heard\.sounded else \{ return \}/, 'a stopped or restarted call, or a mic that sent sound, is left alone');
+assert.match(watch, /guard let self, self\.generation == gen, self\.engine === on\.eng else \{ return \}\n\s*if on\.heard\.sounded \{ return self\.remember\(on\) \}/, 'a stopped or restarted call, or a mic that sent sound, is left alone');
 assert.match(watch, /self\.giveUp\(on,[\s\S]*\n        shut\(on\.eng\)/, 'the silent mic is closed first');
 assert.match(watch, /tryOpen\(on\.steps, from: on\.next\)/, 'then the next try opens');
 assert.match(watch, /emit\(\["type": "error", "code": "mic_silent", "mode": "live", "mic": [^,]+, "tried": tried\]\)/, 'none sends sound: mic_silent (live)');
