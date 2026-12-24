@@ -27,7 +27,7 @@ export function withWords(message, userName, words) {
 /**
  * The note for a model taking over (hybrid models and limits): what happened, and their exact words. reason:
  * 'job' (a heavy job set to this model), 'named' (they asked for it by name), 'limit' (the model before it hit its
- * usage limit, `until` = when it resets, so it opens its reply by saying so), 'back' (the default is free again).
+ * usage limit, `until` = when it resets, so it opens its reply by saying so), 'day' (its limit for the day: no time is known), 'back' (the default is free again).
  */
 export function handoffNote({ userName, assistant, reason = 'job', from, kind, words, untilText, because }) {
   const q = exactWords(words), theirs = q ? `${userName}'s exact words, quoted verbatim: ${q}. ` : '';
@@ -35,6 +35,7 @@ export function handoffNote({ userName, assistant, reason = 'job', from, kind, w
   if (reason === 'back') return `(Heads up, not from ${userName}: ${from} is available again, so you're back on it. Mention it in a few words only if it fits.)`;
   if (reason === 'unavailable') return `(Handoff, not from ${userName}: ${from} isn't available right now${because ? ` (${because})` : ''}${untilText ? `; it'll be tried again around ${untilText}` : ''}, so you're taking over as ${assistant}, with the conversation so far. ${theirs}${rule} Open your reply with one short sentence, in character, saying ${from} isn't available and you're covering; then do what they asked.)`;
   if (reason === 'limit') return `(Handoff, not from ${userName}: ${from} has reached its usage limit${untilText ? ` and resets about ${untilText}` : ''}, so you're taking over as ${assistant}, with the conversation so far. ${theirs}${rule} Open your reply with one short sentence, in character, saying ${from} is at its limit and you're covering${untilText ? ` until about ${untilText}` : ' for now'}; then do what they asked.)`;
+  if (reason === 'day') return `(Handoff, not from ${userName}: ${from} has reached its limit for the day (nobody said when it's back, so don't give a time), so you're taking over as ${assistant}, with the conversation so far. ${theirs}${rule} Open your reply with one short sentence, in character, saying ${from}'s limit for the day ran out and you're covering for now; then do what they asked.)`;
   if (reason === 'named') return `(Handoff, not from ${userName}: ${from} was chatting with them as ${assistant}, and they asked for you by name to take this. ${theirs}${rule} Answer as ${assistant}, in character, as usual.)`;
   return `(Handoff, not from ${userName}: ${from} was chatting with them as ${assistant} and passed this ${kind} job to you, because you're the model set up for it. ${theirs}${rule} Answer as ${assistant}, in character, as usual.)`;
 }

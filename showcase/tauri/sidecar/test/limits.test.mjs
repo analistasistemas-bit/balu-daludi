@@ -1,6 +1,8 @@
 // Usage limits (limits.mjs): spotting a limit, when it resets, and which model is free. Run: npm test
 import assert from 'node:assert/strict';
 import { COOLDOWN, becauseOf, createLimits, firstFree, isQuota, limitFrom, resetAt, untilWords } from '../limits.mjs';
+import { explain } from '../errors.mjs';
+import { handoffNote } from '../quote.mjs';
 
 const now = new Date(2026, 10, 16, 14, 30, 0).getTime(); // 2:30 pm, local
 const HOUR = 3600_000, MIN = 60_000;
@@ -62,6 +64,31 @@ assert.equal(resetAt(null, 'nothing useful here', now), null);
   assert.equal(limitFrom(err('Payment failed', { status: 402 }), now).kind, 'credit');
   assert.equal(limitFrom(err('Not enough balance. Top up to continue.'), now).kind, 'credit');
   assert.equal(limitFrom(err('billing account disabled'), now).kind, 'credit');
+}
+// The day's allowance gone (Google still sends its wait of a few seconds): no time is promised, on the card or by the AI
+// that takes over, and it's left alone for longer. The minute's, and a period nobody names, are as they were.
+{
+  const refusal = (...ids) => err(`Gemini API error (429): ${JSON.stringify({ error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details. Please retry in 33.2s.', status: 'RESOURCE_EXHAUSTED', details: [{ violations: ids.map((quotaId) => ({ quotaId })) }, { retryDelay: '33s' }] } })}`, { statusCode: 429 });
+  const DAY = 'GenerateRequestsPerDayPerProjectPerModel', MINUTE = 'GenerateRequestsPerMinutePerProjectPerModel';
+  const day = [refusal(DAY), refusal(`${DAY}-FreeTier`), refusal(MINUTE, DAY), refusal(DAY, MINUTE), Object.assign(refusal(DAY), { headers: { 'retry-after': '33' } }), err('429 daily quota reached. Please retry in 33.2s.')];
+  for (const e of day) {
+    assert.equal(resetAt(e, e.message, now), null, e.message);
+    assert.deepEqual(limitFrom(e, now), { kind: 'day', until: now + COOLDOWN.day }, e.message);
+    assert.deepEqual([explain('reply', e).code, explain('reply', e).text], ['E24', "This AI's limit for the day ran out. Use another one."]);
+  }
+  assert.ok(COOLDOWN.day >= COOLDOWN.limit && isQuota('day'));
+  assert.match(becauseOf('day'), /limit for the day/);
+  const note = handoffNote({ userName: 'Ken', assistant: 'J', reason: 'day', from: 'Gemini', untilText: '2:31 pm', words: 'oi' });
+  assert.match(note, /Gemini has reached its limit for the day/);
+  assert.match(note, /exact words, quoted verbatim: “oi”/);
+  assert.doesNotMatch(note, /2:31|resets about|until about/, 'never a time');
+  for (const e of [refusal(MINUTE), refusal('GenerateRequestsPerProjectPerModel')]) {
+    assert.deepEqual(limitFrom(e, now), { kind: 'limit', until: now + 33_000 + (/33\.2s/.test(e.message) ? 200 : 0) }, e.message);
+    assert.doesNotMatch(explain('reply', e).text, /the day/);
+    assert.match(explain('reply', e).text, /It is back at/);
+  }
+  // Another service that says when the day's comes back: still told.
+  for (const [e, at] of [[err('Daily limit reached, resets at 3pm'), new Date(2026, 10, 16, 15, 0).getTime()], [err('429 tokens per day (TPD) reached. Please try again in 7m'), now + 7 * MIN], [err('429 daily limit', { headers: { 'retry-after': '7200' } }), now + 2 * HOUR]]) assert.deepEqual(limitFrom(e, now), { kind: 'limit', until: at }, e.message);
 }
 // Kept sane: at least 30 s, at most a day
 assert.equal(limitFrom(err('429 try again in 1s'), now).until, now + 30_000);

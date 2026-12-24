@@ -4,7 +4,7 @@
 import { CLAUDE_LOGIN_HINT } from './claudelogin.mjs';
 import { redact } from './diagnostics.mjs';
 import { $k, $t, dateLocale } from './i18n.mjs';
-import { resetAt } from './limits.mjs';
+import { dayGone, resetAt } from './limits.mjs';
 
 /** The longest a line may be. */
 export const MAX_LINE = 60;
@@ -49,6 +49,8 @@ const AREAS = {
       // Claude Code with no usable sign-in ("Not logged in · Please run /login"): only Claude says "/login".
       ['E22', CLAUDE_LOGIN_HINT, () => $t('Sign in to your Claude account.'), false, 'model'],
       ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => $t`My ${c.who} login stopped working. Sign in again.`, false, 'model'],
+      // The day's allowance: no time is promised (Google's own wait of a few seconds isn't when it's back).
+      ['E24', (e, s) => /quota|limit|\b429\b/i.test(s) && !NO_CREDIT.test(s) && dayGone(e, s), () => $t("This AI's limit for the day ran out. Use another one."), false, 'model'],
       // Google's free tier says "check your plan and billing details" on a 429: a limit for now, not an empty account.
       ['E24', (e, s) => FREE_TIER.test(s) && !NO_CREDIT.test(s), () => $t("Google's free limit ran out. Use Claude or try again later."), false, 'model'],
       ['E23', (e, s) => NO_CREDIT.test(s) || (/billing/i.test(s) && !QUOTA_HIT.test(s)), () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],

@@ -23,9 +23,9 @@ for (const who of NAMES) for (const store of STORES) {
 assert.deepEqual([MAX_LINE, GUIDE_LINE, GUIDE_LINKED], [60, 55, 41]);
 assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics', 'connection']);
 const lines = everyLine({ who: 'ChatGPT' });
-// E24 has a second wording for Google's free tier, E22 one for Claude Code's "Please run /login"; every other cause has its own code.
-assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 2, 'each cause has its own code');
-assert.deepEqual(lines.filter((l) => l.code === 'E24').length, 2);
+// E24 has a wording for Google's free tier and one for the day's limit, E22 one for Claude Code's "Please run /login"; every other cause has its own code.
+assert.equal(new Set(lines.map((l) => l.code)).size, lines.length - 3, 'each cause has its own code');
+assert.deepEqual(lines.filter((l) => l.code === 'E24').length, 3);
 for (const l of lines) assert.match(l.code, /^E[1-8][0-9A-F]$/);
 
 // ---- a cause Balu doesn't know: the area's code in the line, and Copy details offered
@@ -97,7 +97,8 @@ const CASES = [
   ['reply', new Error('You exceeded your current quota (insufficient_quota)'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
   // Google's free tier: a 429 that mentions billing is a limit for now, not an empty account. OpenAI's 429 with
   // insufficient_quota, a low credit balance and a 402 still are.
-  ['reply', new Error(GEMINI_FREE), 'Gemini', "Google's free limit ran out. Use Claude or try again later."],
+  ['reply', new Error(GEMINI_FREE), 'Gemini', "This AI's limit for the day ran out. Use another one."],
+  ['reply', new Error(GEMINI_FREE.replace(/PerDay/g, '')), 'Gemini', "Google's free limit ran out. Use Claude or try again later."],
   ['reply', new Error('429 You exceeded your current quota, please check your plan and billing details. {"error":{"type":"insufficient_quota","code":"insufficient_quota"}}'), 'OpenAI', 'This account is out of credit. Top up or switch model.'],
   ['reply', new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), 'Anthropic', 'This account is out of credit. Top up or switch model.'],
   ['reply', new Error('402 Payment Required: insufficient balance, top up your account'), 'Kimi (Moonshot)', 'This account is out of credit. Top up or switch model.'],
@@ -149,7 +150,8 @@ const CASES = [
   const g = explain('reply', new Error(GEMINI_FREE), { who: 'Gemini' });
   assert.deepEqual([g.code, g.where], ['E24', 'model']);
   I18N.set('pt-BR');
-  assert.equal(explain('reply', new Error(GEMINI_FREE)).text, 'O limite grátis do Google acabou. Use o Claude ou aguarde.');
+  assert.equal(explain('reply', new Error(GEMINI_FREE)).text, 'O limite do dia desta IA acabou. Use outra por enquanto.');
+  assert.equal(explain('reply', new Error(GEMINI_FREE.replace(/PerDay/g, ''))).text, 'O limite grátis do Google acabou. Use o Claude ou aguarde.');
   I18N.set('en');
   for (const m of ['Your credit balance is too low', '429 insufficient_quota: You exceeded your current quota, check your plan and billing details', 'Request failed with status 402', 'billing account is disabled']) {
     assert.equal(explain('reply', new Error(m)).code, 'E23', m);

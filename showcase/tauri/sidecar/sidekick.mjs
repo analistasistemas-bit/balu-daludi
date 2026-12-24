@@ -791,7 +791,7 @@ function routeForTurn(text) {
   // What the model taking over is told.
   const was = getModel(prev.split(':').slice(1).join(':'))?.name ?? prev;
   // Why the model they hoped for isn't answering: its limit, or it can't be used (sign-in, key, reach, not on the account).
-  const because = (kind, from, untilText) => (isQuota(kind) ? { reason: 'limit', from, untilText } : { reason: 'unavailable', from, untilText, because: becauseOf(kind) });
+  const because = (kind, from, untilText) => (kind === 'day' ? { reason: 'day', from } : isQuota(kind) ? { reason: 'limit', from, untilText } : { reason: 'unavailable', from, untilText, because: becauseOf(kind) });
   if (retryInfo) return because(retryInfo.kind, retryInfo.from, retryInfo.untilText);
   if (skipped.length && pick.spec !== prev) {
     const sk = skipped[0], info = limits.infoFor(sk);

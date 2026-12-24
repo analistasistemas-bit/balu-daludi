@@ -6,12 +6,16 @@
 
 const MIN = 60_000, HOUR = 60 * MIN;
 // How long a platform is left alone when the error doesn't say when it resets.
-export const COOLDOWN = { limit: 5 * MIN, credit: 60 * MIN, busy: 2 * MIN, auth: 10 * MIN, missing: 30 * MIN, down: 2 * MIN };
+// day: the day's allowance is gone, and nobody said when it's back (never told as a time, only when it's tried again).
+export const COOLDOWN = { limit: 5 * MIN, day: 60 * MIN, credit: 60 * MIN, busy: 2 * MIN, auth: 10 * MIN, missing: 30 * MIN, down: 2 * MIN };
 
 const CREDIT = /insufficient[_ ]quota|credit balance|payment required|\b402\b|\btop.?up\b|out of credits?/i;
 // "Billing" alone is credit, but Google's free tier says "check your plan and billing details" on a 429 quota.
 const BILLING = /billing/i, QUOTA_HIT = /\b429\b|resource.?exhausted|exceeded your current quota|free[_ ]?tier/i;
 const LIMIT = /usage.?limit|rate.?limit|\b429\b|too many requests|limit (?:has been |was )?(?:reached|exceeded|hit)|hit your (?:usage )?limit|you(?:'ve| have) (?:reached|hit)|exceeded (?:your|the) (?:current )?(?:quota|limit)|quota|resource.?exhausted|tokens? per (?:minute|day)|requests? per (?:minute|day)/i;
+const DAY = /per[ _-]?day|daily (?:limit|quota)/i; // never a guess: a period nobody names isn't the day's
+// Google's wait: "Please retry in 38.2s." and "retryDelay": "38s".
+const GOOGLE_WAIT = /(?:please retry in |"retryDelay"\s*:\s*")(\d+(?:\.\d+)?)s\b/i;
 const BUSY = /overloaded|\b529\b|\b503\b|service unavailable|at capacity|capacity/i;
 // Not a limit, but the platform can't be used right now.
 const AUTH = /\b40[13]\b|unauthori[sz]ed|forbidden|invalid[_ ](?:x-)?api[_ -]?key|authentication|not signed in|signed out|token (?:has )?expired|expired token|permission denied/i;
@@ -36,19 +40,19 @@ const UNIT = (u) => (/^h/i.test(u) ? HOUR : /^m(?!s|illi)/i.test(u) ? MIN : /^(m
 
 /** When the platform says it resets (epoch ms), or null: a retry-after header, "try again in 20 minutes", "resets 3pm". */
 export function resetAt(err, text, now = Date.now()) {
+  // With the day's allowance gone Google still sends a wait of a few seconds, which wouldn't bring it back.
+  const google = GOOGLE_WAIT.exec(text), wait = google && DAY.test(text) ? null : google;
   const h = err?.headers ?? err?.response?.headers;
   const ra = (typeof h?.get === 'function' ? h.get('retry-after') : h?.['retry-after']) ?? err?.retryAfter;
   if (ra != null && ra !== '') {
     const n = Number(ra);
-    if (Number.isFinite(n)) return now + n * 1000;
-    const d = Date.parse(String(ra));
+    if (Number.isFinite(n) && (wait === google || n >= 3600)) return now + n * 1000;
+    const d = Number.isFinite(n) ? NaN : Date.parse(String(ra));
     if (Number.isFinite(d)) return d;
   }
   let m = /try again in (\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/i.exec(text);
   if (m) return now + Number(m[1]) * UNIT(m[2]) + AND_MIN(m, text);
-  // Google: "Please retry in 38.2s." and "retryDelay": "38s".
-  m = /(?:please retry in |"retryDelay"\s*:\s*")(\d+(?:\.\d+)?)s\b/i.exec(text);
-  if (m) return now + Number(m[1]) * 1000;
+  if (wait) return now + Number(wait[1]) * 1000;
   m = /retry[- ]after[:=\s]+(\d+)/i.exec(text);
   if (m) return now + Number(m[1]) * 1000;
   m = /resets?\s+in\s+(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?)\b/i.exec(text);
@@ -69,7 +73,8 @@ export function resetAt(err, text, now = Date.now()) {
 
 /**
  * Does this error mean the model can't be used for now? { kind, until } or null for any other error. kind: 'limit' and
- * 'credit' (their quota: `until` is when it resets), 'busy' (overloaded), 'auth' (sign-in or key not working),
+ * 'credit' (their quota: `until` is when it resets), 'day' (the day's quota, with no word of when it's back: `until` is
+ * only when it's tried again, never told), 'busy' (overloaded), 'auth' (sign-in or key not working),
  * 'missing' (that model isn't on the account), 'down' (can't be reached). until: epoch ms, kept between 30 s and a day.
  */
 export function limitFrom(err, now = Date.now()) {
@@ -77,17 +82,21 @@ export function limitFrom(err, now = Date.now()) {
   if (!text) return null;
   const kind = CREDIT.test(text) || (BILLING.test(text) && !QUOTA_HIT.test(text)) ? 'credit' : LIMIT.test(text) ? 'limit' : BUSY.test(text) ? 'busy' : AUTH.test(text) ? 'auth' : MISSING.test(text) ? 'missing' : DOWN.test(text) ? 'down' : null;
   if (!kind) return null;
-  const at = resetAt(err, text, now) ?? now + COOLDOWN[kind];
-  return { kind, until: Math.min(now + 24 * HOUR, Math.max(now + 30_000, at)) };
+  const told = resetAt(err, text, now);
+  if (kind === 'limit' && told == null && DAY.test(text)) return { kind: 'day', until: now + COOLDOWN.day };
+  return { kind, until: Math.min(now + 24 * HOUR, Math.max(now + 30_000, told ?? now + COOLDOWN[kind])) };
 }
+
+/** The day's quota is gone, and the error doesn't say when it's back. */
+export const dayGone = (err, text) => DAY.test(text) && resetAt(err, text) == null;
 
 /** Why, in a few words, for telling the user (and the model taking over). */
 export const becauseOf = (kind) => ({
-  limit: 'it has reached its usage limit', credit: "its account is out of credit", busy: "it's overloaded",
+  limit: 'it has reached its usage limit', day: 'it has reached its limit for the day', credit: "its account is out of credit", busy: "it's overloaded",
   auth: "its sign-in or key isn't working", missing: "that model isn't available on the account", down: "it can't be reached",
 }[kind] ?? 'it is unavailable');
 /** Is it the user's quota (their limit, or out of credit) as opposed to a platform fault? */
-export const isQuota = (kind) => kind === 'limit' || kind === 'credit';
+export const isQuota = (kind) => kind === 'limit' || kind === 'day' || kind === 'credit';
 
 /** The platforms (key: the provider) and single models (key: 'provider:model') that can't be used now, until when. */
 export function createLimits({ now = () => Date.now() } = {}) {
