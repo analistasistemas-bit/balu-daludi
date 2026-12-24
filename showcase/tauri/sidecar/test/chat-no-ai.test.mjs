@@ -82,7 +82,8 @@ for (const lang of ['en', 'pt']) {
   await s.next(isStrip, 'the line beside the mascot', from, 30000);
   await settle(300); w.release();
   await until(async () => (await bars()).length, 'the notice again');
-  assert.equal(await field(), `${t.b}\n${t.c}`, 'both are there');
+  const both = `${t.b}\n${t.c}`; // the refusal comes in a message of its own, after the one that brings the notice
+  assert.equal(await until(async () => { const v = await field(); return v !== t.c && v; }, 'the words back'), both, 'both are there');
   assert.deepEqual(await said(), [t.a]);
   assert.deepEqual(w.errors, []);
   await w.close(); s.child.kill();
