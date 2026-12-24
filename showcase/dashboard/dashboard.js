@@ -197,8 +197,9 @@
 
   // ---------------------------------------------------------------- one thing to sort out
   // A strip with its button, one at a time: no AI connected, an account that signed out, the AI's limit, a permission
-  // that's missing. At the top of Home; in Conversation, the first two show while it's empty and the limit over the
-  // field. The button opens where it's sorted out (sidekick.mjs onFix), and the strip goes on its own once it is.
+  // that's missing. At the top of Home; in Conversation, the first two show in the middle while it's empty and over the
+  // field once it isn't, and the limit always over the field. The button opens where it's sorted out (sidekick.mjs
+  // onFix), and the strip goes on its own once it is.
   const ACCOUNTS = { anthropic: 'Claude', openai: 'ChatGPT' };
   const PERMS = { mic: $k('Microphone'), speech: $k('Speech recognition'), screen: $k('Screen recording'), accessibility: $k('Accessibility'), files: $k('Your files') };
   const missing = (id) => Array.isArray(state?.permsMissing) && state.permsMissing.includes(id);
@@ -239,7 +240,7 @@
     };
     const off = n?.what === 'account'; // nothing answers: the strip takes the place of the examples
     put($('home-notice'), n);
-    put($('chat-notice'), n?.what === 'ai' ? n : null);
+    put($('chat-notice'), n?.what === 'ai' || (off && chat.items.length) ? n : null);
     if (stick && page === 'chat') toBottom(); // the strip took room from the messages: the last one stays in view
     put($('chat-none'), off ? n : null);
     for (const a of $('center').querySelectorAll('.start-asks')) a.hidden = off;
@@ -313,12 +314,34 @@
   function onChatKey(e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendChat(); }
   }
+  // With no AI connected the words stay in the field: they go once the conversation has them (the sidecar answers a few
+  // things on its own). If it had no AI after all (chat_refused), they come back, before anything typed since.
+  let last = '', kept = null; // the last text sent; the one still in the field
   function sendChat() {
     const input = $('chat-input'), text = (input?.value ?? draft).trim();
     if (!text) return;
+    const all = Array.isArray(state?.providers) ? state.providers : null;
+    kept = all && !all.some((p) => p.on) ? text : null; last = text;
     send({ type: 'chat_send', text });
-    draft = ''; if (input) { input.value = ''; grow(input); input.focus(); }
+    if (kept === null) setDraft('');
+    input?.focus();
     toBottom(true);
+  }
+  function setDraft(text) {
+    const input = $('chat-input');
+    draft = text; if (input) { input.value = text; grow(input); }
+  }
+  function takenChat(it) {
+    if (kept === null || it?.role !== 'user' || it.text !== kept.slice(0, 4000).trim()) return;
+    if (draft.trim() === kept) setDraft('');
+    kept = null;
+  }
+  function refusedChat(cut) { // cut: at most 4000 characters of it
+    const text = last.startsWith(cut) ? last : cut, input = $('chat-input');
+    if (!text || text === kept || `\n${draft.trim()}\n`.includes(`\n${text}\n`)) return; // still there
+    const at = input?.selectionStart ?? 0, before = draft.trim() ? `${text}\n` : text;
+    setDraft(draft.trim() ? before + draft : text);
+    if (input && document.activeElement === input) input.setSelectionRange?.(before.length + at, before.length + at);
   }
   // The newest stays in view unless you scrolled up to read; then a button takes you back down.
   function onChatScroll() {
@@ -378,6 +401,7 @@
     while (chat.items.length > room) { const gone = chat.items.shift(); list?.querySelector(`[data-id="${CSS.escape(String(gone.id))}"]`)?.remove(); }
     if ($('chat-more')) $('chat-more').hidden = !earlier();
     if ($('chat-empty')) $('chat-empty').hidden = chat.items.length > 0;
+    if (chat.items.length === 1) drawNotice(); // the notice was in the empty page
     toBottom(false);
   }
   // The reply Balu is speaking: its text so far replaces what's shown (the item may not exist yet).
@@ -1842,7 +1866,8 @@
     } else if (m?.kind === 'chat_add') {
       if (m.id != null && chat.id != null && m.id !== chat.id) return; // another conversation's: a 'chat' brings the new one
       if (chat.id == null) chat.id = m.id ?? null;
-      putItem(m.item);
+      putItem(m.item); takenChat(m.item);
+    } else if (m?.kind === 'chat_refused') { refusedChat(String(m.text ?? ''));
     } else if (m?.kind === 'chat_update') {
       if (m.id != null && chat.id != null && m.id !== chat.id) return;
       updateItem(m.itemId, m.text);
@@ -1908,6 +1933,7 @@
       S.home.totals = { conversations: 12345, messages: 98765432, approved: 1234567 };
       if (S.reviews[1]) S.reviews[1].action += `: ${S.reviews[1].text}`;
     }
+    s.tour.conds.account = !p.has('nobrain');
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
     const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -2004,6 +2030,7 @@
         queue = queue.filter((v) => v.id !== m.id);
         say({ kind: 'reviews', items: queue }, 80);
         if (r) say({ kind: 'log_add', item: { at: Date.now(), what: r.action, app: r.app, result: m.text === 'yes' ? 'ok' : 'cancelled', approved: m.text === 'yes' } }, 120);
+      } else if (m.type === 'chat_send' && !s.providers.some((x) => x.on)) { push(60); say({ kind: 'chat_refused', text: m.text }, 60);
       } else if (m.type === 'chat_send') {
         const id = `p${++n}`;
         say({ kind: 'chat_add', id: S.current, item: { id: `${id}u`, role: 'user', via: 'text', text: m.text, at: Date.now() } }, 60);

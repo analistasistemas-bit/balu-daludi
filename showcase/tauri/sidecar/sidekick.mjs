@@ -1320,11 +1320,11 @@ let credsBaseUrl;
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
-function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, own = false } = {}) {
+function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, own = false, refused = null } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
   const gen = stopGen; // Stop everything drops what was waiting too
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, gen, own)).catch((e) => console.error('prompt', e))
+  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, gen, own, refused)).catch((e) => console.error('prompt', e))
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1736,7 +1736,7 @@ function liveSaid(who, text) {
 }
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen, own = false) {
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen, own = false, refused = null) {
   if (gen !== stopGen) return; // queued before Stop everything: dropped
   // Me ensina (teach.mjs): stop words end it; with a Gemini brain each step comes from Claude instead.
   const theirs = !news && !intro && !String(text).startsWith('(');
@@ -1765,6 +1765,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   const notReady = await readyAgent();
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
+  // Not in the conversation: the big window gives the words back, and the state brings its notice.
+  if (notReady && refused && !answered) { panel(); refused(); }
   // With nothing to answer with, the line has the button that sorts it out (the guide has its own page for it).
   if (notReady && !onboarding && !ensureModel()) return showStrip('ai', notReady, [[$t('Connect'), () => openPanel('accounts')]]);
   if (notReady) return say(notReady, 'concerned');
@@ -4605,7 +4607,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'assistant_get') sendAssistant();
   else if (m.type === 'assistant_save') saveAssistant(m);
   else if (m.type === 'assistant_preview') previewVoice(m.voice).catch((e) => console.error('preview', e?.message));
-  else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true, own: true }); }
+  else if (m.type === 'chat_send') { const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : ''; if (text) enqueue(text, { interrupt: true, own: true, refused: () => feed({ kind: 'chat_refused', text }) }); }
   else if (m.type === 'forget_undo') undoForget(m.id).catch((e) => console.error('forget undo', e?.code ?? e?.name));
   else if (m.type === 'see_memory') { sayForgot(null); openPanel('memory'); }
   else if (m.type === 'talk') talkNow();

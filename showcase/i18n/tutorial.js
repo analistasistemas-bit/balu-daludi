@@ -1441,8 +1441,17 @@
         'Cada balão mostra quem falou e a hora. O que você fala por voz e o resultado dos fluxos também aparecem escritos aqui. Role para cima para ver o começo. O botão Mensagens novas volta para o fim.'),
       example: T('Example: copy from here a text I wrote for you.', 'Exemplo: copie daqui um texto que eu escrevi para você.'),
       variants: [
+        // Nothing said yet: the examples, or, with no AI to answer, the notice that takes you to sign in or to connect one
+        // (the page asks for the sign in first).
+        { when: ['!chats', 'signedOut'], text: T('Messages show up here, with who spoke and the time. To start, the account of the AI you picked needs you to sign in again: the Sign in button on this page takes you to it.',
+            'Aqui aparecem as mensagens, com quem falou e a hora. Para começar, a conta da IA que você escolheu precisa que você entre de novo: o botão Entrar desta página leva até lá.'),
+          example: T('Example: sign in and come back here to talk to me.', 'Exemplo: entre na conta e volte aqui para falar comigo.') },
+        { when: ['!chats', '!account'], text: T('Messages show up here, with who spoke and the time. To start, I need an AI: the Connect button on this page takes you to it.',
+            'Aqui aparecem as mensagens, com quem falou e a hora. Para começar, eu preciso de uma IA: o botão Conectar desta página leva até lá.'),
+          example: T('Example: connect one and come back here to talk to me.', 'Exemplo: conecte uma e volte aqui para falar comigo.') },
         { when: ['!chats'], text: T('Messages show up here, with who spoke and the time. What you say by voice shows up written too. One click on an example puts its text in the field, and you decide whether to send it.',
-            'Aqui aparecem as mensagens, com quem falou e a hora. O que você fala por voz também aparece escrito. Um clique num exemplo põe o texto no campo, e você decide se envia.') },
+            'Aqui aparecem as mensagens, com quem falou e a hora. O que você fala por voz também aparece escrito. Um clique num exemplo põe o texto no campo, e você decide se envia.'),
+          example: T('Example: click one, change a word and send it.', 'Exemplo: clique em um, troque uma palavra e envie.') },
       ],
       items: ['dash-chat'],
     }),

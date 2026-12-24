@@ -155,6 +155,50 @@ function open(search, more = {}) {
   assert.ok(!/jarvis/i.test(page.document.body.textContent), 'no "Jarvis" on the Conversation page');
 }
 
+// No AI: what was typed stays in the field, by Enter and by Send, and the notice with its button is there too.
+for (const lang of ['en', 'pt-BR']) for (const how of ['Enter', 'Send']) for (const started of [false, true]) {
+  const { page, $, ev, sent } = open(`?page=chat&reviews=0&nobrain&lang=${lang}${started ? '' : '&empty'}`), label = `${lang}, ${how}, ${started ? 'signed out midway' : 'never connected'}`;
+  await tick(120); // drawn again in its language
+  const input = $('#chat-input'), press = () => (how === 'Enter' ? input.dispatchEvent(ev('keydown', { key: 'Enter' })) : $('#composer').dispatchEvent(ev('submit')));
+  const items = page.document.querySelectorAll('#chat-list > li').length;
+  assert.equal(items > 0, started);
+  input.value = 'keep this'; input.dispatchEvent(ev('input'));
+  press(); await tick(120); press(); await tick(120);
+  assert.equal($('#chat-input').value, 'keep this', `${label}: still in the field, once`);
+  assert.equal(page.document.querySelectorAll('#chat-list > li').length, items, `${label}: not in the conversation`);
+  const bars = ['chat-none', 'chat-notice'].map((id) => $(`#${id}`)).filter((b) => !b.closest('[hidden]'));
+  assert.deepEqual(bars.map((b) => [b.id, b.querySelector('button').textContent]), [[started ? 'chat-notice' : 'chat-none', lang === 'en' ? 'Connect' : 'Conectar']], `${label}: one notice`);
+  // The sidecar answered it all the same ("remember that…" needs no AI): now it goes, and only if it's still the same.
+  const add = (id, text) => page.__dashboard({ kind: 'chat_add', id: 'c1', item: { id, role: 'user', via: 'text', text, at: Date.now() } });
+  add('c1:90', 'keep this');
+  assert.equal(input.value, '', `${label}: taken`);
+  assert.ok(!$('#chat-notice').hidden && !$('#chat-notice').closest('[hidden]'), `${label}: the notice is over the field once there is a message`);
+  input.value = 'two'; input.dispatchEvent(ev('input')); press();
+  input.value = 'two and more'; input.dispatchEvent(ev('input')); add('c1:91', 'two');
+  assert.equal(input.value, 'two and more', `${label}: what was changed since stays`);
+  assert.equal(sent('chat_send').length, 3);
+  await tick(120); // its last state: the language is the same for every page here
+}
+LANG.JARVIS_I18N.set('en');
+// The page thought there was an AI and the sidecar had none (chat_refused): the words come back, over nothing typed since.
+{
+  const { page, $, ev, sent } = open('?page=chat&reviews=0');
+  await tick(40);
+  const input = $('#chat-input'), items = page.document.querySelectorAll('#chat-list > li').length;
+  const type = (t) => { input.value = t; input.dispatchEvent(ev('input')); };
+  const go = (t) => { type(t); input.dispatchEvent(ev('keydown', { key: 'Enter' })); assert.equal(input.value, '', 'sent as always'); };
+  const no = (text) => page.__dashboard({ kind: 'chat_refused', text });
+  go('first'); no('first'); assert.equal(input.value, 'first');
+  no('first'); assert.equal(input.value, 'first', 'once');
+  go('sim'); type('assim mesmo'); no('sim'); assert.equal(input.value, 'sim\nassim mesmo', 'and what was typed since stays');
+  const long = 'x'.repeat(4500); go(long); no(long.slice(0, 4000)); assert.equal(input.value, long, 'whole, past what the sidecar takes');
+  // On another page when it comes back: there on return.
+  go('from far'); $('#nav-home').dispatchEvent(ev('click')); no('from far'); $('#nav-chat').dispatchEvent(ev('click'));
+  assert.equal($('#chat-input').value, 'from far');
+  assert.equal(page.document.querySelectorAll('#chat-list > li').length, items, 'none of it in the conversation');
+  assert.equal(sent('chat_send').length, 4);
+}
+
 // Pause / Resume listening beside the status chip: a real button that sends the panel's toggle and says what the
 // status says (no state of its own), hidden with voice off.
 {

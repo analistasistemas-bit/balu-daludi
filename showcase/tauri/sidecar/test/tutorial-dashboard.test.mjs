@@ -77,7 +77,7 @@ function open(search, made = true) { // tour=<step's name> in it: the tour is on
   const click = (q) => $(q).dispatchEvent(new page.Event('click', { bubbles: true, cancelable: true }));
   const tours = () => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === 'tour' || (m.type === 'dashboard' && m.action !== 'open'))));
   const esc = () => listeners.find((l) => l.type === 'keydown' && l.cap === true);
-  return { page, w, $, click, tours, esc };
+  return { page, w, $, $$: (q) => [...w.document.querySelectorAll(q)], click, tours, esc };
 }
 const title = (id) => MINE.find((s) => s.id === id).title.en;
 const current = (d) => d.$('.navi[aria-current="page"]')?.dataset.page;
@@ -117,7 +117,7 @@ for (const empty of [false, true]) {
   for (const [i, s] of shown.entries()) {
     if (i) d.click('[data-tour="next"]');
     await tick(200);
-    const mine = shown.filter((x) => x.menu === s.menu), words = s.variants.find((v) => empty && v.when.every((w) => w.startsWith('!'))) ?? {};
+    const mine = shown.filter((x) => x.menu === s.menu), words = s.variants.find((v) => empty && v.when.every((w) => w.startsWith('!') && w !== '!account')) ?? {}; // an AI is connected
     assert.ok(up(d), `${s.id} is shown here`);
     assert.equal(d.$('.bt-title').textContent, (words.title ?? s.title).en, `${s.id}'s card`);
     assert.equal(d.$('.bt-text').textContent, (words.text ?? s.text).en, `${s.id}: the words of ${empty ? 'an empty' : 'a used'} page`);
@@ -129,6 +129,28 @@ for (const empty of [false, true]) {
   await tick(120);
   assert.ok(!up(d), 'Finish');
   eq(d.tours(), [...shown.flatMap((s, i) => [...(i ? [{ type: 'tour', action: 'step', stepId: s.id }] : []), ...(shown.findLast((x) => x.menu === s.menu) === s ? [{ type: 'tour', action: 'seen', menu: s.menu }] : [])]), { type: 'tour', action: 'close', reason: 'done' }]);
+}
+
+// Messages, before anything is said: the examples only when they're there. With no AI, the button that is there instead.
+{
+  const words = async (more) => {
+    const d = open(`?page=chat&empty&tour=grande-mensagens${more}`, false);
+    await tick(200);
+    const shown = (q) => d.$$(q).filter((b) => !b.closest('[hidden]')).map((b) => b.textContent);
+    return { says: `${d.$('.bt-text').textContent} ${d.$('.bt-say')?.textContent ?? ''}`, asks: shown('.start-ask').length, go: shown('#chat-none button') };
+  };
+  for (const [lang, go, example] of [['en', 'Connect', /example on|click one/i], ['pt-BR', 'Conectar', /num exemplo|clique em um/i]]) {
+    const none = await words(`&nobrain&lang=${lang}`), on = await words(`&lang=${lang}`);
+    eq([none.asks, none.go], [0, [go]], 'no AI: no examples, the button');
+    assert.ok(!example.test(none.says) && none.says.includes(go), `no AI (${lang}): ${none.says}`);
+    eq([on.asks, on.go], [2, []], 'with one: the examples');
+    assert.match(on.says, lang === 'en' ? /click on an example/ : /clique num exemplo/);
+  }
+  const step = CAT.steps.find((s) => s.id === 'grande-mensagens'), out = step.variants.find((v) => v.when.includes('signedOut'));
+  assert.ok(out && /Sign in/.test(out.text.en) && /Entrar/.test(out.text.pt) && !/example puts|num exemplo/.test(out.text.en + out.text.pt), 'signed out: the Sign in button');
+  assert.ok(step.variants.indexOf(out) < step.variants.findIndex((v) => v.when.length === 1), 'before the one with the examples');
+  assert.ok(step.variants.indexOf(out) < step.variants.findIndex((v) => v.when.includes('!account')), 'and before Connect: the page asks for the sign in first');
+  LANG.JARVIS_I18N.set('en');
 }
 
 // Esc: the tour's capture listener closes only the tour (no collapse, no stop).
