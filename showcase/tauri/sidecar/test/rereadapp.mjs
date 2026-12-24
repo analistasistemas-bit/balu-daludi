@@ -12,8 +12,8 @@ process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: t
 
 const file = path.join(TMP, 'hands.mjs');
 // The scene: { mail, open (which chat or message), chats: { key: { name (the key, when it has none), text, to, title, lines,
-// id } }, untitled (the window's title has no name), header (the chat's name is at the top of the window; a text: that one
-// instead), extra (more texts at the top), sidebar (the list of chats is plain text, not buttons), hide (no list), fail (what
+// id } }, untitled (the window's title has no name), header (the chat's name is at the top of the window, as in any chat whose name
+// is in the title too; false: it isn't; a text: that one instead), extra (more texts at the top), sidebar (the list of chats is plain text, not buttons), hide (no list), fail (what
 // can't be read), sel (all the text is selected), second ({ label, text, focused }: another field), box (the message
 // field's label), half (typing stops after this many letters, with an error), tail (this many times, typing or filling leaves
 // only the last letter, with the Mac helper's error, as Chrome did), delay (ms, for ui and find-text), at (what changes
@@ -37,8 +37,9 @@ const all = () => { const c = now(), b = s.mail
     ...['Enviar', 'Pronto'].map((label, i) => ({ label, bounds: [620, 40 + 30 * i, 160, 24] })).concat(s.sidebar ? [] : list).map((c, i) => ({ id: 20 + i, role: 'button', ...c }))]; };
 const controls = () => all().map((c) => (c.value ? { ...c, value: cut(c.value) } : c));
 // Plain texts, from the top down.
+const top = s.header ?? !(s.mail || s.untitled);
 const words = () => [...(s.sidebar ? list.map((x) => [x.label, x.bounds, x.offscreen]) : []), ...(s.mail ? [['Para', [10, 62, 40, 20]]] : [['Conversas', [10, 10, 80, 20]]]),
-  ...(s.header ? [[s.header === true ? named(s.open) : s.header, [220, 20, 60, 20]]] : []), ...(s.tops ?? []).map(([t, y]) => [t, [220, y, 200, 16]]), ...(s.extra ?? []).map((t, i) => [t, [300 + 90 * i, 20, 80, 20]]),
+  ...(top ? [[top === true ? named(s.open) : top, [220, 20, 60, 20]]] : []), ...(s.tops ?? []).map(([t, y]) => [t, [220, y, 200, 16]]), ...(s.extra ?? []).map((t, i) => [t, [300 + 90 * i, 20, 80, 20]]),
   ...(now().lines ?? []).map((t, i) => [t, [s.mail ? 10 : 220, (s.mail ? 330 : 100) + 30 * i, 300, 20]])].map(([text, bounds, offscreen]) => ({ text, role: 'static text', bounds, ...(offscreen ? { offscreen } : {}) })).sort((x, y) => x.bounds[1] - y.bounds[1] || x.bounds[0] - y.bounds[0]);
 const texts = (off = false) => [...new Set(words().filter((x) => !!x.offscreen === off).map((x) => cut(x.text, 160)))];
 const FIELD = /field|area/, sum = (t) => { let h = 0x811c9dc5; for (const b of Buffer.from(t)) h = Math.imul(h ^ b, 0x01000193) >>> 0; return h; };

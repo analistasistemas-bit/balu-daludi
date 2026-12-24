@@ -40,8 +40,8 @@ async function part(lang, skipAllow) {
       const r = await request(under(title), [type(NEW), ...SENDS], ['yes']);
       if (title === 'Bia') unsent(r);
       else assert.deepEqual([one(r), r.cards[0]?.text, r.sent], [['WhatsApp — Ana'], NEW, [['Ana', NEW]]], r.result);
-      // Nothing at the top says it's Ana either ("Bia" alone is a name of the list: a card with it).
-      if (title !== 'Bia') for (const send of [SENDS, RET]) unsent(await request(under(title, { header: undefined }), [type(NEW), ...send], ['yes', 'yes']));
+      // Nothing at the top says it's Ana either ("Bia" in the list too is no better: the list never says who's open).
+      for (const send of [SENDS, RET]) unsent(await request(under(title, { header: false }), [type(NEW), ...send], ['yes', 'yes']));
     });
   }
   await it('4.2 a chat with no name to read: no card, and nothing sent', async () => {

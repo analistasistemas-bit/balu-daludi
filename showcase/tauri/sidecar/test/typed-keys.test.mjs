@@ -94,7 +94,7 @@ for (const x of acts.flatMap((c) => JSON.parse(c[1]).steps)) {
   if (x.do === 'type' || x.do === 'fill') { value = (x.do === 'fill' ? '' : value) + x.text; if (chat && !s.keeps) value = value.split(/[\\n\\r\\u2028\\u2029\\u0003]/).at(-1); }
   if (x.text === 'Enviar' || (x.do === 'key' && x.key === 'return')) value = '';
 }
-if (chat && /Ana/.test(s.title)) { const plain = list; list = (focus) => [...plain(focus), { id: 5, role: 'button', label: 'Ana', bounds: [400, 90, 180, 24] }]; } // her row, in the list of chats
+if (chat && /Ana/.test(s.title)) { const plain = list; list = (focus) => [...plain(focus).map((c) => (c.id === 1 ? { ...c, bounds: [220, 540, 500, 40] } : c)), { id: 5, role: 'button', label: 'Ana', bounds: [10, 200, 180, 24] }, { id: 6, role: 'button', label: 'Ana', bounds: [230, 12, 80, 20] }]; } // her row in the list of chats, and the open chat's top
 if (value) { const plain = list; list = (focus) => plain(focus).map((c) => (c.label === 'Nome' ? { ...c, value } : c)); }
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list(s.focus), texts: [] };

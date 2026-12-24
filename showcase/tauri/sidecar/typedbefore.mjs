@@ -337,9 +337,10 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     return (await Promise.all(lines.slice(-6).map(async (l) => (await find(win, l)).some((m) => inTalk(box(m)))))).includes(true);
   }
 
-  // Whose chat is open, or '': only a name that the open chat itself has. The window's title says it when the chat's header
-  // or the list of chats has that name too (a notice, a menu or a section's title has none); else its box ("Message to
-  // Ana") or the name at its top, one the plan opened it with or one that's in the list of chats too. Two that look alike
+  // Whose chat is open, or '': only a name that the open chat itself has. The window's title says it when the chat's own
+  // header or its box ("Message to Ana") has that same name; alone, or with the list of chats, it may be a notice about
+  // somebody else. When the header or the box has another name, it's nobody's. With a title that has no name, its box says
+  // it, or the name at its top: one the plan opened it with, or one that's in the list of chats too. Two that look alike
   // in that list are nobody's: which of them is open can't be told.
   async function named(ui, win, boxes, all) {
     const { b, top, atTop, beside } = spots(ui, win, boxes), said = (m) => String(m.name ?? m.text ?? m.label ?? '').trim();
@@ -364,26 +365,30 @@ export async function readTyped(hands, spec, { kept = [], next = [], kind = 'pag
     const isName = (t) => t.length <= 60 && /\p{L}|\d{4}/u.test(t) && !NOBODY.test(t) && !ELSE.test(t) && !HEADER_WORDS.test(t) && !MESSAGING.test(t);
     const heads = ui.controls.filter((c) => !isField(c) && !c.offscreen && atTop(box(c))).map((c) => ({ ...box(c), said: String(c.label ?? '').split(/[,\n]/)[0].trim() })).filter((c) => isName(c.said)).sort((x, y) => x.y - y.y);
     const [full, start] = titleWho(win.title, win.app), label = NAMED_BOX.exec(String(only(boxes)?.label ?? ''))?.[1]?.trim() ?? '', boxed = NOBODY.test(label) || ELSE.test(label) ? '' : label;
+    const heading = async (q) => heads.some((h) => plainName(h.said) === plainName(q)) || (await hits(q)).some((m) => atTop(m.at) && plainName(m.said.split(/[,\n]/)[0]) === plainName(q));
+    // Is somebody else's name at the top? With this one there too, only another of the list of chats counts (it also has
+    // tabs and a group's people); else any name.
+    const clash = async (q, title = q) => {
+      const mine = [q, ...title.split(/\s+[-–—|•·]\s+/)].map(plainName), texts = (await all).map((t) => String(t).trim()).filter(isName), up = await heading(q);
+      const others = [...new Set([...heads.map((h) => h.said), ...texts])].filter((t) => !mine.includes(plainName(t))).slice(0, 12);
+      return (await Promise.all(others.map(async (t) => { const l = await hits(t); return l.some((m) => atTop(m.at) && shown(m.said) === shown(t)) && (!up || rows(l, t) > 0); }))).includes(true);
+    };
     if (full) {
-      // The list, or the header, has all of the title, or only its start ("Ana - Acme" is Ana there).
-      const tried = [...new Set([full, start, plainName(start)])];
+      // The header, or the box, has all of the title, or only its start ("Ana - Acme" is Ana there), or that without the
+      // unread count ("(2) Bia" is Bia there).
+      const uncounted = (t) => t.replace(/^\(\d+\+?\)\s+/, ''), tried = [...new Set([full, start, plainName(start), uncounted(start)])];
       await Promise.all(tried.map((q) => find(win, q)));
       for (const q of tried) {
-        const list = (await hits(q)).filter((m) => m.at), n = rows(await listed(q), q), up = list.some((m) => atTop(m.at) && plainName(m.said.split(/[,\n]/)[0]) === plainName(q));
-        const its = !!boxed && plainName(boxed) === plainName(q);
+        const n = rows(await listed(q), q), its = !!boxed && plainName(boxed) === plainName(q);
         if (n > 1) return '';
-        // (A row's last message can have the very words of a notice: "Bia: hi".)
-        if (!up && !its && !(n && !/:\s/.test(q))) continue;
+        // Only the list has it: it's a name, but not the open chat's. (A row's last message can have the very words of a
+        // notice, "Bia: hi", which is no name.)
+        if (!its && !(await heading(q))) { if (n && !/:\s/.test(q)) return ''; continue; }
         if (boxed && !its && ![full, start].some((x) => plainName(x) === plainName(boxed))) return '';
-        // Only the list has it: with somebody else of the list at the top, it's a notice about this one.
-        if (!up && !its) {
-          const texts = (await all).map((t) => String(t).trim()).filter((t) => isName(t) && shown(t) !== shown(q)), others = [...new Set([...heads.map((h) => h.said), ...texts])].filter((t) => plainName(t) !== plainName(q)).slice(0, 8);
-          if ((await Promise.all(others.map(async (t) => { const l = await hits(t); return l.some((m) => atTop(m.at) && shown(m.said) === shown(t)) && rows(l, t) > 0; }))).includes(true)) return '';
-        }
-        return (await sure(q, n)) && !sneaky(full) ? full : '';
+        return (await sure(q, n)) && !sneaky(full) && !(await clash(q, full)) ? (q === uncounted(start) ? uncounted(full) : full) : '';
       }
     }
-    if (boxed) return sure(boxed);
+    if (boxed) return (await clash(boxed)) ? '' : sure(boxed);
     if (!b || !Number.isFinite(top)) return '';
     const first = (list) => list.filter((m) => atTop(m.at)).sort((x, y) => x.y - y.y)[0];
     const words = [...new Set(names.map(name))].filter((x) => x && x.length <= 60 && !NOBODY.test(x) && !ELSE.test(x) && !HEADER_WORDS.test(x)).slice(-4);

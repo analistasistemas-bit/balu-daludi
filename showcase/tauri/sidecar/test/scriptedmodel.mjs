@@ -100,7 +100,7 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
 let value = ''; // what the message box has, after the acts so far
 for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const s of JSON.parse(c[1]).steps) value = s.field === 'Search' ? value : s.do === 'fill' ? s.text : s.do === 'type' ? value + s.text : s.do === 'click_text' && s.text === 'Send' ? '' : value;
-const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [10, 10, 80, 24] }, { id: 2, role: 'text area', label: 'Message', ...(value ? { value } : {}), bounds: [10, 40, 300, 24], focused: true }, { id: 3, role: 'button', label: 'Ana', bounds: [400, 90, 180, 24] }]; // Ana's row, in the list of chats
+const controls = [{ id: 1, role: 'button', label: 'Send', bounds: [730, 540, 60, 24] }, { id: 2, role: 'text area', label: 'Message', ...(value ? { value } : {}), bounds: [220, 540, 500, 40], focused: true }, { id: 3, role: 'button', label: 'Ana', bounds: [10, 200, 180, 24] }, { id: 4, role: 'button', label: 'Ana', bounds: [230, 12, 80, 20] }]; // Ana's row in the list of chats, and her name at the open chat's top
 let o = { ok: true, window: win };
 if (a[0] === 'act') {
   const p = JSON.parse(a[1]);

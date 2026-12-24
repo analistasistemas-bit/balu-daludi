@@ -56,10 +56,11 @@ if (a[0] === 'act') {
 }
 const list = [['text field', 'Para'], ['text field', 'Assunto'], ['text area', 'Corpo da mensagem'], ['button', 'Enviar'], ['text field', 'Nome'], ...(s.extra ? [s.extra] : [])]
   .map(([role, label], i) => ({ role, label, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(v[i + 1] ? { value: [...v[i + 1]].slice(0, 80).join('') } : {}), ...((s.focus ?? (s.row !== undefined ? 3 : 0)) === i + 1 ? { focused: true } : {}) }));
-if (s.row !== undefined) list.push({ id: 9, role: 'button', label: s.row, bounds: [400, 90, 180, 24] }); // the open chat's row, in the list of chats beside the message's box, which has the focus
+// A chat: the message's box, which has the focus, its name at the top, and its row in the list of chats beside.
+if (s.row !== undefined) { list[2].bounds = [220, 540, 500, 40]; list.push({ id: 9, role: 'button', label: s.row, bounds: [10, 200, 180, 24] }, { id: 10, role: 'button', label: s.row, bounds: [230, 12, 80, 20] }); }
 let o = { ok: true, window };
 if (a[0] === 'ui') o = { ok: true, window, controls: list, texts: [] };
-if (a[0] === 'find-text') o = { ok: true, window, matches: list.filter((c) => c.value?.includes(a[2])).map((c) => ({ text: c.value, name: v[c.id], match: 'partial', role: c.role, bounds: c.bounds, window })) };
+if (a[0] === 'find-text') o = { ok: true, window, matches: list.filter((c) => c.value?.includes(a[2])).map((c) => ({ text: c.value, name: v[c.id], match: 'partial', role: c.role, bounds: c.bounds, window })).concat(list.filter((c) => c.id > 8 && c.label.includes(a[2])).map((c) => ({ text: c.label, match: 'partial', role: c.role, bounds: c.bounds, window }))) };
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
 if (a[0] === 'locate' && a[1] === 'front' && s.front) o = { ok: true, window: { ...window, ...s.front } };
 if (a[0] === 'front') o = { ok: true, app: s.app, title: s.title ?? '', ...(s.bundle ? { bundle: s.bundle } : {}), ...(s.exe ? { exe: s.exe } : {}), ...(s.url ? { url: s.url } : {}) };
