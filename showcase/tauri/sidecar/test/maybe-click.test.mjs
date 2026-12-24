@@ -2,7 +2,8 @@
 // "Comment" and "Tuitar" with a text on the screen; "Confirmar", "Confirm", "Aprovar", "Liquidar" and "Amortizar" on a page
 // about money, or one that can't be read. Whichever way the plan presses them, in a browser and in an app. Elsewhere they
 // go straight on (a click by its place always asks: secrev-tools.test.mjs). End to end: the real sidecar, a scripted model
-// and a stand-in for the hands helper. No network, no real screen, no real money. Run: node test/maybe-click.test.mjs
+// and stand-ins for the hands helper and the system's opener. The same goes for Return and Space after a step that may have
+// opened another screen, and for what is typed there and sent. No network, no real screen, no real money. Run: node test/maybe-click.test.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,22 +48,30 @@ if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((x) => x.do
 console.log(JSON.stringify(o)); process.exit(o.ok ? 0 : 1);
 `);
 
+// An address typed in the browser's bar goes to the system's opener: here, one that only writes it down.
+const bin = path.join(TMP, 'bin'), opened = path.join(TMP, 'opened');
+fs.mkdirSync(bin); fs.writeFileSync(opened, '');
+for (const x of ['open', 'xdg-open']) fs.writeFileSync(path.join(bin, x), `#!/bin/sh\necho "$@" >> '${opened}'\n`, { mode: 0o755 });
+
 const model = await scriptedModel();
 let n = 0;
-async function part(where, app) {
-  const scene = path.join(TMP, `${where}.json`), log = `${scene}l`;
+// keys: only the cases further down, from "What the plan can't know" on, in a sidecar of their own (they run side by side).
+async function part(where, app, keys = false) {
+  let down = false;
+  const scene = path.join(TMP, `${where}${keys}.json`), log = `${scene}l`;
   fs.writeFileSync(scene, '{}'); fs.writeFileSync(log, '');
-  const s = await sidecar({ settings: { appLang: 'pt-BR', allowActions: true, skipAllow: where === 'app' }, prefix: 'jarvis-maybe-home-', env: { JARVIS_HANDS: file, SCENE: scene } });
+  const s = await sidecar({ settings: { appLang: 'pt-BR', allowActions: true, skipAllow: where === 'app' }, prefix: 'jarvis-maybe-home-', env: { JARVIS_HANDS: file, SCENE: scene, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
   await ready(s, model.baseUrl);
   const acts = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter((l) => l.startsWith('["act"')).flatMap((l) => JSON.parse(JSON.parse(l)[1]).steps);
-  // One request: the plan's calls, one after the other; gives the cards and what ran.
-  const request = async (sc, steps, answer = null, read = false) => {
+  // One request: the plan's calls, one after the other; gives the cards and what ran. before: a plan that ran first.
+  const request = async (sc, steps, answer = null, read = false, before = null) => {
     fs.writeFileSync(scene, JSON.stringify({ app, texts: ['Bem-vindo'], title: 'Cadastro', ...sc }));
     const m = `m${where}${++n}`, from = s.out.length, was = acts().length, cards = [];
     let last;
     // (read: read_window in the same request, first. "m>" is the call after m's result.)
-    const plan = read ? `${m}>` : m;
+    const plan = read || before ? `${m}>` : m;
     if (read) model.queue(m, 'read_window', { target: app });
+    if (before) model.queue(m, 'act_in_app', { target: app, steps: before });
     model.queue(plan, 'act_in_app', { target: app, steps });
     s.send({ type: 'voice', text: `please [[${m}]]` });
     for (let seen = from; ;) {
@@ -87,7 +96,7 @@ async function part(where, app) {
     const r = await request(sc, steps, null, read);
     assert.deepEqual([r.cards, r.ran.length], [[], steps.length], r.result);
   };
-  const click = (text) => ({ do: 'click_text', text }), key = (k) => ({ do: 'key', key: k }), it = (what, fn) => check(`${where}: ${what}`, fn);
+  const click = (text) => ({ do: 'click_text', text }), key = (k) => ({ do: 'key', key: k }), it = (what, fn) => (keys === down ? check(`${where}: ${what}`, fn) : null);
   const all = [...SETTLE, ...POST, 'Continuar', 'Pix'];
   const PAY = { title: 'Meu Banco', texts: ['Total R$ 120,00'], buttons: all }, PLAIN = { buttons: all.slice(0, -1) }, WRITTEN = { title: 'Notícias', buttons: all.slice(0, -1), value: 'Texto que eu escrevi' };
 
@@ -157,9 +166,87 @@ async function part(where, app) {
     const r = await request(PAY, [click('Confirmar'), click('Aprovar')], 'yes');
     assert.equal(r.cards.length, 2, r.result);
   });
+
+  down = true;
+  // What the plan can't know: the window that a shortcut opened, the rest of a button's name, where a typed text goes.
+  const type = (text) => ({ do: 'type', text }), fill = (field, text) => ({ do: 'fill', field, text }), web = where !== 'app';
+  // One card, and what waits for it didn't run.
+  const waits = async (sc, steps, read, before) => {
+    const r = await request(sc, steps, null, read, before), last = steps.at(-1);
+    assert.deepEqual([r.cards.length, r.ran.some((x) => x.do === last.do && x.key === last.key && x.text === last.text)], [1, false], `${JSON.stringify(steps)} ${r.result}`);
+  };
+  for (const [lang, ok, next, find, amount, search] of [['pt', 'Confirmar', 'Continuar', ['Continuar', 'Próximo', 'Pesquisar', 'OK'], 'Valor', 'Buscar'], ['en', 'Confirm', 'Continue', ['Continue', 'Next', 'Search', 'OK'], 'Amount', 'Search']]) {
+    const buttons = [ok, ...find, '7', '+'], BANK = { title: 'Meu Banco', texts: ['Total R$ 120,00'], buttons }, SHOP = { buttons }, PRICED = { ...BANK, buttons: [`${ok} R$ 120,00`, ...find] };
+    const that = (what, fn) => it(`${lang}: ${what}`, fn);
+    for (const k of ['cmd+shift+p', 'ctrl+j', 'f5', 'cmd+n', 'j', 'cmd+1', ...(web ? ['cmd+w', 'alt+left', 'cmd+['] : [])]) await that(`${k}, then Return or Space: asks`, async () => {
+      for (const [sc, x, read] of lang === 'pt' ? [[BANK, 'return'], [SHOP, 'space', true]] : [[BANK, 'space', true], [SHOP, 'return']]) await waits(sc, [key(k), { do: 'wait', ms: 50 }, key(x)], read);
+    });
+    await that('a button pressed by a key, then Return: asks', async () => { for (const x of ['return', 'space']) await waits({ ...BANK, on: next }, [key(x), key('return')]); });
+    await that('typed, another screen, then Space or a line break: asks', async () => {
+      await waits({ ...BANK, field: amount }, [fill(amount, '50'), click(next), key('space')]);
+      await waits({ ...SHOP, field: amount }, [fill(amount, '50'), click(next), key('space')]);
+      await waits({ ...SHOP, field: amount }, [fill(amount, '50'), key('cmd+shift+p'), key('space')]);
+      await waits({ ...BANK, field: amount }, [click(next), type('50\n')]);
+    });
+    await that('a click by a part of the name, with nothing read before: asks', async () => {
+      for (const read of [false, true]) await asks(PRICED, [click('R$ 120,00')], ok, read);
+      await asks(PRICED, [click('120,00')], ok);
+      await asks(PRICED, [click(ok)], ok);
+      await asks(BANK, [click(ok.slice(0, 4))], ok);
+      await asks({ ...PRICED, texts: null }, [click('R$ 120,00')], 'R$ 120,00');
+      await asks({ ...BANK, texts: ['Total R$ 120,00'] }, [click('R$ 120,00')], 'R$ 120,00');
+      await asks(SHOP, [click(next), click('R$ 120,00')], 'R$ 120,00');
+    });
+    await that('typed and sent on a payment page: asks', async () => {
+      for (const field of [amount, search]) for (const x of ['return', 'cmd+enter']) {
+        const sc = { ...BANK, field };
+        await waits(sc, [fill(field, '50'), key(x)]);
+        await waits(sc, [type('50'), key(x)]);
+        await waits({ ...sc, value: '50' }, [key(x)], false, [fill(field, '50')]);
+      }
+      for (const x of ['return', 'space']) await waits({ ...BANK, on: ok }, [key(x)], false, [type('50')]);
+    });
+    await that('typed with its line break on a payment page: asks', async () => {
+      for (const step of [type('50\n'), fill(amount, '50\n')]) await waits({ ...BANK, field: amount }, [step]);
+      for (const texts of [null, ['Bem-vindo', '…(40 more lines further down this screen; read_window shows them all)']]) await waits({ ...SHOP, field: amount, texts }, [type('50\n')]);
+    });
+    await that('Return on a payment page with an amount already there: asks', async () => { for (const read of [false, true]) await waits({ ...BANK, field: amount, value: '50' }, [key('return')], read); });
+
+    // These asked nothing before, and still don't.
+    await that('common: a harmless button by its whole name', async () => {
+      for (const x of [...find, '7', '+']) for (const read of [false, true]) await goes(BANK, [click(x)], read);
+      for (const x of find) await goes({ ...BANK, texts: null }, [click(x)]);
+      await goes(BANK, [click(next), click(find[1])]);
+      await goes(SHOP, [click('7'), click('+'), click('7')]);
+    });
+    await that('common: a new tab, the address bar and a search', async () => {
+      for (const k of ['cmd+t', 'ctrl+t', 'cmd+l', 'ctrl+l']) {
+        await goes(BANK, [key(k)]);
+        await goes(SHOP, [key(k), key('return')]);
+        await goes(BANK, [key(k), type('gatos fofos')]);
+        // (Return after a text asked before too: once.)
+        assert.equal((await request(BANK, [key(k), type('gatos fofos'), key('return')])).cards.length, 1);
+      }
+      if (web) {
+        for (const k of ['cmd+t', 'cmd+l']) {
+          fs.writeFileSync(opened, '');
+          assert.deepEqual((await request(BANK, [key(k), type('exemplo.invalid'), key('return')])).cards, []);
+          assert.match(fs.readFileSync(opened, 'utf8'), /exemplo\.invalid/);
+        }
+      }
+      await goes({ ...BANK, field: search }, [fill(search, 'gatos fofos'), click(find[2])]);
+      await goes({ ...SHOP, field: search, value: 'gatos' }, [key('return')]);
+    });
+    await that('common: editing and moving around', async () => {
+      for (const k of ['cmd+a', 'ctrl+a', 'cmd+c', 'ctrl+c', 'cmd+v', 'ctrl+v', 'cmd+z', 'cmd+shift+z', 'ctrl+y', 'cmd+b', 'cmd+s', 'cmd+f', 'shift+left', 'ctrl+right', 'down', 'home', 'end', 'pagedown', 'esc']) await goes(SHOP, [key(k), key('return')]);
+      await goes({ ...BANK, field: amount }, [fill(amount, '50'), key('space'), key('space'), type('reais')]);
+      await goes(SHOP, [type('um\ndois')]);
+      await goes(BANK, [type('Pode ser amanhã'), key('cmd+a'), key('cmd+c')]);
+    });
+  }
   s.child.kill();
 }
-try { await Promise.all([part('browser', 'Google Chrome'), part('app', 'Meu Banco')]); } finally { killAll(); model.close(); }
+try { await Promise.all([part('browser', 'Google Chrome'), part('app', 'Meu Banco'), part('browser', 'Google Chrome', true), part('app', 'Meu Banco', true)]); } finally { killAll(); model.close(); }
 assert.equal(failures.length, 0, `\n- ${failures.join('\n- ')}`);
 console.log('maybe-click tests: passed');
 process.exit(0);
