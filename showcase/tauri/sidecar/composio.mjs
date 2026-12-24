@@ -203,7 +203,7 @@ export const composioApp = (tool, args) => { try { return describeCall(tool, arg
 // mcp: createMcp's. config(): the settings (composioOff: switched-off apps; composioMore: apps signed in from "More
 // apps"), save(): writes them. emit(msg): to the dashboard. openUrl(url): the browser. url: Composio's address.
 export function createConnections({ mcp, config, save, emit, openUrl, url = COMPOSIO_URL, log = () => {} }) {
-  const seen = new Map(); // app → { state, error } from the last click on Refresh (or Connect)
+  const seen = new Map(); // app → { state, error } from the last Refresh (or Connect); empty when Balu starts
   let masked, busy = false, refreshing = null;
   const off = () => (Array.isArray(config().composioOff) ? config().composioOff.map(appId).filter(Boolean) : []);
   const more = () => (Array.isArray(config().composioMore) ? config().composioMore.map(appId).filter(Boolean) : []);
@@ -226,7 +226,7 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
       if (s?.state === 'needs-key') error = $t('Your Composio key is missing from the secret store. Paste it again.');
       else if (s?.state === 'needs-login' || s?.state === 'error') error = $t("Composio isn't answering. Check the key, or try Refresh in a moment.");
     }
-    return { type: 'connections', key: { set, masked: set ? masked ?? null : null }, apps, askBeforeChange: true, ...(busy ? { busy: true } : {}), ...(error ? { error } : {}) };
+    return { type: 'connections', key: { set, masked: set ? masked ?? null : null }, apps, askBeforeChange: true, ...(busy ? { busy: true } : {}), ...(extra.asking ? { asking: true } : {}), ...(error ? { error } : {}) };
   }
   const send = async (extra) => emit(await state(extra));
 
@@ -256,9 +256,17 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
     busy = false;
     return send(error ? { error } : {});
   };
+  // The same with no click on Refresh: the page isn't busy, so nothing clicked meanwhile is lost (a change to the key or a
+  // Connect waits for it, as above). When Composio itself isn't answering, state() says why better.
+  const peek = () => (busy ? send() : (refreshing ??= (async () => {
+    await send({ asking: true });
+    const error = await refresh(), down = ['needs-key', 'needs-login', 'error'].includes(mcp.status().find((x) => x.name === COMPOSIO)?.state);
+    return send(error && !down ? { error } : {});
+  })().finally(() => { refreshing = null; })));
 
   const handlers = {
-    connections_get: () => send(),
+    // The page opened. Nothing asked yet since Balu started: asked now, or connected apps would show as not connected, with no switch.
+    connections_get: () => (hasKey() && !seen.size && ids().some((id) => !off().includes(id)) ? peek() : send()),
     connection_refresh: () => (hasKey() ? (refreshing ??= work(refresh).finally(() => { refreshing = null; })) : send({ error: $t('Paste your Composio key first.') })),
     composio_key_set: (m) => {
       const key = cleanKey(m.key);
@@ -292,7 +300,8 @@ export function createConnections({ mcp, config, save, emit, openUrl, url = COMP
       config().composioOff = [...now];
       if (!FEATURED.some(([f]) => f === id) && !more().includes(id)) config().composioMore = [...more(), id];
       await save();
-      return send();
+      // Turned back on and not asked about since Balu started: asked now, so it shows as it is.
+      return m.on !== false && hasKey() && !seen.has(id) ? peek() : send();
     },
     connection_connect: (m) => {
       const id = appId(m.app);

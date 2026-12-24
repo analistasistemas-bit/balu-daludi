@@ -1770,6 +1770,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   chatReview = lastNo = null;
   if (turnWords && !retrying && !answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
   busy = true; quiet = false; autoTurn = null; stoppedTurn = false;
+  if (atAiLimit) limitNotice(null);
   askQueued?.closeNotice(); // an ignored notice goes with a new request
   saidPending = true; clearTimeout(saidCap); stir(); heard();
   holdWake(true);
@@ -1982,7 +1983,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     else {
       // Claude Code says it isn't signed in: "Sign in to your Claude account." (E22), and the Model page opens on its sign-in.
       const signedOut = !stalled && !controller.signal.aborted && agentRoute === 'claude-code' && !claudeLogin.stale && claudeLogin.check(err);
-      const msg = stalled ? stallMessage() : controller.signal.aborted ? $t('Okay, stopping.') : aloud(problem('reply', err, { who: PROVIDER_LABELS[config.provider] }));
+      // Backups off: the limit's line goes with a Change AI button (limitNotice), so it doesn't say where that is.
+      const p = stalled || controller.signal.aborted ? null : problem('reply', err, { who: PROVIDER_LABELS[config.provider], button: !config.backups });
+      const atLimit = p?.code === 'E24' && !config.backups;
+      const msg = stalled ? stallMessage() : !p ? $t('Okay, stopping.') : atLimit ? p.text : aloud(p);
+      if (atLimit) limitNotice(p.text, JOB_KINDS.some((j) => j.kind === routed?.slot));
       if (signedOut) openPanel('model');
       console.error('prompt failed', err);
       ui({ kind: 'agent', e: { type: 'error', message: msg, speech: voice?.id ?? null } });
@@ -2388,7 +2393,7 @@ resumed.then(() => chatAll());
 function fillWindow() {
   const each = (name, f) => { try { f(); } catch (e) { console.error(`dashboard ${name}`, e); } };
   logLine('dashboard_open', {});
-  each('chat', () => chatAll()); each('forgot', () => sendForgot()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
+  each('chat', () => chatAll()); each('limit', () => feed({ kind: 'limit', text: atAiLimit })); each('forgot', () => sendForgot()); each('now', () => sendNow(true)); each('reviews', () => sendReviews());
   each('log', () => feed({ kind: 'log', items: actionLog }));
   each('connections', () => connections.send().catch((e) => console.error('connections', e?.message)));
   each('assistant', () => sendAssistant()); each('home', () => sendHome()); each('flows', () => flows.send()); each('files', () => files.send()); each('bridge', () => bridge.send());
@@ -2577,6 +2582,17 @@ function onStrip(m) {
 
 // ---------- at Gemini's usage limit ----------
 const hasBrain = () => signedIn.size > 0 && [...signedIn.values()].some(Boolean);
+// The AI in use hit its limit: a button that opens where another is picked, on the strip and in the big window, until the
+// next request. With a single account there is nothing to switch to, so it opens where accounts are connected. A heavy
+// job's model (hybrid) is changed on its own page.
+let atAiLimit = null, heavyAtLimit = false;
+function limitNotice(text, heavy = false) {
+  heavyAtLimit = heavy;
+  if ((atAiLimit = text)) showStrip('ai', $t('Want to use another AI now?'), [[$t('Change AI'), openAi]]);
+  else closeStrip('ai');
+  feed({ kind: 'limit', text });
+}
+const openAi = () => openPanel('model', heavyAtLimit ? 'hybrid' : [...signedIn.values()].filter(Boolean).length < 2 ? 'accounts' : 'default');
 const againIn = (limit) => (limit?.secs ? ` ${limit.secs === 1 ? $t('Try again in 1 second.') : $t`Try again in ${limit.secs} seconds.`}` : '');
 // A reply's voice cut by the limit (speaker.mjs onProblem): told once until a voice is heard again; every Try again is
 // answered. The text of the reply is there either way. said: the reply's sentences, still growing.
@@ -3356,6 +3372,22 @@ async function checkTeachNeeds() {
   if (JSON.stringify([teachNeeds, permsMissing]) !== was) panel();
 }
 
+// The big window's notices: each button opens where it's sorted out, or turns the voice on (never off). Only a click there
+// counts, and never one of mine (heldClick).
+const PANES = { mic: 'Privacy_Microphone', speech: 'Privacy_SpeechRecognition', screen: 'Privacy_ScreenCapture', accessibility: 'Privacy_Accessibility', files: 'Privacy_FilesAndFolders' };
+async function onFix(m) {
+  if (m.via !== 'click' || m.from !== 'dashboard') return;
+  if (handsHeld()) return logLine('click_held', { type: 'fix', from: fromOf(m) });
+  if (m.what === 'ai') return openAi();
+  if (m.what === 'account') return openPanel('model', 'accounts');
+  if (m.what === 'listening') return openPanel('listening');
+  if (m.what === 'voice') return VOICE_OK && !config.voice ? onMenu('voice', 'click') : undefined;
+  if (m.what !== 'permission' || !Object.hasOwn(PANES, m.id) || !permsMissing.includes(m.id)) return;
+  // Folders never asked for: the Mac asks now. Anything else is switched on in its settings.
+  if (m.id === 'files' && !config.filesAsked) { await filesStatus(true); return checkTeachNeeds(); }
+  openUrl(`x-apple.systempreferences:com.apple.preference.security?${PANES[m.id]}`);
+}
+
 async function saveDiagnostics() {
   if (diagnosing) return;
   diagnosing = true; menu();
@@ -3441,11 +3473,11 @@ function panel() {
   controlSync();
   if (!panelOpen || panelQueued) return;
   panelQueued = true;
-  setImmediate(() => { panelQueued = false; if (panelOpen) { send({ type: 'panel', msg: { kind: 'state', state: { ...panelState(), tab: panelTab } } }); panelTab = null; } });
+  setImmediate(() => { panelQueued = false; if (panelOpen) { send({ type: 'panel', msg: { kind: 'state', state: { ...panelState(), tab: panelTab, ...(panelSub ? { sub: panelSub } : {}) } } }); panelTab = panelSub = null; } });
 }
 // Opens the panel on a page (the one-time tab rides on its next state).
-let panelTab = null;
-function openPanel(tab) { panelTab = tab; send({ type: 'panel_show' }); if (panelOpen) panel(); }
+let panelTab = null, panelSub = null; // sub: a tab inside that page
+function openPanel(tab, sub = null) { panelTab = tab; panelSub = sub; send({ type: 'panel_show' }); if (panelOpen) panel(); }
 const panelNote = (text, bad = false, p = null) => panelOpen && send({ type: 'panel', msg: { kind: 'note', text, bad, ...(p ? linked(p) : {}) } });
 // The Second brain page: what's saved, the locations in use (found in root where unset) and what's in them.
 function brainState() {
@@ -3997,12 +4029,12 @@ async function onMenu(id, via) {
   else if (/^heavy_(computer|code|agents|draw|web):/.test(id)) {
     const [, kind, spec] = id.match(/^heavy_(\w+):(.*)$/s), h = parseSpec(spec);
     if (spec && !(h && runnableSpec(h.provider, h.model))) return;
-    config.heavy = { ...config.heavy, [kind]: spec }; routeBack(); saveConfig(); menu();
+    config.heavy = { ...config.heavy, [kind]: spec }; routeBack(); saveConfig(); menu(); if (heavyAtLimit) limitNotice(null);
   }
   else if (id.startsWith('heavyall:')) {
     const spec = id.slice(9), h = parseSpec(spec);
     if (!h || !runnableSpec(h.provider, h.model)) return;
-    config.heavy = Object.fromEntries(JOB_KINDS.map((j) => [j.kind, spec])); routeBack(); saveConfig(); menu();
+    config.heavy = Object.fromEntries(JOB_KINDS.map((j) => [j.kind, spec])); routeBack(); saveConfig(); menu(); if (heavyAtLimit) limitNotice(null);
     say($t`Heavy jobs will use ${getModel(h.model)?.name ?? h.model}.`, 'happy');
   }
   else if (id.startsWith('model:')) {
@@ -4010,6 +4042,7 @@ async function onMenu(id, via) {
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;
     config.provider = p; config.model = rest.join(':'); config.modelAuto = false; config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
+    if (atAiLimit) limitNotice(null); // another AI was picked
     // A small local model can't do most of what the full Jarvis asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
     say($t`Switched to ${getModel(config.model)?.name ?? config.model}.` + (small ? $t(' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.') : ''), small ? 'concerned' : 'happy');
@@ -4557,7 +4590,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'history_open') { if (m.before === undefined) openConversation(m.id); else sendEarlier(m.id, m.before); }
   else if (m.type === 'history_remove') removeConversation(m.id);
   else if (m.type === 'history_retention') setRetention(m);
-  else if (m.type === 'home_get') sendHome();
+  else if (m.type === 'home_get') { sendHome(); checkTeachNeeds().catch(() => {}); } // what's missing may be allowed by now
+  else if (m.type === 'fix') onFix(m).catch((e) => console.error('fix', e));
   else if (m.type === 'stats_reset') resetStats();
   else if (m.type === 'ui_ready') {
     uiUp = true; if (launchNote) { say(launchNote, 'happy'); launchNote = ''; }

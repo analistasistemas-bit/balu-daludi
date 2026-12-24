@@ -4,38 +4,38 @@
       "version": "1.2.0",
       "date": "2026-12-22",
       "items": [
-        { "kind": "new", "title": "Tutorial guiado", "text": "Passeio pelos menus Fala e Geral, uma opção por vez." },
-        { "kind": "new", "title": "O que o Balu faz", "text": "Uma página com o que eu faço, com busca. Fica em Geral, na parte Ajuda." },
-        { "kind": "new", "title": "Aviso de escuta pausada", "text": "Se você me chamar com a escuta pausada, eu aviso e mostro o botão Retomar." },
-        { "kind": "improved", "title": "Cartão antes de enviar", "text": "Mostro a conversa e o texto inteiro, e confiro os dois de novo depois do seu sim." },
-        { "kind": "improved", "title": "Sem nome, eu não envio", "text": "Se não consigo ler de quem é a conversa, não envio. Eu aviso, e você confere." },
-        { "kind": "improved", "title": "Sim antes de mexer em dinheiro", "text": "Reconheço cliques de Pix, boleto, transferência, estorno e investimento e peço seu sim." },
-        { "kind": "improved", "title": "Esquecer com Desfazer", "text": "Peça na conversa para eu esquecer algo, e dá para desfazer. Na dúvida, pergunto antes." },
-        { "kind": "improved", "title": "Pergunta antes de apagar", "text": "Histórico, chave do Composio e muitos itens sincronizados só saem depois do seu sim." },
-        { "kind": "fixed", "title": "Microfone sem som", "text": "No Mac, se um microfone não manda som, tento outro. Se nenhum funcionar, eu aviso." },
-        { "kind": "improved", "title": "Busca de atualização", "text": "Procuro versão nova só ao abrir e pelo botão. Instalar pede o seu clique." }
+        { "kind": "new", "title": "Tutorial guiado", "text": "Aprenda os menus Fala e Geral com um passeio que mostra uma opção por vez." },
+        { "kind": "new", "title": "O que o Balu faz", "text": "Procure numa página tudo o que você pode me pedir. Fica em Geral, na parte Ajuda." },
+        { "kind": "new", "title": "Voltar a escuta com um clique", "text": "Me chamou com a escuta pausada? Eu aviso, e você clica em Retomar." },
+        { "kind": "improved", "title": "Veja antes de enviar", "text": "Confira a conversa e o texto inteiro no cartão. Só envio depois do seu sim." },
+        { "kind": "improved", "title": "Confira para quem vai", "text": "Se não consigo ler de quem é a conversa, não envio. Eu aviso, e você confere." },
+        { "kind": "improved", "title": "Dinheiro só com o seu sim", "text": "Pix, boleto, transferência, estorno e investimento só andam com o seu sim." },
+        { "kind": "improved", "title": "Esquecer com Desfazer", "text": "Peça para eu esquecer algo e desfaça se mudar de ideia. Na dúvida, pergunto antes." },
+        { "kind": "improved", "title": "Confirme antes de apagar", "text": "Histórico, chave do Composio e muitos itens sincronizados só saem se você confirmar." },
+        { "kind": "fixed", "title": "Microfone sem som", "text": "Fale mesmo se um microfone falhar: no Mac, tento outro. Se nenhum funcionar, eu aviso." },
+        { "kind": "improved", "title": "Atualize quando quiser", "text": "Procuro versão nova ao abrir e pelo botão. Ela só é instalada com o seu clique." }
       ]
     },
     {
       "version": "1.1.0",
       "date": "2026-12-21",
       "items": [
-        { "kind": "new", "title": "Janela grande", "text": "Início, conversa, ao vivo, histórico e conexões numa janela maior." },
-        { "kind": "new", "title": "Fluxos", "text": "Tarefas de alguns passos, agora ou com agenda." },
-        { "kind": "new", "title": "Arquivos", "text": "Guarde arquivos de até 50 MB e pergunte ao Claude sobre eles." },
-        { "kind": "new", "title": "Me ensina", "text": "Marco o próximo botão e espero. Nesse modo eu nunca ajo." },
-        { "kind": "new", "title": "Mascotes", "text": "Oito mascotes Daludi, com o Balu como padrão." },
-        { "kind": "improved", "title": "Mais segurança", "text": "Cartões de revisão, comandos mais vigiados, pastas privadas e instalador conferido." }
+        { "kind": "new", "title": "Janela grande", "text": "Veja o início, a conversa, o histórico e as conexões numa janela maior." },
+        { "kind": "new", "title": "Fluxos", "text": "Junte alguns passos numa tarefa só e rode agora ou em dias e horas marcados." },
+        { "kind": "new", "title": "Arquivos", "text": "Guarde arquivos de até 50 MB e faça perguntas sobre eles." },
+        { "kind": "new", "title": "Me ensina", "text": "Aprenda fazendo: eu mostro o próximo botão e espero você clicar. Aqui eu nunca clico." },
+        { "kind": "new", "title": "Mascotes", "text": "Escolha entre oito mascotes Daludi. O Balu é o que já vem ligado." },
+        { "kind": "improved", "title": "Mais segurança", "text": "Veja num cartão o que eu vou fazer e aprove antes. Suas pastas privadas ficam fechadas." }
       ]
     },
     {
       "version": "1.0.0",
       "date": "2026-12-20",
       "items": [
-        { "kind": "new", "title": "Primeira versão Balu - Daludi", "text": "Nossa própria linha de versões começa aqui, baseada no Jarvis 0.2.12 de EricTechPro." },
-        { "kind": "new", "title": "Em português", "text": "Painel, guia de configuração, menus e minhas respostas em português do Brasil." },
-        { "mac": true, "kind": "fixed", "title": "Áudio corrigido", "text": "No Live, um barulho não corta mais a resposta falada: a voz pausa e continua." },
-        { "kind": "improved", "title": "Mais segurança", "text": "Confirmo em português e pergunto antes de clicar em botões de uma lista de risco." }
+        { "kind": "new", "title": "Primeira versão Balu - Daludi", "text": "Comece a usar o Balu. Ele nasceu do Jarvis 0.2.12, de EricTechPro." },
+        { "kind": "new", "title": "Em português", "text": "Use o painel, a configuração e os menus em português, e converse comigo em português." },
+        { "mac": true, "kind": "fixed", "title": "Resposta sem cortes", "text": "No Ao vivo, um barulho não corta mais a minha fala: ela pausa e continua." },
+        { "kind": "improved", "title": "Mais segurança", "text": "Decida antes dos cliques arriscados: eu pergunto em português e espero o seu sim." }
       ]
     },
     {

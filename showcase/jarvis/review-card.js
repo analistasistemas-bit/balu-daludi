@@ -64,9 +64,9 @@
 .balu-review-text { margin: 0; padding: 7px 9px; border-radius: 8px; background: #050505;
   border: 1px solid #26323A; color: #E6F1F0; font: 400 12.5px/1.45 "Martian Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .balu-review-draft { border-style: dashed; color: #9FB0AE; }
-.balu-review-more, .balu-review-rows dd.balu-review-more { display: block; margin-top: 3px; color: #9FB0AE; font-size: 11.5px; }
+.balu-review-more, .balu-review-rows dd.balu-review-more { display: block; margin-top: 3px; color: #9FB0AE; font-size: 12px; }
 .balu-review-rows dd.balu-review-more { grid-column: 1 / -1; margin: 0; }
-.balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 10.5px/1.5 ui-monospace, Menlo, monospace; white-space: nowrap; }
+.balu-review-code { display: inline-block; margin: 0 1px; padding: 0 4px; border-radius: 4px; background: #FFB547; color: #050505; font: 600 12px/1.4 ui-monospace, Menlo, monospace; white-space: nowrap; }
 .balu-review-risk { margin: 0 0 10px; padding: 7px 9px; border-radius: 8px; background: var(--rv-tint); border-inline-start: 3px solid var(--rv-accent);
   color: #E6F1F0; font-size: 12.5px; max-height: 72px; overflow: auto; }
 /* The memories it asks to forget, one per line, across the whole card. */
@@ -76,7 +76,7 @@
 .balu-review-list li + li { margin-top: 5px; }
 .balu-review-list [hidden], .balu-review-rest[hidden] { display: none; }
 /* Under the list, not in it: how many more there are always shows. */
-.balu-review-rest { margin: -5px 0 9px; color: #9FB0AE; font-size: 11.5px; }
+.balu-review-rest { margin: -5px 0 9px; color: #9FB0AE; font-size: 12px; }
 .balu-review-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .balu-review-buttons button { appearance: none; cursor: pointer; border-radius: 9px; padding: 7px 16px; font: 600 13px/1.2 "Inter", system-ui, sans-serif; }
 .balu-review-no { background: transparent; color: #E6F1F0; border: 1px solid #3A4650; }
@@ -90,7 +90,7 @@
 .balu-review.is-open:not([hidden]) { width: min(860px, calc(100vw - 24px)); }
 .balu-review.is-open > .balu-review-rows { max-height: none; }
 .balu-review.is-open > :is(.balu-review-action, .balu-review-risk) { max-height: 22vh; }
-.balu-review-hint { margin-top: 8px; color: #9FB0AE; font-size: 11px; }
+.balu-review-hint { margin-top: 8px; color: #9FB0AE; font-size: 12px; }
 `;
   function styled(doc) {
     if (doc.getElementById('balu-review-css')) return;

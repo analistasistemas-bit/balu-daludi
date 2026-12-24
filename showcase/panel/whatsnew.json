@@ -4,38 +4,38 @@
       "version": "1.2.0",
       "date": "2026-12-22",
       "items": [
-        { "kind": "new", "title": "Guided tour", "text": "Walks you through the Speaking and General menus, one option at a time." },
-        { "kind": "new", "title": "What Balu does", "text": "A page with everything I do, with search. It is in General, under Help." },
-        { "kind": "new", "title": "Paused listening notice", "text": "If you call me while listening is paused, I tell you and show a Resume button." },
-        { "kind": "improved", "title": "A card before sending", "text": "I show the chat and the whole text, and check both again after your yes." },
-        { "kind": "improved", "title": "No name, no send", "text": "If I can't tell whose chat it is, I don't send. I tell you, and you check it." },
-        { "kind": "improved", "title": "A yes before money moves", "text": "I recognize Pix, boleto, transfer, refund and investment clicks and ask for your yes." },
-        { "kind": "improved", "title": "Forget, with Undo", "text": "Ask me to forget something in the chat, and you can undo it. If in doubt, I ask first." },
-        { "kind": "improved", "title": "I ask before deleting", "text": "History, the Composio key and lots of synced items at once only go after your yes." },
-        { "kind": "fixed", "title": "Silent microphone", "text": "On a Mac, if a microphone sends no sound, I try another. If none works, I tell you." },
-        { "kind": "improved", "title": "Update checks", "text": "I look for a new version only at launch or with the button. You click to install it." }
+        { "kind": "new", "title": "Guided tour", "text": "Learn the Speaking and General menus with a tour that shows one option at a time." },
+        { "kind": "new", "title": "What Balu does", "text": "Search one page for everything you can ask me. It is in General, under Help." },
+        { "kind": "new", "title": "Listening back in one click", "text": "Called me while listening is paused? I tell you, and you click Resume." },
+        { "kind": "improved", "title": "See it before it goes", "text": "Check the chat and the whole text on the card. I only send it after your yes." },
+        { "kind": "improved", "title": "Check who gets it", "text": "If I can't tell whose chat it is, I don't send. I tell you, and you check it." },
+        { "kind": "improved", "title": "Money only moves with your yes", "text": "Pix, boleto, transfer, refund and investment clicks only go ahead with your yes." },
+        { "kind": "improved", "title": "Forget, with Undo", "text": "Ask me to forget something, and undo it if you change your mind. In doubt, I ask first." },
+        { "kind": "improved", "title": "Confirm before deleting", "text": "History, the Composio key and lots of synced items only go if you confirm." },
+        { "kind": "fixed", "title": "Silent microphone", "text": "Keep talking if a microphone fails: on a Mac, I try another. If none works, I tell you." },
+        { "kind": "improved", "title": "Update when you want", "text": "I look for a new version at launch or with the button. It only installs when you click." }
       ]
     },
     {
       "version": "1.1.0",
       "date": "2026-12-21",
       "items": [
-        { "kind": "new", "title": "Big window", "text": "Home, chat, live, history and connections in one larger window." },
-        { "kind": "new", "title": "Flows", "text": "Tasks of a few steps, run now or on a schedule." },
-        { "kind": "new", "title": "Files", "text": "Keep files up to 50 MB and ask Claude about them." },
-        { "kind": "new", "title": "Teach me", "text": "I point at the next button and wait. In this mode I never act." },
-        { "kind": "new", "title": "Mascots", "text": "Eight Daludi mascots, with Balu as the default." },
-        { "kind": "improved", "title": "Safer actions", "text": "Review cards, stricter command checks, private folders and a checked installer." }
+        { "kind": "new", "title": "Big window", "text": "See home, the chat, history and connections in one larger window." },
+        { "kind": "new", "title": "Flows", "text": "Put a few steps into one task and run it now or on set days and times." },
+        { "kind": "new", "title": "Files", "text": "Keep files up to 50 MB and ask questions about them." },
+        { "kind": "new", "title": "Teach me", "text": "Learn by doing: I point at the next button and wait for your click. Here I never click." },
+        { "kind": "new", "title": "Mascots", "text": "Pick from eight Daludi mascots. Balu is the one you start with." },
+        { "kind": "improved", "title": "Safer actions", "text": "See on a card what I'm about to do and approve it first. Private folders stay closed." }
       ]
     },
     {
       "version": "1.0.0",
       "date": "2026-12-20",
       "items": [
-        { "kind": "new", "title": "First Balu - Daludi version", "text": "Our own version line starts here, based on Jarvis 0.2.12 by EricTechPro." },
-        { "kind": "new", "title": "In Portuguese", "text": "The panel, setup guide, menus and my replies are in Brazilian Portuguese." },
-        { "mac": true, "kind": "fixed", "title": "Audio fixed", "text": "In Live, a noise no longer cuts off a spoken reply: the voice pauses and goes on." },
-        { "kind": "improved", "title": "Safer actions", "text": "I confirm in Portuguese and ask first before clicks on a list of risky buttons." }
+        { "kind": "new", "title": "First Balu - Daludi version", "text": "Start using Balu. It grew out of Jarvis 0.2.12, by EricTechPro." },
+        { "kind": "new", "title": "In Portuguese", "text": "Use the panel, setup and menus in Brazilian Portuguese, and talk with me in it too." },
+        { "mac": true, "kind": "fixed", "title": "Replies without cuts", "text": "In Live, a noise no longer cuts off what I'm saying: my voice pauses and goes on." },
+        { "kind": "improved", "title": "Safer actions", "text": "Decide before risky clicks: I ask in Portuguese and wait for your yes." }
       ]
     },
     {

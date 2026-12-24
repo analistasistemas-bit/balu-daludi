@@ -22,7 +22,7 @@ const T = {
     allow: 'Allow', done: 'Done', denied: 'Denied', settings: 'Open Mac Settings', waiting: 'Waiting for the Mac…', reopen: 'Reopen',
     kinds: 'Classic: you speak, I answer. Live: voice chat in real time.', text: 'I answer in writing. You can turn the voice on whenever you like.', textOnly: 'Text only',
     loading: /^Downloading Claude Code, the program that links me to your Claude account: \d+% \(\d+ of 140 MB\)$/, short: 'Downloading Claude Code…', failed: 'I could not download it. Check the internet.', again: 'Try again',
-    brain: 'I need a brain first', ask: 'Personalize now or later?', now: 'Now', after: 'Later', talk: 'Hold to talk to me', call: 'Tap to start a call, again to hang up',
+    brain: 'No AI connected yet', ask: 'Personalize now or later?', now: 'Now', after: 'Later', talk: 'Hold to talk to me', call: 'Tap to start a call, again to hang up',
   },
   pt: {
     open: 'Eu vivo na sua tela, ajudo no seu trabalho e mantenho você no rumo. São poucos passos, e o que não for essencial pode ficar para depois.',
@@ -31,7 +31,7 @@ const T = {
     allow: 'Permitir', done: 'Pronto', denied: 'Negada', settings: 'Abrir Ajustes do Mac', waiting: 'Esperando o Mac…', reopen: 'Reabrir',
     kinds: 'Clássico: você fala, eu respondo. Ao vivo: conversa por voz em tempo real.', text: 'Eu respondo por escrito. Você pode ligar a voz quando quiser.', textOnly: 'Só texto',
     loading: /^Baixando o Claude Code, o programa que me liga à sua conta do Claude: \d+% \(\d+ de 140 MB\)$/, short: 'Baixando o Claude Code…', failed: 'Não consegui baixar. Confira a internet.', again: 'Tentar de novo',
-    brain: 'Antes eu preciso de um cérebro', ask: 'Personalizar agora ou depois?', now: 'Agora', after: 'Depois', talk: 'Segure para falar comigo', call: 'Toque para abrir a chamada, de novo para encerrar',
+    brain: 'Ainda falta conectar uma IA', ask: 'Personalizar agora ou depois?', now: 'Agora', after: 'Depois', talk: 'Segure para falar comigo', call: 'Toque para abrir a chamada, de novo para encerrar',
   },
 };
 const failed = [], todo = [];

@@ -54,7 +54,7 @@ const AREAS = {
       // Google's free tier says "check your plan and billing details" on a 429: a limit for now, not an empty account.
       ['E24', (e, s) => FREE_TIER.test(s) && !NO_CREDIT.test(s), () => $t("Google's free limit ran out. Use Claude or try again later."), false, 'model'],
       ['E23', (e, s) => NO_CREDIT.test(s) || (/billing/i.test(s) && !QUOTA_HIT.test(s)), () => $t('This account is out of credit. Top up or switch model.'), false, 'model'],
-      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, (c) => (c.back ? $t`I hit this AI's usage limit. ${c.back} Change it in Model.` : $t("I hit this AI's usage limit. Change it in Model."))], // it says where, so no 'model'
+      ['E24', /usage.?limit|quota|rate.?limit|\b429\b|too many requests/i, (c) => (c.button ? `${$t("I hit this AI's usage limit.")} ${c.back}`.trim() : c.back ? $t`I hit this AI's usage limit. ${c.back} Change it in Model.` : $t("I hit this AI's usage limit. Change it in Model."))], // it says where, so no 'model'
       ['E25', /context.{0,20}(?:length|window)|prompt is too long|too many tokens|maximum context|exceeds the available context/i, () => $t('This chat got too long. Start a new one.')],
       ['E26', /model_not_found|model.{0,40}(?:not found|does not exist|not available|not supported)/i, () => $t("That model isn't available. Pick another one."), false, 'model'],
       // A model on this computer (Ollama, LM Studio) that didn't load or ran out of memory (#107). Before E28: Ollama's
@@ -149,7 +149,7 @@ function backWords(at, now = Date.now()) {
 // A long name would wrap the row: say the line without one.
 const limit = (a, copy) => (!a.guide ? MAX_LINE : copy ? GUIDE_LINKED : GUIDE_LINE);
 const fitter = (ctx) => {
-  const c = { who: name(ctx.who, $t(THE_AI)), store: $t(name(ctx.store, '')) };
+  const c = { who: name(ctx.who, $t(THE_AI)), store: $t(name(ctx.store, '')), button: ctx.button === true };
   return (line, max, back = '') => { const t = line({ ...c, back }); return upper(back || t.length <= max ? t : line({ who: $t(THE_AI), store: '' })); };
 };
 
@@ -171,7 +171,8 @@ function describe(err) {
 }
 
 /**
- * The line to show for an error. area: one of AREA_NAMES. ctx: { who: the provider's name, store: where keys are kept }.
+ * The line to show for an error. area: one of AREA_NAMES. ctx: { who: the provider's name, store: where keys are kept, button: a limit's
+ * line has a button to change the AI, so it doesn't say where }.
  * Returns { code, text, known, copy, where, raw }: text is one line of at most MAX_LINE characters (fewer where the
  * setup guide shows it, more only for when a usage limit ends) built only from the table above; copy says whether to offer Copy details; raw is the full error, for the log and Copy details.
  */

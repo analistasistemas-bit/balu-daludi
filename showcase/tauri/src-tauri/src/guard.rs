@@ -38,10 +38,10 @@ const DASHBOARD: &[&str] = &[
     "answer", "assistant_get", "assistant_preview", "assistant_save", "bridge_clear", "bridge_forget", "bridge_get",
     "bridge_save", "bridge_toggle", "chat_send", "composio_key_remove", "composio_key_set", "connection_connect",
     "connection_refresh", "connection_toggle", "connections_get", "dashboard", "file_ask", "file_cancel", "file_chunk",
-    "file_delete", "file_done", "files_get", "flow_approve", "flow_delete", "flow_edit", "flow_pause", "flow_plan",
-    "flow_resume", "flow_run", "flows_get", "forget_undo", "history_list", "history_open", "history_remove",
-    "history_retention", "home_get", "mic_pause_toggle", "open_link", "see_memory", "stats_reset", "stop_all", "talk",
-    "tour",
+    "file_delete", "file_done", "files_get", "fix", "flow_approve", "flow_delete", "flow_edit", "flow_pause",
+    "flow_plan", "flow_resume", "flow_run", "flows_get", "forget_undo", "history_list", "history_open",
+    "history_remove", "history_retention", "home_get", "mic_pause_toggle", "open_link", "see_memory", "stats_reset",
+    "stop_all", "talk", "tour",
 ];
 
 /// onboarding/onboarding.js (ob_autolisten, ob_wake and ob_lite from its switches, ob_fishkey and ob_geminikey from TTS).

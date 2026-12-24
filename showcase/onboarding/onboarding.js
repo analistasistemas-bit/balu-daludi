@@ -1286,7 +1286,7 @@
       // Fixed lines (not something it's saying) show at once; a turn's words reveal as they stream (above).
       const FIXED = {
         skipped: [$t('Maybe later'), $t('No problem. Get to Know Me is in the Balu panel any time.')],
-        no_model: [$t('I need a brain first'), $t('Connect an AI account in the Balu panel, then try Get to Know Me again.')],
+        no_model: [$t('No AI connected yet'), $t('Connect an AI account in the Balu panel, then try Get to Know Me again.')],
         failed: [$t("That didn't work"), $t("I couldn't reach the AI. Try Get to Know Me from the Balu panel in a moment.")],
       };
       if (FIXED[st] && chat.fixed !== st) { chat.fixed = st; reveal.now('chat-q', FIXED[st][0]); reveal.now('chat-lead', FIXED[st][1]); reveal.now('chat-hint', ''); }

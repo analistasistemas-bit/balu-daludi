@@ -159,7 +159,7 @@
       // What it's saying stays up while you type: only what's sent interrupts it.
       ask = { id: m.id, bar: true, h: { close: () => bar.close(), focus() {} }, choices: null, sel: -1, label: null };
       bar.open({
-        placeholder: m.prompt || m.placeholder || '', value: m.value || '', label: field.getAttribute('aria-label'), cursor,
+        placeholder: m.prompt || m.placeholder || '', value: m.value || '', label: field.getAttribute('aria-label'), cursor, body: bodyNow,
         onKey: (e) => askKey(e, bar.value, true), onPress: focusField, onLeft: () => finishAsk(null),
       });
       focusField();
@@ -225,7 +225,8 @@
   // ---------- the review card (review-card.js): a risky step's details before it happens ----------
   // Send, delete, pay and the other steps that need a yes show what exactly will happen, where, on what and the exact
   // text. Only a mouse click on Approve says yes; Decline, Esc, typing, talking or no answer in two minutes (the
-  // sidecar's timer) say no. It stays where it opened (beside the cursor, or under the capsule) so it can be clicked.
+  // sidecar's timer) say no. It stays where it opened (beside me, beside the cursor when I'm not showing, or under the
+  // capsule) so it can be clicked, and I hold still beside it.
   const reviewEl = document.createElement('div');
   reviewEl.id = 'balu-review-card';
   reviewEl.hidden = true;
@@ -238,6 +239,16 @@
   };
   const over = (r, x, y) => !!r && x >= r[0] - 6 && y >= r[1] - 6 && x <= r[0] + r[2] + 6 && y <= r[1] + r[3] + 6;
   const reviewRect = () => rectOf(reviewEl);
+  // Where I am (or am heading), what I'm saying there (thinking dots don't count: they go as the card opens), or null
+  // when I'm not on screen.
+  function bodyNow() {
+    const a = getAgent();
+    if (!a?.visible) return null;
+    const p = a.pos, s = a.station, b = a.bubble;
+    return { ...(s?.moving && !s.byCursor && s.x != null ? { x: s.x, y: s.y } : { x: p.x, y: p.y }), r: p.r, say: b?.x && !b.closing && b.kind !== 'thought' ? [b.x.x, b.y.x, b.w.x, b.h.x] : null };
+  }
+  Jarvis.holdStill = () => !reviewEl.hidden || !!bar?.isOpen;
+  setInterval(() => bar?.look?.(), 200); // I may come up while the field is open
   const overReview = (x, y) => over(reviewRect(), x, y);
 
   // ---------- forgotten, with Undo (review-card.js forgotNotices) ----------
@@ -336,13 +347,21 @@
   function placeReview(stay = false) {
     const w = reviewEl.offsetWidth || 380, h = reviewEl.offsetHeight || 260;
     const r = Jarvis.notch?.active ? Jarvis.notch.rect?.() : null;
+    const me = r ? null : bodyNow();
+    // Inside the visible screen; a card taller than that takes the menu bar's and the Dock's room too.
+    const S = Jarvis.safe ?? { top: 0, right: 0, bottom: 0, left: 0 }, B = { l: S.left + 12, t: S.top + 12, r: innerWidth - S.right - 12, b: innerHeight - S.bottom - 12 };
+    if (h > B.b - B.t) { B.t = 12; B.b = innerHeight - 12; }
+    const covers = (x, y) => me && x < me.x + me.r && x + w > me.x - me.r && y < me.y + me.r && y + h > me.y - me.r;
     let x, y;
     if (stay) { x = parseFloat(reviewEl.style.left); y = parseFloat(reviewEl.style.top); }
     else if (r) { x = r[0] + r[2] / 2 - w / 2; y = r[1] + r[3] + 12; }
+    else if (me) { x = me.x + me.r + 12; y = me.y - me.r; }
     else if (cursor) { x = cursor[0] + 18; y = cursor[1] + 18; if (x + w > innerWidth - 12) x = cursor[0] - w - 18; if (y + h > innerHeight - 12) y = cursor[1] - h - 18; }
     else { x = innerWidth / 2 - w / 2; y = innerHeight / 3 - h / 2; }
-    reviewEl.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - w - 12, x)))}px`;
-    reviewEl.style.top = `${Math.round(Math.max(12, Math.min(innerHeight - h - 12, y)))}px`;
+    x = Math.max(12, Math.min(innerWidth - w - 12, x)); y = Math.max(12, Math.min(innerHeight - h - 12, y));
+    if (me && (!stay || covers(x, y))) [x, y] = Jarvis.besidePlace?.(me, [w, h], B, me.say) ?? [x, y];
+    reviewEl.style.left = `${Math.round(x)}px`;
+    reviewEl.style.top = `${Math.round(y)}px`;
   }
   function openReview(m) {
     endTalk();
@@ -740,8 +759,20 @@
     let x = innerWidth / 2, y = 14;
     if (a?.visible && !r) { const p = a.pos; x = p.x; y = p.y + (p.r || 24) + 10; }
     else if (r) { x = r[0] + r[2] / 2; y = r[1] + r[3] + 8; }
-    liveChip.style.left = `${Math.round(Math.max(80, Math.min(innerWidth - 80, x)))}px`;
-    liveChip.style.top = `${Math.round(Math.max(6, Math.min(innerHeight - 30, y)))}px`;
+    x = Math.max(80, Math.min(innerWidth - 80, x)); y = Math.max(6, Math.min(innerHeight - 30, y));
+    // Never over a card waiting for an answer (or the field): still under me if it only has to move over a little, else
+    // under the card, above it or beside it.
+    const hw = liveChip.offsetWidth / 2, h = liveChip.offsetHeight;
+    for (const c of [reviewRect(), Jarvis.askBarRect?.()]) {
+      if (!c || x + hw <= c[0] || x - hw >= c[0] + c[2] || y + h <= c[1] || y >= c[1] + c[3]) continue;
+      const left = c[0] - 8 - hw, right = c[0] + c[2] + 8 + hw, near = x - left < right - x ? left : right;
+      if (!r && Math.abs(near - x) <= 90 && near - hw >= 6 && near + hw <= innerWidth - 6) x = near;
+      else if (c[1] + c[3] + 8 + h <= innerHeight - 6) y = c[1] + c[3] + 8;
+      else if (c[1] - 8 - h >= 6 && !r) y = c[1] - 8 - h;
+      else x = right + hw <= innerWidth - 6 ? right : left;
+    }
+    liveChip.style.left = `${Math.round(x)}px`;
+    liveChip.style.top = `${Math.round(y)}px`;
     liveRaf = requestAnimationFrame(placeLive); // it follows me while it shows
   }
   const showLive = () => { if (!liveRaf) liveRaf = requestAnimationFrame(placeLive); };

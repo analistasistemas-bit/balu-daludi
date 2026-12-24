@@ -323,7 +323,7 @@
       const B = R.buddy;
       if (!B) return;
       if (B.onEvent !== onBuddy) B.onEvent = onBuddy;
-      const ok = B.available() && k.form === 'cursor' && k.presence === 'shown' && !!m.drive && !pen.held && !station.moving
+      const ok = B.available() && k.form === 'cursor' && k.presence === 'shown' && !!m.drive && !still() && !pen.held && !station.moving
         && !!self.quiet?.() && !!k.calmBody?.();
       nat.ok = ok ? nat.ok + dt : 0;
       if (!ok) {
@@ -342,7 +342,11 @@
       nat.ask = ++nat.n; nat.askAt = now;
       B.show({ id: nat.ask, x: m.x, y: m.y, vx: m.vx, vy: m.vy, ox: fol.ox, oy: fol.oy, side: fol.side, high: fol.high, ...folRules(), ...bounds(), img });
     };
+    // A card or the field is open beside it (host.js): it stays exactly where it is until that closes.
+    const still = () => !!R.holdStill?.();
+    const pin = () => { m.vx = m.vy = 0; m.tx = m.x; m.ty = m.y; m.mode = 'rest'; m.rest = 1; };
     const follow = (env, dt) => {
+      if (still()) { fol.on = false; fol.reach = fol.rest = 0; station.moving = station.rush = false; m.drive = pin; return; }
       const p = presence.ptr;
       env0.mouse = env.mouse; env0.dt = dt;
       if (followHold(p)) fol.hold = now + 0.2;
@@ -985,6 +989,7 @@
       place: (x, y) => {
         setStation(x, y); m.x = x; m.y = y; m.vx = m.vy = 0; m.mode = 'rest'; m.rest = 1;
         station.moving = false; station.flee = 0; station.quietUntil = now + 1;
+        m.drive = null; fol.on = false; // it was following the cursor: not one more frame of that
       },
       setAuto: (on, idle) => { presence.auto = !!on; if (idle) presence.idle = idle; presence.lastActive = now; },
       // A request is in progress: the Sidekick stays up for the whole turn, between its thoughts, tools and replies.
@@ -1247,7 +1252,7 @@
           // Popped up beside the cursor: it goes where the cursor goes (until it's dragged somewhere).
           if (pen.held) { fol.on = false; m.drive = held ? null : penDrive; station.flee = 0; }
           else if (!held && station.byCursor && presence.ptr) { follow(env, dt); station.flee = 0; }
-          else { fol.on = false; m.drive = null; }
+          else { fol.on = false; m.drive = still() && !held && !station.moving ? pin : null; }
           nativeStep(dt, self);
           // While drawing, stay put: the user's cursor is supposed to come over here.
           if (!held && env.mouse && !pen.held && !station.byCursor) {
@@ -1259,7 +1264,7 @@
             const near = dBody < k.R * 3 || nearBubble;
             // Popped up beside the cursor for a request: stay there while it's talking, listening or working.
             const engaged = station.byCursor && ((b && !b.closing) || tool);
-            station.flee = near && !onIt && !engaged && now > station.quietUntil ? station.flee + dt : Math.max(0, station.flee - dt * 2);
+            station.flee = near && !onIt && !engaged && !still() && now > station.quietUntil ? station.flee + dt : Math.max(0, station.flee - dt * 2);
             if (station.flee > 0.45 && !station.moving) {
               const [x, y] = pickSpot(cx, cy, m.x, m.y);
               k.stopAct?.(); setStation(x, y); m.goTo(x, y);

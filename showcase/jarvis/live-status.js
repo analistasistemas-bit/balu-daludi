@@ -16,7 +16,7 @@
   // Daludi's palette: near-black glass, the green accents, muted grey when paused; controlling is the loud one.
   const CSS = `
 .balu-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 7px; border: 1px solid #1E2A2E;
-  border-radius: 999px; background: rgba(17, 21, 26, 0.92); color: #E6F1F0; font-family: inherit; font-weight: 600; font-size: 11px; line-height: 1.2; letter-spacing: 0.02em;
+  border-radius: 999px; background: rgba(17, 21, 26, 0.92); color: #E6F1F0; font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1.2; letter-spacing: 0.02em;
   white-space: nowrap; box-sizing: border-box; }
 .balu-live[hidden] { display: none; }
 .balu-live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
@@ -28,7 +28,7 @@
 .balu-live.is-controlling .balu-live-dot { animation: balu-live-pulse 0.9s ease-in-out infinite; }
 .balu-live.is-teaching { color: #00F5C4; border-color: #00F5C4; background: rgba(0, 61, 52, 0.92); }
 #balu-live-chip.is-told { left: 50% !important; top: auto !important; bottom: 28px; padding: 7px 13px; font-size: 13px; color: #E6F1F0; border-color: #00F5C4; }
-.balu-live.is-off { color: #6B7775; border-style: dashed; background: rgba(5, 5, 5, 0.88); }
+.balu-live.is-off { color: #8A9896; border-style: dashed; background: rgba(5, 5, 5, 0.88); }
 .balu-live.is-off .balu-live-dot { background: none; border: 1.5px solid currentColor; box-sizing: border-box; }
 @keyframes balu-live-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .balu-live .balu-live-dot { animation: none !important; } }

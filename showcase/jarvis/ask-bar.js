@@ -4,7 +4,8 @@
 // The research card's look (agent-panel.js): the stepped pixel frame, dark glass, Martian Mono.
 // Click away and it closes; anything typed comes back, selected, the next time it opens (Esc or sending drops it).
 // The overlay is click-through, so the host asks Jarvis.askBarHit(x, y) whether the cursor is over it.
-// API: Jarvis.askBar.open({ placeholder, value, label, cursor, onKey, onPress, onLeft }) .ptr(x, y) .focus() .close() .value .isOpen
+// With the Sidekick on screen it opens beside it instead, and both hold still until it closes.
+// API: Jarvis.askBar.open({ placeholder, value, label, cursor, body, onKey, onPress, onLeft }) .ptr(x, y) .focus() .close() .value .isOpen
 (() => {
   const R = window.Jarvis;
   // Clear of the arrow: right of it and just below its tip, or left of it and above near the screen's edges.
@@ -16,6 +17,19 @@
     if (x + w > bounds.r) x = cx - BEHIND - w;
     if (y + h > bounds.b) y = cy - BELOW - h;
     return [Math.round(Math.max(bounds.l, Math.min(x, bounds.r - w))), Math.round(Math.max(bounds.t, Math.min(y, bounds.b - h)))];
+  };
+  // Beside the Sidekick { x, y, r }, 12 px clear of it: right, left, below or above, the first with room (level with its
+  // head on the sides, growing down), passing over one that would cover what it's saying (say: [x, y, w, h]) if another
+  // is free. null when no side has room.
+  const GAP = 12;
+  R.besidePlace = ({ x, y, r }, [w, h], B, say = null) => {
+    const keep = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+    const px = keep(x - w / 2, B.l, B.r - w), py = keep(y - Math.min(r, h / 2), B.t, B.b - h), d = r + GAP;
+    const fits = [[x + d, py], [x - d - w, py], [px, y + d], [px, y - d - h]]
+      .map(([a, b], i) => (i % 2 ? [Math.floor(a), Math.floor(b)] : [Math.ceil(a), Math.ceil(b)]))
+      .filter(([a, b]) => a >= B.l && b >= B.t && a + w <= B.r && b + h <= B.b);
+    const free = ([a, b]) => !say || a >= say[0] + say[2] || a + w <= say[0] || b >= say[1] + say[3] || b + h <= say[1];
+    return fits.find(free) ?? fits[0] ?? null;
   };
   if (typeof document === 'undefined') return;
 
@@ -53,13 +67,25 @@
   style.textContent = css;
   document.head.appendChild(style);
 
-  let el = null, ta = null, on = false, draft = '', pick = false, at = [0, 0], size = [320, 38], cursor = null, openedAt = 0, cb = {};
+  let el = null, ta = null, on = false, draft = '', pick = false, at = [0, 0], size = [320, 38], cursor = null, openedAt = 0, cb = {}, body = null, seen = false;
   const bounds = () => { const S = R.safe ?? { top: 0, right: 0, bottom: 0, left: 0 }; return { l: S.left + 8, t: S.top + 8, r: innerWidth - S.right - 8, b: innerHeight - S.bottom - 8 }; };
   const put = (p) => { at = p; el.style.transform = `translate(${p[0]}px, ${p[1]}px)`; };
   const over = (x, y) => x >= at[0] && x <= at[0] + size[0] && y >= at[1] && y <= at[1] + size[1];
   // It holds still while the cursor is on it (so it can be clicked); else it's beside the cursor.
   const held = () => !cursor || over(cursor[0], cursor[1]);
-  const follow = () => { if (!held()) put(R.askBarPlace(cursor, size, bounds())); };
+  const follow = () => {
+    const b = body?.();
+    // It was beside the Sidekick, which has gone: it stays where it is, so what's being typed doesn't jump.
+    if (seen && !b) return;
+    if (b) {
+      const clear = at[0] >= b.x + b.r || at[0] + size[0] <= b.x - b.r || at[1] >= b.y + b.r || at[1] + size[1] <= b.y - b.r;
+      const p = seen && clear ? null : R.besidePlace(b, size, bounds(), b.say);
+      seen = true;
+      if (p) put(p);
+      return;
+    }
+    if (!held()) put(R.askBarPlace(cursor, size, bounds()));
+  };
   // One line, growing to five as you type (then it scrolls).
   const fit = () => {
     ta.style.height = `${LINE}px`;
@@ -69,8 +95,8 @@
     size = [el.offsetWidth, el.offsetHeight];
     // Taller now: beside the cursor still, or (held still) kept on screen where it is.
     const B = bounds();
-    if (held()) put([Math.max(B.l, Math.min(at[0], B.r - size[0])), Math.max(B.t, Math.min(at[1], B.b - size[1]))]);
-    else follow();
+    if (held() || seen) put([Math.max(B.l, Math.min(at[0], B.r - size[0])), Math.max(B.t, Math.min(at[1], B.b - size[1]))]);
+    if (seen || !held()) follow();
   };
   const build = () => {
     el = document.createElement('div'); el.className = 'ab';
@@ -98,9 +124,9 @@
   const api = {
     get isOpen() { return on; },
     get value() { return ta ? ta.value : ''; },
-    open({ placeholder = '', value = '', label = '', cursor: c = null, onKey, onPress, onLeft } = {}) {
+    open({ placeholder = '', value = '', label = '', cursor: c = null, body: who = null, onKey, onPress, onLeft } = {}) {
       if (!el) build();
-      cb = { onKey, onPress, onLeft };
+      cb = { onKey, onPress, onLeft }; body = who; seen = false;
       const back = !value && draft;
       ta.value = back ? draft : String(value); ta.placeholder = placeholder;
       draft = '';
@@ -119,6 +145,8 @@
     },
     // The cursor moved (every sample the host gets).
     ptr(x, y) { cursor = [x, y]; if (on) follow(); },
+    // The Sidekick came up while it's open: out from over it.
+    look() { if (on) follow(); },
     focus() { if (!on) return; ta.focus({ preventScroll: true }); if (pick) { pick = false; ta.select(); } },
     close() {
       if (!el || !on) return;

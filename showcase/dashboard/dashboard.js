@@ -4,7 +4,7 @@
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
 // assistant, home, flows, files, bridge) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
-// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty|nohome; ?page=flows&empty; ?page=files&empty;
+// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty|nohome|nobrain|noperm|limit|many; ?page=flows&empty; ?page=files&empty;
 // ?page=connections&nokey, &bridge for the hidden OpenBot team section; ?page=assistant).
 (() => {
   'use strict';
@@ -120,6 +120,7 @@
   let room = MAX; // how many items the conversation holds here: all of them once earlier ones were asked for
   let chat = { id: null, items: [] }, now = null, reviews = [], log = [], hist = null, retention = 90, forgot = null;
   let draft = '', stick = true, histQuery = '', histTimer = 0, confirmId = null, shownReview = null;
+  let limit = null; // the AI in use hit its limit: the line about it, until the next request
   let keepWant = null, keepAsk = null; // the period picked and not in use yet, and the sidecar's question about it
 
   // Times and dates, in the app's language.
@@ -189,9 +190,62 @@
     else if (page === 'files') filesPage(sec);
     else homePage(sec);
     center.replaceChildren(sec);
+    drawNotice();
     if (page === 'flows') foldResults();
     if (page === 'chat') toBottom(true);
   }
+
+  // ---------------------------------------------------------------- one thing to sort out
+  // A strip with its button, one at a time: no AI connected, an account that signed out, the AI's limit, a permission
+  // that's missing. At the top of Home; in Conversation, the first two show while it's empty and the limit over the
+  // field. The button opens where it's sorted out (sidekick.mjs onFix), and the strip goes on its own once it is.
+  const ACCOUNTS = { anthropic: 'Claude', openai: 'ChatGPT' };
+  const PERMS = { mic: $k('Microphone'), speech: $k('Speech recognition'), screen: $k('Screen recording'), accessibility: $k('Accessibility'), files: $k('Your files') };
+  const missing = (id) => Array.isArray(state?.permsMissing) && state.permsMissing.includes(id);
+  const deaf = () => state?.voice?.on === true && (missing('mic') || missing('speech')); // voice on, and nothing it says gets here
+  function noticeNow() {
+    const all = Array.isArray(state?.providers) ? state.providers : null; // not here yet: nothing is said to be missing
+    const mine = all?.find((p) => p.id === state.model?.provider);
+    if (mine && !mine.on && mine.method !== 'local') return { what: 'account', text: $t('Your {0} account signed out. Sign in again.', ACCOUNTS[mine.id] ?? mine.label), go: $t('Sign in') };
+    if (all && !all.some((p) => p.on)) return { what: 'account', none: true, text: $t('Connect an AI so I can answer.'), go: $t('Connect') };
+    if (limit) return { what: 'ai', text: limit, go: $t('Change AI') };
+    const id = Object.keys(PERMS).find((k) => missing(k) && (state.voice?.on !== false || (k !== 'mic' && k !== 'speech')));
+    return id ? { what: 'permission', id, text: $t('The {0} permission is missing.', $t(PERMS[id])), go: $t('Fix') } : null;
+  }
+  const fix = (what, id) => send({ type: 'fix', what, ...(id ? { id } : {}), via: 'click' });
+  const noticeBar = (n) => [icon(ICONS.alert), el('p', { className: 'notice-text', textContent: n.text }),
+    el('button', { className: 'btn primary notice-go', type: 'button', textContent: n.go, on: { click: () => fix(n.what, n.id) } })];
+  const noticeBox = (id) => el('div', { className: 'notice-bar', id, role: 'status', hidden: true });
+  // Two things to ask, for a page with nothing in it: a click puts the words in Conversation's field, and never sends them.
+  const START = {
+    home: [$k('What you ask shows up here.'), $k('Remind me in 10 minutes to stretch.'), $k('What is on my screen?')],
+    chat: [$k('Type or speak. I answer here.'), $k('Sum up what is open on my screen.'), $k('Write an email asking for more time.')],
+  };
+  const startBox = (id) => el('div', { className: 'start', id: `${id}-start` }, el('p', { className: 'start-line', textContent: $t(START[id][0]) }),
+    el('div', { className: 'start-asks' }, START[id].slice(1).map((x) => el('button', { className: 'start-ask', type: 'button', textContent: $t(x), on: { click: () => putAsk($t(x)) } }))));
+  function putAsk(text) {
+    const known = Object.values(START).flatMap((l) => l.slice(1)).some((x) => $t(x) === draft.trim());
+    draft = draft.trim() && !known ? `${draft.trimEnd()}\n${text}` : text; // what you were writing stays
+    if (page !== 'chat') show('chat');
+    const i = $('chat-input');
+    i.value = draft; grow(i); i.focus(); i.setSelectionRange(draft.length, draft.length);
+  }
+  // Only what changed is drawn again: a strip already there keeps the focus.
+  function drawNotice() {
+    const n = noticeNow(), put = (b, x) => {
+      const sig = x ? JSON.stringify(x) : '';
+      if (!b || (b.dataset.sig ?? '') === sig) return;
+      b.dataset.sig = sig; b.hidden = !x; b.replaceChildren(...(x ? noticeBar(x) : []));
+    };
+    const off = n?.what === 'account'; // nothing answers: the strip takes the place of the examples
+    put($('home-notice'), n);
+    put($('chat-notice'), n?.what === 'ai' ? n : null);
+    if (stick && page === 'chat') toBottom(); // the strip took room from the messages: the last one stays in view
+    put($('chat-none'), off ? n : null);
+    for (const a of $('center').querySelectorAll('.start-asks')) a.hidden = off;
+  }
+  // Back from the Mac's settings, where a permission may be on by now: looked at again.
+  window.addEventListener('focus', () => { if (deaf() || noticeNow()?.what === 'permission') send({ type: 'home_get' }); });
 
   // ---------------------------------------------------------------- Conversation
   // Large messages in order: what you said (a mic for speech, keys for typed text), Balu's replies (the last one grows
@@ -231,7 +285,7 @@
     const list = el('ol', { className: 'chat-list', id: 'chat-list', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions text', 'aria-label': $t('Messages') }, chat.items.map(itemNode));
     const scroller = el('div', { className: 'chat-scroll', id: 'chat-scroll', tabIndex: 0, 'aria-label': $t('Conversation'), on: { scroll: onChatScroll } },
       el('button', { className: 'btn ghost chat-more', id: 'chat-more', type: 'button', hidden: !earlier(), on: { click: askEarlier } }, icon(ICONS.history), el('span', { textContent: $t('Show earlier messages') })),
-      list, el('p', { className: 'chat-empty', id: 'chat-empty', hidden: chat.items.length > 0, textContent: $t('Say something or type below. The conversation shows up here.') }));
+      list, el('div', { className: 'chat-empty', id: 'chat-empty', hidden: chat.items.length > 0 }, startBox('chat'), noticeBox('chat-none')));
     const jump = el('button', { className: 'chat-jump', id: 'chat-jump', type: 'button', hidden: true, on: { click: () => { toBottom(true); $('chat-input')?.focus(); } } },
       icon(ICONS.down), el('span', { textContent: $t('New messages') }));
     const input = el('textarea', { className: 'chat-input', id: 'chat-input', rows: 1, value: draft, placeholder: $t('Type a message'), 'aria-label': $t('Message to {0}', state?.name || 'Balu'), 'aria-describedby': 'chat-keys',
@@ -240,7 +294,7 @@
       el('button', { className: 'mic', id: 'chat-talk', type: 'button', title: $t('Talk'), 'aria-label': $t('Talk'), on: { click: () => send({ type: 'talk' }) } }, icon(ICONS.mic)),
       input,
       el('button', { className: 'send', id: 'chat-send', type: 'submit', 'aria-label': $t('Send') }, el('span', { textContent: $t('Send') }), icon(ICONS.send)));
-    sec.append(el('div', { className: 'chat-wrap' }, scroller, jump), form, el('p', { className: 'chat-keys', id: 'chat-keys', textContent: $t('Enter sends. Shift+Enter starts a new line.') }));
+    sec.append(el('div', { className: 'chat-wrap' }, scroller, jump), noticeBox('chat-notice'), form, el('p', { className: 'chat-keys', id: 'chat-keys', textContent: $t('Enter sends. Shift+Enter starts a new line.') }));
     drawForgot(list);
     requestAnimationFrame(() => grow(input));
   }
@@ -484,6 +538,10 @@
   const dayOf = (date) => { const [y, m, d] = String(date).split('-').map(Number); return new Date(y, m - 1, d); };
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   // The chart's top: a round number above the busiest day (its middle line is a whole number too).
+  // A number too long to read (100,000 on) is written short, 123K, with all of it on hover.
+  const LONG = 1e5;
+  const full = (n) => (n < LONG ? String(n) : n.toLocaleString(loc()));
+  const short = (n, small = String) => (n < LONG ? small(n) : n.toLocaleString(loc(), { notation: 'compact', maximumSignificantDigits: 3 }));
   const niceMax = (n) => { if (n <= 4) return 4; const p = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 6, 8, 10].map((m) => m * p).find((v) => v >= n); };
   function greeting(name) {
     const h = new Date().getHours();
@@ -491,19 +549,21 @@
     return $t(key, name || '').replace(/[,\s]+$/, '');
   }
   function homePage(sec) {
+    sec.append(noticeBox('home-notice'));
     if (!home) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
-    const t = home.totals, none = home.days.every((d) => !count(d.voice) && !count(d.text));
-    sec.append(
+    const t = home.totals, none = home.days.every((d) => !count(d.voice) && !count(d.text)), fresh = none && !home.late && STATS.every(([k]) => !count(t[k]));
+    sec.append(...filled(
       el('p', { className: 'home-hello', id: 'home-hello', textContent: greeting(home.name) }),
       el('p', { className: 'page-lead', textContent: $t('Counted on this computer, from your History. Nothing is sent anywhere.') }),
+      fresh ? startBox('home') : null,
       el('ul', { className: 'stats', id: 'home-stats' }, STATS.map(([k, label, hint]) => el('li', { className: `card stat is-${k}`, 'data-stat': k },
-        el('span', { className: 'stat-n', textContent: count(t[k]).toLocaleString(loc()) }),
+        el('span', { className: 'stat-n', title: count(t[k]) < LONG ? null : full(count(t[k])), textContent: short(count(t[k]), (n) => n.toLocaleString(loc())) }),
         el('span', { className: 'stat-label', textContent: $t(label) }),
         el('span', { className: 'stat-hint', textContent: $t(hint) })))),
-      chartCard(home.days, none),
-      resetRow(none && STATS.every(([k]) => !count(t[k]))));
+      chartCard(home.days, none, fresh),
+      resetRow(none && STATS.every(([k]) => !count(t[k])))));
   }
-  function chartCard(days, none) {
+  function chartCard(days, none, fresh) {
     const top = niceMax(Math.max(0, ...days.map((d) => count(d.voice) + count(d.text)))), today = dayKey(new Date());
     const pct = (n) => `${Math.round((n / top) * 1000) / 10}%`;
     const cols = days.map((d) => {
@@ -512,8 +572,8 @@
       const bar = el('span', { className: 'bar' }, el('span', { className: 'seg is-voice' }), el('span', { className: 'seg is-text' }));
       bar.setAttribute('style', `height: ${pct(v + x)}`);
       bar.children[0].setAttribute('style', `flex-grow: ${v}`); bar.children[1].setAttribute('style', `flex-grow: ${x}`);
-      return el('li', { className: `col${d.date === today ? ' is-today' : ''}`, 'data-date': d.date, title: x === 1 ? $t('{0}: {1} by voice, {2} typed§one', label, v, x) : $t('{0}: {1} by voice, {2} typed', label, v, x) },
-        el('span', { className: 'col-plot' }, v + x ? el('span', { className: 'col-n', textContent: String(v + x) }) : null, bar),
+      return el('li', { className: `col${d.date === today ? ' is-today' : ''}`, 'data-date': d.date, title: x === 1 ? $t('{0}: {1} by voice, {2} typed§one', label, full(v), full(x)) : $t('{0}: {1} by voice, {2} typed', label, full(v), full(x)) },
+        el('span', { className: 'col-plot' }, v + x ? el('span', { className: 'col-n', textContent: short(v + x) }) : null, bar),
         el('span', { className: 'col-day' }, day.slice(0, 1), el('span', { className: 'col-rest', textContent: day.slice(1) })), // a narrow chart keeps the letter (dashboard.css)
         el('span', { className: 'col-date', textContent: String(date.getDate()) }));
     });
@@ -524,16 +584,16 @@
         el('h2', { className: 'card-title', id: 'chart-title' }, icon(ICONS.chart), el('span', { textContent: $t('Last 14 days') })),
         el('ul', { className: 'legend', 'aria-hidden': 'true' }, legend('voice', 'Voice'), legend('text', 'Text'))),
       el('p', { className: 'card-hint', textContent: $t('Your messages each day, by voice and typed.') }),
-      el('div', { className: `chart n-${Math.min(digits, 5)}`, 'aria-hidden': 'true' },
-        el('div', { className: 'chart-axis' }, el('span', { textContent: String(top) }), el('span', { textContent: String(top / 2) }), el('span', { textContent: '0' })),
+      el('div', { className: `chart n-${Math.min(digits, 6)}`, 'aria-hidden': 'true' },
+        el('div', { className: 'chart-axis' }, el('span', { textContent: short(top) }), el('span', { textContent: short(top / 2) }), el('span', { textContent: '0' })),
         el('ol', { className: 'chart-cols' }, cols),
-        none ? el('p', { className: 'chart-empty', id: 'chart-empty', textContent: $t('Nothing in these 14 days yet. Talk or type to Balu and it shows up here.') }) : null),
+        none ? el('p', { className: 'chart-empty', id: 'chart-empty', textContent: fresh ? $t('Nothing in these 14 days yet.') : $t('Nothing in these 14 days yet. Talk or type to Balu and it shows up here.') }) : null),
       // The same numbers for a screen reader.
       el('table', { className: 'sr-only', id: 'chart-table' },
         el('caption', { textContent: $t('Last 14 days') }),
         el('thead', {}, el('tr', {}, el('th', { scope: 'col', textContent: $t('Day') }), el('th', { scope: 'col', textContent: $t('Voice') }), el('th', { scope: 'col', textContent: $t('Text') }))),
         el('tbody', {}, days.map((d) => el('tr', {}, el('th', { scope: 'row', textContent: dayOf(d.date).toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' }) }),
-          el('td', { textContent: String(count(d.voice)) }), el('td', { textContent: String(count(d.text)) }))))));
+          el('td', { textContent: full(count(d.voice)) }), el('td', { textContent: full(count(d.text)) }))))));
   }
   function resetRow(zero) {
     if (homeConfirm) {
@@ -561,9 +621,10 @@
   function gotHome(m) {
     clearTimeout(homeWait); homeWait = 0;
     const totals = m.totals && typeof m.totals === 'object' ? m.totals : {};
+    const was = JSON.stringify(home);
     const days = (Array.isArray(m.days) ? m.days : []).filter((d) => d && typeof d === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(d.date)).slice(-14);
     home = { name: String(m.name ?? ''), totals: Object.fromEntries(STATS.map(([k]) => [k, count(totals[k])])), days: days.length ? days : emptyDays(), since: Number.isFinite(m.since) ? m.since : null };
-    redraw('home');
+    if (JSON.stringify(home) !== was || $('home-hello')?.textContent !== greeting(home.name)) redraw('home'); // the same numbers: nothing under a click is replaced
   }
 
   // A page drawn again from what came in, keeping the focus and, in a text field, the caret where it was.
@@ -613,7 +674,7 @@
   function connectionsPage(sec) {
     const hasKey = !!conns?.key?.set;
     sec.append(...filled(
-      el('p', { className: 'conn-privacy', id: 'conn-privacy' }, icon(ICONS.info), el('span', { textContent: $t("On Gemini's free plan, Google may use what you say.") })),
+      el('p', { className: 'conn-privacy', id: 'conn-privacy' }, icon(ICONS.info), el('span', { textContent: $t("About the voice: on Gemini's free plan, Google may use what you say to it.") })),
       connSay(null),
       conns ? keyCard(hasKey) : el('p', { className: 'hist-note', textContent: $t('Loading…') }),
       askCard(),
@@ -672,7 +733,7 @@
     const apps = (Array.isArray(conns?.apps) ? conns.apps : []).filter((a) => a && a.id != null);
     const rank = (a) => { const i = FEATURED.indexOf(a.id); return i < 0 ? FEATURED.length : i; };
     const featured = apps.filter((a) => a.featured).sort((a, b) => rank(a) - rank(b)), more = apps.filter((a) => !a.featured);
-    const busy = refreshing || !!conns?.busy;
+    const busy = refreshing || !!conns?.busy || !!conns?.asking;
     const list = (items, id) => el('ul', { className: 'app-list', id, 'aria-label': $t('Apps') }, items.map((a) => appRow(a, hasKey)));
     return el('section', { className: 'card conn-apps', id: 'conn-apps', 'aria-labelledby': 'apps-title' },
       el('div', { className: 'apps-head' },
@@ -686,8 +747,10 @@
         el('summary', { id: 'more-sum' }, el('span', { textContent: $t('More apps') }), el('span', { className: 'count', textContent: String(more.length) })),
         list(more, 'app-more')) : null);
   }
+  // One thing to do per app: Connect, Reconnect, or its switch. Only a connected app has one, also when it was turned off
+  // (to turn it back on); without a key nothing is connected.
   function appRow(a, hasKey) {
-    const st = Object.hasOwn(APP_STATES, a.state) ? a.state : 'not_connected', name = String(a.name || a.id);
+    const st = Object.hasOwn(APP_STATES, a.state) && (hasKey || a.state !== 'off') ? a.state : 'not_connected', name = String(a.name || a.id);
     const go = st === 'error' ? $t('Reconnect') : st === 'not_connected' ? $t('Connect') : null;
     const goName = st === 'error' ? $t('Reconnect {0}', name) : $t('Connect {0}', name);
     return el('li', { className: `app-row is-${st}`, 'data-app': a.id },
@@ -695,8 +758,8 @@
         el('span', { className: 'app-name', textContent: name }),
         st === 'error' && a.error ? el('span', { className: 'app-error', textContent: String(a.error) }) : null),
       el('span', { className: `chip is-${st}`, textContent: $t(APP_STATES[st]) }),
-      el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, id: `connect-${a.id}`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go })) : null),
-      toggle({ className: 'app-switch', disabled: !hasKey, 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on),
+      el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, id: `connect-${a.id}`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go }))
+        : toggle({ className: 'app-switch', 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on)),
       connSay(a.id));
   }
   function connectApp(a) {
@@ -726,9 +789,17 @@
     refreshing = true; connTell('apps');
     redraw('connections');
   }
+  // News while the mouse button is down waits for it to come up: drawing the page again in between would lose the click.
+  let pressing = false; const waiting = [];
+  const pressed = () => setTimeout(() => { pressing = false; for (const m of waiting.splice(0)) gotConnections(m); });
+  addEventListener('pointerdown', () => { pressing = true; }, true);
+  for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { if (pressing) pressed(); }, true);
   function gotConnections(m) {
-    const failed = !!m.error && m.error !== conns?.error;
-    conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, error: m.error ?? null };
+    if (pressing) { waiting.push(m); return; }
+    const unasked = !!conns?.asking && !m.asking; // found out as the page opened: told in the Apps card, and nothing moves
+    const failed = !!m.error && m.error !== conns?.error && !unasked;
+    if (unasked && m.error) connAt ??= 'apps';
+    conns = { key: { set: !!m.key?.set, masked: m.key?.set ? maskOf(m.key.masked) : null }, apps: Array.isArray(m.apps) ? m.apps : [], askBeforeChange: true, busy: !!m.busy, asking: !!m.asking, error: m.error ?? null };
     const w = keyWait, done = !!w && !m.busy && conns.key.set === w.set, answered = done || (!!w && !m.busy && !!conns.error);
     if (answered) { keyWait = null; connNote = done ? w.note : ''; } else if (w?.late && !m.busy) conns.error = $t(NO_ANSWER);
     const left = done && !w.set && document.activeElement?.id === 'key-remove';
@@ -875,6 +946,7 @@
   const fromAsst = (a) => ({ voice: String(a?.voice ?? ''), lang: speakLang(a?.lang), personality: String(a?.personality ?? '').slice(0, capOf()), greeting: a?.greeting !== false });
   const same = (x, y) => !!x && !!y && x.voice === y.voice && x.lang === y.lang && x.personality === y.personality && x.greeting === y.greeting;
   const changed = () => !!asst && !!form && !same(form, fromAsst(asst));
+  const idle = (dirty) => (dirty || asstSaving ? null : $t('Nothing to save yet.')); // why Save and Discard are off
   function assistantPage(sec) {
     if (!asst || !form) { sec.append(el('p', { className: 'hist-note', textContent: $t('Loading…') })); return; }
     const voices = (asst.voices ?? []).filter((v) => v && v.id != null);
@@ -910,8 +982,8 @@
           toggle({ id: 'as-greet', 'aria-labelledby': 'as-greet-label', 'aria-describedby': 'as-greet-hint', on: { click: () => { form.greeting = !form.greeting; syncAssistant(); } } }, form.greeting))),
       el('div', { className: 'form-actions' },
         el('p', { className: 'conn-note', id: 'as-note', role: 'status', textContent: asstNote ? $t(asstNote) : '' }),
-        el('button', { className: 'btn ghost', id: 'as-discard', type: 'button', disabled: !dirty || asstSaving, on: { click: discardAssistant } }, el('span', { textContent: $t('Discard') })),
-        el('button', { className: 'btn primary', id: 'as-save', type: 'button', disabled: !dirty || asstSaving, on: { click: saveAssistant } }, el('span', { textContent: asstSaving ? $t('Saving…') : $t('Save') }))));
+        el('button', { className: 'btn ghost', id: 'as-discard', type: 'button', disabled: !dirty || asstSaving, title: idle(dirty), on: { click: discardAssistant } }, el('span', { textContent: $t('Discard') })),
+        el('button', { className: 'btn primary', id: 'as-save', type: 'button', disabled: !dirty || asstSaving, title: idle(dirty), on: { click: saveAssistant } }, el('span', { textContent: asstSaving ? $t('Saving…') : $t('Save') }))));
   }
   // The counter, the greeting switch and whether Save and Discard can be used, after each change (no redraw: the caret stays).
   function syncAssistant(quiet) {
@@ -920,8 +992,7 @@
     if (c) { c.textContent = `${n}/${max}`; c.setAttribute('aria-label', $t('{0} of {1} characters', n, max)); c.classList.toggle('is-full', n >= max); }
     $('as-greet')?.setAttribute('aria-checked', form.greeting ? 'true' : 'false');
     if ($('as-listen') && !asst?.previewing) $('as-listen').disabled = !form.voice;
-    if ($('as-save')) $('as-save').disabled = !dirty || asstSaving;
-    if ($('as-discard')) $('as-discard').disabled = !dirty || asstSaving;
+    for (const b of [$('as-save'), $('as-discard')]) if (b) { b.disabled = !dirty || asstSaving; b.title = idle(dirty) ?? ''; }
     if (!quiet && asstNote && dirty) { asstNote = ''; if ($('as-note')) $('as-note').textContent = ''; }
   }
   function saveAssistant() {
@@ -1512,26 +1583,41 @@
     $('stop-why').textContent = $t('Cancels the current action, empties the queue and pauses listening.');
     drawStatus();
   }
-  const drawStatus = () => { window.BaluLive?.renderStatus($('live-status'), state?.status, $t); drawMic(); };
+  // Voice on without the microphone's permission hears nothing: it shows as off, with the way to why.
+  function drawStatus() {
+    const st = state?.status, quiet = deaf() && (st?.state === 'listening' || st?.state === 'paused') && !st.teaching;
+    if (quiet) window.BaluLive?.renderStatus($('live-status'), { state: 'off' }, $t);
+    else window.BaluLive?.renderStatus($('live-status'), state?.status, $t);
+    drawMic(quiet ? 'off' : st?.state);
+  }
   $('stop').addEventListener('click', () => send(STOP_ALL));
   // Pause / Resume listening, beside the chip. It keeps no state of its own: what it says comes from the status the
   // sidecar sends to the panel and here, so both always match. Voice off (or no status yet): hidden. While I'm working
   // the Mac the status doesn't say, so the panel's own state does (voice.paused); pausing is always safe, so it stays on.
-  function drawMic() {
-    const b = $('mic-pause'), st = state?.status?.state;
+  // Voice off by you: Turn voice on. Off for another reason (a permission, a file): See why, the panel's Listening page.
+  function drawMic(st) {
+    const b = $('mic-pause'), v = $('voice-fix');
     const on = st === 'listening' || st === 'paused' || st === 'controlling';
     const paused = st === 'paused' || (st === 'controlling' && state?.voice?.paused === true);
     b.hidden = !on; b.disabled = !on;
     b.setAttribute('aria-pressed', String(paused));
     b.replaceChildren(icon(paused ? ICONS.resume : ICONS.pause), el('span', { textContent: paused ? $t('Resume listening') : $t('Pause listening') }));
+    const had = document.activeElement === v || document.activeElement === b, what = state?.voice?.on === false ? 'voice' : 'listening';
+    v.hidden = st !== 'off'; v.dataset.what = what;
+    v.replaceChildren(icon(what === 'voice' ? ICONS.mic : ICONS.info), el('span', { textContent: what === 'voice' ? $t('Turn voice on') : $t('See why') }));
+    if (had && document.activeElement?.hidden) (v.hidden ? b : v).focus(); // the one that took its place
   }
+  $('voice-fix').addEventListener('click', () => fix($('voice-fix').dataset.what));
   $('mic-pause').addEventListener('click', () => { if (!$('mic-pause').disabled) send(MIC_PAUSE); });
 
   function drawNow() {
+    drawStop();
     if (!now) { box('box-now', $k('Now§live'), $k('Nothing going on right now.')); return; }
     $('box-now').replaceChildren(el('h3', { id: 'h-now', textContent: $t('Now§live') }),
       el('p', { className: 'now' }, el('span', { className: 'pulse', 'aria-hidden': 'true' }), el('span', { textContent: String(now) })));
   }
+  // Stop everything fills up only while there's something to stop; at rest it's an outline, and still pauses listening.
+  const drawStop = () => $('stop').classList.toggle('is-busy', !!now || reviews.length > 0 || state?.status?.state === 'controlling');
   // Waiting for you: the first card in full (review-card.js: only a mouse click on Approve says yes; Esc or Decline
   // says no), the others below it, short, with how many there are. The number is of all of them, always. While the first card
   // stays, others coming or going never redraw it, and its buttons stay where they are (holdCard).
@@ -1541,6 +1627,7 @@
   const countText = () => $n(reviews.length, '{0} waiting', '{0} waiting');
   function drawWait(force) {
     const b = $('box-wait'), first = reviews[0] ?? null;
+    drawStop();
     if (reviews.length !== waitCount) {
       waitCount = reviews.length;
       waitSaid.textContent = waitCount ? `${$t('Waiting for you')}: ${waitCount}` : $t('Nothing waiting for your approval.');
@@ -1589,13 +1676,38 @@
   function drawRest() {
     const rest = reviews.slice(1), r = $('wait-rest');
     if (!r) return;
+    const at = document.activeElement?.closest?.('.wait-mini')?.dataset.id;
+    for (const id of miniOpen) if (!rest.some((v) => String(v.id) === id)) miniOpen.delete(id);
     r.replaceChildren(...(rest.length ? [
       el('p', { className: 'wait-more', textContent: $n(rest.length, '{0} more after this one', '{0} more after this one') }),
-      el('ul', { className: 'wait-list' }, rest.map((v) => el('li', { className: `wait-mini is-${v.kind ?? 'other'}`, title: [v.action, v.agent, v.app].filter(Boolean).join(' · ') },
+      el('ul', { className: 'wait-list' }, rest.map((v) => el('li', { className: `wait-mini is-${v.kind ?? 'other'}`, 'data-id': v.id, title: [v.action, v.agent, v.app].filter(Boolean).join(' · ') }, el('div', { className: 'mini-row' },
         el('span', { className: 'mini-what', textContent: v.action || $t(window.BaluLive?.REVIEW_TITLES?.[v.kind] ?? 'Review before I go ahead') }),
-        el('span', { className: 'mini-sub', textContent: [v.agent ? $t('Agent: {0}', v.agent) : null, v.app].filter(Boolean).join(' · ') })))),
+        el('span', { className: 'mini-sub', textContent: [v.agent ? $t('Agent: {0}', v.agent) : null, v.app].filter(Boolean).join(' · ') }))))),
     ] : []));
+    foldMinis();
+    if (at) [...r.querySelectorAll('.wait-mini')].find((n) => n.dataset.id === at)?.firstChild.focus();
   }
+  // A request in line shows two lines; with more to read, a click (or Enter) opens it, and another closes it.
+  const miniOpen = new Set();
+  function foldMinis() {
+    for (const li of document.querySelectorAll('.wait-mini')) {
+      const row = li.firstChild, open = miniOpen.has(li.dataset.id);
+      li.classList.toggle('is-open', open);
+      const cut = open || [...row.children].some((n) => n.scrollHeight > n.clientHeight + 1);
+      row.classList.toggle('is-cut', cut);
+      if (cut) { row.tabIndex = 0; row.setAttribute('role', 'button'); row.setAttribute('aria-expanded', String(open)); }
+      else for (const a of ['tabindex', 'role', 'aria-expanded']) row.removeAttribute(a);
+    }
+  }
+  function flipMini(e) {
+    const row = e.target.closest?.('.mini-row.is-cut'), id = row?.parentNode.dataset.id;
+    if (!row) return;
+    e.preventDefault();
+    if (!miniOpen.delete(id)) miniOpen.add(id);
+    foldMinis();
+  }
+  $('box-wait').addEventListener('click', flipMini);
+  $('box-wait').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) flipMini(e); });
   // The answer, as the assistant's: yes only from a click on Approve, sent back with the card's nonce; Esc and Decline say no.
   function answer(id, yes, how, nonce) {
     send({ type: 'answer', id, text: yes && how === 'click' ? 'yes' : null, ...(how === 'click' || (how === 'esc' && !yes) ? { via: how } : {}), ...(typeof nonce === 'string' ? { nonce } : {}) });
@@ -1619,6 +1731,20 @@
               l.approved === true ? el('span', { className: 'log-appr', textContent: $t('Approved§log') }) : null)));
       })));
   }
+
+  // A fade at the foot of whatever scrolls, only while there's more below (dashboard.css .has-more).
+  const SCROLLS = '#center:not(.is-chat), #chat-scroll, .live-box.log, #wait-rest, #nav';
+  let looking = 0;
+  function drawMore() {
+    looking = 0;
+    foldMinis();
+    for (const n of document.querySelectorAll(SCROLLS)) n.classList.toggle('has-more', n.scrollHeight - n.scrollTop - n.clientHeight > 4);
+  }
+  const lookMore = () => { looking ||= requestAnimationFrame(drawMore); };
+  document.addEventListener('scroll', lookMore, { capture: true, passive: true });
+  window.addEventListener('resize', lookMore);
+  document.fonts?.ready.then(lookMore);
+  if (window.MutationObserver) new MutationObserver(lookMore).observe($('dash'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style'] });
 
   // Esc says no to the card on top wherever the focus is, as it does on the card itself (review-card.js): one press, one
   // card (a key held down does no more). It keeps its own job, and answers nothing, while you type in a field or pick
@@ -1700,14 +1826,15 @@
       const first = !state; state = m.state;
       const lang = m.state.appLang ? JARVIS_I18N.known(m.state.appLang) : JARVIS_I18N.lang;
       if (lang !== JARVIS_I18N.lang) { JARVIS_I18N.set(lang); drawAll(); }
-      else drawStatus();
+      else { drawStatus(); drawStop(); drawNotice(); }
       if (state.name) $('name').textContent = state.name;
       const l = state.look || 'jarvis'; // the default look's id (Balu)
       if (!me) me = mascot($('mascot'), 120, 88, l); else if (l !== look) me.setLook(l);
       look = l;
       if (first && Object.hasOwn(PAGES, m.state.page ?? '')) show(m.state.page);
       tour?.update(state); // after the page is drawn, so the lit place is there
-    } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); }
+    } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); drawStop(); }
+    else if (m?.kind === 'limit') { limit = m.text ? String(m.text) : null; drawNotice(); }
     else if (m?.kind === 'chat') {
       chat = { id: m.id ?? null, items: Array.isArray(m.items) ? m.items.slice(-MAX) : [] }; room = MAX;
       if (page === 'chat') drawPage(); else if (page === 'history') drawHistoryList();
@@ -1758,19 +1885,29 @@
   // ---------------------------------------------------------------- browser preview
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
   // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start, ?nokey for Connections before a Composio
-  // key is saved, ?bridge for the hidden OpenBot team section on Connections, ?nohome for a sidecar that never sends the Home numbers. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
+  // key is saved, ?bridge for the hidden OpenBot team section on Connections, ?nohome for a sidecar that never sends the Home numbers,
+  // ?nobrain for no AI connected, ?noperm (or ?noperm=mic) for a permission that's missing, ?limit for the AI's limit, ?many for
+  // very long numbers and words. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
       status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
       voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
+      providers: [{ id: 'anthropic', label: 'Anthropic', on: !p.has('nobrain'), method: 'oauth' }, { id: 'local', label: 'Ollama', on: false, method: 'local' }],
+      model: p.has('nobrain') ? null : { provider: 'anthropic', id: 'claude-sonnet-5', name: 'Claude Sonnet 5', providerLabel: 'Anthropic' },
+      permsMissing: p.has('noperm') ? [p.get('noperm') || 'screen'] : [],
       // ?tour=<step>: the guided tour going on here at that step, as handed over by the panel.
       tour: { active: p.has('tour'), stepId: p.get('tour'), resumeStep: null, seen: [], offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
         conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true, facts: !p.has('empty'), chats: !p.has('empty'), flows: !p.has('empty'), flowResult: !p.has('empty') },
         keys: { talk: 'Control + Option', write: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S' }, platform: 'mac', hint: false },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
+    if (p.has('many')) {
+      for (const d of S.home.days) { d.voice *= 123456; d.text *= 98765; }
+      S.home.totals = { conversations: 12345, messages: 98765432, approved: 1234567 };
+      if (S.reviews[1]) S.reviews[1].action += `: ${S.reviews[1].text}`;
+    }
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
     const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1822,6 +1959,7 @@
       if (m.type === 'dashboard' && m.action === 'open') {
         say({ kind: 'chat', id: S.current, items: S.chat }, 10); say({ kind: 'now', text: S.now }, 10);
         say({ kind: 'reviews', items: queue }, 10); say({ kind: 'log', items: S.log }, 10);
+        if (p.has('limit')) say({ kind: 'limit', text: S.limit }, 10);
         conn(10); asst(10); if (!p.has('nohome')) say({ ...H }, 10); flowsOut(10); filesOut(10);
       } else if (m.type === 'home_get') { if (!p.has('nohome')) say({ ...H }, 60); }
       else if (m.type === 'stats_reset') {
@@ -1853,6 +1991,10 @@
         s.voice = { ...s.voice, paused: !s.voice.paused };
         if (s.status.state !== 'controlling') s.status = s.voice.paused ? { state: 'paused', reason: m.via, since: Date.now() } : { state: 'listening', since: Date.now() };
         push(80);
+      } else if (m.type === 'fix') {
+        if (m.what === 'voice') { s.voice = { on: true, paused: false }; s.status = { state: 'listening', since: Date.now() }; push(80); }
+        else if (m.what === 'permission') { s.permsMissing = s.permsMissing.filter((x) => x !== m.id); push(400); }
+        else if (m.what === 'account') { s.providers = s.providers.map((x, i) => (i ? x : { ...x, on: true })); push(400); }
       } else if (m.type === 'stop_all') {
         s.voice = { ...s.voice, paused: true };
         s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120);
@@ -1961,6 +2103,7 @@
       fnote: 'O passo 3 pede sua aprovação em Aguardando você.', fres: '**Gastos de dezembro:** R$ 3.120, 8% a mais que em novembro.\n\n- Mercado subiu R$ 180\n- Energia caiu R$ 45\n- Uma assinatura nova de R$ 90',
       fplan: ['Ler o que você pediu e juntar o que precisa', 'Fazer a tarefa', 'Mandar o resultado por e-mail'],
       files: ['Contrato de aluguel 2026.pdf', 'Notas da reunião de segunda.txt', 'Foto do quadro branco.jpg', 'Orçamento da reforma.xlsx'], about: 'Sobre',
+      limit: 'Cheguei ao limite de uso desta IA. Volta às 15:40.',
       fanswer: 'Os pontos principais: prazo de 12 meses, reajuste anual pelo IPCA e aviso de 30 dias para sair.',
       h: ['Agenda de amanhã e e-mail para a equipe', 'Resumo das notas da reunião', 'Planilha de gastos de novembro', 'Ideias para o fim de semana', 'Rascunho de post sobre produtividade', 'Lembretes da semana', 'Organizar a pasta Downloads'],
     } : {
@@ -1981,6 +2124,7 @@
       fnote: 'Step 3 asks for your approval in Waiting for you.', fres: '**December expenses:** $620, 8% more than in November.\n\n- Groceries went up $36\n- Power went down $9\n- One new $18 subscription',
       fplan: ['Read what you asked for and gather what it needs', 'Do the task', 'Send you the result by email'],
       files: ['Lease agreement 2026.pdf', "Monday's meeting notes.txt", 'Whiteboard photo.jpg', 'Renovation budget.xlsx'], about: 'About',
+      limit: "I hit this AI's usage limit. It is back at 3:40 PM.",
       fanswer: 'The main points: a 12-month term, a yearly rent adjustment and 30 days notice to leave.',
       h: ["Tomorrow's calendar and an email to the team", 'Summary of the meeting notes', "November's expenses sheet", 'Ideas for the weekend', 'Draft post about productivity', "This week's reminders", 'Tidy up the Downloads folder'],
     };
@@ -2039,6 +2183,6 @@
     const fileKinds = [['pdf', 'application/pdf', 2516582, ago(0, 9, 40)], ['text', 'text/plain', 18432, ago(1, 16, 5)], ['image', 'image/jpeg', 3250585, ago(4, 11, 20)],
       ['other', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 655360, ago(9, 15, 0)]];
     const files = empty ? [] : T.files.map((name, i) => ({ id: `fl_s${i + 1}`, name, kind: fileKinds[i][0], type: fileKinds[i][1], size: fileKinds[i][2], addedAt: fileKinds[i][3], lastAskedAt: null }));
-    return { files, about: T.about, fileAnswer: T.fanswer, flows, planSteps, apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
+    return { files, limit: T.limit, about: T.about, fileAnswer: T.fanswer, flows, planSteps, apps, assistant, home, current: empty ? null : 'c1', chat, now: empty ? null : T.now, reviews: empty ? [] : [T.rv1, T.rv2].map(({ body, ...r }) => ({ ...r, text: body })), log, history, listening: T.listening, reply: T.reply, reopened: T.reopened };
   }
 })();
