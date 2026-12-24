@@ -74,12 +74,15 @@ export const speechRequest = (text, { voice = GEMINI_DEFAULT_VOICE, model = GEMI
 /**
  * A refusal over usage, from Google's own answer (an HTTP body, a stream's error, why a Live call closed), or null.
  * sure: it says it's a usage limit (per minute or day, too many requests, or a time to try again); otherwise it may as
- * well be no credit left. secs: how long Google says to wait, null when it doesn't (never guessed).
+ * well be no credit left. secs: how long Google says to wait, null when it doesn't (never guessed). day: today's
+ * allowance is gone (also when the minute's is): no secs then, since Google still sends a wait of a few seconds that
+ * wouldn't bring it back. A period it doesn't name is never called the day's.
  */
 export function limitOf(text, status = null, retryAfter = null) {
   const s = String(text ?? '');
   const money = status === 402 || /billing|\bcredits?\b|payment required|\b402\b/i.test(s);
   if (status !== 429 && !money && !/\b429\b|resource[ _-]?exhausted|quota|rate[ -]?limit|too many requests/i.test(s)) return null;
+  if (/per[ _-]?day|daily (?:limit|quota)/i.test(s)) return { sure: true, secs: null, day: true };
   const n = /retryDelay\\?"\s*:\s*\\?"([\d.]+)s/i.exec(s)?.[1] ?? /(?:retry|try again) (?:in|after) ([\d.]+)\s*s/i.exec(s)?.[1] ?? /^\s*(\d+)\s*$/.exec(retryAfter ?? '')?.[1];
   const secs = Math.ceil(Number(n)), told = secs >= 1 && secs <= 3600;
   const timed = /per[ _-]?(minute|day|hour)|free[ _-]tier/i.test(s), rate = /rate[ -]?limit|too many requests/i.test(s);

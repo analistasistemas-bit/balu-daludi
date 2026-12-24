@@ -2576,14 +2576,14 @@ function onStrip(m) {
 
 // ---------- at Gemini's usage limit ----------
 const hasBrain = () => signedIn.size > 0 && [...signedIn.values()].some(Boolean);
-const againIn = (limit) => (limit?.secs ? ` ${$t`Try again in ${limit.secs} seconds.`}` : '');
+const againIn = (limit) => (limit?.secs ? ` ${limit.secs === 1 ? $t('Try again in 1 second.') : $t`Try again in ${limit.secs} seconds.`}` : '');
 // A reply's voice cut by the limit (speaker.mjs onProblem): told once until a voice is heard again; every Try again is
 // answered. The text of the reply is there either way. said: the reply's sentences, still growing.
 function voiceLimit({ limit, said }) {
   if (voiceLimited) return;
   voiceLimited = true;
   if (panelOpen) panel();
-  const text = (limit.sure ? $t('Gemini reached its usage limit and my voice stopped. I keep answering in writing.') : $t('Gemini reached its usage limit or ran out of credit and my voice stopped. I keep answering in writing.')) + againIn(limit);
+  const text = (limit.day ? $t('Gemini reached its limit for the day and my voice stopped. I keep answering in writing.') : limit.sure ? $t('Gemini reached its usage limit and my voice stopped. I keep answering in writing.') : $t('Gemini reached its usage limit or ran out of credit and my voice stopped. I keep answering in writing.')) + againIn(limit);
   if (onboarding) return say(text, 'concerned');
   showStrip('voice', text, [
     [$t('Try again'), () => { voiceLimited = false; voiceProblemAt = 0; if (!speech.talking && said.length) sayAloud([...said]); }],
@@ -2602,10 +2602,10 @@ const LIVE_WHY = {
 function liveTrouble(reason, message, how) {
   if (onboarding || (reason !== 'quota' && !how?.resumed)) return false;
   const limit = reason === 'quota' ? limitOf(message) ?? { sure: false, secs: null } : null, classic = limit && hasBrain();
-  const why = limit ? (limit.sure ? $t('Gemini reached its usage limit') : $t('Gemini reached its usage limit or ran out of credit')) : $t(LIVE_WHY[reason] ?? LIVE_WHY.dropped);
+  const why = limit ? (limit.day ? $t('Gemini reached its limit for the day') : limit.sure ? $t('Gemini reached its usage limit') : $t('Gemini reached its usage limit or ran out of credit')) : $t(LIVE_WHY[reason] ?? LIVE_WHY.dropped);
   const text = how?.resumed ? $t`I am listening again, but the call did not open: ${why}.`
-    : classic ? (limit.sure ? $t('Gemini reached its usage limit and the Live call stopped. You can go on in writing or in Classic mode.') : liveErrorText('quota'))
-      : limit.sure ? $t('Gemini reached its usage limit and the Live call stopped.') : $t('Gemini reached its usage limit or ran out of credit and the Live call stopped.');
+    : classic ? (limit.day ? $t('Gemini reached its limit for the day and the Live call stopped. You can go on in writing or in Classic mode.') : limit.sure ? $t('Gemini reached its usage limit and the Live call stopped. You can go on in writing or in Classic mode.') : liveErrorText('quota'))
+      : limit.day ? $t('Gemini reached its limit for the day and the Live call stopped.') : limit.sure ? $t('Gemini reached its usage limit and the Live call stopped.') : $t('Gemini reached its usage limit or ran out of credit and the Live call stopped.');
   showStrip('talk', text + againIn(limit), [
     ...(classic ? [[$t('Use Classic'), () => { switchVoiceMode('classic'); if (!inLive()) showStrip('talk', $t('I switched to Classic. To go back, open Speaking, Voice mode.')); }]] : []),
     [$t('Try again'), () => openCall(how?.resumed ? resumeHow() : null)],

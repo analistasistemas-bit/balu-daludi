@@ -1,6 +1,6 @@
 // At Gemini's usage limit: the voice of the replies and a Live call each say so in one line on screen, with buttons
 // that work, never aloud; the reply's text is all there; the words fit what Google said (a limit, or maybe no credit),
-// with the seconds only when Google gives them; one line per episode, an answer to every try; and Classic is offered
+// with the seconds only when Google gives them and never for the day's allowance; one line per episode, an answer to every try; and Classic is offered
 // only with an AI connected, and changes only on that click.
 // The real sidecar with a made-up key and a stand-in for Google (livefake.mjs). No network. Run: node test/gemini-limit.test.mjs [words]
 import assert from 'node:assert/strict';
@@ -14,6 +14,12 @@ const LIVE = 'Gemini reached its usage limit and the Live call stopped. You can 
 const LIVE_MAYBE = 'Gemini reached its usage limit or ran out of credit and the Live call stopped. You can go on in writing or in Classic mode.';
 const exhausted = (message, details = []) => JSON.stringify({ error: { code: 429, message, status: 'RESOURCE_EXHAUSTED', details } });
 const PER_MINUTE = exhausted('You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 10. Please retry in 33.2s.', [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }, { '@type': 'RetryInfo', retryDelay: '33s' }]);
+// As Google words it: the day's allowance gone still comes with a wait of a few seconds.
+const violated = (...ids) => exhausted('You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generate_content_free_tier_requests, limit: 20. Please retry in 33.2s.', [{ '@type': 'QuotaFailure', violations: ids.map((quotaId) => ({ quotaId })) }, { '@type': 'RetryInfo', retryDelay: '33s' }]);
+const DAY_ID = 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', MINUTE_ID = 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier';
+const DAY = violated(DAY_ID), BOTH = violated(MINUTE_ID, DAY_ID), UNKNOWN = violated('GenerateRequestsPerProjectPerModel-FreeTier');
+const VOICE_DAY = 'Gemini reached its limit for the day and my voice stopped. I keep answering in writing.';
+const LIVE_DAY = 'Gemini reached its limit for the day and the Live call stopped. You can go on in writing or in Classic mode.';
 const VAGUE = exhausted('You exceeded your current quota, please check your plan and billing details.');
 const isText = (m) => m.type === 'ui' && m.msg?.kind === 'agent' && m.msg.e?.type === 'text', isDone = (m) => m.type === 'ui' && m.msg?.kind === 'agent' && m.msg.e?.type === 'done';
 const sound = (m) => m.type === 'ui' && m.msg?.kind === 'speech' && !!m.msg.pcm;
@@ -30,7 +36,35 @@ await check('what Google says tells a limit from "a limit or no credit", and how
   for (const [s, code] of [['API key not valid', 400], ['socket hang up', null], ['internal', 500], ['', null]]) assert.equal(limitOf(s, code), null, s);
 });
 
+await check("the day's allowance: no seconds, also with the minute's gone or a retry-after; a period not named is not the day's", async () => {
+  const day = { sure: true, secs: null, day: true };
+  for (const s of [DAY, BOTH, violated(DAY_ID, MINUTE_ID), 'Quota exceeded for quota metric generate_requests_per_model_per_day']) assert.deepEqual(limitOf(s, 429, '33'), day, s);
+  assert.deepEqual(limitOf(`got status: 429 Too Many Requests. ${JSON.stringify(DAY)}`), day, 'inside another message');
+  for (const s of [violated(MINUTE_ID), UNKNOWN]) assert.deepEqual(limitOf(s, 429), { sure: true, secs: 33 }, s);
+  assert.deepEqual(limitOf('no more for today', 429), { sure: false, secs: null });
+});
+
 // ---------- the voice of the replies ----------
+// What each says, in the voice and in the call: the day's never gives a time, also on Try again; the minute's keeps its seconds.
+const KINDS = [['the day', DAY, 'day'], ['the day and the minute', BOTH, 'day'], ['the minute', violated(MINUTE_ID), 'secs'], ['a period not named', UNKNOWN, 'secs']];
+for (const [name, body, is] of KINDS) await check(`the voice, ${name}: what it says, and again on Try again`, async () => {
+  const a = await liveApp(), said = is === 'day' ? VOICE_DAY : `${VOICE} Try again in 33 seconds.`; a.mute({ status: 429, body });
+  let from = a.mark(); a.say('oi'); let s = await a.strip(from, 20000); await a.next(isDone, 'the reply', from, 20000); await settle(300);
+  for (let i = 0; i < 2; i++) { assert.deepEqual([s.text, s.choices], [said, ['Try again', 'Change the voice']]); from = a.mark(); a.press(s, 0); s = await a.strip(from); }
+});
+for (const [name, body, is] of KINDS) await check(`a Live call, ${name}: what it says, and again on Try again`, async () => {
+  const a = await liveApp(), said = is === 'day' ? LIVE_DAY : `${LIVE} Try again in 33 seconds.`; a.refuse(`got status: 429 Too Many Requests. ${body}`);
+  let from = a.mark(); a.s.send({ type: 'live_toggle' }); let s = await a.strip(from);
+  for (let i = 0; i < 2; i++) { assert.deepEqual([s.text, s.choices], [said, ['Use Classic', 'Try again']]); from = a.mark(); a.press(s, 1); s = await a.strip(from); }
+});
+await check("the day's in a call with no AI, and on resuming; and one second is one second", async () => {
+  let a = await liveApp({ ai: false }); a.refuse(DAY);
+  let from = a.mark(); a.s.send({ type: 'live_toggle' }); assert.equal((await a.strip(from)).text, 'Gemini reached its limit for the day and the Live call stopped.');
+  a = await liveApp(); await a.tap(); a.s.send({ type: 'mic_pause_toggle', via: 'hotkey' }); await settle(200); a.refuse(DAY);
+  from = a.mark(); a.s.send({ type: 'mic_pause_toggle', via: 'hotkey' }); const s = await a.strip(from);
+  assert.equal(s.text, 'I am listening again, but the call did not open: Gemini reached its limit for the day.');
+  a.refuse(DAY.replace('PerDay', 'PerMinute').replace('33s', '1s')); from = a.mark(); a.press(s, 1); assert.match((await a.strip(from)).text, / Try again in 1 second\.$/);
+});
 await check('the voice at the limit: the text is all there, one line within 2 s, not aloud, and one per episode', async () => {
   const a = await liveApp(); a.mute({ status: 429, body: VAGUE });
   let from = a.mark(); const t = Date.now(); a.say('oi');
