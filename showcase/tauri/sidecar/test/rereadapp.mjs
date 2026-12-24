@@ -23,10 +23,13 @@ const file = path.join(TMP, 'hands.mjs');
 // is scrolled out of sight) or unread (the helper can't tell what its box has; blind: nor says so).
 // A line break typed sends, as Return does. The log has each call, and what was sent.
 fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), S = process.env.SCENE;
-const s = JSON.parse(fs.readFileSync(S, 'utf8')), log = (o) => fs.appendFileSync(S + 'l', JSON.stringify(o) + '\\n'), save = () => fs.writeFileSync(S, JSON.stringify(s));
+const load = () => JSON.parse(fs.readFileSync(S, 'utf8')), log = (o) => fs.appendFileSync(S + 'l', JSON.stringify(o) + '\\n'), save = () => { fs.writeFileSync(S + process.pid, JSON.stringify(s)); fs.renameSync(S + process.pid, S); };
+let s = load();
 log({ a, t: Date.now() });
 if (s.delay && ['ui', 'find-text'].includes(a[0])) await new Promise((r) => setTimeout(r, s.delay));
-if (s.at?.length) { for (const x of s.at) if (x.call === a[0] && --x.n === 0) { if (x.open) s.open = x.open; for (const [c, v] of Object.entries(x.set ?? {})) Object.assign(s.chats[c], v); } save(); }
+// The app looks several times at once: one at a time here, each from what the last one left, or a change is undone by another.
+if (s.at?.length) { const L = S + 'k', end = Date.now() + 5000; for (;;) { try { fs.mkdirSync(L); break; } catch { if (Date.now() > end) break; await new Promise((r) => setTimeout(r, 3)); } }
+  s = load(); for (const x of s.at) if (x.call === a[0] && --x.n === 0) { if (x.open) s.open = x.open; for (const [c, v] of Object.entries(x.set ?? {})) Object.assign(s.chats[c], v); } save(); fs.rmSync(L, { recursive: true, force: true }); }
 const now = () => s.chats[s.open], cut = (t, n = 80) => [...t].slice(0, n).join(''), named = (k) => s.chats[k].name ?? k;
 const window = () => ({ id: now().id ?? 7, app: s.app ?? (s.mail ? 'Microsoft Outlook' : 'WhatsApp'), title: now().title ?? (s.untitled ? 'WhatsApp' : named(s.open)), bounds: [0, 0, 800, 600] });
 const list = s.hide ? [] : Object.keys(s.chats).map((k, i) => ({ label: s.rows?.[k] ?? named(k), bounds: s.mail ? [620, 100 + 30 * i, 160, 24] : [10, (s.chats[k].hidden ? 900 : 90) + 30 * i, 180, 24], ...(s.chats[k].hidden ? { offscreen: true } : {}) }));
