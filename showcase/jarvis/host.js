@@ -316,7 +316,11 @@
     p.textContent = m.text; p.dir = 'auto';
     row.append(...choices.map((c, i) => button(c, i)));
     stripEl.replaceChildren(p, ...(choices.length ? [row] : []), button('×', null, $t('Close')));
-    const place = () => { stripEl.style.bottom = `${72 + tall(forgotEl)}px`; };
+    const place = () => {
+      stripEl.style.bottom = `${72 + tall(forgotEl)}px`;
+      const q = Jarvis.askBarRect?.(), b = stripEl.getBoundingClientRect(); // over the field where they type, never on it
+      if (q && q[0] < b.right && q[0] + q[2] > b.left && q[1] < b.bottom && q[1] + q[3] > b.top) stripEl.style.bottom = `${innerHeight - q[1] + 8}px`;
+    };
     stripEl.hidden = false; place();
     let until = Date.now() + (choices.length ? STRIP_MS : STRIP_LINE_MS);
     stripTimer = setInterval(() => {

@@ -1736,6 +1736,15 @@ function liveSaid(who, text) {
 }
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro && !config.micPaused;
+// A request nothing can answer. Not in the conversation: the words go back where they were typed (refused), and the
+// state brings the big window's notice. With no AI, the line has the button that sorts it out, in the words of that
+// notice (noticeNow in dashboard.js); the guide has its own page for it.
+function noAnswer(why, refused = null) {
+  if (refused) { teach.end(); panel(); refused(); } // nothing to teach with either
+  if (onboarding || ensureModel()) return say(why, 'concerned');
+  const p = config.provider, out = p && p !== 'local' && getModel(config.model) && !accountOn(p);
+  showStrip('ai', out ? $t`Your ${SIGNIN_NAMES[p] ?? PROVIDER_LABELS[p] ?? p} account signed out. Sign in again.` : why, [[out ? $t('Sign in') : $t('Connect'), () => openPanel('accounts')]]);
+}
 async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, gen = stopGen, own = false, refused = null) {
   if (gen !== stopGen) return; // queued before Stop everything: dropped
   // Me ensina (teach.mjs): stop words end it; with a Gemini brain each step comes from Claude instead.
@@ -1748,7 +1757,10 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   let answered = false;
   if (theirs) {
     const asked = teach.heard(text);
-    if (asked === null) return teachOffer(text, byVoice);
+    if (asked === null) {
+      const off = refused && await readyAgent(); // nothing to teach with: said now, not after their yes
+      return off ? noAnswer(off, refused) : teachOffer(text, byVoice);
+    }
     if (asked !== text) { chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text }); answered = true; text = asked; }
   }
   if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice, answered);
@@ -1765,11 +1777,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   const notReady = await readyAgent();
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
-  // Not in the conversation: the big window gives the words back, and the state brings its notice.
-  if (notReady && refused && !answered) { panel(); refused(); }
-  // With nothing to answer with, the line has the button that sorts it out (the guide has its own page for it).
-  if (notReady && !onboarding && !ensureModel()) return showStrip('ai', notReady, [[$t('Connect'), () => openPanel('accounts')]]);
-  if (notReady) return say(notReady, 'concerned');
+  if (notReady) return noAnswer(notReady, answered ? null : refused);
   // The big window's conversation and History: what they said (a retry after a usage limit isn't said again).
   chatReview = lastNo = null;
   if (turnWords && !retrying && !answered) chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: turnWords });
@@ -3958,16 +3966,22 @@ function shellAnswer(m) {
 
 // Type to ask: a text field beside the cursor (bar: the overlay's ask-bar.js), from the Ask button, the tray,
 // jarvis --ask, or a tap of the typing shortcut. That tap opens it, or closes it when it's open, and what's sent
-// from it interrupts a reply that's still running, as talking over it does.
-let barAsk = null;
+// from it interrupts a reply that's still running, as talking over it does. With nothing to answer it, what was sent
+// comes back in the field; if something else is open by then, or it's no longer expected, the next time it opens.
+let barAsk = null, barKept = '';
+const BAR_BACK_MS = 10_000;
 async function typeToAsk({ interrupt = false, value = '' } = {}) {
   warmUp();
   if (VOICE_ON()) speech.prewarm(); // the reply may be spoken: its socket opens while they type
   frontSoon = { at: Date.now(), p: whereNow() }; // and the front window, as for talking
   const ctl = barAsk = new AbortController();
-  const text = await ask({ placeholder: $t('Ask me anything…'), bar: true, ...(value ? { value } : {}) }, ctl.signal);
+  if (!value) { value = barKept; barKept = ''; }
+  const text = (await ask({ placeholder: $t('Ask me anything…'), bar: true, ...(value ? { value } : {}) }, ctl.signal))?.trim(), at = Date.now();
   if (barAsk === ctl) barAsk = null;
-  if (text?.trim()) enqueue(text.trim(), { interrupt, own: true });
+  if (text) enqueue(text, { interrupt, own: true, refused: () => {
+    if (onboarding || pending.size || reviewQ.length || Date.now() - at > BAR_BACK_MS) barKept = barKept ? `${barKept}\n${text}` : text;
+    else typeToAsk({ interrupt, value: text }).catch((e) => console.error('ask', e));
+  } });
 }
 function onWriteTap() {
   if (onboarding) return;
