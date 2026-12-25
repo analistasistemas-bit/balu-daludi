@@ -60,9 +60,9 @@
       sync: ['sync', (v) => !!v], syncOn: ['sync', (v) => !!v?.dir], syncPaused: ['sync', (v) => !!v?.paused], updateIdle: ['update', (v) => !!v?.on && !v.available], facts: ['facts', (v) => !!v?.length],
       // The Speaking page: the voice provider, and its key or its app.
       live: ['voiceMode', (v) => v === 'live'], geminiKey: ['geminiKey', (v) => !!v], speaks: ['replies', (v) => v === 'voice'],
-      fish: ['tts', (v) => v !== 'gemini' && v !== 'voicestudio'], gemini: ['tts', (v) => v === 'gemini'], studio: ['tts', (v) => v === 'voicestudio'],
-      voiceKey: ['tts', (v) => v === 'voicestudio' || !!s[v === 'gemini' ? 'geminiKey' : 'fishKey']], voiceShared: ['tts', (v) => v === 'gemini' && !!(s.geminiKey && s.geminiShared)],
-      fishFree: ['fishFree', (v) => !!v], studioOk: ['studio', (v) => !!v?.ok && !v.checking], studioBusy: ['tts', (v) => v === 'voicestudio' && (!s.studio || !!s.studio.checking)], studioVoices: ['studio', (v) => !!v?.voices?.length],
+      fish: ['tts', (v) => v !== 'gemini' && v !== 'elevenlabs' && v !== 'voicestudio'], gemini: ['tts', (v) => v === 'gemini'], eleven: ['tts', (v) => v === 'elevenlabs'], studio: ['tts', (v) => v === 'voicestudio'],
+      voiceKey: ['tts', (v) => v === 'voicestudio' || !!s[v === 'gemini' ? 'geminiKey' : v === 'elevenlabs' ? 'elevenlabsKey' : 'fishKey']], voiceShared: ['tts', (v) => v === 'gemini' && !!(s.geminiKey && s.geminiShared)],
+      fishFree: ['fishFree', (v) => !!v], studioOk: ['studio', (v) => !!v?.ok && !v.checking], studioBusy: ['tts', (v) => v === 'voicestudio' && (!s.studio || !!s.studio.checking)], studioVoices: ['studio', (v) => !!v?.voices?.length], elevenVoices: ['eleven', (v) => !!v?.voices?.length],
       // The Listening page: voice control, what it needs downloaded, and the switches that change the others.
       wake: ['voice', (v) => !!v?.wake], wakeOn: ['voice', (v) => !!v?.wakeWord], voiceOn: ['voice', (v) => !!v?.on], paused: ['voice', (v) => !!v?.paused],
       voiceLoading: ['voice', (v) => v?.download?.status === 'downloading'], voiceError: ['voice', (v) => v?.download?.status === 'error'],
@@ -418,7 +418,9 @@
       const n = node.closest('[role="radiogroup"]') ?? node, tallest = (V.innerHeight || 600) * 0.6;
       const isRow = (a) => !a.matches(PAGE) && a.getBoundingClientRect().height <= tallest;
       const row = n.closest(ROW);
-      if (row && isRow(row)) return [row];
+      // With how to do it, when that is right under the row (ElevenLabs's key).
+      const how = row?.nextElementSibling;
+      if (row && isRow(row)) return how?.matches('[data-anim="eleven-steps"]') ? [row, how] : [row];
       const words = ['aria-labelledby', 'aria-describedby'].flatMap((k) => (n.getAttribute(k) ?? '').split(/\s+/)).filter(Boolean).map((id) => D.getElementById(id)).filter((w) => w && !n.contains(w));
       const option = n.matches(OPTION);
       let out = n;

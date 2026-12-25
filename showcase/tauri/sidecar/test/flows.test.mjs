@@ -450,7 +450,7 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   let days = 90;
   const g = harness({ keepDays: () => days });
   const onDisk = () => fs.readdirSync(DIR).filter((n) => /^flow/.test(n)).map((n) => fs.readFileSync(path.join(DIR, n), 'utf8')).join('\n');
-  let answer = '# Resumo\n- Ana: **reunião** às 10h\n- chave: ghp_abcdefghijklmnopqrstuvwx';
+  let answer = '# Resumo\n- Ana: **reunião** às 10h\n- chave: ghp_abcdefghijklmnopqrstuvwx e sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d, em task_list_with_many_words_here';
   g.claude = fakeClaude((asked) => (/All \d+ steps are done/.test(asked) ? { text: answer } : claudeScript(asked)));
   planReply = () => JSON.stringify({ ...PLAN, schedule: null });
   const make = async () => { await g.flows.handle({ type: 'flow_plan', text: 'lê meus e-mails' }); const fid = g.last().flows.at(-1).id; await g.flows.handle({ type: 'flow_approve', id: fid, via: 'click', from: 'dashboard' }); return fid; };
@@ -460,7 +460,7 @@ for (const [what, answer] of [['a no', () => false], ['no answer in 2 minutes', 
   await run(a);
   const r = g.get(a).lastResult;
   assert.equal(r.at, T0); assert.equal(r.item, 'h1:0', 'where it is in the conversation');
-  assert.match(r.text, /^# Resumo\n- Ana: \*\*reunião\*\* às 10h/); assert.ok(!r.text.includes('ghp_abc'), 'a key is not kept, as in the History');
+  assert.match(r.text, /^# Resumo\n- Ana: \*\*reunião\*\* às 10h/); assert.ok(!r.text.includes('ghp_abc') && !r.text.includes('sk_4f') && r.text.includes('task_list_with_many_words_here'), 'a key is not kept, as in the History');
   assert.equal(g.last().flows.find((f) => f.id === a).lastResult.text, r.text, 'the page gets it');
   assert.equal(g.get(b).lastResult, null, "another flow's is its own");
   assert.equal(g.get(a).lastRun.text, true);

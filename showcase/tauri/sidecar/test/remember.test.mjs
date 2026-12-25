@@ -40,6 +40,7 @@ const asked = (t) => rememberAsked(t)?.text;
   assert.equal(rememberSaid('full'), 'I already remember 150 things. To save this one, forget one first.');
   assert.equal(rememberSaid('secret'), 'I do not keep passwords, cards or codes.'); assert.match(rememberSaid('long'), new RegExp(`over ${FACT_MAX} letters`));
   assert.equal(withoutSecret('Guarda que minha senha é girafa'), 'Guarda que •••'); assert.equal(withoutSecret('minha senha é girafa'), '•••');
+  assert.ok(isSecret('sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d') && !isSecret('sk_8') && !isSecret('task_list_with_many_words_here'), "ElevenLabs' keys"); assert.equal((await rememberOne({ text: 'guarde sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d' }, async () => assert.fail('saved'))).what, 'secret');
   assert.ok(isSecret('SENHA: girafa') && !isSecret('uma pinça e uma resenha'));
 }
 { // The pass at the end: those requests and their answers aren't read again; what was undone isn't learned again.

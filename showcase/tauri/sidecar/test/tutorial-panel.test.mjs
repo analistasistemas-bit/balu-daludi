@@ -86,6 +86,8 @@ for (const [name, on, off] of [['problem', { problem: { code: 'E1' } }, { proble
   ['account', { providers: [{ id: 'a', on: true }] }, { providers: [{ id: 'a' }] }], ['recent', { recent: [{ id: 'a' }] }, { recent: [] }], ['skills', { skills: [{ id: 'a' }] }, { skills: [] }], ['jobs', { jobs: [{ id: 'a' }] }, { jobs: [] }],
   ['live', { voiceMode: 'live' }, { voiceMode: 'classic' }], ['geminiKey', { geminiKey: true }, { geminiKey: false }], ['speaks', { replies: 'voice' }, { replies: 'text' }],
   ['fish', { tts: 'fish' }, { tts: 'gemini' }], ['gemini', { tts: 'gemini' }, { tts: 'fish' }], ['studio', { tts: 'voicestudio' }, { tts: 'gemini' }],
+  ['eleven', { tts: 'elevenlabs' }, { tts: 'fish' }], ['fish', { tts: 'fish' }, { tts: 'elevenlabs' }], ['voiceKey', { tts: 'elevenlabs', elevenlabsKey: true }, { tts: 'elevenlabs', elevenlabsKey: false, fishKey: true, geminiKey: true }],
+  ['elevenVoices', { eleven: { voices: [{ id: 'a' }] } }, { eleven: { voices: [] } }], ['elevenVoices', { eleven: { voices: [{ id: 'a' }] } }, { eleven: null }],
   ['voiceKey', { tts: 'fish', fishKey: true }, { tts: 'fish', fishKey: false, geminiKey: true }], ['voiceKey', { tts: 'gemini', geminiKey: true }, { tts: 'gemini', geminiKey: false, fishKey: true }], ['voiceKey', { tts: 'voicestudio' }, { tts: 'fish' }],
   ['voiceShared', { tts: 'gemini', geminiKey: true, geminiShared: true }, { tts: 'gemini', geminiKey: true, geminiShared: false }], ['voiceShared', { tts: 'gemini', geminiKey: true, geminiShared: true }, { tts: 'fish', geminiKey: true, geminiShared: true }],
   ['fishFree', { fishFree: true }, { fishFree: false }], ['studioOk', { studio: { ok: true } }, { studio: { ok: false } }], ['studioOk', { studio: { ok: true } }, { studio: null }],
@@ -184,7 +186,8 @@ assert.equal(B.stepText({ ...ask, variants: [{ when: ['live'], text: L('Not yet.
 // ---------- the real catalog ----------
 // Speaking as the panel draws it with each voice: the state, and the steps after the three that are always there.
 const STUDIO = { ok: true, engine: 'OmniVoice', voices: [{ id: 'a', name: 'Ben' }], voice: null };
-const FRESH = { name: 'Balu', voiceMode: 'classic', replies: 'text', tts: 'fish', fishKey: false, fishFree: false, geminiKey: false, geminiShared: false, studio: null };
+const FRESH = { name: 'Balu', voiceMode: 'classic', replies: 'text', tts: 'fish', fishKey: false, fishFree: false, geminiKey: false, geminiShared: false, elevenlabsKey: false, eleven: null, studio: null };
+const ELEVEN = { voices: [{ id: 'a', name: 'Clara' }], voice: 'a', why: null, note: '' };
 const VOICES = [
   [{}, ['fala-chave'], 'a fresh install'],
   [{ replies: 'voice', fishKey: true }, ['fala-fish-modelo', 'fala-chave'], 'Fish Audio speaking'],
@@ -194,6 +197,10 @@ const VOICES = [
   [{ tts: 'gemini', geminiKey: true, voiceMode: 'live' }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with its key, Live'],
   [{ tts: 'gemini', geminiKey: true }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with its key'],
   [{ tts: 'gemini', geminiKey: true, geminiShared: true, replies: 'voice' }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave'], 'Gemini with the Model page\'s key'],
+  [{ tts: 'elevenlabs' }, ['fala-chave'], 'ElevenLabs with no key'],
+  [{ tts: 'elevenlabs', elevenlabsKey: true, eleven: ELEVEN, replies: 'voice' }, ['fala-eleven-voz', 'fala-chave'], 'ElevenLabs with its key'],
+  [{ tts: 'elevenlabs', elevenlabsKey: true, eleven: ELEVEN, voiceMode: 'live' }, ['fala-eleven-voz', 'fala-chave'], 'ElevenLabs with its key, Live'],
+  [{ tts: 'elevenlabs', elevenlabsKey: true, eleven: { voices: [], why: 'network', note: 'x' } }, ['fala-eleven-voz', 'fala-chave'], 'ElevenLabs with no list of voices'],
   [{ tts: 'voicestudio', studio: STUDIO, replies: 'voice' }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto'], 'VoiceStudio ready'],
   [{ tts: 'voicestudio', studio: { ...STUDIO, voices: [] } }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto'], 'VoiceStudio with no saved voices'],
   [{ tts: 'voicestudio', studio: { ok: false, reason: 'offline' } }, ['fala-studio', 'fala-studio-quanto'], 'VoiceStudio closed'],
@@ -302,6 +309,7 @@ const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkil
   const key = (s, lang) => B.stepText(REAL.steps.find((st) => st.id === 'fala-chave'), real({ ...FRESH, ...s }, { lang })).title;
   for (const s of [{}, { fishKey: true }]) eq([key(s, 'en'), key(s, 'pt')], ['Fish Audio key', 'Chave Fish Audio']);
   for (const s of [{}, { geminiKey: true }, { geminiKey: true, geminiShared: true }]) eq([key({ tts: 'gemini', ...s }, 'en'), key({ tts: 'gemini', ...s }, 'pt')], ['Gemini key', 'Chave Gemini']);
+  for (const s of [{}, { elevenlabsKey: true, eleven: ELEVEN }]) eq([key({ tts: 'elevenlabs', ...s }, 'en'), key({ tts: 'elevenlabs', ...s }, 'pt')], ['ElevenLabs key', 'Chave ElevenLabs']);
   // The download's step is named after its button, which says the size, or that it failed.
   const get = (s, lang) => B.stepText(REAL.steps.find((st) => st.id === 'escuta-baixar'), real(s, { lang })).title;
   eq(['en', 'pt'].map((l) => get(HEARS[8][0], l)), ['Download (640 MB)', 'Baixar (640 MB)']); eq(['en', 'pt'].map((l) => get(HEARS[10][0], l)), ['Retry the download', 'Tentar baixar de novo']);
@@ -365,8 +373,13 @@ const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkil
     [{ tts: 'voicestudio', replies: 'voice', studio: OFF }, 'fala-respostas', ['VoiceStudio is not ready: for now I only write. See how to fix it under VoiceStudio, further down.', 'o VoiceStudio não está pronto: por enquanto eu só escrevo. Veja como resolver em VoiceStudio, mais abaixo.'], /say it out loud|também falo/, ['with VoiceStudio ready', 'com o VoiceStudio pronto']],
     ...[null, { ok: false, checking: true }, STUDIO].map((studio) => [{ tts: 'voicestudio', replies: 'voice', studio }, 'fala-respostas', ['say it out loud', 'também falo em voz alta'], /not ready|não está pronto/]),
     [{ tts: 'voicestudio', studio: OFF }, 'fala-respostas', ['It is on Text only', 'Está em Só texto'], /not ready|não está pronto/],
-    // Gemini has a free plan, with a limit.
-    ...['classic', 'live'].map((voiceMode) => [{ voiceMode }, 'fala-servico', ['Gemini: 30 Google voices, with a limited free plan, then billed to your account there.', 'Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá.']]),
+    // Who is paid, on the person's own account there; Gemini and ElevenLabs have a free share, with a limit.
+    ...['classic', 'live'].flatMap((voiceMode) => ['fish', 'gemini', 'elevenlabs'].map((tts) => [{ voiceMode, tts }, 'fala-servico', ['ElevenLabs: natural voices. All three are billed to your account there; Gemini and ElevenLabs have a limited free share.', 'ElevenLabs: vozes naturais. Os três são cobrados na sua conta de lá; Gemini e ElevenLabs têm uma parte grátis limitada.']])),
+    // ElevenLabs: the account's voices, or why there are none; its key is the person's own, and what Balu says is charged there.
+    [{ tts: 'elevenlabs', elevenlabsKey: true, eleven: ELEVEN }, 'fala-eleven-voz', ['Pick one and I start speaking with it. Some only work on their paid plan', 'Escolha uma e eu passo a falar com ela. Algumas só funcionam no plano pago de lá'], /none yet|não há nenhuma/],
+    ...[null, { voices: [], why: 'key', note: 'x' }].map((eleven) => [{ tts: 'elevenlabs', elevenlabsKey: true, eleven }, 'fala-eleven-voz', ['There are none yet, and this line says why.', 'Por enquanto não há nenhuma, e esta linha diz o motivo.'], /start speaking with it|passo a falar/]),
+    [{ tts: 'elevenlabs' }, 'fala-chave', ['your account there, which charges for what I say after the free share. It is kept safely on this computer.', 'sua conta, que cobra pelo que eu falo depois da parte grátis. Fica guardada com segurança aqui.'], /Fish|Gemini|Remov/],
+    [{ tts: 'elevenlabs', elevenlabsKey: true, eleven: ELEVEN }, 'fala-chave', ['your ElevenLabs account, which charges for what I say. Yours is already kept safely', 'sua conta do ElevenLabs, que cobra pelo que eu falo. A sua já está guardada com segurança'], /Fish|Gemini/],
     // Its example says to install VoiceStudio only to who isn't on it (ready or not), on Live too.
     ...['classic', 'live'].flatMap((voiceMode) => [
       ...['fish', 'gemini'].map((tts) => [{ voiceMode, tts }, 'fala-servico', [voiceMode === 'live' ? 'outside Live' : 'It comes set to Fish Audio.', voiceMode === 'live' ? 'fora do Ao vivo' : 'Vem em Fish Audio.'], null, ['install VoiceStudio', 'instale o VoiceStudio']]),
@@ -510,6 +523,7 @@ const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkil
   for (const c of [pc, real()]) { eq(q('email', c), [...q('e-mail', c)], 'real: with the hyphen or without'); assert.ok(q('email', c).includes('composio'), `real: "email" finds the apps in ${c.lang}`); }
   // The Speaking items: by the provider's whole name, the menu's name and the key.
   for (const [c, words] of [[pc, ['fish audio', 'fala', 'chave']], [real(), ['fish audio', 'speaking', 'key']]]) for (const w of words) assert.ok(q(w, c).includes('spoken-replies'), `real: "${w}" finds Spoken replies in ${c.lang}`);
+  for (const [c, words] of [[pc, ['elevenlabs', 'voz', 'chave']], [real(), ['elevenlabs', 'voice', 'key']]]) for (const w of words) assert.ok(q(w, c).includes('elevenlabs-voice'), `real: "${w}" finds the ElevenLabs voice in ${c.lang}`);
   for (const [c, words] of [[pc, ['fala', 'chave', 'google']], [real(), ['speaking', 'key', 'google']]]) for (const w of words) assert.ok(q(w, c).includes('live-call'), `real: "${w}" finds the Live call in ${c.lang}`);
   // Listening's: by the menu's name, and the option's words.
   for (const [c, words] of [[pc, ['escuta', 'voz']], [real(), ['listening', 'voice']]]) for (const w of words) for (const id of ['talk-hold', 'wake-word', 'auto-listen', 'mac-voice', 'mic-auto', 'mic-silent', 'pause-listening']) assert.ok(q(w, c).includes(id), `real: "${w}" finds ${id} in ${c.lang}`);
@@ -1002,9 +1016,11 @@ const realPage = () => REAL.steps.map((s) => s.target.split(', ')[0].split(/ (?:
   m.tour.destroy();
   // "What Balu does": the items of Speaking and Listening go to their step.
   const o = mount({ html, st: { ...stateOf(), ...GENERAL, ...FRESH } }), cat = o.tour.catalog();
-  for (const [item, id] of [['live-call', 'fala-modo'], ['gemini-quota', 'fala-modo'], ['spoken-replies', 'fala-respostas'], ['talk-hold', 'escuta-controle'], ['wake-word', 'escuta-palavra'], ['auto-listen', 'escuta-sozinho'],
+  for (const [item, id] of [['live-call', 'fala-modo'], ['gemini-quota', 'fala-modo'], ['spoken-replies', 'fala-respostas'], ['elevenlabs-voice', 'fala-servico'], ['talk-hold', 'escuta-controle'], ['wake-word', 'escuta-palavra'], ['auto-listen', 'escuta-sozinho'],
     ['mac-voice', 'escuta-silenciar'], ['mic-auto', 'escuta-microfone'], ['mic-silent', 'escuta-microfone'], ['snooze', 'escuta-lembretes'], ['pause-listening', 'escuta-pausar'], ['shortcuts', 'atalhos-falar'], ['circle-talk', 'atalhos-destacar']]) { o.fire(cat.querySelector(`[data-tour="see:${item}"]`)); await o.on(id); o.tour.close('x'); }
   o.tour.destroy();
+  // ElevenLabs's, with it on and its key saved: its voices. (With no key, above: where it is picked.)
+  { const p = mount({ html, st: { ...stateOf(), ...GENERAL, ...FRESH, tts: 'elevenlabs', elevenlabsKey: true, eleven: ELEVEN } }); p.fire(p.tour.catalog().querySelector('[data-tour="see:elevenlabs-voice"]')); await p.on('fala-eleven-voz'); p.tour.destroy(); }
   // One whose own step isn't on this computer goes to the one there that shows it.
   for (const [s, item, id] of [[PRESSED[3], 'circle-talk', 'atalhos-falar'], [PRESSED[5], 'shortcuts', 'atalhos-comando-falar']]) {
     const [x, , , y, c] = s, p = mount({ html, st: { ...stateOf(y, c), ...GENERAL, ...x } }); p.fire(p.tour.catalog().querySelector(`[data-tour="see:${item}"]`)); await p.on(id); p.tour.destroy();

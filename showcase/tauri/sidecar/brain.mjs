@@ -113,7 +113,8 @@ export function memoryInput({ facts, turns }) {
 // ---------- reading the reply ----------
 
 let secrets;
-const redact = (t) => redactText(String(t), { secrets: (secrets ??= environmentSecrets(process.env)) });
+// redactText doesn't know ElevenLabs' keys (sk_…).
+const redact = (t) => redactText(String(t), { secrets: (secrets ??= environmentSecrets(process.env)) }).replace(/\bsk_[A-Za-z0-9]{20,}/g, REDACTION_MARKER);
 // Things redactText doesn't know (it catches keys and tokens): card-like digit runs and named secrets, in English and
 // in Portuguese. Read without accents and in lower case.
 const SECRETISH = new RegExp([

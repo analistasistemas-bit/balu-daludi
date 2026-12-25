@@ -3,7 +3,7 @@
 // tool-bridge), cut to what Jarvis uses. ClaudeCodeAgent has the surface sidekick.mjs uses of gg-agent's Agent.
 import { query as sdkQuery, startup as sdkStartup } from '@anthropic-ai/claude-agent-sdk';
 import { AgentStream, argumentHints, capToolResults, unknownToolMessage } from '@kenkaiiii/gg-agent';
-import { environmentSecrets, redactValue, resolveToolSchema } from '@kenkaiiii/gg-ai';
+import { REDACTION_MARKER, environmentSecrets, redactValue, resolveToolSchema } from '@kenkaiiii/gg-ai';
 import { recordClaudeCodeRateLimit } from '@kenkaiiii/gg-core';
 import { ZodError, prettifyError } from 'zod';
 import crypto from 'node:crypto';
@@ -217,6 +217,13 @@ class SdkMessageMapper {
 // ---------- tool bridge: our AgentTools as an in-process MCP server ----------
 let redaction;
 const redactOpts = () => (redaction ??= { secrets: environmentSecrets(process.env) });
+// redactValue doesn't know ElevenLabs' keys (sk_…): masked here, wherever they sit in what it returns.
+function maskKeys(v) {
+  if (typeof v === 'string') return v.replace(/\bsk_[A-Za-z0-9]{20,}/g, REDACTION_MARKER);
+  if (Array.isArray(v)) return v.map(maskKeys);
+  if (v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskKeys(x)]));
+  return v;
+}
 function stripNulls(v) {
   if (Array.isArray(v)) return v.map(stripNulls);
   if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, stripNulls(x)]));
@@ -258,7 +265,7 @@ export function createToolBridge({ tools, signal, maxToolResultChars, onEvent })
         } else content = err instanceof Error ? err.message : String(err);
       }
     }
-    content = redactValue(content, redactOpts()); details = redactValue(details, redactOpts());
+    content = maskKeys(redactValue(content, redactOpts())); details = maskKeys(redactValue(details, redactOpts()));
     onEvent({ type: 'tool_call_end', toolCallId, result: preview(content), details, isError, durationMs: Date.now() - t0, ...(invalidArgAttempt === undefined ? {} : { invalidArgAttempt }) });
     const result = { type: 'tool_result', toolCallId, content, isError };
     capToolResults([result], maxToolResultChars);

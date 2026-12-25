@@ -101,7 +101,7 @@ function sources() {
   // draws. ALSO: a second control on an option's row, which its step lights with it.
   // A name made as it's drawn counts as its fixed part: `addkey:${tts}` is addkey, `${tts}key-remove` is key-remove.
   const ALSO = { geral: { syncallow: 'syncrow', syncstop: 'syncrow', syncsetup: 'syncrow' }, fala: { 'key-remove': 'addkey' } };
-  const PAGE_FN = { fala: ['speakingPage', 'studioRows'], escuta: ['listeningPage', 'micPicker', 'speakPicker'], atalhos: ['shortcutsPage'], geral: ['generalPage'] };
+  const PAGE_FN = { fala: ['speakingPage', 'elevenVoices', 'studioRows'], escuta: ['listeningPage', 'micPicker', 'speakPicker'], atalhos: ['shortcutsPage'], geral: ['generalPage'] };
   // Buttons drawn from a list (`rec-${id}`): the start of the name, and what the list has.
   const list = (re, one) => [...(panelJs.match(re)?.[1] ?? '').matchAll(one)].map((m) => m[1]);
   const made = { 'rec-': list(/const SHORTCUT_LABELS = \{([^}]+)\}/, /(\w+): \$t\(/g), 'bind-': list(/const BIND_ROWS = \[(.+)\];/, /\['(\w+)', \$t\(/g) };
@@ -152,7 +152,7 @@ function sources() {
   // The names a window writes with something in them (`Voice for ${state.name}`, `${T} key`), and the voice providers those
   // take, called the same in both languages.
   const services = [...(panelJs.match(/const TTS_NAMES = \{([^}]+)\}/)?.[1] ?? '').matchAll(/: '([^']+)'/g)].map((m) => m[1]);
-  assert.equal(services.length, 3, `the voice providers are found (${services})`);
+  assert.equal(services.length, 4, `the voice providers are found (${services})`);
   const written = new Set([...shown.matchAll(/\$t`([^`$]*)\$\{[^{}`]+\}([^`$]*)`/g)].map((m) => `${m[1]}{0}${m[2]}`));
   const filled = Object.entries(globalThis.JARVIS_PT_BR).filter(([en, pt]) => typeof pt === 'string' && written.has(en) && /\p{L}/u.test(en.replace('{0}', '')));
   names.splice(0, names.length, ...names.filter((n) => !n.some(half)), ...langs.flatMap((a) => langs.map((b) => [a, b])));
@@ -183,7 +183,7 @@ const sentences = (s) => s.replace(/"[^"]*"|“[^”]*”/g, 'Q').trim().split(/
 // Capitals in the middle of a sentence that aren't a name on the app's screens: brands, keys, names made up in an example, file sizes and the places
 // that hold a page. Anything else there is taken for an option, a page or a button, and must be written as it is shown.
 const PLAIN = new Set(('I|X|AI|IA|MB|Mac|Windows|Linux|Balu|Daludi|OpenBot|Claude|Gemini|Google Gemini|Google AI Studio|Google Calendar|Google Agenda|Gmail|Drive|iCloud Drive|Docs|Sheets|YouTube|GitHub|Composio|'
-  + 'Google|Anthropic|AIs|IAs|Fish Audio|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Apple|Spanish|Hey Balu|Ei Balu|Sunny|Nina|Esc|Shift+Enter|PDF|API Keys|Portuguese|Linear|Notion|Obsidian|Calendar|Agenda|Documents|Documentos|Big window|Janela grande|Panel header|Topo do painel|Below the panel menu|Embaixo do menu do painel|Menu bar icon|Ícone na barra de menus').split('|'));
+  + 'Google|Anthropic|AIs|IAs|Fish Audio|ElevenLabs|VoiceStudio|Flash Lite|Flash|Drama 3|S2.1 Pro|Todoist|Ollama|LM Studio|Bluetooth|AirPods|Accessibility|Acessibilidade|Apple|Spanish|Hey Balu|Ei Balu|Sunny|Nina|Esc|Shift+Enter|PDF|API Keys|Portuguese|Linear|Notion|Obsidian|Calendar|Agenda|Documents|Documentos|Big window|Janela grande|Panel header|Topo do painel|Below the panel menu|Embaixo do menu do painel|Menu bar icon|Ícone na barra de menus').split('|'));
 const LOCAL = ['Ollama', 'LM Studio'];
 const plainNames = [...PLAIN].sort((a, b) => b.length - a.length);
 // A title that says what of the option it is about, "Ask: explain with a drawing", names the part before the colon.
@@ -486,7 +486,7 @@ function check(T, src) {
 // ---------- run it ----------
 const src = sources();
 assert.ok(src.options.geral.size >= 17, `General's options are found (${[...src.options.geral]})`);
-assert.deepEqual([...src.options.fala].sort(), ['addkey', 'fishmodel', 'geminimodel', 'geminivoice', 'replies', 'studiospeak', 'studiovoice', 'tts', 'voicemode', 'voicestudio_check'], "Speaking's options are found");
+assert.deepEqual([...src.options.fala].sort(), ['addkey', 'elevenvoice', 'fishmodel', 'geminimodel', 'geminivoice', 'replies', 'studiospeak', 'studiovoice', 'tts', 'voicemode', 'voicestudio_check'], "Speaking's options are found");
 assert.deepEqual([...src.options.escuta].sort(), ['autolisten', 'autopause', 'listenevery', 'listensecs', 'mic', 'micpause', 'mutetalk', 'snoozelisten', 'speechlang', 'voice', 'voicedl', 'wakename', 'wakeword'], "Listening's options are found, on both tabs");
 assert.deepEqual([...src.options.atalhos].sort(), ['bind-ask', 'bind-list', 'bind-panel', 'bind-summon', 'bind-talk', 'highlight-keys', 'rec-list', 'rec-pause', 'rec-snap', 'rec-summon', 'talk', 'write'], "Shortcuts' options are found, and the commands' where no app may hold a key");
 assert.deepEqual([...src.buttons.inicio].sort(), ['ask', 'list', 'new', 'show', 'snap', 'stop', 'teach'], "Home's buttons are found");

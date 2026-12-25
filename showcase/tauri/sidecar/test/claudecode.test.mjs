@@ -260,3 +260,23 @@ console.log('claudecode ok');
   assert.match(asked[0], /^Run `rm -rf ~\/jarvis-claude-bridge-test`\?/, 'the ASK command is put to the user');
   assert.ok(replies[1].isError && /said no, so the command didn't run/.test(replies[1].content[0].text), 'a no stops the ASK command');
 }
+
+{ // A key read by a tool never reaches the model or the screen, ElevenLabs' (sk_…) included; a picture, a short sk_ and
+  // an ordinary word stay as they are.
+  const { createToolBridge } = await import('../claudecode.mjs');
+  const mine = 'sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d', word = 'task_list_with_many_words_here';
+  const text = `key ${mine}, sk_8 and ${word}`, clean = `key [REDACTED], sk_8 and ${word}`, picture = { type: 'image', mediaType: 'image/png', data: 'c2tfNGY5YTFjN2UyYjhk' };
+  const outs = { plain: text, parts: { content: [{ type: 'text', text }, picture], details: { lines: [text], count: 2, none: null } } };
+  const events = [], waiting = new Map();
+  const tools = [...Object.keys(outs).map((name) => ({ name, description: name, parameters: z.object({}), execute: async () => outs[name] })),
+    { name: 'broken', description: 'broken', parameters: z.object({}), execute: async () => { throw new Error(text); } }];
+  const b = createToolBridge({ tools, onEvent: (e) => events.push(e) });
+  const transport = { onmessage: undefined, async send(m) { waiting.get(m.id)?.(m.result); } };
+  await b.config.instance.connect(transport);
+  const call = (name) => new Promise((resolve) => { waiting.set(name, resolve); transport.onmessage({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: {} } }); });
+  assert.equal((await call('plain')).content[0].text, clean, "ElevenLabs' key is masked");
+  assert.deepEqual((await call('parts')).content, [{ type: 'text', text: clean }, { type: 'image', data: picture.data, mimeType: 'image/png' }]);
+  assert.equal((await call('broken')).content[0].text, clean, 'in an error too');
+  assert.deepEqual(events.filter((e) => e.type === 'tool_call_end').map((e) => e.details), [undefined, { lines: [clean], count: 2, none: null }, undefined]);
+  assert.ok(!JSON.stringify(events).includes(mine));
+}

@@ -27,10 +27,10 @@ const OVERLAY: &[&str] = &[
     "see_memory", "ui_ready",
 ];
 
-/// panel/panel.js (panel_fishkey and panel_geminikey: `panel_${tts}key`).
+/// panel/panel.js (panel_fishkey, panel_geminikey and panel_elevenlabskey: `panel_${tts}key`).
 const PANEL: &[&str] = &[
-    "copy_bind", "copy_problem", "dashboard", "menu", "open_link", "panel_fishkey", "panel_geminikey", "panel_key",
-    "panel_local_add", "panel_open", "secondbrain", "tour",
+    "copy_bind", "copy_problem", "dashboard", "menu", "open_link", "panel_elevenlabskey", "panel_fishkey",
+    "panel_geminikey", "panel_key", "panel_local_add", "panel_open", "secondbrain", "tour",
 ];
 
 /// dashboard/dashboard.js (its review cards answer through it too).
@@ -132,6 +132,7 @@ mod tests {
     fn each_kind_sends_only_its_own_types() {
         assert!(may_send("overlay", "answer") && may_send("overlay", "ink_closed") && may_send("overlay", "live_hangup"));
         assert!(may_send("dashboard", "flow_approve") && may_send("dashboard", "stop_all") && may_send("dashboard", "dashboard"));
+        assert!(may_send("panel", "panel_elevenlabskey") && !may_send("overlay", "panel_elevenlabskey"));
         assert!(may_send("panel", "panel_geminikey") && may_send("panel", "dashboard"));
         assert!(may_send("onboarding", "ob_hello") && may_send("onboarding", "set_actions"));
         assert!(!may_send("overlay", "flow_approve") && !may_send("panel", "flow_run") && !may_send("onboarding", "bridge_toggle"));

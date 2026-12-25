@@ -13,6 +13,7 @@ const KEYS = [
   [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, '<key>'],
   [/\bwhsec_[A-Za-z0-9+/=_-]{8,}/g, '<key>'], // a webhook signing secret (Standard Webhooks; the OpenBot bridge)
   [/\bak_[A-Za-z0-9_-]{12,}/g, '<key>'], // Composio
+  [/\bsk_[A-Za-z0-9]{20,}/g, '<key>'], // ElevenLabs
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '<token>'],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, '$1 <token>'],
   [/([?&](?:key|token|access_token|refresh_token|api_key|apikey|code|sig|signature)=)[^&\s"']+/gi, '$1<redacted>'],

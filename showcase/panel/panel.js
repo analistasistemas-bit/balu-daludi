@@ -624,7 +624,7 @@
   const refresh = (focusKey) => (tab === 'memory' && ui.mtab === 'facts' && ['find-facts', 'remember'].includes(document.activeElement?.id) ? refreshFacts() : render(focusKey));
 
   // ---------------------------------------------------------------- Settings
-  // A masked key field that opens in place. id: a provider, or a voice service ('fish', 'gemini'). kinds: the kinds of key it takes
+  // A masked key field that opens in place. id: a provider, or a voice service ('fish', 'gemini', 'elevenlabs'). kinds: the kinds of key it takes
   // (Kimi and Xiaomi: a plan key or a pay-per-token key), picked above the field; onsave gets the kind's id.
   function keyForm(id, label, onsave, kinds = null) {
     const kind = kinds?.find((x) => x.id === ui.kind[id]) ?? kinds?.[0];
@@ -925,10 +925,29 @@
   }
   const GEMINI_SAYS = $t("About the voice: on Gemini's free plan, Google may use what you say to it.");
   const geminiSays = () => el('p', { className: 'why wrap apart', textContent: GEMINI_SAYS });
-  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', voicestudio: 'VoiceStudio' };
+  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', elevenlabs: 'ElevenLabs', voicestudio: 'VoiceStudio' };
+  const addKeyToHear = (id) => (id === 'elevenlabs' ? $t('Add an ElevenLabs key to hear me talk.') : $t`Add a ${TTS_NAMES[id]} key to hear me talk.`);
+  // ElevenLabs is paid: said before its key can be typed. Then the account's own voices (state.eleven), nothing else to pick.
+  const ELEVEN_KEYS = 'https://elevenlabs.io/app/developers/api-keys';
+  const elevenPays = () => el('p', { className: 'why wrap apart', textContent: $t('ElevenLabs charges for what I say, straight to your account there. The free plan covers a share each month and does not include voices from their library. See prices at elevenlabs.io/pricing.') });
+  const elevenSteps = () => el('div', { className: 'reveal', 'data-anim': 'eleven-steps' },
+    el('ol', { className: 'why wrap' }, [$t('Create an account at elevenlabs.io.'), $t('Open API Keys and create a key allowed to speak (Text to Speech) and see voices (Voices).'), $t('Copy the key and paste it here.')].map((x) => el('li', { textContent: x }))),
+    el('span', { className: 'row-btns' }, link($t('Open API Keys'), () => send({ type: 'open_link', url: ELEVEN_KEYS }), { k: 'elevenkeys' })));
+  function elevenVoices() {
+    const e = state.eleven ?? { loading: true }, voices = e.voices ?? [], T = $t`Voice for ${state.name}`;
+    // With no list, the block with the line that says why takes the list's name: the tour lights it.
+    return el('div', { className: 'reveal', 'data-anim': 'eleven-voice', 'data-k': voices.length ? null : 'elevenvoice' },
+      el('p', { className: 'sub', textContent: T }),
+      e.loading ? el('p', { className: 'why', role: 'status', textContent: $t('Getting your voices…') }) : null,
+      voices.length ? el('span', { className: 'px field select' },
+        el('select', { 'aria-label': T, 'data-k': 'elevenvoice', on: { change: (x) => act(`elevenvoice:${x.target.value}`) } },
+          voices.map((v) => el('option', { value: v.id, textContent: v.name, selected: v.id === e.voice })))) : null,
+      e.note ? el('p', { className: `why wrap${e.why === 'empty' || e.why === 'hidden' ? '' : ' late'}`, role: 'status', textContent: e.note }) : null);
+  }
   function speakingPage() {
     // The service that speaks, each with its own key: Fish Audio's voice is the look's and it has models to pick
-    // from; Gemini has a list of voices and two models; VoiceStudio runs on this computer and needs no key.
+    // from; Gemini has a list of voices and two models; ElevenLabs has the account's voices; VoiceStudio runs on this
+    // computer and needs no key.
     const tts = TTS_NAMES[state.tts] ? state.tts : 'fish', T = TTS_NAMES[tts], local = tts === 'voicestudio', hasKey = local || !!state[`${tts}Key`];
     // Gemini can speak with the key the AI already has (the Model page), until the voice gets one of its own.
     const shared = tts === 'gemini' && hasKey && !!state.geminiShared;
@@ -941,14 +960,16 @@
         state.voiceMode === 'live' ? geminiSays() : null]),
       group($t('Spoken replies'), $t('Hear me as well as read me.'), null,
         picks($t('Replies'), [['text', $t('Text only')], ['voice', $t('Voice and text')]], state.replies, (x) => {
-          if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note($t`Add a ${T} key to hear me talk.`); return; }
+          if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(addKeyToHear(tts)); return; }
           act(`replies:${x}`);
         }, 'replies', { text: $t('I answer in writing only.'), voice: $t`I say my answers out loud too, in the voice below${hasKey ? '' : `. Needs a ${T} key`}.` }),
         el('p', { className: 'sub', textContent: $t('Voice provider') }),
         picks($t('Voice provider'), Object.entries(TTS_NAMES), tts, (x) => {
-          if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note($t`Add a ${TTS_NAMES[x]} key to hear me talk.`); } // its key field opens with it
+          if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note(addKeyToHear(x)); } // its key field opens with it
           act(`tts:${x}`);
-        }, 'tts', { fish: $t('A voice for each look, acted out with feeling. Billed to your Fish Audio account.'), gemini: $t("Google's voices: pick one of 30. Billed to your Google AI Studio account."), voicestudio: $t('The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.') }),
+        }, 'tts', { fish: $t('A voice for each look, acted out with feeling. Billed to your Fish Audio account.'), gemini: $t("Google's voices: pick one of 30. Billed to your Google AI Studio account."), elevenlabs: $t('Natural voices. Paid, with a free share each month.'), voicestudio: $t('The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.') }),
+        tts === 'elevenlabs' ? elevenPays() : null,
+        tts === 'elevenlabs' && hasKey ? elevenVoices() : null,
         tts === 'gemini' && !(state.os === 'mac' && state.voiceMode === 'live') ? geminiSays() : null,
         local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
         local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
@@ -976,8 +997,9 @@
         local ? null : el('div', { className: 'setting' },
           el('span', {}, $t`${T} key`, el('small', { textContent: shared ? $t('Shared with the Model page') : hasKey ? $t`Saved in ${where()}` : $t('Needed for spoken replies') })),
           el('span', { className: 'row-btns' },
-            link(ui.key === tts ? $t('Cancel') : shared ? $t('Use another') : hasKey ? $t('Change') : $t('Add'), () => toggleKey(tts), { k: `addkey:${tts}`, aria: hasKey ? $t`Change the ${T} key` : $t`Add a ${T} key` }),
+            link(ui.key === tts ? $t('Cancel') : shared ? $t('Use another') : hasKey ? $t('Change') : $t('Add'), () => toggleKey(tts), { k: `addkey:${tts}`, aria: hasKey ? $t`Change the ${T} key` : tts === 'elevenlabs' ? $t('Add an ElevenLabs key') : $t`Add a ${T} key` }),
             hasKey && !shared && ui.key !== tts ? armed($t('Remove'), $t('Confirm'), `${tts}key-remove`, `${tts}key_remove`, $t`Remove the ${T} key`) : null)),
+        tts === 'elevenlabs' && (!hasKey || ui.key === tts) ? elevenSteps() : null,
         local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key }))),
     ];
   }
@@ -1740,6 +1762,15 @@
       engine: { ok: false, reason: 'engine', message: $t("VoiceStudio's voice engine isn't ready (CosyVoice): not installed. Pick or install an engine in VoiceStudio, then press Check again.") },
     };
     if (q.has('studio')) Object.assign(s, { tts: 'voicestudio', studio: STUDIO[q.get('studio')] ?? STUDIO.on });
+    // ?eleven: ElevenLabs is the voice provider, its key saved (?eleven=nokey, loading, empty, or why it can't speak: key, permission, hidden, standard, paid, credit, busy, network).
+    const ELEVEN_WHY = {
+      key: $t`That key didn't work. Copy it again from ${'elevenlabs.io'} and retry.`, permission: $t('The key is valid but is not allowed to speak. On the ElevenLabs site, turn on Text to Speech for this key and try again.'),
+      hidden: $t('The key works but does not let me see your voices. I will use a default voice.'), empty: $t('No voices in your account. Add one on the ElevenLabs site.'), paid: $t('This voice needs a paid ElevenLabs plan. Pick another.'),
+      standard: $t('ElevenLabs does not let your account use my default voice, so I keep answering in writing. On their site, turn on Voices for this key, then pick one of your voices here.'),
+      credit: $t('Your ElevenLabs credit ran out. I keep answering in writing.'), busy: $t('ElevenLabs got too many requests just now. Try again in a moment.'), network: $t('With no internet, I have no voice. I keep answering in writing.'),
+    };
+    const elevenDemo = (why) => ({ loading: why === 'loading', voices: ['loading', 'empty', 'hidden', 'standard'].includes(why) ? [] : [{ id: 'v1', name: 'Marina' }, { id: 'v2', name: 'Caio' }], voice: ['loading', 'empty', 'hidden', 'standard'].includes(why) ? null : 'v1', why: ELEVEN_WHY[why] ? why : null, note: ELEVEN_WHY[why] ?? '' });
+    if (q.has('eleven')) Object.assign(s, { tts: 'elevenlabs', elevenlabsKey: q.get('eleven') !== 'nokey', eleven: elevenDemo(q.get('eleven')) });
     // ?teach=claude, lite, screen or accessibility: what Teach me still needs.
     if (q.has('teach')) { const t = q.get('teach'); s.tour.conds.claude = t !== 'claude'; if (t === 'lite') s.lite = true; else if (t !== 'claude') s.teachNeeds = t; }
     // ?noai: nothing connected. ?signedout: the main AI's account is gone. ?limit: the main AI is at its limit. ?perms=mic,screen: what the Mac refused.
@@ -1766,6 +1797,7 @@
       const id = args.msg?.id ?? '';
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('elevenvoice:') && s.eleven) { s.eleven.voice = id.slice(12); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('studiovoice:') && s.studio) { s.studio.voice = id.slice(12) === 'default' ? null : id.slice(12); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'secondbrainclear') { s.secondBrain = { saved: null, using: null, missing: false, found: [] }; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       // The Second brain page's checks and saves, answered with sample results (everything there, or to be made).

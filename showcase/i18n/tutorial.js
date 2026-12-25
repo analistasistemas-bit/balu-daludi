@@ -31,10 +31,11 @@
 // and the Speaking page's (state.tts is the voice provider, its key or its app decide what the page draws):
 //   geminiKey there is a Gemini key: the voice's own or the Model page's (state.geminiKey)
 //   speaks    replies are said aloud too (state.replies 'voice')
-//   fish / gemini / studio   the voice provider in use (state.tts)
+//   fish / gemini / eleven / studio   the voice provider in use (state.tts)
 //   voiceKey  that provider can be used: its key is there (VoiceStudio needs none)
 //   voiceShared  Gemini speaks with the Model page's key (state.geminiShared)
 //   fishFree  Fish Audio is on its free model, with no credit left (state.fishFree)
+//   elevenVoices  the list of the ElevenLabs account's voices is here, with some (state.eleven.voices)
 //   studioOk  VoiceStudio is open and ready (state.studio.ok); studioBusy: still being looked for (.checking);
 //             studioVoices: it has saved voices (.voices)
 // and what the lists hold (the sidecar's; facts, the panel's own state too):
@@ -222,7 +223,18 @@
       text: T('Choose Text only or Voice and text, and which voice service reads my answers aloud.',
         'Escolha Só texto ou Voz e texto, e qual serviço de voz lê minhas respostas em voz alta.'),
       where: T('Speaking > Spoken replies and Voice provider', 'Fala > Respostas faladas e Serviço de voz'),
-      synonyms: { en: ['voice', 'speaking', 'read aloud', 'fish audio', 'gemini', 'voicestudio', 'access key'], pt: ['fala', 'voz', 'ler em voz alta', 'fish audio', 'gemini', 'voicestudio', 'chave de acesso'] },
+      synonyms: { en: ['voice', 'speaking', 'read aloud', 'fish audio', 'gemini', 'elevenlabs', 'voicestudio', 'access key'], pt: ['fala', 'voz', 'ler em voz alta', 'fish audio', 'gemini', 'elevenlabs', 'voicestudio', 'chave de acesso'] },
+    }),
+    item({
+      id: 'elevenlabs-voice', theme: 'talk', rev: 3, step: 'fala-eleven-voz', // with no key yet: Voice provider, the first step about it
+      title: T('ElevenLabs voice', 'Voz do ElevenLabs'),
+      text: T('I can speak with the voices in your ElevenLabs account, in spoken replies. It is paid through your account there, with a free share each month.',
+        'Eu posso falar com as vozes da sua conta do ElevenLabs, nas respostas faladas. É pago na sua conta de lá, com uma parte grátis por mês.'),
+      variants: [{ when: ['mac'], text: T('I can speak with the voices in your ElevenLabs account, in spoken replies and in Classic mode; in Live, the voice is still Gemini’s. It is paid through your account there, with a free share each month.', // Live is only there
+        'Eu posso falar com as vozes da sua conta do ElevenLabs, nas respostas faladas e no modo Clássico; no Ao vivo, a voz continua a do Gemini. É pago na sua conta de lá, com uma parte grátis por mês.') }],
+      where: T('Speaking > Voice provider > ElevenLabs', 'Fala > Serviço de voz > ElevenLabs'),
+      say: T('Tell me a joke.', 'Me conta uma piada.'),
+      synonyms: { en: ['elevenlabs', 'natural voice', 'voice provider', 'access key'], pt: ['elevenlabs', 'voz natural', 'serviço de voz', 'chave de acesso'] },
     }),
     item({
       id: 'new-chat', theme: 'talk', step: 'inicio-nova',
@@ -865,10 +877,10 @@
   const SNOOZE = T('Example: the reminder goes off and you say: “Snooze 10 minutes.”', 'Exemplo: o lembrete toca e você diz: “Me lembre daqui a 10 minutos.”');
   const CIRCLE_RESUMED = T('Once you resume listening, ask: “What is this for?”', 'Depois de retomar a escuta, pergunte: “Para que serve isto?”');
   const CALL_ME = T('Say: “Hey {wake}, what time is it in Lisbon?”', 'Diga: “Ei {wake}, que horas são em Lisboa?”');
-  const PROVIDERS = T('Who makes my voice. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, with a limited free plan, then billed to your account there. VoiceStudio: a free app that runs on this computer and is slower. It comes set to Fish Audio.',
-    'Quem faz a minha voz. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá. VoiceStudio: app grátis que roda neste computador e é mais lento. Vem em Fish Audio.');
-  const PROVIDERS_LIVE = T('Who makes my voice outside Live, where it is always Gemini. Fish Audio: a voice with feeling, billed to your account there. Gemini: 30 Google voices, with a limited free plan, then billed to your account there. VoiceStudio: a free app that runs here, slower.',
-    'Quem faz a minha voz fora do Ao vivo, que usa sempre o Gemini. Fish Audio: voz com emoção, cobrada na sua conta de lá. Gemini: 30 vozes do Google, com plano grátis limitado; depois, cobradas na sua conta de lá. VoiceStudio: app grátis que roda aqui, mais lento.');
+  const PROVIDERS = T('Who makes my voice. Fish Audio: a voice with feeling. Gemini: 30 Google voices. ElevenLabs: natural voices. All three are billed to your account there; Gemini and ElevenLabs have a limited free share. VoiceStudio: a free app that runs on this computer and is slower. It comes set to Fish Audio.',
+    'Quem faz a minha voz. Fish Audio: voz com emoção. Gemini: 30 vozes do Google. ElevenLabs: vozes naturais. Os três são cobrados na sua conta de lá; Gemini e ElevenLabs têm uma parte grátis limitada. VoiceStudio: app grátis que roda neste computador e é mais lento. Vem em Fish Audio.');
+  const PROVIDERS_LIVE = T('Who makes my voice outside Live, where it is always Gemini. Fish Audio: a voice with feeling. Gemini: 30 Google voices. ElevenLabs: natural voices. All three are billed to your account there; Gemini and ElevenLabs have a limited free share. VoiceStudio: a free app that runs here, slower.',
+    'Quem faz a minha voz fora do Ao vivo, que usa sempre o Gemini. Fish Audio: voz com emoção. Gemini: 30 vozes do Google. ElevenLabs: vozes naturais. Os três são cobrados na sua conta de lá; Gemini e ElevenLabs têm uma parte grátis limitada. VoiceStudio: app grátis que roda aqui, mais lento.');
   const OTHER_VOICE = T('Example: for a voice with more feeling, use Fish Audio.', 'Exemplo: para uma voz com mais emoção, use Fish Audio.');
 
   // The button below the menu, in its two names.
@@ -1519,7 +1531,7 @@
       items: ['spoken-replies'],
     }),
     step({
-      id: 'fala-servico', menu: 'fala', rev: 2, target: '[data-k="tts:fish"]',
+      id: 'fala-servico', menu: 'fala', rev: 3, target: '[data-k="tts:fish"]',
       title: T('Voice provider', 'Serviço de voz'),
       text: PROVIDERS,
       example: T('Example: to pay nothing, install VoiceStudio.', 'Exemplo: para não pagar, instale o VoiceStudio.'),
@@ -1529,7 +1541,7 @@
         { when: ['live'], text: PROVIDERS_LIVE },
         { when: ['studio'], text: PROVIDERS, example: OTHER_VOICE },
       ],
-      items: ['spoken-replies'],
+      items: ['spoken-replies', 'elevenlabs-voice'],
     }),
     step({
       id: 'fala-studio', menu: 'fala', rev: 2, target: '[data-k="voicestudio_check"]', when: ['studio'],
@@ -1595,7 +1607,21 @@
       items: ['spoken-replies'],
     }),
     step({
-      id: 'fala-chave', menu: 'fala', rev: 2, target: '#pane-speaking [data-k^="addkey:"]', when: ['!studio'],
+      id: 'fala-eleven-voz', menu: 'fala', rev: 3, target: '[data-k="elevenvoice"]', when: ['eleven', 'voiceKey'],
+      title: T('Voice for {name}', 'Voz do {name}'),
+      text: T('The voices in your ElevenLabs account. Pick one and I start speaking with it. Some only work on their paid plan; if so, I tell you. Each of my looks keeps the voice you pick for it.',
+        'As vozes da sua conta do ElevenLabs. Escolha uma e eu passo a falar com ela. Algumas só funcionam no plano pago de lá; se for o caso, eu aviso. Cada visual meu guarda a voz que você escolher.'),
+      example: T('Example: change the voice and ask me for a joke.', 'Exemplo: troque a voz e me peça para contar uma piada.'),
+      variants: [
+        // Being fetched, none in the account, or a key that doesn't let me see them.
+        { when: ['!elevenVoices'], text: T('The voices in your ElevenLabs account show up here, for you to pick one. There are none yet, and this line says why. Each of my looks keeps the voice you pick for it.',
+            'As vozes da sua conta do ElevenLabs aparecem aqui, para você escolher uma. Por enquanto não há nenhuma, e esta linha diz o motivo. Cada visual meu guarda a voz que você escolher.'),
+          example: T('Example: add a voice to your account there and pick it here.', 'Exemplo: ponha uma voz na sua conta de lá e escolha aqui.') },
+      ],
+      items: ['elevenlabs-voice', 'spoken-replies'],
+    }),
+    step({
+      id: 'fala-chave', menu: 'fala', rev: 3, target: '#pane-speaking [data-k^="addkey:"]', when: ['!studio'],
       title: T('Fish Audio key', 'Chave Fish Audio'),
       text: T('The access key is a code you create on the Fish Audio site. It links my voice to your account there and is kept safely on this computer. Use Add to paste yours: once it is saved, I start speaking out loud.',
         'A chave de acesso é um código que você cria no site da Fish Audio. Ela liga a minha voz à sua conta de lá e fica guardada com segurança neste computador. Use Adicionar para colar a sua: depois de salva, eu passo a falar em voz alta.'),
@@ -1613,10 +1639,16 @@
         { when: ['gemini'], title: T('Gemini key', 'Chave Gemini'),
           text: T('The access key is a code you create on the Google AI Studio site. It links my voice to your Google account and is kept safely on this computer. Use Add to paste yours: once it is saved, I start speaking out loud.',
             'A chave de acesso é um código que você cria no site Google AI Studio. Ela liga a minha voz à sua conta do Google e fica guardada com segurança neste computador. Use Adicionar para colar a sua: depois de salva, eu passo a falar em voz alta.') },
+        { when: ['eleven', 'voiceKey'], title: T('ElevenLabs key', 'Chave ElevenLabs'),
+          text: T('The access key is a code that links my voice to your ElevenLabs account, which charges for what I say. Yours is already kept safely on this computer. Change puts another in its place. Remove deletes it from here, after you press Confirm. Then I only answer in writing.',
+            'A chave de acesso é um código que liga a minha voz à sua conta do ElevenLabs, que cobra pelo que eu falo. A sua já está guardada com segurança neste computador. Trocar põe outra no lugar. Remover apaga a chave daqui, depois de Confirmar. Aí eu respondo só por escrito.') },
+        { when: ['eleven'], title: T('ElevenLabs key', 'Chave ElevenLabs'),
+          text: T('The access key is a code you create on the ElevenLabs site; Open API Keys takes you there. It links my voice to your account there, which charges for what I say after the free share. It is kept safely on this computer. Use Add to paste yours.',
+            'A chave de acesso é um código criado no site do ElevenLabs, em Abrir API Keys. Ela liga a minha voz à sua conta, que cobra pelo que eu falo depois da parte grátis. Fica guardada com segurança aqui. Cole a sua em Adicionar.') },
         { when: ['voiceKey'], text: T('The access key is a code that links my voice to your Fish Audio account. Yours is already kept safely on this computer. Change puts another in its place. Remove deletes it from here, after you press Confirm. Then I only answer in writing.',
             'A chave de acesso é um código que liga a minha voz à sua conta da Fish Audio. A sua já está guardada com segurança neste computador. Trocar põe outra no lugar. Remover apaga a chave daqui, depois de Confirmar. Aí eu respondo só por escrito.') },
       ],
-      items: ['spoken-replies'],
+      items: ['spoken-replies', 'elevenlabs-voice'],
     }),
 
     // Listening
@@ -2977,7 +3009,7 @@
   // The condition and key placeholder names documented at the top, for the runtime and the test.
   const conditions = ['snap', 'circle', 'hotkeys', 'wake', 'hands', 'notLite', 'bridge', 'gameMode', 'notch', 'updater', 'live', 'claude',
     'actions', 'problem', 'login', 'learnSkills', 'sync', 'syncOn', 'syncPaused', 'updateIdle', 'notchReal', 'mac',
-    'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices',
+    'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices', 'eleven', 'elevenVoices',
     'facts', 'chats', 'flows', 'flowResult',
     'account', 'signedOut', 'strip', 'recent', 'skills', 'jobs', 'effort', 'hybridOn', 'helpersOn', 'backupsOn', 'reviewer', 'tidier',
     'voiceOn', 'voiceDownload', 'voiceLoading', 'voiceError', 'paused', 'pauseKey', 'mics', 'listenOn', 'wakeOn', 'voiceWait', 'snoozeOn', 'speechOnline',

@@ -70,13 +70,15 @@ function inPage() {
   const options = () => {
     const at = new Map();
     for (const b of PRESSES(open())) {
+      const how = b.closest('[data-anim="eleven-steps"]'); // how to get ElevenLabs's key, right under its row: one option
+      if (how) { at.get(how.previousElementSibling).push(how); continue; }
       const row = b.closest('.setting') ?? b.closest('.effort'), choice = b.closest('[role="radiogroup"]') ?? b.closest('.px.field.select');
       const part = !row && choice && [choice.closest('.reveal'), choice.closest('.group')].find((x) => x && choices(x) === 1 && ![...x.querySelectorAll('.setting')].some((s) => shown(s) && !s.contains(b))), over = choice?.previousElementSibling;
       const o = row ? [row] : part ? [part] : choice ? [over, choice].filter((x) => x && !x.matches('.setting')) : [b];
       at.set(o[0], o);
     }
-    // And a group that only says something, with nothing to press (Highlight): one option, in its place.
-    for (const g of open().querySelectorAll('.group')) if (shown(g) && g.querySelector('.setting') && !PRESSES(g).length) at.set(g, [g]);
+    // And a group that only says something, with nothing to press (Highlight, or ElevenLabs's voices when there are none): one option, in its place.
+    for (const g of open().querySelectorAll('.group:has(.setting), [data-anim="eleven-voice"]')) if (shown(g) && !PRESSES(g).length) at.set(g, [g]);
     return [...at.values()].sort((a, b) => (a[0].compareDocumentPosition(b[0]) & 4 ? -1 : 1));
   };
   const controls = (o) => o.flatMap((n) => (n.matches(PRESS) ? [n] : PRESSES(n)));
@@ -103,7 +105,7 @@ function inPage() {
       note: ((n) => n && { ...plain(n), text: n.textContent, on: n.checkVisibility({ visibilityProperty: true, opacityProperty: true }) })(card.querySelector('.bt-note')),
       under: ((n) => n && n.checkVisibility({ opacityProperty: true }))(card.querySelector('.bt-line > :not(.bt-note)')), intro: card.querySelector('.bt-intro')?.textContent ?? null,
       live: live?.isConnected && live === document.querySelector('.bt-card [aria-live]') ? live.textContent : 'no live region', others: words(pane).filter((q) => q.top >= view.top - 1 && !wordsOf(o ?? [card]).some((x) => x.left === q.left && x.top === q.top)),
-      name: o && firstText(o[0]), names: o && [firstText(o[0]), ...o.flatMap((n) => [...(n.matches('[aria-label]') ? [n] : []), ...n.querySelectorAll('[aria-label]')]).map((n) => n.getAttribute('aria-label')), ...[...pane.querySelectorAll('[role="tab"][aria-selected="true"]')].map((n) => n.textContent.trim())], text: o ? wordsOf(o) : [], controls: o ? controls(o).map(plain) : [], box: o && o.map(plain), off: !!o && !!controls(o)[0]?.disabled, inPane: !o || o.every((n) => pane.contains(n)), wraps: !!o && controls(o).every((n) => n.matches('.chord')), // a list of keys goes on to the next line
+      name: o && firstText(o[0]), names: o && [firstText(o[0]), ...o.flatMap((n) => [...(n.matches('[aria-label]') ? [n] : []), ...n.querySelectorAll('[aria-label]')]).map((n) => n.getAttribute('aria-label')), ...[...pane.querySelectorAll('[role="tab"][aria-selected="true"]')].map((n) => n.textContent.trim())], text: o ? wordsOf(o) : [], controls: o ? controls(o).map(plain) : [], box: o && o.map(plain), off: !!o && !!controls(o)[0]?.disabled, inPane: !o || o.every((n) => pane.contains(n)), wraps: !!o && (controls(o).every((n) => n.matches('.chord')) || o.some((n) => n.matches('[data-anim="eleven-steps"]'))), // a list of keys goes on to the next line, and so do the steps to a key
       dark: [...all.filter((x) => x !== o && !(sels && o?.some((n) => n.contains(x[0]) || x[0].contains(n)))).map((x) => x[0]), ...nav.filter((x) => x.getAttribute('aria-current') !== 'page' && inList(x)), ...tabs.filter((x) => x.getAttribute('aria-selected') !== 'true'), ...document.querySelectorAll('#title')].filter(shown).flatMap((n) => words(n).slice(0, 1)),
       rings: rings.filter((r) => !r.classList.contains('thin')).map(plain), thin: rings.filter((r) => r.classList.contains('thin')).map(plain),
       nav: nav.filter((x) => x.getAttribute('aria-current') === 'page').map((n) => ({ ...plain(n), page: n.dataset.page, text: n.textContent.trim() })),
@@ -289,13 +291,17 @@ const CASES = [
 const upTo = (n) => Object.assign({}, ...CASES.filter(([k]) => k <= n).map(([, s]) => s));
 // Speaking, by what speaks: the state, and the steps there after the first three (the same in all).
 const STUDIO = { ok: true, engine: 'OmniVoice', voices: [{ id: 'a1', name: 'Ben' }], voice: null };
+const ELEVEN = { voices: [{ id: 'a', name: 'Clara' }, { id: 'b', name: 'Theo' }], voice: 'a', why: null, note: '' };
 const VOICES = {
-  fresh: [{ tts: 'fish', replies: 'text', voiceMode: 'classic', fishKey: false, fishFree: false, geminiKey: false, geminiShared: false, studio: null }, ['fala-chave']],
+  fresh: [{ tts: 'fish', replies: 'text', voiceMode: 'classic', fishKey: false, fishFree: false, geminiKey: false, geminiShared: false, elevenlabsKey: false, eleven: null, studio: null }, ['fala-chave']],
   fish: [{ replies: 'voice', fishKey: true }, ['fala-fish-modelo', 'fala-chave']],
   fishfree: [{ replies: 'voice', fishKey: true, fishFree: true, voiceMode: 'live' }, ['fala-fish-modelo', 'fala-chave']],
   gemininokey: [{ tts: 'gemini' }, ['fala-chave']],
   gemini: [{ tts: 'gemini', replies: 'voice', geminiKey: true, voiceMode: 'live' }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave']],
   shared: [{ tts: 'gemini', replies: 'voice', geminiKey: true, geminiShared: true }, ['fala-gemini-voz', 'fala-gemini-modelo', 'fala-chave']],
+  elevennokey: [{ tts: 'elevenlabs' }, ['fala-chave']],
+  eleven: [{ tts: 'elevenlabs', replies: 'voice', elevenlabsKey: true, eleven: ELEVEN }, ['fala-eleven-voz', 'fala-chave']],
+  elevenempty: [{ tts: 'elevenlabs', replies: 'voice', elevenlabsKey: true, eleven: { voices: [], voice: null, why: 'empty', note: 'No voice in this account.' } }, ['fala-eleven-voz', 'fala-chave']],
   studio: [{ tts: 'voicestudio', replies: 'voice', studio: STUDIO }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto']],
   studioempty: [{ tts: 'voicestudio', replies: 'voice', studio: { ...STUDIO, voices: [] } }, ['fala-studio', 'fala-studio-voz', 'fala-studio-quanto']],
   studiooff: [{ tts: 'voicestudio', replies: 'voice', studio: { ok: false, reason: 'offline', message: 'VoiceStudio?' } }, ['fala-studio', 'fala-studio-quanto']],

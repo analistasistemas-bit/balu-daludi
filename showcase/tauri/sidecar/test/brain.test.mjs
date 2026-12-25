@@ -1,6 +1,6 @@
 // Side calls: which model folds and learns, the retry, the transcript they read, and what's kept of their reply.
 import assert from 'node:assert/strict';
-import { foldInput, foldPrompt, memoryInput, memoryPrompt, oneShot, parseBrain, sideThinking, summaryModelFor, transcript } from '../brain.mjs';
+import { foldInput, foldPrompt, memoryInput, memoryPrompt, oneShot, parseBrain, parseSkill, sideThinking, summaryModelFor, transcript } from '../brain.mjs';
 
 // The summary model is gg-core's cheaper pick, unless the current model is cheaper still.
 assert.equal(summaryModelFor('anthropic', 'claude-opus-5-5'), 'claude-sonnet-5-5', 'Opus folds on Sonnet');
@@ -40,6 +40,10 @@ assert.equal(sideThinking('huggingface', 'deepseek-ai/DeepSeek-V4.1-Flash', 'low
   assert.throws(() => parseBrain('no json here'), /no JSON/);
   assert.throws(() => parseBrain('{"facts": []}', { wantSummary: true }), /no summary/, 'a fold needs its summary');
   assert.ok(!/sk-ant/.test(parseBrain('{"summary": "They pasted sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 by mistake and were told to rotate it."}', { wantSummary: true }).summary), 'the summary is redacted too');
+  // ElevenLabs' keys; a short one, or one inside a word, is no key.
+  const mine = 'sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d', sum = `They pasted ${mine} by mistake, in task_list_with_many_words_here.`, j = parseBrain(JSON.stringify({ summary: sum, facts: [{ text: `Ken uses ${mine} to talk` }, { text: 'Ken calls it task_list_with_many_words_here' }, { text: 'Ken skates on sk_8' }] }), { wantSummary: true });
+  assert.equal(j.summary, sum.replace(mine, '[REDACTED]')); assert.deepEqual(j.facts.map((x) => x.text), ['Ken calls it task_list_with_many_words_here', 'Ken skates on sk_8']);
+  assert.equal(parseSkill(JSON.stringify({ skill: { name: 'talk aloud', description: 'Speaks a text aloud.', steps: `Call the site with ${mine} and play it.` } })), null, 'nor in a skill');
 }
 
 // Never a secret, in Portuguese too, with or without accents; a word that only has one inside it is fine.
@@ -70,7 +74,7 @@ console.log('brain tests: passed');
 
 // The skill pass: when it may run, what stops it, and what's kept of its reply.
 {
-  const { parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong } = await import('../brain.mjs');
+  const { shouldLearn, skillInput, skillPrompt, soundsWrong } = await import('../brain.mjs');
   assert.ok(shouldLearn({ okTools: 5 }), 'five tools that worked');
   assert.ok(!shouldLearn({ okTools: 4 }), 'too short to be a how-to');
   assert.ok(!shouldLearn({ okTools: 9, errors: 1 }), 'a tool failed');

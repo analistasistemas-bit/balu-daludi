@@ -9,6 +9,8 @@ const who = { home: '/Users/jane', user: 'jane' };
 const r = (s) => redact(s, who);
 assert.equal(r('key sk-ant-api03-AbCdEfGhIjKlMnOpQrSt here'), 'key <key> here');
 assert.equal(r('sk-proj-abcdefghijklmnop1234'), '<key>');
+assert.equal(r('pasted sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d by mistake'), 'pasted <key> by mistake', "ElevenLabs'");
+for (const s of ['sk_8', 'sk_abcdefghij123456789', 'task_list_with_many_words_here', 'task_abcdefghijklmnopqrstuvwxyz']) assert.equal(r(s), s, 'a short one, or inside a word: left alone');
 assert.equal(r('xai-abcdefghijklmnopqrstu'), '<key>');
 assert.equal(r('AIzaSyA1234567890abcdefghijklmnopqrs'), '<key>');
 assert.equal(r('ghp_abcdefghijklmnopqrstuvwxyz'), '<key>');
@@ -50,7 +52,8 @@ assert.deepEqual(act.map(([title]) => title), ['Activity log 2026-11-09.log', 'A
 assert.ok(act[1][1].startsWith('2026-11-10 event'), 'the newest day comes whole');
 
 // The report: a header saying where to send it, each section, all of it scrubbed.
-const report = buildReport({ now: new Date('2026-11-11T09:30:00Z'), version: '1.2.3', sections: [['System', { platform: 'win32' }], ['Voice helper log', '/Users/jane/x sk-ant-api03-AbCdEfGhIjKlMnOpQrSt'], ['Empty', '']] }, who);
+const report = buildReport({ now: new Date('2026-11-11T09:30:00Z'), version: '1.2.3', sections: [['System', { platform: 'win32' }], ['Voice helper log', '/Users/jane/x sk-ant-api03-AbCdEfGhIjKlMnOpQrSt'], ['Pasted', 'user: sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d'], ['Empty', '']] }, who);
+assert.doesNotMatch(report, /sk_4f9a/);
 assert.match(report, /^Balu - Daludi diagnostics\nMade 2026-11-11T09:30:00\.000Z by Balu - Daludi 1\.2\.3\./);
 assert.match(report, /Send this file to whoever is helping you/); assert.doesNotMatch(report, /github\.com/, 'no issue tracker of the original');
 assert.match(report, /-------- System -+\n\{\n {2}"platform": "win32"\n\}/);

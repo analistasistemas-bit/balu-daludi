@@ -47,7 +47,8 @@ import { describeMarks } from './marks.mjs';
 import { faviconFor } from './draw.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
-import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
+import { PROVIDERS, createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
+import { ELEVEN_SITE, elevenAccount, elevenText } from './elevenlabs.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
@@ -184,11 +185,12 @@ const DEFAULTS = {
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
   appLang: null, // the app's language ('pt-BR' or 'en'); null: not picked, so Brazilian Portuguese (i18n.mjs)
   speechLang: 'app', // the language talking is recognised in (macOS) and a Live call speaks: 'app' (the app's language), a locale like 'pt-BR', or 'auto' (follows the Mac's language list)
-  tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
+  tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini', 'elevenlabs' or 'voicestudio' (the VoiceStudio app on this computer)
   studioSpeak: 'short', // how much VoiceStudio says out loud: 'short', 'medium' or 'full' (it renders slower than real time)
   studioVoices: {}, // look → its VoiceStudio voice (a saved profile id; none: the selected engine's default voice)
   fishModel: FISH_CHOICES[0].id, // Drama 3 (most expressive) or S2.1 Pro (natural pace, cheaper)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
+  elevenVoices: {}, // look → the ElevenLabs voice (its id) picked for it; any: the account's first one, until one is picked
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
   micPaused: false, // listening paused (the pause shortcut, the panel, or by itself after a quiet while): no wake word, talk keys or auto-listen
   autoPauseMins: 10, // with voice on and nothing heard for this long, listening pauses by itself; 0 = never
@@ -316,27 +318,28 @@ const ownNow = () => (ownTurn.no === requestNo ? ownTurn : (ownTurn = { no: requ
 const saveConfig = () => writeJson(CONFIG_PATH, routed && defaultPick ? { ...config, provider: defaultPick.provider, model: defaultPick.model } : config, { backup: true });
 if (brainMigrated) saveConfig();
 
-// ---------- spoken replies (Fish Audio, Gemini or VoiceStudio) ----------
+// ---------- spoken replies (Fish Audio, Gemini, ElevenLabs or VoiceStudio) ----------
 // The key is the user's own: in the Keychain (macOS), DPAPI-encrypted (Windows) or the desktop's keyring (Linux),
 // never in the config or logs.
 // Each service has its own: secret is its name in that store, site is where a key comes from.
 const TTS = {
   fish: { id: 'fish', name: 'Fish Audio', secret: 'fish-audio', site: 'fish.audio' },
   gemini: { id: 'gemini', name: 'Gemini', secret: 'gemini-tts', site: 'aistudio.google.com' },
+  elevenlabs: { id: 'elevenlabs', name: 'ElevenLabs', secret: 'elevenlabs', site: ELEVEN_SITE },
   // On this computer: no key, never falls back to a paid service when it isn't running.
   voicestudio: { id: 'voicestudio', name: 'VoiceStudio', local: true },
 };
 const tts = () => TTS[config.tts] ?? TTS.fish;
 // Which have a key to speak with: 'own' (saved for the voice), 'shared' (Gemini only: the AI's Gemini key, from the
 // Model page, when no key was saved just for the voice) or false. For the one in use, speech.on says.
-const ttsKeys = { fish: false, gemini: false };
+const ttsKeys = { fish: false, gemini: false, elevenlabs: false };
 const hasVoiceKey = (id) => (id === tts().id ? speech.on : !!ttsKeys[id]);
 // The key the AI uses for Gemini, if it's an API key (the same Google AI Studio key speaks too).
 const brainGeminiKey = () => auth.resolveApiKey('gemini').then((c) => c?.accessToken || null).catch(() => null);
 // A service's key and which kind it is. Throws while the secret store can't be read.
 async function voiceKey(id) {
   // Linux: reading the keyring can pop up an "unlock your keyring" dialog (an auto-login desktop leaves it locked),
-  // so it's only read once a key has been saved there (fishKeySaved, geminiKeySaved).
+  // so it's only read once a key has been saved there (fishKeySaved, geminiKeySaved, elevenlabsKeySaved).
   const own = LINUX && !config[`${id}KeySaved`] ? null : await secrets.get(TTS[id].secret);
   if (own) return [own, 'own'];
   const shared = id === 'gemini' ? await brainGeminiKey() : null;
@@ -346,17 +349,40 @@ const secrets = createSecrets({ hands: process.env.JARVIS_HANDS || '', dataDir: 
 let voiceProblemAt = 0;
 let voiceLimited = false; // told that the replies' voice is at Gemini's limit (voiceLimit)
 let strip = null, stripSeq = 0; // the app's own line on screen (showStrip): { id, what, acts, msg }
+// ElevenLabs: the account's voices as last asked ({ why, voices }; null: being asked), why it isn't speaking now (cleared
+// once it's heard) and the voices it turned down for the account's plan. No voice of the account usable: a standard one.
+let elevenList = null, elevenNow = null, elevenAsks = 0;
+const elevenPaid = new Set();
+const elevenVoice = () => {
+  if (['hidden', 'empty'].includes(elevenList?.why)) return null;
+  const here = (id) => id && (!elevenList?.voices || elevenList.voices.some((v) => v.id === id));
+  return [config.elevenVoices?.[config.look], config.elevenVoices?.any].find(here) ?? null;
+};
+async function elevenAsk(key) {
+  const n = ++elevenAsks, a = await elevenAccount(key), was = elevenVoice();
+  if (n !== elevenAsks) return a;
+  elevenList = !a.ok ? { why: a.reason } : a.voices?.length ? { voices: a.voices } : { why: a.voices ? 'empty' : 'hidden' };
+  if (a.voices?.length && !a.voices.some((v) => v.id === config.elevenVoices?.any)) {
+    config.elevenVoices = { ...config.elevenVoices, any: (a.voices.find((v) => v.own) ?? a.voices[0]).id }; saveConfig();
+  }
+  if (['paid', 'standard', 'empty'].includes(elevenNow) && elevenVoice() !== was) elevenNow = null; // that was about another voice
+  if (speech.provider === 'elevenlabs') speech.setVoice(elevenVoice());
+  if (panelOpen) panel();
+  return a;
+}
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
 const BEAT_DIR = path.join(DATA_DIR, 'beats');
 const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
+  providers: { elevenlabs: { ...PROVIDERS.elevenlabs, account: elevenAsk } },
   emit: keepLiveVoice(() => liveCall.open, (m) => ui(m), (kind, data) => logLine(kind, data)),
-  log: (kind, data) => { if (kind === 'speech_first_audio') voiceLimitOver(); logLine(kind, data); },
+  log: (kind, data) => { if (kind === 'speech_first_audio') { voiceLimitOver(); elevenHeard(); } logLine(kind, data); },
   onModel: () => panel(), // the Speaking page says which one is in use
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
     if (what?.limit) return voiceLimit(what);
+    if (what?.provider === 'elevenlabs') return elevenTrouble(what);
     // VoiceStudio: said once a minute at most (it's local, so the reason is something they can fix now).
     if (what?.provider === 'voicestudio') {
       if (Date.now() - voiceProblemAt < 60_000) return;
@@ -382,11 +408,13 @@ function aimSpeaker(id) {
   speech.setStudioSpeak?.(config.studioSpeak); // how much VoiceStudio says out loud
   if (TTS[id]?.local) speech.setLocalVoice(studioVoice());
   else if (id === 'gemini') { speech.setVoice(geminiVoice()); speech.setModel(config.geminiModel); }
+  else if (id === 'elevenlabs') speech.setVoice(elevenVoice());
   else { speech.setVoice(lookVoice()); speech.setModel(config.fishModel); }
 }
 // The same, with its key: the one given, else the saved one.
 async function useTts(id, key) {
   voiceLimitOver(); // another service or key: whatever limit the last one was at isn't this one's
+  elevenList = null; elevenNow = null; elevenPaid.clear(); // asked again with the key
   aimSpeaker(id);
   if (TTS[id]?.local) return;
   if (key === undefined) [key, ttsKeys[id]] = await voiceKey(id).catch(() => [null, false]);
@@ -2613,15 +2641,50 @@ const againIn = (limit) => (limit?.secs ? ` ${limit.secs === 1 ? $t('Try again i
 // A reply's voice cut by the limit (speaker.mjs onProblem): told once until a voice is heard again; every Try again is
 // answered. The text of the reply is there either way. said: the reply's sentences, still growing.
 function voiceLimit({ limit, said }) {
+  const text = (limit.day ? $t('Gemini reached its limit for the day and my voice stopped. I keep answering in writing.') : limit.sure ? $t('Gemini reached its usage limit and my voice stopped. I keep answering in writing.') : $t('Gemini reached its usage limit or ran out of credit and my voice stopped. I keep answering in writing.')) + againIn(limit);
+  voiceCut(text, said, (again, change) => [again, change]);
+}
+function voiceCut(text, said, order) {
   if (voiceLimited) return;
   voiceLimited = true;
   if (panelOpen) panel();
-  const text = (limit.day ? $t('Gemini reached its limit for the day and my voice stopped. I keep answering in writing.') : limit.sure ? $t('Gemini reached its usage limit and my voice stopped. I keep answering in writing.') : $t('Gemini reached its usage limit or ran out of credit and my voice stopped. I keep answering in writing.')) + againIn(limit);
   if (onboarding) return say(text, 'concerned');
-  showStrip('voice', text, [
+  showStrip('voice', text, order(
     [$t('Try again'), () => { voiceLimited = false; voiceProblemAt = 0; if (!speech.talking && said.length) sayAloud([...said]); }],
-    [$t('Change the voice'), () => openPanel('speaking')],
-  ]);
+    [$t('Change the voice'), () => openPanel('speaking')]));
+}
+// No default voice either: with an account that has no voices, adding one is what helps.
+const elevenReason = (why) => (why === 'standard' && elevenList?.why === 'empty' ? 'empty' : why);
+// ElevenLabs couldn't speak: its reason's own sentence, never the service's words, and never another service instead. The
+// same reason is said once in ten minutes; no credit, once until a voice is heard again, with what can be done.
+function elevenTrouble({ why, said }) {
+  why = elevenReason(why);
+  const again = why === elevenNow && Date.now() - voiceProblemAt < 10 * 60_000;
+  elevenNow = why;
+  if (why === 'paid' && elevenVoice()) elevenPaid.add(elevenVoice());
+  if (why === 'credit') return voiceCut(elevenText(why), said, (retry, change) => [change, retry]);
+  if (panelOpen) panel();
+  if (again) return;
+  voiceProblemAt = Date.now();
+  say(elevenText(why), 'concerned');
+}
+function elevenHeard() {
+  if (tts().id !== 'elevenlabs' || !elevenNow) return;
+  elevenNow = null; elevenPaid.delete(elevenVoice());
+  if (panelOpen) panel();
+}
+// The Speaking page's: the account's voices, the one in use, and the line under them. loading: still being asked.
+const elevenState = () => {
+  const why = elevenNow ?? (elevenPaid.has(elevenVoice()) ? 'paid' : elevenList?.why ?? null);
+  return { loading: !elevenList, voices: (elevenList?.voices ?? []).map(({ id, name }) => ({ id, name })), voice: elevenVoice(), why, note: why ? elevenText(why) : '' };
+};
+function setElevenVoice(id) {
+  if (!elevenList?.voices?.some((v) => v.id === id) || id === elevenVoice()) return;
+  config.elevenVoices = { ...config.elevenVoices, [config.look]: id }; saveConfig(); // this look's
+  elevenNow = null; voiceProblemAt = 0; // what another voice was refused for isn't this one's
+  if (tts().id === 'elevenlabs') speech.setVoice(id);
+  menu();
+  if (tts().id === 'elevenlabs' && VOICE_ON()) speakLine($t('This is how I sound.'));
 }
 function voiceLimitOver() { voiceLimited = false; closeStrip('voice'); }
 /**
@@ -2930,6 +2993,7 @@ function setLook(l) {
   // Each look has its own voice with every service.
   if (tts().id === 'fish') speech.setVoice(lookVoice());
   else if (tts().id === 'gemini') speech.setVoice(geminiVoice());
+  else if (tts().id === 'elevenlabs') speech.setVoice(elevenVoice());
   else speech.setLocalVoice(studioVoice());
   ui({ kind: 'look', look: l }); menu();
   // Spoken only: the picker shows the words. Not over a reply, and a quick run of picks only says the last one.
@@ -2963,7 +3027,7 @@ function speakLine(text, mood = 'happy') {
   if (v) { v.say(text); v.end(); }
 }
 
-// Fish Audio or Gemini. One without a key yet speaks once it has one (the panel and the guide ask for it).
+// Fish Audio, Gemini or ElevenLabs. One without a key yet speaks once it has one (the panel and the guide ask for it).
 async function setTts(id) {
   if (!TTS[id] || id === tts().id) return;
   await voiceKeysLoaded;
@@ -2975,6 +3039,7 @@ async function setTts(id) {
     if (!(await studioReady())) return;
     if (!VOICE_ON()) return say($t('VoiceStudio is ready. Turn on Voice and text to hear it.'), 'happy');
   }
+  if (id === 'elevenlabs' && speech.on) { await speech.check(); if (tts().id !== id) return; } // the voice to use may not be the last one any more
   if (VOICE_ON()) speakLine($t('This is how I sound.'));
 }
 
@@ -3026,14 +3091,16 @@ async function removeVoiceKey(id = tts().id) {
   say(ttsKeys[id] === 'shared' ? $t`${t.name} key removed. I'll use the Gemini key from the Model page.` : used ? $t`${t.name} key removed. Replies are text only.` : $t`${t.name} key removed.`, 'happy');
 }
 
-// A key for Fish Audio or Gemini: checked, saved, and that service is then the one that speaks.
+// A key for Fish Audio, Gemini or ElevenLabs: checked, saved, and that service is then the one that speaks.
 // note(text, bad, problem): typed into the panel or the setup guide, so how it went shows there too, next to the field.
+const ELEVEN_PAYS = $k('ElevenLabs charges for what I say, straight to your account there. The free plan covers a share each month and does not include voices from their library. See prices at elevenlabs.io/pricing.');
 const KEY_STORE = MAC ? $k('Keychain') : LINUX ? $k('keyring') : '';
 async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = null, note = null } = {}) {
   const t = TTS[provider];
   if (!t) return;
   const say = note ? (text, mood, p) => { sayOut(text, mood); note(text, mood === 'concerned', p); } : sayOut;
-  const key = (given ?? (await ask({ prompt: $t`Paste your ${t.name} access key (a code from your AI account)`, placeholder: $t`${t.name} access key`, mask: true })))?.trim();
+  const eleven = t.id === 'elevenlabs', prompt = $t`Paste your ${t.name} access key (a code from your AI account)`;
+  const key = (given ?? (await ask({ prompt: eleven ? `${$t(ELEVEN_PAYS)} ${prompt}` : prompt, placeholder: $t`${t.name} access key`, mask: true })))?.trim();
   if (!key) return note?.($t`Paste your ${t.name} key first.`, true);
   if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say($t`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
   const was = tts().id;
@@ -3041,12 +3108,15 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const a = await speech.check();
   if (!a.ok) {
     await useTts(was);
+    if (eleven && a.reason !== 'other') return say(elevenText(a.reason), 'concerned');
     if (a.reason === 'speak') return say($t('The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.'), 'concerned');
     return say(a.reason === 'key' ? $t`That key didn't work. Copy it again from ${t.site} and retry.` : $t`I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
-  const tried = t.id === 'gemini' ? await speech.probe() : { ok: true };
-  if (!tried.ok && tried.status >= 400 && tried.status < 500 && tried.status !== 429) {
+  // ElevenLabs' only says who the key is: whether it may speak, has credit and may use the voice shows the same way.
+  const tried = t.id === 'gemini' || eleven ? await speech.probe() : { ok: true };
+  if (eleven && tried.why === 'key') { await useTts(was); return say(elevenText('key'), 'concerned'); }
+  if (!eleven && !tried.ok && tried.status >= 400 && tried.status < 500 && tried.status !== 429) {
     await useTts(was);
     return say($t`${t.name} took that key but won't speak with it: ${voiceWhy(tried.message)}.`, 'concerned');
   }
@@ -3062,12 +3132,15 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   saveConfig(); agentStale = true;
   menu(); if (onboarding) obState();
   voiceProblemAt = 0; // a new key's first failure is said straight away
+  // Kept: the same key speaks once that's put right on their site.
+  if (!tried.ok && eleven) { note?.(elevenText(elevenReason(tried.why)), true); return elevenTrouble({ why: tried.why, said: [$t('Voice on. This is how I sound.')] }); }
   if (!tried.ok) return say($t`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
   if (a.hidden) { // it speaks, but won't say how much credit is left
     const text = $t('The key was accepted but does not let me see your balance. The voice is on. Check your credit at fish.audio.');
     note?.(text);
     return speakLine(text);
   }
+  if (eleven) { note?.(elevenList?.why ? elevenText(elevenList.why) : $t`${t.name} key saved. Voice is on.`); return speakLine($t('Voice on. This is how I sound.')); }
   note?.($t`${t.name} key saved. Voice is on.`);
   speakLine(speech.model.endsWith('-free') ? $t("Voice is on, on Fish Audio's free model since the account has no credit.") : $t('Voice is on. This is how I sound.'));
 }
@@ -3443,9 +3516,9 @@ async function saveDiagnostics() {
       ...(await activityLogs(LOG_DIR, 800_000)),
     ];
     const file = path.join(await reportDir(HOME), reportName());
-    // Saved keys with no fixed shape (Fish Audio's; Composio's too, whatever its shape): masked by their value.
+    // Saved keys with no fixed shape (Fish Audio's and ElevenLabs'; Composio's too, whatever its shape): masked by their value.
     const quiet = async (f) => { try { return await f(); } catch { return null; } };
-    const known = await Promise.all([quiet(() => (config.fishKeySaved ? secrets.get(TTS.fish.secret) : null)), quiet(() => mcp.secret(COMPOSIO, 'headers', KEY_HEADER))]);
+    const known = await Promise.all([quiet(() => (config.fishKeySaved ? secrets.get(TTS.fish.secret) : null)), quiet(() => (config.elevenlabsKeySaved ? secrets.get(TTS.elevenlabs.secret) : null)), quiet(() => mcp.secret(COMPOSIO, 'headers', KEY_HEADER))]);
     await fs.writeFile(file, buildReport({ version: VERSION, sections }, { known }), { mode: 0o600 });
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
@@ -3589,10 +3662,11 @@ function tourConds() {
     actions: !!config.allowActions, problem: !!lastProblem, login: login.supported, learnSkills: true, sync: true, syncOn: !!config.syncDir, syncPaused: !!syncInfo.paused,
     updateIdle: UPDATES_ON && !update.result?.off && !update.available, notchReal: notchScreen, mac: MAC,
     // The Speaking page, as panelState gives it.
-    geminiKey: hasVoiceKey('gemini'), speaks: VOICE_ON(), fish: tts().id === 'fish', gemini: tts().id === 'gemini', studio: !!tts().local,
+    geminiKey: hasVoiceKey('gemini'), speaks: VOICE_ON(), fish: tts().id === 'fish', gemini: tts().id === 'gemini', eleven: tts().id === 'elevenlabs', studio: !!tts().local,
     voiceKey: !!tts().local || hasVoiceKey(tts().id), voiceShared: tts().id === 'gemini' && hasVoiceKey('gemini') && ttsKeys.gemini === 'shared',
     fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     studioOk: !!(tts().local && speech.local?.ok), studioBusy: !!tts().local && !speech.local, studioVoices: !!(tts().local && speech.local?.voices?.length),
+    elevenVoices: tts().id === 'elevenlabs' && speech.on && !!elevenList?.voices?.length,
     // What the lists hold: Memory, the big window's conversation and its flows (a result, or the line that says why there's none).
     facts: listFacts().length > 0, chats: chatConv.n > 0, flows: fl.length > 0, flowResult: fl.some((f) => f.lastResult || typeof f.lastRun?.text === 'boolean'),
     // The big window's pages, as dashboard.js draws them from the same lists.
@@ -3812,6 +3886,7 @@ function panelState() {
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
+    elevenlabsKey: hasVoiceKey('elevenlabs'), eleven: tts().id === 'elevenlabs' && speech.on ? elevenState() : null,
     voice: VOICE_OK ? {
       on: !!config.voice, gone: voiceGone, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkWords() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
@@ -4064,7 +4139,8 @@ async function onMenu(id, via) {
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'tour') tourFromMenu();
   // The Speaking page opened: on Fish's free model, credit may have been added since (creditAgain in speaker.mjs).
-  else if (id === 'speaking_open') await speech.creditAgain();
+  // On ElevenLabs, a voice may have been added on its site.
+  else if (id === 'speaking_open') await (speech.provider === 'elevenlabs' && speech.on ? speech.check() : speech.creditAgain());
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
   else if (id === 'forgetall:yes') { const n = await clearFacts(); undo.clear(); fieldNote = null; saved.clear(); menu(); panelNote($n(n, 'Forgot {0} thing.', 'Forgot {0} things.')); }
@@ -4155,8 +4231,11 @@ async function onMenu(id, via) {
   else if (id === 'fishkey_remove') removeVoiceKey('fish');
   else if (id === 'geminikey') voiceKeyLogin({ provider: 'gemini' });
   else if (id === 'geminikey_remove') removeVoiceKey('gemini');
+  else if (id === 'elevenlabskey') voiceKeyLogin({ provider: 'elevenlabs' });
+  else if (id === 'elevenlabskey_remove') removeVoiceKey('elevenlabs');
   else if (id.startsWith('tts:')) setTts(id.slice(4));
   else if (id.startsWith('geminivoice:')) setGeminiVoice(id.slice(12));
+  else if (id.startsWith('elevenvoice:')) setElevenVoice(id.slice(12));
   else if (id.startsWith('studiovoice:')) setStudioVoice(id.slice(12));
   else if (id === 'voicestudio_check') { await speech.checkLocal(); menu(); if (onboarding) obState(); }
   else if (id.startsWith('geminimodel:') && GEMINI_CHOICES.some((c) => c.id === id.slice(12))) {
@@ -4656,7 +4735,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       .catch((e) => { const p = problem('key', e, { store: KEY_STORE }); panelNote(p.text, true, p); });
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
-  } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
+  } else if (/^panel_(fish|gemini|elevenlabs)key$/.test(m.type) && typeof m.key === 'string') voiceKeyLogin({ provider: m.type.slice(6, -3), given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   // A review card's answer (onAnswer): a click on Approve is the only yes a review takes.
   else if (m.type === 'answer') onAnswer(m);
   // The big window (dashboard): opened, a message typed there (as if typed on the overlay), its mic, the History.

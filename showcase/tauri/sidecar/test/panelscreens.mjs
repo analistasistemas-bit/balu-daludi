@@ -131,7 +131,7 @@ const SCREENS = [
   ['skills', 'tab=skills&many=1'], ['skills, empty and no AI', 'tab=skills&noai&empty=1'], ['routines', 'tab=routines&many=1'], ['routines, empty', 'tab=routines&empty=1'], ['connections', 'tab=connections'],
   ['model', 'tab=model'], ['model, no AI', 'tab=default&noai'], ['accounts', 'tab=accounts'], ['advanced', 'tab=advanced'], ['advanced, no AI', 'tab=advanced&noai'], ['AI per task', 'tab=hybrid'], ['helpers', 'tab=subagents'], ['backup AI', 'tab=backups'],
   ['looks', 'tab=appearance'], ['size', 'tab=appearance', click('.tab:nth-child(2)')],
-  ['speaking', 'tab=speaking&live'], ['speaking, no credit', 'tab=speaking&fishfree'], ['speaking, Gemini', 'tab=speaking&tts=gemini'], ['speaking, VoiceStudio empty', 'tab=speaking&studio=empty'], ['speaking, VoiceStudio off', 'tab=speaking&studio=off'],
+  ['speaking', 'tab=speaking&live'], ['speaking, no credit', 'tab=speaking&fishfree'], ['speaking, Gemini', 'tab=speaking&tts=gemini'], ['speaking, VoiceStudio empty', 'tab=speaking&studio=empty'], ['speaking, ElevenLabs with no key', 'tab=speaking&eleven=nokey'], ['speaking, ElevenLabs refused', 'tab=speaking&eleven=permission'], ['speaking, VoiceStudio off', 'tab=speaking&studio=off'],
   ['listening', 'tab=listening&perms=mic&voiceoff'], ['hands free', 'tab=listening&gone', click('.tab:nth-child(2)')], ['shortcuts', 'tab=shortcuts'], ['general', 'tab=general'], ['second brain', 'tab=secondbrain'], ["what's new", 'tab=whatsnew'],
 ];
 for (const [i, [name, query, act]] of SCREENS.entries()) {

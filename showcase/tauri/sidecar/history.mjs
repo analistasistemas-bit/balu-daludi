@@ -27,6 +27,7 @@ export const isHistoryId = (id) => typeof id === 'string' && ID.test(id);
 const REDACTED = '[redacted]';
 const SECRET_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{16,}/g, // OpenAI / Anthropic style (sk-..., sk-ant-..., sk-proj-...)
+  /\bsk_[A-Za-z0-9]{20,}/g, // ElevenLabs
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub tokens
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, // Slack

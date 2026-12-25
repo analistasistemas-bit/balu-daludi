@@ -114,7 +114,7 @@ try {
     assert.deepEqual(Object.keys(st.tour.conds).sort(), [...T.conditions].sort(), 'every condition tutorial.js names');
     assert.equal(st.tour.conds.bridge, false);
     // A fresh install of Speaking: Classic, Text only, Fish Audio, and no key.
-    assert.deepEqual(['live', 'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices'].filter((k) => st.tour.conds[k]), ['fish']);
+    assert.deepEqual(['live', 'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices', 'eleven', 'elevenVoices'].filter((k) => st.tour.conds[k]), ['fish']);
     // And of Listening: voice control on, nothing paused, nothing hands-free. The voice model, where one is needed, isn't here.
     const v = st.voice, hears = ['voiceOn', 'voiceDownload', 'voiceLoading', 'voiceError', 'paused', 'pauseKey', 'mics', 'listenOn', 'wakeOn', 'voiceWait', 'snoozeOn', 'speechOnline'];
     assert.deepEqual(hears.filter((k) => st.tour.conds[k]), hears.filter((k) => ({ voiceOn: v.on, voiceDownload: v.download?.status === 'missing', voiceLoading: v.download?.status === 'downloading', voiceWait: v.on && v.download, pauseKey: v.pauseKeys })[k]));

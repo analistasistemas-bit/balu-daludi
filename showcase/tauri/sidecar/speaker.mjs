@@ -1,4 +1,4 @@
-// Speaks replies with Fish Audio, Gemini or VoiceStudio (the user's pick) and hands the audio to the overlay
+// Speaks replies with Fish Audio, Gemini, ElevenLabs or VoiceStudio (the user's pick) and hands the audio to the overlay
 // ({ kind: 'speech' } messages).
 // - VoiceStudio is the VoiceStudio app on this computer (voicestudio.mjs): no key, its selected engine, the user's saved
 //   VoiceStudio voice. A reply that fails there is reported and stays text; it never falls back to a paid service.
@@ -8,6 +8,8 @@
 //   audio, it's retried on the next model down from the pick, never a pricier one (Drama 3 → S2.1 Pro → free;
 //   S2.1 Pro → free) with everything said so far, and one that works is kept from then on; if it fails after
 //   audio, the rest stays text only.
+// - ElevenLabs (elevenlabs.mjs) has one model and no beats made ahead (each would be charged); its failures come with their
+//   reason (err.why), in the middle of a reply too. No service ever takes over from another one.
 // - Each reply has its own id, so audio from one that was stopped can never play over the next.
 // - Beats: when something slow starts (a web search, a page, the screen) and the model hasn't said anything,
 //   a short line ("One sec.", "On it." and 32 more, picked at random) plays so it's never silent. They're made once
@@ -19,15 +21,18 @@ import { DEFAULT_VOICE, FISH_MODELS, FREE_MODEL, FishVoice, RATE, fishAccount } 
 import { StudioVoice, studioStatus } from './voicestudio.mjs';
 import { cueFeel } from './speech.mjs';
 import { $t, I18N } from './i18n.mjs';
+import { ELEVEN_MODEL, ELEVEN_RATE, ElevenVoice, elevenAccount } from './elevenlabs.mjs';
 import { GEMINI_DEFAULT_VOICE, GEMINI_MODEL, GEMINI_MODELS, GEMINI_PITCH, GEMINI_RATE, GeminiVoice, geminiAccount } from './gemini.mjs';
 
 // The services that can speak. models: priciest first, the pick and the ones after it are tried in turn; pick:
 // the one used until the user picks (else the first); freeModel: the one for an account with no credit; rate:
 // the PCM's sample rate; warmDelay: how long a key, voice or model must stay put before its beats are made
-// (Gemini has 30 voices to try out, and making 34 beats for each one passed over would waste the allowance).
+// (Gemini has 30 voices to try out, and making 34 beats for each one passed over would waste the allowance); noBeats:
+// none are made ahead, one is spoken as it's needed.
 export const PROVIDERS = {
   fish: { id: 'fish', name: 'Fish Audio', Voice: FishVoice, account: fishAccount, models: FISH_MODELS, freeModel: FREE_MODEL, rate: RATE, defaultVoice: DEFAULT_VOICE },
   gemini: { id: 'gemini', name: 'Gemini', Voice: GeminiVoice, account: geminiAccount, models: GEMINI_MODELS, pick: GEMINI_MODEL, freeModel: null, rate: GEMINI_RATE, play: Math.round(GEMINI_RATE * GEMINI_PITCH), defaultVoice: GEMINI_DEFAULT_VOICE, warmDelay: 15_000 },
+  elevenlabs: { id: 'elevenlabs', name: 'ElevenLabs', Voice: ElevenVoice, account: elevenAccount, models: [ELEVEN_MODEL], freeModel: null, rate: ELEVEN_RATE, defaultVoice: null, noBeats: true },
 };
 
 // Silence trimmed from both ends (a little kept), so a beat starts the moment it plays.
@@ -121,6 +126,7 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
   // Failures just leave a gap: that beat is then spoken live instead. Three in a row and it stops for now (no
   // credit, or too many requests): the next account check starts it again.
   function warm() {
+    if (P.noBeats) return null;
     if (warming) return warming;
     const k = key, vo = voice, mo = model, p = P, lang = warmedLang = I18N.lang, list = phrases();
     const same = () => key === k && voice === vo && model === mo && P === p && I18N.lang === lang;
@@ -367,6 +373,7 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
         onError: async (err) => {
           if (done) return;
           log('speech_error', { id, model: m, heard: err.heard, message: err.message });
+          if (err.why) { cut = err.why === 'credit'; onProblem({ provider: P.id, why: err.why, said }); return finish(); }
           if (!err.heard && !heard) {
             // Is it the key? Asked whether or not there's another model to try (Gemini has just the one).
             // Not at a usage limit: the key is fine there, and asking would only hold up saying so.
@@ -416,12 +423,12 @@ export function createSpeaker({ emit, onProblem = () => {}, onModel = () => {}, 
     probe(text = 'Hi.') {
       if (localOn || !key) return Promise.resolve(localOn ? { ok: true } : { ok: false, status: null, message: 'no key' });
       return new Promise((done) => {
-        const v = new P.Voice({ key, voice, model, onAudio: () => { v.abort(); done({ ok: true }); }, onEnd: () => done({ ok: true }), onError: (e) => done({ ok: false, status: e.status ?? null, message: e.message }) }).open();
+        const v = new P.Voice({ key, voice, model, onAudio: () => { v.abort(); done({ ok: true }); }, onEnd: () => done({ ok: true }), onError: (e) => done({ ok: false, status: e.status ?? null, message: e.message, ...(e.why ? { why: e.why } : {}) }) }).open();
         v.say(text); v.end();
       });
     },
     setVoice(v) { if ((v || P.defaultVoice) !== voice) beats = new Map(); voice = v || P.defaultVoice; if (key) warm(); },
-    // Fish Audio, Gemini or VoiceStudio. Starts clean: the key, voice and model are the old service's, so set them again after.
+    // Fish Audio, Gemini, ElevenLabs or VoiceStudio. Starts clean: the key, voice and model are the old service's, so set them again after.
     setProvider(id) {
       const p = all[id];
       dropPrewarm(); // a socket opened for the old service is never used for the new one

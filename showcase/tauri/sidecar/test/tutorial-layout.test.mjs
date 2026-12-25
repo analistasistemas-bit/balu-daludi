@@ -99,7 +99,7 @@ async function reopened(lang, size) {
 // most steps and the longest words.
 await runAll(LANGS.flatMap((lang) => [
   ...Object.keys(VOICES).map((v) => () => walk(lang, PANEL, v, { enter: lang === 'en', name: shots ? `${lang}-${v}` : null, keys: v === 'gemini', quick: v !== 'gemini' })),
-  ...['gemini', 'studio', 'fishfree'].map((v) => () => walk(lang, LOW, v, { quick: true })),
+  ...['gemini', 'eleven', 'elevennokey', 'studio', 'fishfree'].map((v) => () => walk(lang, LOW, v, { quick: true })),
   () => resumed(lang, LOW, [['fala', 6]]),
   () => around(lang),
   ...[PANEL, LOW].map((size) => () => reopened(lang, size)),

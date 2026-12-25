@@ -200,18 +200,20 @@ assert.deepEqual(idx.items.map((i) => i.id), [a, b], 'index kept in step');
   assert.equal(redact('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghij'), 'Authorization: Bearer [redacted]');
   assert.equal(redact('token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), 'token [redacted]');
   assert.equal(redact('AIzaSyA-1234567890abcdefghijklmnopqrstu'), '[redacted]');
+  assert.equal(redact('minha chave é sk_4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d4f9a1c7e2b8d, tá?'), 'minha chave é [redacted], tá?'); // ElevenLabs
   // Ordinary text stays as it is.
-  for (const s of ['the key is under the mat', 'token de acesso expirou', 'skate sk-8', 'pedido 1234567890123456789012345678901234567890', 'Ação concluída']) assert.equal(redact(s), s);
+  for (const s of ['the key is under the mat', 'token de acesso expirou', 'skate sk-8', 'sk_8', 'sk_abcdefghij123456789', 'task_list_with_many_words_here', 'task_abcdefghijklmnopqrstuvwxyz', 'pedido 1234567890123456789012345678901234567890', 'Ação concluída']) assert.equal(redact(s), s);
 
   const c = createHistory({ dir, now });
   const id = c.start();
   c.append(id, { role: 'user', text: 'use a chave sk-ant-api03-SECRETSECRETSECRET123 no Composio' });
+  c.append(id, { role: 'user', text: 'ops, colei sk_SECRETSECRETSECRET1234567890' });
   c.append(id, { role: 'action', action: { what: 'Conectou com api_key=0123456789abcdef0123456789abcdef0123', app: 'Gmail', result: 'error', reason: 'token=ffffffffffffffffffffffffffffffffffff inválido' } });
   const raw = fs.readFileSync(path.join(dir, `${id}.json`), 'utf8') + fs.readFileSync(path.join(dir, 'index.json'), 'utf8');
   assert.ok(!raw.includes('SECRETSECRET') && !raw.includes('0123456789abcdef0123') && !raw.includes('ffffffffffff'), 'no secret on disk');
   assert.equal(c.get(id).title, 'use a chave [redacted] no Composio');
-  assert.equal(c.get(id).messages[1].action.reason, 'token=[redacted] inválido');
-  assert.equal(c.get(id).messages[1].action.result, 'error');
+  assert.equal(c.get(id).messages[2].action.reason, 'token=[redacted] inválido');
+  assert.equal(c.get(id).messages[2].action.result, 'error');
   c.remove(id);
 }
 
