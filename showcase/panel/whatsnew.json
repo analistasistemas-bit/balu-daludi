@@ -12,7 +12,7 @@
         { "kind": "improved", "title": "Resume listening", "text": "If a Live call was open when you paused, it comes back too.", "mac": true },
         { "kind": "fixed", "title": "Switching microphones", "text": "In Live, you can switch earphones or mic: if my voice drops, I return or tell you.", "mac": true },
         { "kind": "improved", "title": "Text with a line break", "text": "A line break can send the text. Where that could happen, I ask for your yes." },
-        { "kind": "improved", "title": "More buttons need your yes", "text": "Pay off, Sell, Publish and others like them are only clicked after your yes." },
+        { "kind": "improved", "title": "A yes for each click", "text": "On a screen about money, I only click after your yes, whatever the button says." },
         { "kind": "improved", "title": "Skip prompts asks first", "text": "Turning it on needs your yes. Sending, paying and deleting still ask." },
         { "kind": "fixed", "title": "No AI, nothing lost", "text": "With no AI connected, what you typed stays in the field, with a button to fix it." },
         { "kind": "improved", "title": "Notices with a button", "text": "Limit, permission or account: see the reason and fix it from the notice's own button." }

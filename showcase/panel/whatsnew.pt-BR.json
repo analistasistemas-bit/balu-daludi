@@ -12,7 +12,7 @@
         { "kind": "improved", "title": "Retomar a escuta", "text": "Se a conversa Ao vivo estava aberta quando você pausou, ela volta junto.", "mac": true },
         { "kind": "fixed", "title": "Troca de microfone", "text": "No Ao vivo, você troca de fone ou microfone: se a voz cair, eu volto ou aviso.", "mac": true },
         { "kind": "improved", "title": "Texto com quebra de linha", "text": "A quebra de linha pode enviar o texto. Onde houver esse risco, eu peço o seu sim." },
-        { "kind": "improved", "title": "Mais botões pedem o seu sim", "text": "Quitar, Parcelar, Vender, Publicar e parecidos só são clicados depois do seu sim." },
+        { "kind": "improved", "title": "Um sim para cada clique", "text": "Em tela que fala de dinheiro, só clico depois do seu sim, seja qual for o botão." },
         { "kind": "improved", "title": "Pular pedidos pergunta antes", "text": "Ligar essa opção pede o seu sim. Enviar, pagar e apagar continuam perguntando." },
         { "kind": "fixed", "title": "Sem IA, nada se perde", "text": "Sem uma IA conectada, o que você digitou fica no campo, com um botão para resolver." },
         { "kind": "improved", "title": "Avisos com botão", "text": "Limite, permissão ou conta: veja o motivo e resolva pelo botão do próprio aviso." }
