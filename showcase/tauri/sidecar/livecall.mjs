@@ -9,6 +9,7 @@
 // The helper hears {type:'live_capture', on} (through send) to start and stop the call's mic.
 import { APP_NAME } from './identity.mjs';
 import { $k, $t } from './i18n.mjs';
+import { createGate } from './livegate.mjs';
 import { toolLog } from './safety.mjs';
 
 const ERRORS = {
@@ -82,9 +83,11 @@ const frameLevel = (data) => {
  * started begin; over: the turn is complete (or the call ended), before onSaid.
  * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. trouble(reason,
  * message, how): a call that failed, before its card; true: told another way (sidekick.mjs liveTrouble). how: what
- * toggle was given, while they haven't said a word in that call.
+ * toggle was given, while they haven't said a word in that call. gate: what the voice's gate goes by (livegate.mjs
+ * createGate: screenAsk, appAsk, claims, look, placed); without it there's none.
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, trouble = () => false, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, trouble = () => false, gate = { on: false }, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
+  let guard = null; // the open call's gate
   let brain = null, call = 0, capturing = false, opening = false;
   let how = null; // toggle's { hello, … }, until they talk in the call or it's over
   let noticing = null, offer = null; // the questions up (AbortControllers): the first call's, and Switch to Classic
@@ -168,8 +171,12 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     ui({ kind: 'live', state: 'closed' });
   };
 
+  // A picture they chose, into the call.
+  const show = (d, m) => { if (!brain) return; guard?.shown(); brain.pushImage(d, m); };
+
   function onEvent(me, e) {
     if (me !== call) return; // a call already hung up
+    if (e.gate) keep('user'); // the gate's own: what they said comes before it
     if (e.type !== 'state' && e.type !== 'audioEnd') stirred();
     switch (e.type) {
       case 'turn':
@@ -179,7 +186,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         return;
       case 'state':
         if (e.state === 'closed') return; // closed() runs once, from hangUp or the error
-        if (e.state !== 'connecting') { ready = true; for (const [d, m] of pending.splice(0)) brain?.pushImage(d, m); }
+        if (e.state !== 'connecting') { ready = true; for (const [d, m] of pending.splice(0)) show(d, m); }
         if (e.state === 'listening') { capture(true); flushDraws(); if (turn && !speechId) endTurn(); }
         if (e.state !== 'speaking') {
           const keys = typeof hangUpHint === 'function' ? hangUpHint() : hangUpHint, hello = e.state === 'listening' ? how?.hello : null;
@@ -274,6 +281,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     const b = brain;
     brain = null; call++;
     clearTimeout(idleTimer); idleTimer = null;
+    guard?.stop(); guard = null;
     b.stop();
     playEnd = now(); // closed() stops her voice: what was still to play never will
     wakeAfter = playEnd + WAKE_SETTLE_MS;
@@ -326,14 +334,15 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       opening = true; how = opts;
       ui({ kind: 'live', state: 'connecting', hint: $t('Live · Connecting…') });
       let b;
-      try { b = await makeBrain((e) => onEvent(me, e)); } catch (err) {
+      const mine = createGate({ brain: () => brain, now, log, ...gate, emit: (e) => onEvent(me, e) });
+      try { b = await makeBrain(mine.event); } catch (err) {
         if (me !== call) return;
         dropOpening();
         return fail('network', err?.message);
       }
       if (me !== call) return b.stop(); // hung up (a mode switch, sleep) while it was being made
       opening = false;
-      brain = b;
+      brain = b; guard = mine;
       stats = newStats();
       messages = []; heardFrom = 0; words = { user: { text: '', kept: 0 }, jarvis: { text: '', kept: 0 } };
       log('live_start', {});
@@ -358,12 +367,12 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       ui({ kind: 'speech', id: speechId, pause: true });
       log('live_cut', { rms: +rms.toFixed(4), leftMs: Math.round(Math.max(0, playEnd - now())) });
     },
-    pushImage(data, mimeType) { brain?.pushImage(data, mimeType); },
+    pushImage(data, mimeType) { show(data, mimeType); },
     /** A crop for the call: straight in when it is up, held until it is listening while it connects, and it opens a call when there is none. */
     async look(data, mimeType) {
       pending.push([data, mimeType]);
       if (!brain && !opening) await this.toggle();
-      if (brain && ready) for (const [d, m] of pending.splice(0)) brain.pushImage(d, m);
+      if (brain && ready) for (const [d, m] of pending.splice(0)) show(d, m);
     },
     /** draw's speak() while the call is open: the line is said by her after the tool answers ('later'). */
     say: () => (brain ? 'later' : false),

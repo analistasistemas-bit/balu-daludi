@@ -843,7 +843,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     }
     looked('auto', 'front', t0, { app: f.window?.app, layer: f.layer, display: f.display, reason: f.reason, sure: f.sure, skipped: f.skipped });
     const what = f.window ? `${userName}'s ${f.window.app} window` : `${userName}'s whole screen (no app's window has the focus)`;
-    return { image, text: `${text ? `The text of ${what}, read` : `Attached: a picture of ${what}, taken`} by the app just now, on ${screenNo(f.display)}.${f.window ? focusSays({ ...f, display: null }) : ''} Answer from it. To point or click there, look with take_screenshot or read_window first.${words}` };
+    return { image, app: f.window?.app ?? null, layer: f.layer ?? null, text: `${text ? `The text of ${what}, read` : `Attached: a picture of ${what}, taken`} by the app just now, on ${screenNo(f.display)}.${f.window ? focusSays({ ...f, display: null }) : ''} Answer from it. To point or click there, look with take_screenshot or read_window first.${words}` };
   }
   // target: "front" (the window you're working in), "screen" (the whole screen it's on), "all" (every screen), an app
   // name ("Safari", "Figma"), or "window:<id>" from list_windows. Apps that are open but hidden or minimised are brought

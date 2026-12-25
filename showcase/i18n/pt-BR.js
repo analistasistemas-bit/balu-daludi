@@ -604,6 +604,7 @@ globalThis.JARVIS_PT_BR = {
   "I couldn't reach {0}. Check the address and that the server is running, then try again.": "Não consegui acessar {0}. Confira o endereço e se o servidor está rodando, depois tente de novo.",
   "I couldn't reach {0}. Check the connection and try again.": "Não consegui acessar {0}. Confira a conexão e tente de novo.",
   "I couldn't read that command clearly.": "Não consegui entender bem esse comando.",
+  "I couldn't see your screen.": "Não consegui ver a tela.",
   "I couldn't remove the key from your Keychain. Try again in a moment.": "Não consegui remover a chave das suas Chaves do Mac. Tente de novo daqui a pouco.",
   "I couldn't remove the key from your keyring. Try again in a moment.": "Não consegui remover a chave do seu chaveiro. Tente de novo daqui a pouco.",
   "I couldn't remove the key. Try again in a moment.": "Não consegui remover a chave. Tente de novo daqui a pouco.",

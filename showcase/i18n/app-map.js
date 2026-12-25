@@ -11,7 +11,7 @@ globalThis.BALU_APP_MAP = {
 "onboarding/onboarding.css": "170d7bc15717aee8",
 "panel/panel.css": "7fbae493fd120f52",
 "panel/tour.css": "421ba07a6f46be0b",
-"i18n/pt-BR.js": "1729b78541ca4fb4",
+"i18n/pt-BR.js": "bec2d0b4f9654c59",
 "i18n/i18n.js": "7959b54e86b81e1f",
 "jarvis/live-status.js": "f4b2d822a4f38bf0",
 "panel/tour.js": "932d3fc78ae7defe",

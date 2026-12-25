@@ -172,5 +172,7 @@ export function createLiveBrain({ emit, tools: allTools, system, slow = new Set(
     news(text) { held.push(String(text)); flush(); },
     pushAudio: (pcm) => live.pushAudio(pcm),
     pushImage: (data, mimeType) => live.pushImage(data, mimeType),
+    /** A line for her to answer now (livegate.mjs). */
+    pushNote: (text) => live.pushNote(text),
   };
 }
