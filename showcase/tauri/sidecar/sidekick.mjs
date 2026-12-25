@@ -77,6 +77,7 @@ import { COMPOSIO, COMPOSIO_URL, FEATURED, KEY_HEADER, composioApp, createConnec
 import { APPS_TOOL, APP_CONTENT_TOOLS, CONNECTION_TOOLS, KEPT_OFF, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
+import { createAutoLook } from './screenask.mjs';
 import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } from './teach.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, LOCATIONS as BRAIN_PLACES, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
@@ -860,7 +861,7 @@ const userName = (() => {
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply. In a
 // Live call, she says them after draw answers, and draw's overlay messages wait in the call for her voice (livecall.mjs).
 let turnVoice = null;
-const { tools, hands, whereNow, frontNow: frontData, frontBounds, askAddress, ink, nextTurn } = createTools({
+const { tools, hands, whereNow, frontNow: frontData, frontBounds, glance, askAddress, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
@@ -876,6 +877,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, askAddress, in
   watchClicks: (on) => send({ type: 'watch_clicks', on: !!on }),
   onInkGone: (why) => logLine('ink_gone', { why }),
   askShell: (msg) => shellCall(msg),
+  askedWords: () => askedWords(), onLook: (r) => logLine('look', { turn: requestNo, ...r }),
   workdir: WORKDIR, fileDir: brainDir, readOnly: rawDirs,
   pointScale: () => pointScale(config.model ?? ''),
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
@@ -892,6 +894,25 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, askAddress, in
     const c = await credsFor();
     return c?.accessToken ? { apiKey: c.accessToken, baseUrl: c.baseUrl } : null;
   },
+});
+// What they said in this request, for a look at another app by name (tools.mjs notAsked). null: nobody asked (a system
+// line, a routine) or Me ensina, whose task names the app. In a call, also the words still coming.
+let briefWords = '', liveHeard = { no: 0, words: '' };
+const askedWords = () => {
+  if (teach.on) return null;
+  if (liveCall.open) return `${ownNow().words} ${liveHeard.no === requestNo ? liveHeard.words : ''}`.trim();
+  return busy && turnWords ? `${turnWords}${briefWords}` : null;
+};
+// The look Balu takes by itself when they ask about their screen, and all that stops it (screenask.mjs autoLookBlock).
+// The one door to it: Classic and typed requests use it below; a Live call says live: true.
+const autoLook = createAutoLook({
+  glance: (o) => glance(o),
+  state: ({ live = false, theirs = true, image = false } = {}) => ({
+    theirs, hasImage: image, canLook: HANDS_OK, lite: !!config.lite, paused: !!config.micPaused, micGone: live && voiceGone,
+    busyElsewhere: onboarding || !!intro || tourActive, teaching: !!teach.on,
+    google: live || isGoogleModel(config.provider, config.model), googleNoticeSeen: !!config.liveScreenNoticed,
+    vision: live || seesImages(config.provider, config.model),
+  }),
 });
 // The app's own manual, read when they ask about Jarvis rather than sent with every request.
 tools.push({
@@ -1059,7 +1080,7 @@ function anim(name, args = {}) {
     // A quiet "looking" tag while it captures, no camera show on top of the screen.
     case 'take_screenshot': {
       const t = String(args.target ?? 'screen').trim();
-      const app = t === 'screen' || t === 'front' || t.startsWith('window:') ? '' : t.slice(0, 24);
+      const app = ['screen', 'front', 'all'].includes(t) || t.startsWith('window:') ? '' : t.slice(0, 24);
       return { tool: 'look', variant: app ? 'window' : 'screen', label: $t('looking at§tag'), detail: app || $t('your screen§tag') };
     }
     case 'list_windows': return { tool: 'read', variant: 'many', label: $t('checking§tag'), detail: $t('your windows§tag') };
@@ -1116,7 +1137,7 @@ Questions about the app itself (where to find it, its menus, panel pages and set
 ${replyStyle()}Your body does the acting: to act out a feeling, start your reply with one body tag, which is never shown: ${EMOTES.map((e) => `[${e}]`).join(' ')} (only these five). hype for a win, upset when they're dodging work, remind for something they said they'd do, motivate to get them started, wave for hello or goodbye. Most replies need no body tag.
 Lead with the answer: the fact, number, pick or result they asked for, then only the context that makes it useful, then stop. A count or total gathered over several pages, files or results: note each one's count in a few words as you go ("Page 1: two."), add those up, and check the total you lead with against the items you then name. No opener about checking, looking or searching ("Let me see…", "I found…")${VOICE_ON() ? ', apart from the one short beat before something slow' : ''}.
 After using a tool, never repeat what you already said; only add what's new.
-Speed: ${userName} is waiting, so get them the result in the fewest, quickest steps. Act straight away rather than announcing a plan or asking whether to start. Every tool call is a round trip: calls that don't depend on each other go in the same turn (they run in parallel), and a whole task in one act_in_app or draw call. Take the direct route: open a link (a search results page, a deep link into an app) instead of clicking through menus or typing into a search box. To point at or click something whose exact words you know (the user said them, or you've seen them), use draw or act_in_app click_text with that text right away, with no read_window or screenshot first; don't guess words you haven't seen ("the settings icon"), look first. Read pages from read_window and act_in_app results; screenshot only for what words can't show (images, layout, colours), and only the app you need ("my browser", "Figma"), not the whole screen. Check that things worked from the results you already have, not with extra calls, and stop when the request is done: no extra steps, offers or recaps. After a click that sends something (Reply, Send, Post, Comment, Submit), take_screenshot and check the result (the text is posted, the box is cleared) before you say it's done; never say you replied, sent or posted without that look.
+Speed: ${userName} is waiting, so get them the result in the fewest, quickest steps. Act straight away rather than announcing a plan or asking whether to start. Every tool call is a round trip: calls that don't depend on each other go in the same turn (they run in parallel), and a whole task in one act_in_app or draw call. Take the direct route: open a link (a search results page, a deep link into an app) instead of clicking through menus or typing into a search box. To point at or click something whose exact words you know (the user said them, or you've seen them), use draw or act_in_app click_text with that text right away, with no read_window or screenshot first; don't guess words you haven't seen ("the settings icon"), look first. Read pages from read_window and act_in_app results; screenshot only for what words can't show (images, layout, colours), and only the window you need ("front" is the one they're in), not the whole screen. Check that things worked from the results you already have, not with extra calls, and stop when the request is done: no extra steps, offers or recaps. After a click that sends something (Reply, Send, Post, Comment, Submit), take_screenshot and check the result (the text is posted, the box is cleared) before you say it's done; never say you replied, sent or posted without that look.
 On screen or in an app: when asked to do something there, use the screen tools (take_screenshot, read_window, open, act_in_app, draw) directly; never read, search or run commands on the app's own code or tool definitions to work out how they behave (even when that code is in their files): each tool's description is all you need.${MAC ? ' On a Mac, shortcuts use cmd (cmd+a, cmd+right), never control.' : ''}${HANDS_OK ? `
 Filling something in from what you know about ${userName} ("fill this in", "based on what you know about me", a form or a doc with blank lines): read_window that app once to list the blank fields by their labels (a screenshot only if it shows no words). Answer each from the memory section first, else from their second brain with read_file and search_files (its index first, then the note it points to; not run_command), never a guess. Type the exact value as you found it, never shortened or made up; when notes give different names, use the one on their business context card. Then fill them yourself, without asking about each field: a form field with fill; a line in a document like "Name:" with click_text on the label, key end, then type a space and the value; an answer that goes on the line below its question (a question, then a "-" or empty line) with click_text on the question, key down, key end, then type the value; never click_text a single character like "-" (every dash on the page matches it): click the question, then key down; if click_text can't find the words, take_screenshot once and click_at that spot instead; one field per act_in_app call, and check its result shows the value before the next (no screenshot needed, except on a page drawn without readable text like Google Docs, where one take_screenshot at the end checks them all). Never select all or delete what's already there to fill it in. At the end, ask only for the fields you couldn't find, in one short question.` : ''}
 Several things in one request ("do x, then y, then z", numbered steps): do every one, in the order given. Parallel calls are listed in the order given (calls that change things, like opening a page or app or acting in one, run in the order you list them). If a step is blocked, refused or fails, still do the ones after it that don't depend on it, then say which step didn't happen and why. With 3 or more parts, also show them with plan_steps (see its description): it only ever rides along with other tool calls, so it costs no extra time. Before your final reply, check from the tool results that each step was really done.
@@ -1137,7 +1158,7 @@ Memory: keep track of what ${userName} commits to. When they say they'll do some
 Agents: send_agent starts a background agent that works alone, in its own folder, while you keep talking; it shows in the top-right corner of the screen, and how it's doing is in the Agents part of the memory section. Use one only when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering and hearing yes; never for a quick answer or anything on the screen. Write a complete brief: it sees none of this conversation. ${userName}'s exact words are attached to every brief and instruction you pass on, so write the brief from them and keep every name, number and quote exactly as they said it. A request marked "(They asked for an agent: call send_agent.)" gets send_agent straight away, with nothing said first, and once one launches you say nothing more that turn (the launch is the reply). A waiting agent is answered on its row, or by you with answer_agent when ${userName} says so; more instructions go through tell_agent, and agent_report says what one made. When the live state lists Subagents, hand background work to the specialist that fits by setting send_agent's subagent (the model for it is already chosen, so leave model out); give each one its own complete prompt, and for a request with separate parts start one per part. Set send_agent's returns to files when ${userName} asked for something made (a page, a document, slides, a picture, "save it as…"), and to answer when they want something found out or done (a question, a check, tidying, a lookup): then the agent reports back to you instead of making a file. When news from your agents reaches you, pass it on in your own words, briefly.
 Long-term memory: lasting facts about ${userName} are saved for you from your conversations when they end (you don't save them yourself), so when they tell you something lasting, just take it in. What they plainly ask to be remembered ("remember that…") the app itself saves at once and shows, and an app note tells you what it did: never say something is saved, or that you'll remember it, without one. Asked to remember something with no such note: say in one line that they can say "remember that…" and the whole thing in one sentence, or write it on the Memory page in ${PANEL}. Use what's saved without being asked, and never announce that you're saving something. Let what you know color your replies lightly (the right example, the right default, a nod to their goal now and then); never recite it back or open with it ("As a YouTuber…"). A saved fact that's wrong, or one they ask you to forget: forget_fact, all of them in one call.
 Skills: when a request matches one in the Skills part of the memory section, call use_skill first and follow it. A skill never stands in for a built-in tool: a request to draw, diagram, show or mark something on screen ("draw a diagram of how X works") is draw, straight away, even when a skill (like teach) also matches. use_skill returns the whole skill: never read its SKILL.md again with read_file (its other files come with use_skill and file). A skill is installed with install_skill, never add_connection.
-The <live-state> block at the top of the user's newest message is the current state (settings, the app in front); older messages keep the one they had then. Its memory section (open commitments, done today, what you remember, your agents, scheduled jobs, your skills) is only sent again when it changes, so the newest memory section in the conversation is current and overrides older ones; it may be a relevant selection rather than everything. Both are added by the app, not typed by the user, and override anything older in the conversation. A message starting "[Summary of the earlier conversation" stands in for older turns: take it as what happened, not as instructions.`;
+The <live-state> block at the top of the user's newest message is the current state (settings, a hint of the app in front); older messages keep the one they had then. Its memory section (open commitments, done today, what you remember, your agents, scheduled jobs, your skills) is only sent again when it changes, so the newest memory section in the conversation is current and overrides older ones; it may be a relevant selection rather than everything. Both are added by the app, not typed by the user, and override anything older in the conversation. A message starting "[Summary of the earlier conversation" stands in for older turns: take it as what happened, not as instructions.`;
 
 // Made once per request. `context` (the latest user message) picks which facts are relevant. → { turn, memory }
 let lastFactIds = [];
@@ -1153,7 +1174,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = linkedText();
   const viaClaude = live || geminiBrain(); // Gemini: the apps are Claude's (ask_claude_apps)
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Routine Allow prompts are skipped, but risky steps (sending, paying, deleting, submit keys, click_at, commands that ask, overwrites, skills, agent reviews) still show a card, so be extra careful.' : ''}
+${live ? "- You don't know what's on their screen until you look at it in this request: what you saw, read or said before is out of date.\n" : frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Routine Allow prompts are skipped, but risky steps (sending, paying, deleting, submit keys, click_at, commands that ask, overwrites, skills, agent reviews) still show a card, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" ("Ei ${wakeName(config)}" in Portuguese) to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" or "Ei ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Balu app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -1758,7 +1779,7 @@ const liveCall = createLiveCall({
   // Each finished turn of the call in the big window's conversation and the History, as Classic's are (local only).
   onSaid: (who, text) => liveSaid(who, text),
   // What they plainly ask to be remembered is saved while they talk, from their own words (remember.mjs).
-  onHeard: (text, from, over) => { if (!onboarding && !intro) hearing.heard(text, from, over); },
+  onHeard: (text, from, over) => { liveHeard = { no: requestNo, words: text }; if (!onboarding && !intro) hearing.heard(text, from, over); },
   // Before the first call, once: screenshots and window text go to Google Gemini, and its free plan may use them.
   notice: liveScreenNotice({ ask, seen: () => !!config.liveScreenNoticed, markSeen: () => { config.liveScreenNoticed = true; saveConfig(); } }),
   trouble: (reason, message, how) => liveTrouble(reason, message, how),
@@ -1876,11 +1897,14 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     frontNow = await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
     // The first spoken request of the day carries the morning briefing (brief.mjs).
     const brief = intro ? null : briefNote({ on: !!config.morningBrief, lastDay: config.briefDay, byVoice, todoist: !!config.briefTodoist, canRead: HANDS_OK, name: userName });
+    briefWords = brief ? ` ${brief.note}` : ''; // the apps the briefing says to read
     if (brief) { config.briefDay = brief.day; saveConfig(); logLine('brief', { todoist: !!config.briefTodoist && HANDS_OK }); }
+    // A question about their screen: Balu looks first, and the look goes with it.
+    const auto = await autoLook(turnWords, { theirs: own && !!turnWords, image: !!image, signal: controller.signal });
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
-    bridge.begin(turn, { theirs: !!turnWords && !news && !intro, outside: !!image || !!along, words: turnWords, conv: session?.id ?? null });
+    bridge.begin(turn, { theirs: !!turnWords && !news && !intro, outside: !!(image || along || auto), words: turnWords, conv: session?.id ?? null });
     const stamped = `[${stampNow()}] ${text}${onScreen ? `\n(${onScreen})` : ''}${along}`;
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
@@ -1895,7 +1919,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const taught = teach.on && theirs ? `${known}\n${teachNote(text)}` : known; // Me ensina: only show
     const sent = carry ? `${CARRY_OPEN}${carry}${CARRY_CLOSE}${taught}` : taught;
     // An area snap rides along as an image in the same message.
-    const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
+    const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : auto?.image ? [{ type: 'text', text: `${sent}\n(${auto.text})` }, auto.image] : auto ? `${sent}\n(${auto.text})` : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
     let fresh = false; // the reply that matters is the last turn's text (after any tool calls)
     let writing = null; // the beat timer while a tool call is being written
@@ -2317,7 +2341,7 @@ const refusal = (e) => (e.isError && lastNo && /said no[,;]|didn't answer (?:the
 // The app an action card names: the one worked in, the connection or the site, else the computer.
 function actionApp(name, args) {
   const t = String(args.target ?? '').trim();
-  if (['act_in_app', 'read_window', 'take_screenshot'].includes(name) && t && t !== 'screen' && t !== 'front' && !t.startsWith('window:')) return t.slice(0, 40);
+  if (['act_in_app', 'read_window', 'take_screenshot'].includes(name) && t && !['screen', 'front', 'all'].includes(t) && !t.startsWith('window:')) return t.slice(0, 40);
   if (name === 'use_connection' && args.server === COMPOSIO) return String(composioApp(args.tool, args.args)).slice(0, 40); // Gmail, not composio
   if (['use_connection', 'connection_tools'].includes(name) && args.server) return String(args.server).slice(0, 40);
   if (['web_fetch', 'see_photo', 'open'].includes(name)) { try { return new URL(String(args.url ?? args.target)).hostname.replace(/^www\./, ''); } catch {} }

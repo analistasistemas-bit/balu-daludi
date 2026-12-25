@@ -54,7 +54,9 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'livebrain-'));
   assert.ok(read.description.startsWith('Read a text file.'));
   assert.equal(decls.find((d) => d.name === 'web_search').behavior, 'NON_BLOCKING');
   assert.equal(decls.find((d) => d.name === 'read_file').behavior, 'BLOCKING', 'gemini-live-1 is NON_BLOCKING unless told');
-  assert.ok(decls.every((d) => d.behavior === (SLOW_TOOLS.has(d.name) ? 'NON_BLOCKING' : 'BLOCKING')));
+  const looks = ['take_screenshot', 'read_window', 'list_windows']; // slow tools, but what's on the screen is said only after the look
+  assert.ok(decls.every((d) => d.behavior === (SLOW_TOOLS.has(d.name) && !looks.includes(d.name) ? 'NON_BLOCKING' : 'BLOCKING')));
+  assert.equal(decls.find((d) => d.name === 'take_screenshot').behavior, 'BLOCKING');
   JSON.stringify(decls); // plain data, sendable as is
   assert.ok(SLOW_TOOLS.has('take_screenshot'));
 }

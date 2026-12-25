@@ -379,10 +379,10 @@ console.log('hands tests: passed');
 {
   const { frontLine } = await import('../tools.mjs');
   const l = frontLine({ app: 'Google Chrome', title: 'Inbox (3) - me@example.com - Gmail', url: 'https://mail.google.com/mail/u/0/?tab=rm&token=SECRET#inbox' }, 'Ken');
-  assert.match(l, /Right now Ken is in Google Chrome — "Inbox \(3\) - me@example.com - Gmail" \(mail\.google\.com\/mail\/u\/0\)/);
-  assert.match(l, /overrides any app or page from earlier/);
+  assert.match(l, /When this request came in, Ken seemed to be in Google Chrome — "Inbox \(3\) - me@example.com - Gmail" \(mail\.google\.com\/mail\/u\/0\)/);
+  assert.match(l, /Only a hint, and it may be out of date.*look at it in this request/);
   assert.ok(!/SECRET|tab=/.test(l), 'query string dropped');
-  assert.equal(frontLine({ app: 'Notes', url: 'file:///Users/x/secret.txt' }), '- Right now The user is in Notes. This was just checked and overrides any app or page from earlier messages; they can still ask about something elsewhere.');
+  assert.equal(frontLine({ app: 'Notes', url: 'file:///Users/x/secret.txt' }), "- When this request came in, The user seemed to be in Notes. Only a hint, and it may be out of date: before saying anything about what's on their screen, look at it in this request.");
   assert.equal(frontLine({}), '');
   assert.equal(frontLine(null), '');
   console.log('front line tests: passed');

@@ -3,7 +3,8 @@
 // so macOS attributes Screen Recording and Accessibility to Jarvis.
 //
 //   jarvis-hands windows                      visible windows, front to back
-//   jarvis-hands capture <out.jpg> front|app:<name>|window:<id>|screen
+//   jarvis-hands focus                        the window with the focus and the screen it's on, for looking only
+//   jarvis-hands capture <out.jpg> front|app:<name>|window:<id>|screen|display:<id>
 //   jarvis-hands locate front|app:<name>|window:<id>   which window that is, without capturing (for the animation)
 //   jarvis-hands select <out.png>             drag to choose an area (built-in macOS selection UI)
 //   jarvis-hands ui front|app:<name>          the window's buttons, fields, etc. with ids
@@ -168,6 +169,113 @@ func resolveWin(_ target: String) -> Win? {
     }
     return nil
 }
+
+// ---------- the window with the focus (`focus`), for looking only ----------
+// Apart from windows() and userWindow(), which say where to act: this one also knows the layers, apps without a Dock
+// icon, Jarvis' own windows and the screens.
+
+struct Pane { let win: Win; let layer: Int; let ours: Bool; let regular: Bool }
+struct Monitor { let id: Int; let main: Bool; let rect: CGRect }
+struct FocusPick {
+    var window: Pane?, monitor = 0, own = "nenhuma", reason = "nenhuma", sure = false
+    var skipped: [(app: String, layer: Int, why: String)] = []
+}
+/// Which window has the focus. all: every window, front to back; frontOurs: Jarvis is the app in front; focused: the
+/// front app's focused window, by Accessibility. The front app's focused window, Dock icon or not. With Jarvis in
+/// front, the ordinary window right behind it, and `own` says so. Else what's on top, with sure: false.
+func focusPick(_ all: [Pane], frontPid: pid_t?, frontOurs: Bool, focused: (rect: CGRect, title: String)?, monitors: [Monitor]) -> FocusPick {
+    let box = { (w: Win) in CGRect(x: w.x, y: w.y, width: w.w, height: w.h) }
+    let big = { (w: Win) in w.w > 80 && w.h > 60 }
+    let area = { (r: CGRect) -> Double in r.isNull ? 0 : Double(r.width * r.height) }
+    var p = FocusPick()
+    if !frontOurs, let pid = frontPid {
+        let mine = all.filter { $0.win.pid == pid && !$0.ours && big($0.win) }
+        if let f = focused {
+            let same = mine.filter { let r = box($0.win); return abs(r.minX - f.rect.minX) <= 2 && abs(r.minY - f.rect.minY) <= 2 && abs(r.width - f.rect.width) <= 2 && abs(r.height - f.rect.height) <= 2 }
+            // Windows stacked at the same size: the title tells them apart.
+            if let w = same.first(where: { $0.win.title == f.title }) ?? same.first { p.window = w; p.reason = w.regular ? "foco" : "acessorio"; p.sure = true }
+        }
+        let plain = mine.filter { $0.layer == 0 && $0.regular }
+        if p.window == nil, let w = mainWindow(plain.map { $0.win }) { p.window = plain.first { $0.win.id == w.id }; p.reason = "empilhamento"; p.sure = plain.count == 1 }
+    }
+    if p.window == nil {
+        let plain = all.filter { !$0.ours && $0.layer == 0 && $0.regular && big($0.win) }
+        if let top = plain.first, let w = mainWindow(plain.filter { $0.win.pid == top.win.pid }.map { $0.win }) {
+            p.window = plain.first { $0.win.id == w.id }; p.reason = "empilhamento"; p.sure = frontOurs
+        }
+    }
+    p.monitor = monitors.firstIndex { $0.main } ?? 0
+    let r = p.window.map { box($0.win) }
+    if let r {
+        var most = 0.0
+        for (i, m) in monitors.enumerated() { let a = area(m.rect.intersection(r)); if a > most { most = a; p.monitor = i } }
+    }
+    if frontOurs { p.own = "frente" }
+    for x in all {
+        if x.win.id == p.window?.win.id { break }
+        if let r, area(box(x.win).intersection(r)) <= 0 { continue }
+        // Jarvis' see-through windows are as big as a screen: they cover nothing.
+        if x.ours, r != nil, !monitors.contains(where: { area($0.rect.intersection(box(x.win))) >= area($0.rect) * 0.9 }) { p.own = "cobre" }
+        if p.skipped.count < 5 { p.skipped.append((x.win.app, x.layer, x.ours ? "balu" : x.layer != 0 ? "camada" : !big(x.win) ? "pequena" : !x.regular ? "sem-dock" : "outra")) }
+    }
+    return p
+}
+/// Made-up windows and screens for --self-test and sidecar/test/focus-swift.test.mjs.
+func focusCases() -> [(String, Bool)] {
+    let one = [Monitor(id: 1, main: true, rect: CGRect(x: 0, y: 0, width: 1512, height: 982))]
+    let two = one + [Monitor(id: 2, main: false, rect: CGRect(x: -1920, y: -100, width: 1920, height: 1080))]
+    func pane(_ id: Int, _ pid: pid_t, _ app: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, title: String = "", layer: Int = 0, ours: Bool = false, regular: Bool = true) -> Pane {
+        Pane(win: Win(id: id, pid: pid, app: app, title: title, x: x, y: y, w: w, h: h), layer: layer, ours: ours, regular: regular)
+    }
+    func at(_ p: Pane, title: String? = nil) -> (rect: CGRect, title: String) { (CGRect(x: p.win.x, y: p.win.y, width: p.win.w, height: p.win.h), title ?? p.win.title) }
+    let slack = pane(1, 10, "Slack", 0, 40, 1400, 900), left = pane(2, 20, "Google Chrome", -1900, -50, 1600, 1000, title: "A"), twin = pane(3, 20, "Google Chrome", -1900, -50, 1600, 1000, title: "B")
+    let handy = pane(4, 30, "Handy", 300, 200, 900, 600), balu = pane(5, 40, "Balu", 200, 150, 1000, 700, ours: true, regular: false), glass = pane(6, 40, "Balu", 0, 0, 1512, 982, layer: 26, ours: true, regular: false)
+    let tail = pane(7, 50, "Tailscale", 600, 100, 500, 400, regular: false), float = pane(8, 60, "Notas", 400, 300, 300, 300, layer: 3)
+    let a = focusPick([left, slack], frontPid: 20, frontOurs: false, focused: at(left), monitors: two)
+    let b = focusPick([balu, left, slack], frontPid: 40, frontOurs: true, focused: nil, monitors: two)
+    let d = focusPick([left, twin, slack], frontPid: 20, frontOurs: false, focused: at(twin), monitors: two)
+    let e = focusPick([slack], frontPid: 20, frontOurs: false, focused: nil, monitors: two)
+    let f = focusPick([glass, balu, handy], frontPid: 40, frontOurs: true, focused: nil, monitors: one)
+    let g = focusPick([glass, float, handy], frontPid: 30, frontOurs: false, focused: at(handy), monitors: one)
+    let h = focusPick([tail, handy], frontPid: 50, frontOurs: false, focused: at(tail), monitors: one)
+    let idle = focusPick([tail, handy], frontPid: 30, frontOurs: false, focused: at(handy), monitors: one)
+    let lost = focusPick([left, twin], frontPid: 20, frontOurs: false, focused: (CGRect(x: 1, y: 1, width: 300, height: 200), "sheet"), monitors: two)
+    let none = focusPick([glass], frontPid: 40, frontOurs: true, focused: nil, monitors: one)
+    return [
+        ("the focused window and its screen, left of the main one", a.window?.win.id == 2 && a.monitor == 1 && a.reason == "foco" && a.sure && a.own == "nenhuma"),
+        ("Jarvis in front: the ordinary window behind it", b.window?.win.id == 2 && b.monitor == 1 && b.own == "frente" && b.reason == "empilhamento"),
+        ("two windows of one app: the focused one, by its title", d.window?.win.id == 3 && d.sure),
+        ("the front app has no window: what's on top, and not sure", e.window?.win.id == 1 && e.reason == "empilhamento" && !e.sure),
+        ("Jarvis' window over it: said, and in the skipped ones", f.window?.win.id == 4 && f.own == "cobre" && f.skipped.map { $0.why } == ["balu", "balu"] && f.skipped.map { $0.layer } == [26, 0]),
+        ("Jarvis' see-through window covers nothing; a floating panel isn't the focus", g.window?.win.id == 4 && g.own == "nenhuma" && g.skipped.map { $0.why } == ["balu", "camada"]),
+        ("an app without a Dock icon that really has the focus", h.window?.win.id == 7 && h.reason == "acessorio" && h.sure),
+        ("one that's only on top doesn't", idle.window?.win.id == 4 && idle.skipped.map { $0.why } == ["sem-dock"]),
+        ("a focused window that isn't in the list: that app's, never another's, and not sure", lost.window?.win.pid == 20 && !lost.sure),
+        ("no window at all: the main screen", none.window == nil && none.monitor == 0 && none.reason == "nenhuma" && !none.sure),
+    ]
+}
+/// Every window on screen with its layer, front to back, Jarvis' own too.
+func panes() -> [Pane] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    var known: [pid_t: (ours: Bool, regular: Bool)] = [:]
+    return list.compactMap { w in
+        guard let id = w[kCGWindowNumber as String] as? Int, let pid = w[kCGWindowOwnerPID as String] as? Int32,
+              let b = w[kCGWindowBounds as String] as? [String: Double], (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return nil }
+        let k = known[pid] ?? (isJarvis(pid) || Shot.isOurs(pid), isRegular(pid))
+        known[pid] = k
+        return Pane(win: Win(id: id, pid: pid, app: (w[kCGWindowOwnerName as String] as? String) ?? "?", title: (w[kCGWindowName as String] as? String) ?? "",
+                             x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0), layer: w[kCGWindowLayer as String] as? Int ?? 0, ours: k.ours, regular: k.regular)
+    }
+}
+/// The screens in use: the main one first, then left to right.
+func monitors() -> [Monitor] {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 16), n: UInt32 = 0
+    CGGetActiveDisplayList(16, &ids, &n)
+    let main = CGMainDisplayID()
+    return ids.prefix(Int(n)).map { Monitor(id: Int($0), main: $0 == main, rect: CGDisplayBounds($0)) }
+        .sorted { ($0.main ? 0 : 1, $0.rect.minX, $0.rect.minY) < ($1.main ? 0 : 1, $1.rect.minX, $1.rect.minY) }
+}
+func rectInts(_ r: CGRect) -> [Int] { [Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)] }
 
 func winInfo(_ w: Win) -> [String: Any] { ["id": w.id, "app": w.app, "title": w.title, "bounds": [Int(w.x), Int(w.y), Int(w.w), Int(w.h)]] }
 
@@ -2237,7 +2345,7 @@ case "--self-test":
     check("the plan's window gone: that app's front window", currentWindow([pw(9, 7), pw(5, 1), pw(4, 1)], pinned: pw(2, 1))?.id == 5)
     check("the plan's window gone and none left: nothing", currentWindow([], pinned: pw(2, 1)) == nil)
     check("another app's windows are never taken", currentWindow([pw(9, 7), pw(8, 7)], pinned: pw(2, 1)) == nil)
-    for (name, ok) in wholeCases() + aroundCases() + lineCases() { check(name, ok) }
+    for (name, ok) in wholeCases() + aroundCases() + lineCases() + focusCases() { check(name, ok) }
     exit(bad == 0 ? 0 : 1)
 
 case "trusted":
@@ -2280,6 +2388,27 @@ case "front":
     }
     if !title.isEmpty { o["title"] = title }
     out(o)
+
+// The window with the focus and its screen, for looking only: nothing is pressed by this answer, nothing is focused.
+// record and read: whether macOS lets it take pictures and read windows, without asking.
+case "focus":
+    let active = NSWorkspace.shared.frontmostApplication?.processIdentifier, all = panes(), screens = monitors()
+    let ours = active.map { isJarvis($0) || Shot.isOurs($0) } ?? false
+    var focused: (rect: CGRect, title: String)?
+    if let pid = active, !ours {
+        let ax = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(ax, 0.25)
+        if let w = attr(ax, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+            let win = w as! AXUIElement
+            AXUIElementSetMessagingTimeout(win, 0.25)
+            if let r = frame(win) { focused = (r, str(win, kAXTitleAttribute) ?? "") }
+        }
+    }
+    let p = focusPick(all, frontPid: active, frontOurs: ours, focused: focused, monitors: screens)
+    let list = screens.enumerated().map { (i, m) -> [String: Any] in ["index": i + 1, "count": screens.count, "id": m.id, "main": m.main, "bounds": rectInts(m.rect)] }
+    out(["ok": true, "window": p.window.map { winInfo($0.win) as Any } ?? NSNull(), "layer": p.window?.layer ?? 0, "display": p.monitor < list.count ? list[p.monitor] as Any : NSNull(), "displays": list,
+         "own": p.own, "reason": p.reason, "sure": p.sure, "skipped": p.skipped.map { ["app": $0.app, "layer": $0.layer, "why": $0.why] as [String: Any] },
+         "record": CGPreflightScreenCaptureAccess(), "read": AXIsProcessTrusted()])
 
 case "locate":
     guard args.count >= 2 else { fail("usage: locate <target>") }
@@ -2330,7 +2459,19 @@ case "capture":
         makeThumb()
         out(o)
     }
-    guard let w = resolve(target) else { fail("No matching window is open\(target.hasPrefix("app:") ? " for \(target.dropFirst(4))" : "").") }
+    if target.hasPrefix("display:") {
+        // One screen, whole (`focus` gives its id), as the main one above.
+        guard let m = monitors().first(where: { String($0.id) == target.dropFirst(8) }) else { fail("That screen isn't connected any more.") }
+        let b = rectInts(m.rect), px = Shot.capture(m.rect, to: file, png: false, maxPx: maxPx)
+        if px == nil { guard run("/usr/sbin/screencapture", ["-x", "-t", "jpg", "-R\(b[0]),\(b[1]),\(b[2]),\(b[3])", file]) == 0 else { fail("Screen capture failed. \(appName) may need Screen Recording permission.") } }
+        var o: [String: Any] = ["ok": true, "file": file, "what": "display", "bounds": b]
+        if let px = px ?? shrink() { o["pixels"] = px }
+        makeThumb()
+        out(o)
+    }
+    // The focused window can be on another layer (a menu bar app's): only its picture is taken, so it's found here.
+    let floating = target.hasPrefix("window:") ? panes().first { !$0.ours && $0.layer != 0 && String($0.win.id) == target.dropFirst(7) }?.win : nil
+    guard let w = floating ?? resolve(target) else { fail("No matching window is open\(target.hasPrefix("app:") ? " for \(target.dropFirst(4))" : "").") }
     guard run("/usr/sbin/screencapture", ["-x", "-o", "-t", "jpg", "-l", String(w.id), file]) == 0 else { fail("Window capture failed. \(appName) may need Screen Recording permission.") }
     var o: [String: Any] = ["ok": true, "file": file, "window": winInfo(w)]
     if let px = shrink() {

@@ -20,11 +20,12 @@ import { addCommitment, forgetFact, getCommitment, listFacts, parseDue, parseRep
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { createForget } from './forget.mjs';
+import { cites, sameApp as sameTarget } from './screenask.mjs';
 import { READ_MS, SECRET, asSeen, expectOf, inField as typedIn, isField, landed, leftover, loses, markTyped, readTyped, sameSend, titleWho, unnamed } from './typedbefore.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
-/** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it: she says the
- *  beat and stays free (livebrain.mjs). */
+/** Tools slow enough to want a spoken beat first ("One sec."). In a Live call they also don't block it (but the
+ *  looks do): she says the beat and stays free (livebrain.mjs). */
 export const SLOW_TOOLS = new Set(['web_search', 'web_fetch', 'see_photo', 'take_screenshot', 'read_window', 'act_in_app', 'run_command', 'search_files', 'list_windows', 'ask_claude', 'teach_me', 'flow_create', 'ask_about_file']);
 
 const HOME = os.homedir();
@@ -211,7 +212,7 @@ export function frontLine(f, who = 'The user') {
   let url = '';
   try { if (f.url) { const u = new URL(f.url); url = /^https?:$/.test(u.protocol) ? cut(u.host + u.pathname.replace(/\/$/, ''), 120) : ''; } } catch { /* not a URL */ }
   const title = f.title ? ` — "${cut(String(f.title).replace(/\s+/g, ' ').trim(), 120)}"` : '';
-  return `- Right now ${who} is in ${f.app}${title}${url ? ` (${url})` : ''}. This was just checked and overrides any app or page from earlier messages; they can still ask about something elsewhere.`;
+  return `- When this request came in, ${who} seemed to be in ${f.app}${title}${url ? ` (${url})` : ''}. Only a hint, and it may be out of date: before saying anything about what's on their screen, look at it in this request.`;
 }
 
 // Git settings a downloaded repo's own config could use to run a program from a "read-only" git status or log:
@@ -286,6 +287,9 @@ export function oneYesNoAtATime(ask) {
 }
 
 export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, handsSignal = () => undefined,
+  // Looking at the screen: what they said in this request (null: nothing was said, like a routine or a background agent,
+  // so any window can be named), and one log line per look (never a title, an address or words).
+  askedWords = () => null, onLook = () => {},
   // Forgetting (forget.mjs): whose words asked, Undo. Without it, it always asks first.
   forgetting: forgetOpts = {} }) {
   const forgetting = createForget({ ask, facts: listFacts, forget: forgetFact, userName, ...forgetOpts });
@@ -300,6 +304,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   let lastRead = null; // { win, controls } from the latest read_window, to catch ids that went stale
   // Bumped for every new request: what was seen before it may be another page, tab or app by now.
   let turn = 0;
+  let worked = { turn: -1, names: [], any: false }; // apps this request opened or worked in, which it may look at by name
+  const workedIn = (name) => { if (worked.turn !== turn) worked = { turn, names: [], any: false }; if (name) worked.names.push(String(name)); else worked.any = true; };
   // Stops a plan before any of it ran, for something one fresh look fixes (no screenshot, or one that's out of date or
   // of a window that moved; a read_window list from before): ranNothing tells the loop guard it wasn't a try
   // (loopguard.mjs, a few per request). Not a screenshot that never lines up with its window, nor a stale id: a new
@@ -362,18 +368,83 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     }
     return res;
   }
-  async function readWindow(target = 'front') {
-    const t = String(target || 'front');
-    const read = () => Promise.all([hands('ui', t === 'front' ? 'front' : `app:${t}`), hands('windows').catch(() => null)]);
+  // ---------- the window with the focus (`focus`), for looking only ----------
+  // Never tells the payment marks (sawFront) and never says where to act: that stays with the helper's `front`.
+  // null: a helper without it (an older one, Windows'), so everything goes as before. late: it didn't answer in time.
+  const FOCUS_MS = 1500;
+  let noFocus = false;
+  async function quietly(args, timeout, signal = handsSignal()) {
+    if (!HANDS || signal?.aborted) return null;
+    const r = await runHands(args, { timeout, ...(signal ? { signal } : {}) }).catch((err) => ({ err, stdout: '' }));
+    try { return JSON.parse(r.stdout.trim().split('\n').pop()); } catch { return r.err?.killed ? { late: true } : null; }
+  }
+  async function focusNow() {
+    if (noFocus) return null;
+    const f = await quietly(['focus'], FOCUS_MS);
+    if (f?.late) return { window: null, display: null, displays: [], layer: 0, own: 'nenhuma', reason: 'nenhuma', sure: false, skipped: [], late: true };
+    if (f?.ok === false && /unknown command/i.test(f.error ?? '')) noFocus = true;
+    return f?.ok && f.display?.bounds && Array.isArray(f.displays) ? { ...f, skipped: f.skipped ?? [] } : null;
+  }
+  const screenNo = (d) => (d ? `screen ${d.index} of ${d.count}` : '');
+  const windowName = (w) => `${w.app}${w.title ? ` "${w.title}"` : ''}`;
+  // What there is to say about the focused window, whichever way it was looked at.
+  const focusSays = (f) => [
+    f.window && f.display ? ` This is the window they're in, on ${screenNo(f.display)}.` : '',
+    f.window && (f.own === 'cobre' || f.own === 'frente') ? ` In front is ${APP_NAME}'s own window; behind it, ${f.window.app}. Say so if they ask what's in front.` : '',
+    !f.sure ? ` Not certain${f.late ? ': which window has the focus couldn\'t be checked in time' : f.window ? ': the app in front didn\'t say which window it is, so this is the one on top' : ''}. Say which window you looked at instead of taking it for theirs.` : '',
+  ].join('');
+  const otherWindow = (f) => (f.window ? `ATTENTION: this is not the window they're in (the focus is on ${f.window.app}, ${screenNo(f.display)}).\n` : 'ATTENTION: this may not be the window they\'re in.\n');
+  // One line per look: kinds, app, layer, screen and why, never a title, an address or what was typed or said.
+  const kindOf = (t) => (['front', 'screen', 'all'].includes(t) ? t : t.startsWith('window:') ? 'id' : 'name');
+  const short = (v) => String(v ?? '').slice(0, 40);
+  function looked(tool, asked, t0, { app = '', layer = 0, display = null, reason = '', sure = true, skipped = [] } = {}) {
+    onLook({ tool, asked: kindOf(asked), app: short(app), layer, display: display?.index ?? 0, displays: display?.count ?? 0, reason, sure: !!sure,
+      skipped: skipped.slice(0, 5).map((x) => ({ app: short(x.app), layer: x.layer, why: short(x.why) })), ms: Date.now() - t0 });
+  }
+  const screenOf = (f, b) => {
+    const over = ([x, y, w, h]) => (b ? Math.max(0, Math.min(x + w, b[0] + b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + h, b[1] + b[3]) - Math.max(y, b[1])) : 0);
+    return f.displays.reduce((best, d) => (over(d.bounds) > (best ? over(best.bounds) : 0) ? d : best), null);
+  };
+  // An app asked for by name, when it isn't the one with the focus: only one they named in this request (its name, its
+  // kind or its title), or one the request itself opened or worked in. → why not, or null. Never looks somewhere else instead.
+  async function notAsked(t, f) {
+    let words = askedWords();
+    if (words === null) return null;
+    // A Live call: what they said may still be on its way.
+    for (const end = Date.now() + 300; !words && words !== null && Date.now() < end; words = askedWords()) await new Promise((r) => setTimeout(r, 25));
+    if (words === null || (worked.turn === turn && (worked.any || worked.names.some((n) => sameTarget(n, t))))) return null;
+    if (cites(words, [t])) return null;
+    const open = ((await hands('windows').catch(() => null))?.windows ?? []).filter((w) => sameTarget(t, w.app));
+    if (cites(words, [t, ...open.map((w) => w.app)], open.map((w) => w.title))) return null;
+    return `Not looked at: they didn't mention "${t.slice(0, 40)}" in this request.${f.window ? ` The focus is on ${f.window.app} (${screenNo(f.display)}).` : ''} Use target 'front' for the window they're in${open.length ? `, or, only if the request really needs that other window, ${open.slice(0, 5).map((w) => `'window:${w.id}' (${w.app})`).join(', ')}` : ", or 'window:<id>' from list_windows only if the request really needs another one"}.`;
+  }
+  // named: read_window itself (act_in_app's own reads say where to act, so any app will do there).
+  async function readWindow(target = 'front', { named = false } = {}) {
+    const t0 = Date.now(), t = String(target || 'front').trim();
+    const f = await focusNow();
+    // The focused window itself, also when it was asked for by its app's name.
+    const mine = f?.window && (t === 'front' || (kindOf(t) === 'name' && sameTarget(t, f.window.app)));
+    if (named && f && !mine && kindOf(t) === 'name') {
+      const no = await notAsked(t, f);
+      if (no) { looked('read_window', t, t0, { app: f.window?.app, layer: f.layer, display: f.display, reason: 'recusada', sure: f.sure, skipped: f.skipped }); return no; }
+    }
+    const spec = mine ? `window:${f.window.id}` : t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
+    const read = () => Promise.all([hands('ui', spec), hands('windows').catch(() => null)]);
     const [res, all] = await read().catch(async (err) => {
-      if (t === 'front' || !/No matching window/.test(String(err?.message ?? err)) || !(await launchApp(t, hands))) throw err;
+      if (!/No matching window/.test(String(err?.message ?? err))) throw err;
+      if (mine) throw new Error(`The focus is on ${f.window.app}, whose window can't be read as text. Use take_screenshot with target 'front'.`);
+      if (kindOf(t) !== 'name' || !(await launchApp(t, hands))) throw err;
       return read();
     });
+    if (!f) looked('read_window', t, t0, { app: res.window?.app, reason: 'antigo', sure: false });
+    else looked('read_window', t, t0, mine ? { app: f.window.app, layer: f.layer, display: f.display, reason: f.reason, sure: f.sure, skipped: f.skipped }
+      : { app: res.window.app, display: screenOf(f, res.window.bounds), reason: t === 'front' ? f.reason : kindOf(t) === 'id' ? 'id' : 'nome', sure: t !== 'front' });
     lastRead = { win: res.window.id, app: res.window.app, title: res.window.title ?? '', controls: res.controls, turn };
     settleFocus(res.window.app, res.controls);
     if (all?.windows) sawWindows(res.window.app, [res.window.id, ...all.windows.filter((w) => w.app === res.window.app).map((w) => w.id)]);
     const others = (all?.windows ?? []).filter((w) => w.app === res.window.app && w.id !== res.window.id).length;
-    const head = `${res.window.app}${res.window.title ? ` — ${res.window.title}` : ''}${others ? ` (front window; ${res.window.app} has ${others} more, which draw with text also searches)` : ''}`;
+    const apart = named && f && t !== 'front' && !mine && res.window.id !== f.window?.id;
+    const head = `${apart ? otherWindow(f) : ''}${res.window.app}${res.window.title ? ` — ${res.window.title}` : ''}${f && (mine || t === 'front') ? ` (${focusSays(f).trim()})` : ''}${others ? ` (front window; ${res.window.app} has ${others} more, which draw with text also searches)` : ''}`;
     if (!res.controls.length) return `${head}\n${res.note}`;
     return `${head}\n${controlList(res.controls, res.texts)}${res.elsewhere?.length ? `\nElsewhere on the page (scrolled out of view): ${res.elsewhere.join(' | ')}` : ''}`;
   }
@@ -698,8 +769,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   };
 
   // The helper's screenshot: one window or app (even behind others), or the screen; shrunk by the helper itself.
-  async function handsShot(file, t) {
-    const spec = t === 'screen' || t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
+  // display: one whole screen (from focusNow); before, after: what to say around it.
+  async function handsShot(file, t, { display = null, front = t === 'front', before = '', after = '' } = {}) {
+    const spec = display ? `display:${display.id}` : t === 'screen' || t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
     // Shot straight away, with nothing played on screen (Jarvis only shows a "looking" tag).
     // 1568 px is Claude's own cap; a bigger image gets shrunk again and its coordinates drift. The helper shrinks it
     // itself and says the final size; an older helper doesn't, so sips does it here.
@@ -713,21 +785,79 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     // The model's way of pointing (pixels or a 0–1000 grid), read once per screenshot: the model can change between requests.
     const scale = pointScale();
     // Another window in front now: act_in_app's "front" is no longer the window read before.
-    if (t === 'front' && lastRead && res.window?.id != null && res.window.id !== lastRead.win) lastRead = null;
+    if (front && lastRead && res.window?.id != null && res.window.id !== lastRead.win) lastRead = null;
     lastShot = !size || !bounds ? null : shotFits(area, ...size) ? { ...shotMap(area, ...size, scale), bounds, win: res.window?.id ?? null, turn } : { unmapped: true, turn };
-    const what = res.window ? `the ${res.window.app} window${res.window.title ? ` "${res.window.title}"` : ''}` : 'the whole screen';
+    const what = res.window ? `the ${res.window.app} window${res.window.title ? ` "${res.window.title}"` : ''}` : display ? `${screenNo(display)}, all of it` : 'the whole screen';
     const dims = lastShot?.unmapped ? ` (it doesn't line up with the window on screen, so don't point or click by its pixels; use visible words)` : size ? shotUnits(...size, scale) : '';
-    return { content: [{ type: 'text', text: `Screenshot of ${what}${dims}.` }, await imageBlock(file, 'image/jpeg')] };
+    return { content: [{ type: 'text', text: `${typeof before === 'function' ? before(res) : before}Screenshot of ${what}${dims}.${after}` }, await imageBlock(file, 'image/jpeg')], window: res.window ?? null };
   }
-  // target: "screen", "front" (the window you're working in), an app name ("browser", "Safari", "Figma"),
-  // or "window:<id>" from list_windows. Apps that are open but hidden or minimised are brought forward.
-  async function screenshot({ target = 'screen' } = {}, ctx) {
+  // A picture with the focus known: the window with the focus (no target, or 'front'), the screen it's on, every screen,
+  // or another window, said to be another one.
+  async function focusShot(t, f) {
+    const t0 = Date.now(), at = (n = '') => path.join(os.tmpdir(), `sidekick-${Date.now()}${n}.jpg`);
+    const seen = { app: f.window?.app, layer: f.layer, display: f.display, reason: f.reason, sure: f.sure, skipped: f.skipped };
+    const done = ({ content }, how) => { looked('take_screenshot', t, t0, how); return { content }; };
+    if (f.late && (t === 'front' || t === 'screen' || t === 'all')) return done(await handsShot(at(), t === 'front' ? t : 'screen', { after: focusSays(f) }), seen);
+    if (t === 'front' && f.window) return done(await handsShot(at(), `window:${f.window.id}`, { front: true, after: focusSays(f) }), seen);
+    if (t === 'front' || t === 'screen' || (t === 'all' && f.displays.length < 2)) {
+      const on = f.window ? ` The focus is on ${windowName(f.window)}.${f.own !== 'nenhuma' ? ` In front of it is ${APP_NAME}'s own window, left out of the picture.` : ''}${f.sure ? '' : ' (Not certain.)'}` : ' No app\'s window has the focus.';
+      return done(await handsShot(at(), 'screen', { display: f.display, after: on }), t === 'front' ? seen : { ...seen, reason: 'monitor' });
+    }
+    if (t === 'all') {
+      const content = [];
+      for (const d of f.displays) content.push(...(await handsShot(at(`-${d.index}`), 'screen', { display: d, after: d.id === f.display.id && f.window ? ` The focus is on this one: ${windowName(f.window)}.` : '' })).content);
+      // One place in these pictures could be on any of the screens.
+      lastShot = null;
+      content.push({ type: 'text', text: "To point or click by pixels, take one of a single window or screen first." });
+      return done({ content }, { ...seen, reason: 'monitor' });
+    }
+    const mine = f.window && (t === `window:${f.window.id}` || (kindOf(t) === 'name' && sameTarget(t, f.window.app)));
+    if (mine) return done(await handsShot(at(), `window:${f.window.id}`, { after: focusSays(f) }), seen);
+    if (kindOf(t) === 'name') {
+      const no = await notAsked(t, f);
+      if (no) return done({ content: [{ type: 'text', text: no }] }, { ...seen, reason: 'recusada' });
+    }
+    const shot = await handsShot(at(), t, { before: otherWindow(f) });
+    return done(shot, { app: shot.window?.app, display: screenOf(f, shot.window?.bounds), reason: kindOf(t) === 'id' ? 'id' : 'nome' });
+  }
+  /**
+   * A look Balu takes by itself, for a question about the screen (sidekick.mjs autoLook): a picture of the window with
+   * the focus, or its text for a model without pictures. Nothing it sees counts as a look the model took: no lastShot
+   * or lastRead (a click by its pixels or ids is refused), nothing for the payment marks, no Settings page opened.
+   * → { text, image } or null: a helper without `focus`, no permission, too slow, or nothing to see.
+   */
+  async function glance({ text = false } = {}) {
+    const t0 = Date.now(), f = await focusNow();
+    if (!f || f.late || (text ? !f.read || !f.window : !f.record)) return null;
+    let image = null, words = '';
+    if (text) {
+      const res = await quietly(['ui', `window:${f.window.id}`], 4000);
+      if (!res?.ok || !(res.controls?.length || res.texts?.length)) return null;
+      words = `\n${controlList(res.controls ?? [], res.texts).slice(0, 8000)}`;
+    } else {
+      const file = path.join(os.tmpdir(), `sidekick-auto-${Date.now()}.jpg`);
+      const res = await quietly(['capture', file, f.window ? `window:${f.window.id}` : `display:${f.display.id}`, '1568'], 5000);
+      if (res?.ok) image = await imageBlock(file, 'image/jpeg').catch(() => null);
+      else fs.unlink(file).catch(() => {});
+      if (!image) return null;
+    }
+    looked('auto', 'front', t0, { app: f.window?.app, layer: f.layer, display: f.display, reason: f.reason, sure: f.sure, skipped: f.skipped });
+    const what = f.window ? `${userName}'s ${f.window.app} window` : `${userName}'s whole screen (no app's window has the focus)`;
+    return { image, text: `${text ? `The text of ${what}, read` : `Attached: a picture of ${what}, taken`} by the app just now, on ${screenNo(f.display)}.${f.window ? focusSays({ ...f, display: null }) : ''} Answer from it. To point or click there, look with take_screenshot or read_window first.${words}` };
+  }
+  // target: "front" (the window you're working in), "screen" (the whole screen it's on), "all" (every screen), an app
+  // name ("Safari", "Figma"), or "window:<id>" from list_windows. Apps that are open but hidden or minimised are brought
+  // forward. Without a helper that knows the focus, no target is the main screen.
+  async function screenshot({ target } = {}, ctx) {
     const file = path.join(os.tmpdir(), `sidekick-${Date.now()}.jpg`);
     // Windows without the helper (or when it fails on the whole screen): PowerShell's screenshot below.
     const viaHands = process.platform === 'darwin' || (process.platform === 'win32' && HANDS);
-    const t = String(target || 'screen').trim();
+    const t0 = Date.now(), f = viaHands ? await focusNow() : null, asked = String(target ?? '').trim();
+    const failed = (err) => { looked('take_screenshot', asked || 'front', t0, { reason: 'falhou', sure: false }); throw err; };
+    if (f) return focusShot(asked || 'front', f).catch(failed);
+    const t = !asked || asked === 'all' ? 'screen' : asked;
     const shot = viaHands ? await handsShot(file, t).catch((e) => { if (process.platform === 'win32' && t === 'screen') return null; throw e; }) : null;
-    if (shot) return shot;
+    if (shot) { looked('take_screenshot', t, t0, { app: shot.window?.app, reason: 'antigo', sure: false }); return { content: shot.content }; }
     if (process.platform === 'win32') {
       // DPI-aware (or scaled displays capture only the top-left part), shrunk to Claude's 1568 px cap, and the
       // file path passed by environment variable so odd characters in it can't break the script.
@@ -1442,7 +1572,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const tools = [
     {
       name: 'take_screenshot',
-      description: "Look at the user's screen. target: 'front' = just the window they're working in (best default when they say 'this' or 'here'), an app name like 'browser', 'Safari', 'Figma' or 'Notes' (works even if it's hidden behind other windows), 'window:<id>' from list_windows, or 'screen' for everything.",
+      description: "Look at the user's screen. target: 'front' (the default) = the window they're in: use it for 'my screen', 'this', 'here' or 'what am I looking at'. 'screen' = the whole screen that window is on, with menus and notifications. 'all' = every screen, one picture each. An app's name, like 'Figma', 'Notes' or 'Safari' (even hidden behind other windows), only when they named that app or kind of app in this request or you just worked in it. 'window:<id>' from list_windows. The result says which app and screen it is: go by that, never by what you saw before.",
       parameters: z.object({ target: z.string().optional() }), execute: screenshot,
     },
     // The hands helper's tools: on macOS always (they explain what's missing), elsewhere when the helper is there.
@@ -1451,15 +1581,20 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         name: 'list_windows', description: 'List the open app windows (app, title, id), front to back.',
         parameters: z.object({}),
         execute: async () => {
-          const res = await hands('windows');
-          return res.windows.map((w) => `window:${w.id}  ${w.app}${w.title ? ` — ${w.title}` : ''}${w.frontApp ? '  (frontmost app)' : ''}`).join('\n') || 'No windows open.';
+          const t0 = Date.now(), [res, f] = await Promise.all([hands('windows'), focusNow()]);
+          if (f) looked('list_windows', 'all', t0, { app: f.window?.app, layer: f.layer, display: f.display, reason: f.reason, sure: f.sure, skipped: f.skipped });
+          const mark = (w) => (f && !f.late ? (w.id === f.window?.id ? `  (the window they're in, ${screenNo(f.display)}${f.sure ? '' : '; not certain'})` : '') : w.frontApp ? '  (frontmost app)' : '');
+          return res.windows.map((w) => `window:${w.id}  ${w.app}${w.title ? ` — ${w.title}` : ''}${mark(w)}`).join('\n') || 'No windows open.';
         },
       },
       {
         name: 'read_window',
-        description: "List the buttons, links, fields, checkboxes and other controls in an app's front window (id, role, label, value), plus the text on screen and the text scrolled out of view above and below it, so you can read a whole page without scrolling or a screenshot. Needed before act_in_app steps that use ids. To mark or click something by its visible words you don't need this: use draw or click_text with text. target: 'front', an app name, or 'browser'.",
+        description: "List the buttons, links, fields, checkboxes and other controls in an app's front window (id, role, label, value), plus the text on screen and the text scrolled out of view above and below it, so you can read a whole page without scrolling or a screenshot. Needed before act_in_app steps that use ids. To mark or click something by its visible words you don't need this: use draw or click_text with text. target: 'front' (the default) = the window they're in; an app's name only when they named that app or kind of app in this request or you just worked in it; 'window:<id>' from list_windows. The result says when it isn't the window they're in.",
         parameters: z.object({ target: z.string().optional() }),
-        execute: async ({ target = 'front' }) => readWindow(target),
+        execute: async ({ target = 'front' }) => {
+          const t0 = Date.now(), t = String(target || 'front').trim();
+          return readWindow(t, { named: true }).catch((err) => { looked('read_window', t, t0, { reason: 'falhou', sure: false }); throw err; });
+        },
       },
       {
         name: 'act_in_app',
@@ -1483,6 +1618,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           if (!steps.length) return readWindow(asked);
           if (!allowActions()) throw new Error(actionsOff);
           if (steps.some((s) => CHANGING.has(s.do))) agentChangesScreen();
+          if (!/^(?:front|window:.*)$/.test(asked)) workedIn(asked);
           // "Type a web address into the browser's bar and press Return" is just opening a link: do that directly
           // (instant, and nothing can land in the wrong field) instead of clicking the bar and typing.
           const url = typedAddress(asked, steps);
@@ -2080,6 +2216,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
         if (r.err && /Unable to find application/i.test(r.stderr)) throw new Error(`There's no app called "${inApp.length ? app : t}" on ${THIS_COMPUTER} (not installed, or it has another name). Don't look for it another way; tell ${userName} and carry on with the rest.`);
         if (r.err) throw new Error(r.stderr.trim() || `Couldn't open ${t}.`);
         if (lastShot) lastShot.used = true;
+        workedIn(inApp.length ? String(app) : /^https?:/i.test(t) ? 'browser' : isUrl || isPath ? '' : t);
         return `Opened ${t}${inApp.length ? ` in ${app}` : ''}.`;
       },
     },
@@ -2203,6 +2340,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
           return text.length > 60000 ? `${text.slice(0, 60000)}\n[cut off: the file goes on]` : text;
         }
         skills.used?.(s);
+        workedIn(''); // a skill's steps say which apps to look at
         const files = skillFiles(s.slug);
         return `Skill ${s.slug}: ${s.description}\n\n${s.steps}${files.length ? `\n\nFiles with this skill (read one with use_skill and file): ${files.slice(0, 60).join(', ')}${files.length > 60 ? ', …' : ''}` : ''}`;
       },
@@ -2292,5 +2430,5 @@ A drawing stays until the user clears it or the window changes; your next drawin
     const b = r?.window?.bounds;
     return Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) ? b : null;
   }
-  return { tools, hands, whereNow, frontNow, frontBounds, askAddress, ink: inkEvents, nextTurn: () => ++turn };
+  return { tools, hands, whereNow, frontNow, frontBounds, glance, askAddress, ink: inkEvents, nextTurn: () => ++turn };
 }

@@ -56,11 +56,14 @@ export function scrubPrivate(messages, names = APP_CONTENT_TOOLS) {
   return changed ? out : messages;
 }
 
-export const liveGuidance = (language = 'Brazilian Portuguese') => `You're in a live voice call: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links, code, file paths, bracketed cues or tags like [happy]: they'd be read aloud. Name the site, file or app instead. Before anything slow (the web, a page, the screen, an app, a command), say a short beat in their language, like "On it, one sec.", and keep talking with them while it runs. When a result comes back, tell them briefly. Never say you don't know something about them before looking it up with your tools (their second brain, if they have one). Reply in the language they're speaking and keep that one language for the whole call: never switch because a bit of audio was unclear or sounded foreign, only when they clearly switch themselves. If you're not sure, use ${language}.`;
+export const liveGuidance = (language = 'Brazilian Portuguese') => `You're in a live voice call: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links, code, file paths, bracketed cues or tags like [happy]: they'd be read aloud. Name the site, file or app instead. Before anything slow (the web, a page, an app, a command), say a short beat in their language, like "On it, one sec.", and keep talking with them while it runs. Looking at their screen is quick: look first and say nothing about it until you have the result, then only what it shows. You don't know what's on their screen until you look in this request; never answer that from what you saw or said before. When a result comes back, tell them briefly. Never say you don't know something about them before looking it up with your tools (their second brain, if they have one). Reply in the language they're speaking and keep that one language for the whole call: never switch because a bit of audio was unclear or sounded foreign, only when they clearly switch themselves. If you're not sure, use ${language}.`;
 
+// Looking at the screen blocks the call: free to talk meanwhile, she'd say what's on it before seeing it.
+const LOOKING = new Set(['take_screenshot', 'read_window', 'list_windows']);
+const LIVE_SLOW = new Set([...SLOW_TOOLS].filter((name) => !LOOKING.has(name)));
 /** The tools as Live function declarations: [{functionDeclarations}] for the session's config.tools. gemini-live-1 takes
  *  a tool with no behavior as NON_BLOCKING, so the quick ones say BLOCKING: she waits for their answer before talking. */
-export function liveDeclarations(tools, slow = SLOW_TOOLS) {
+export function liveDeclarations(tools, slow = LIVE_SLOW) {
   const functionDeclarations = [];
   for (const t of tools) {
     let schema;
@@ -92,7 +95,7 @@ export const langLine = (code) => (langName(code) ? `\nThey've set their languag
  * voice, connect). speechLang: 'auto' or a locale like 'ar-SA' (a value or a function, read on every connect); a locale
  * is named in the prompt and sent as speechConfig.languageCode (live.mjs), which sets the voice's accent.
  */
-export function createLiveBrain({ emit, tools: allTools, system, slow = new Set([...SLOW_TOOLS, APPS_TOOL]), speechLang = 'auto', ...liveOpts }) {
+export function createLiveBrain({ emit, tools: allTools, system, slow = new Set([...LIVE_SLOW, APPS_TOOL]), speechLang = 'auto', ...liveOpts }) {
   const tools = () => geminiTools(val(allTools)); // never the connection ones (above), whatever the caller passes
   const running = new Map(); // call id → AbortController
   const held = []; // agent news waiting for a quiet moment
