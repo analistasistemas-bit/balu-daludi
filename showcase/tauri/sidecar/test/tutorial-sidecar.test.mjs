@@ -16,7 +16,7 @@ const T = globalThis.BALU_TUTORIAL;
 assert.ok(T && Number.isInteger(T.REV) && T.REV >= 2, 'tutorial.js is there, with a revision');
 
 const FAST = { JARVIS_TOUR_RETRY_MS: '300' };
-const UPDATED = { JARVIS_VERSION: '1.2.0', ...FAST };
+const UPDATED = { JARVIS_VERSION: '1.3.0', ...FAST };
 const step = (id) => T.steps.find((x) => x.id === id);
 const shownHere = ({ tour: { conds: c, platform } }) => T.steps.filter((x) => (!x.platforms?.length || x.platforms.includes(platform)) && (x.when ?? []).every((k) => (k.startsWith('!') ? !c[k.slice(1)] : c[k])));
 const isState = (m) => m.type === 'panel' && m.msg?.kind === 'state';

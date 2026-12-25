@@ -1,6 +1,24 @@
 {
   "updates": [
     {
+      "version": "1.3.0",
+      "date": "2026-12-25",
+      "items": [
+        { "kind": "new", "title": "Tutorial completo", "text": "Todos os menus e a janela grande, opção por opção. Faça agora ou veja depois." },
+        { "kind": "new", "title": "Voz do ElevenLabs", "text": "Com a sua chave, eu respondo com uma voz da sua conta. Escolha em Fala." },
+        { "kind": "new", "title": "Guarda isso", "text": "Diga \"guarda que...\" e eu gravo na hora, com Desfazer. Você também escreve em Memória." },
+        { "kind": "improved", "title": "Memória cheia avisa", "text": "Não apago mais a lembrança mais antiga. Eu aviso, e você decide o que sai." },
+        { "kind": "fixed", "title": "Resultado do fluxo", "text": "Aparece na Conversa ao abrir a janela, e o último fica no cartão do seu fluxo." },
+        { "kind": "improved", "title": "Retomar a escuta", "text": "Se a conversa Ao vivo estava aberta quando você pausou, ela volta junto.", "mac": true },
+        { "kind": "fixed", "title": "Troca de microfone", "text": "No Ao vivo, você troca de fone ou microfone: se a voz cair, eu volto ou aviso.", "mac": true },
+        { "kind": "improved", "title": "Texto com quebra de linha", "text": "A quebra de linha pode enviar o texto. Onde houver esse risco, eu peço o seu sim." },
+        { "kind": "improved", "title": "Mais botões pedem o seu sim", "text": "Quitar, Parcelar, Vender, Publicar e parecidos só são clicados depois do seu sim." },
+        { "kind": "improved", "title": "Pular pedidos pergunta antes", "text": "Ligar essa opção pede o seu sim. Enviar, pagar e apagar continuam perguntando." },
+        { "kind": "fixed", "title": "Sem IA, nada se perde", "text": "Sem uma IA conectada, o que você digitou fica no campo, com um botão para resolver." },
+        { "kind": "improved", "title": "Avisos com botão", "text": "Limite, permissão ou conta: veja o motivo e resolva pelo botão do próprio aviso." }
+      ]
+    },
+    {
       "version": "1.2.0",
       "date": "2026-12-22",
       "items": [
@@ -508,13 +526,6 @@
       "items": [
         { "kind": "improved", "title": "Respostas começam antes", "text": "Reduzi a espera até o Roamies começar a falar e dei mais variedade a cada voz." },
         { "kind": "improved", "title": "Cartões de foto no tamanho certo", "text": "Os cartões de foto agora se ajustam ao tamanho da imagem." }
-      ]
-    },
-    {
-      "version": "0.1.22",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Parar para mesmo", "text": "Depois que você toca em Parar, não sobram mais etiquetas de ferramentas." }
       ]
     }
   ]

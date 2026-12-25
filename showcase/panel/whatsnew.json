@@ -1,6 +1,24 @@
 {
   "updates": [
     {
+      "version": "1.3.0",
+      "date": "2026-12-25",
+      "items": [
+        { "kind": "new", "title": "The whole tour", "text": "Every menu and the big window, one option at a time. Do it now or see it later." },
+        { "kind": "new", "title": "ElevenLabs voice", "text": "With your key, I answer with a voice from your account. Pick it in Speaking." },
+        { "kind": "new", "title": "Remember this", "text": "Say \"remember that...\" and I save it at once, with Undo. You can also type in Memory." },
+        { "kind": "improved", "title": "Full memory tells you", "text": "I no longer drop the oldest memory. I tell you, and you decide what goes." },
+        { "kind": "fixed", "title": "Flow result", "text": "It shows in Chat when you open the window, and the last one stays on your flow's card." },
+        { "kind": "improved", "title": "Resume listening", "text": "If a Live call was open when you paused, it comes back too.", "mac": true },
+        { "kind": "fixed", "title": "Switching microphones", "text": "In Live, you can switch earphones or mic: if my voice drops, I return or tell you.", "mac": true },
+        { "kind": "improved", "title": "Text with a line break", "text": "A line break can send the text. Where that could happen, I ask for your yes." },
+        { "kind": "improved", "title": "More buttons need your yes", "text": "Pay off, Sell, Publish and others like them are only clicked after your yes." },
+        { "kind": "improved", "title": "Skip prompts asks first", "text": "Turning it on needs your yes. Sending, paying and deleting still ask." },
+        { "kind": "fixed", "title": "No AI, nothing lost", "text": "With no AI connected, what you typed stays in the field, with a button to fix it." },
+        { "kind": "improved", "title": "Notices with a button", "text": "Limit, permission or account: see the reason and fix it from the notice's own button." }
+      ]
+    },
+    {
       "version": "1.2.0",
       "date": "2026-12-22",
       "items": [
@@ -508,13 +526,6 @@
       "items": [
         { "kind": "improved", "title": "Replies start sooner", "text": "I cut the wait before Roamies starts talking, and gave each voice more variety." },
         { "kind": "improved", "title": "Photo cards fit", "text": "Photo cards now size themselves to the picture." }
-      ]
-    },
-    {
-      "version": "0.1.22",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Stop really stops", "text": "After you hit Stop, leftover tool labels no longer hang around." }
       ]
     }
   ]

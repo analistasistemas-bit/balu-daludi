@@ -12,7 +12,7 @@ const own = (d) => d.updates.filter((u) => u.version && Number(u.version.split('
 // What's new: Balu's own versions, in both languages.
 const news = { en: JSON.parse(read('panel/whatsnew.json')), pt: JSON.parse(read('panel/whatsnew.pt-BR.json')) };
 for (const [lang, d] of Object.entries(news)) {
-  for (const v of ['1.2.0', '1.1.0', '1.0.0']) assert.ok(d.updates.some((u) => u.version === v), `${lang}: ${v} is there`);
+  for (const v of ['1.3.0', '1.2.0', '1.1.0', '1.0.0']) assert.ok(d.updates.some((u) => u.version === v), `${lang}: ${v} is there`);
   assert.ok(d.updates.some((u) => u.version === '0.2.12'), `${lang}: the older versions stay in the file`);
   const first = d.updates.find((u) => u.version === '1.0.0').items.map((i) => `${i.title} ${i.text}`).join(' ');
   assert.match(first, /Jarvis 0\.2\.12/, `${lang}: the credit to the first app stays`); assert.match(first, /EricTechPro/);
