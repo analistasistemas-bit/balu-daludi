@@ -134,7 +134,8 @@ export async function app(lang, skipAllow, env = {}) {
       if (say === 'stop') s.send({ type: 'stop_all', via: 'esc2' });
       else if (say !== 'timeout') s.send({ type: 'answer', id: m.msg.id, text: say === 'yes' ? 'yes' : null, via: say === 'esc' ? 'esc' : 'click', from: 'overlay', nonce: m.msg.review?.nonce });
     }
-    const calls = fs.readFileSync(`${S}l`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), out = s.out.slice(from).map((m) => m.msg);
+    // (None at all: refused before any look at the window.)
+    const calls = fs.readFileSync(`${S}l`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)), out = s.out.slice(from).map((m) => m.msg);
     // Every send has a yes of its own before it.
     const yes = new Set();
     let sends = 0;
