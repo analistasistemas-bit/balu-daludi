@@ -222,7 +222,7 @@ await check("What's new starts at 1.0.0, with the credit to the original in view
     await more.first().click();
   }
   assert.ok(versions.has('1.0.0')); assert.deepEqual([...versions].filter((x) => x?.startsWith('0.')), []);
-  const credit = page.getByText(/EricTechPro/); assert.ok(await credit.isVisible());
+  const credit = page.getByText(/^(Baseado no|Based on) Jarvis v.*EricTechPro/); assert.ok(await credit.isVisible());
   assert.ok(await credit.evaluate((n) => { const r = n.getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth && n.contains(document.elementFromPoint(r.left + 5, r.top + 5)); }), 'whole, on the first screen');
 });
 await check('no page broke', async () => assert.deepEqual(w.errors, []));
