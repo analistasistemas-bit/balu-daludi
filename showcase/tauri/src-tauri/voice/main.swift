@@ -64,9 +64,11 @@ func log(_ s: String) {
     FileHandle.standardError.write(Data("[voice] \(s)\n".utf8))
 }
 
-// Wake lines carry the time, so a missed "Ei Balu" can be matched to when it was said.
-private let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
-func wakeLog(_ s: String) { log("wake \(clock.string(from: Date())): \(s)") }
+// Wake lines carry the time, so a missed "Ei Balu" can be matched to when it was said. So do the audio devices' lines,
+// to the millisecond: what moved them is told by what came just before.
+private let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f }()
+func timeLog(_ what: String, _ s: String) { log("\(what) \(clock.string(from: Date())): \(s)") }
+func wakeLog(_ s: String) { timeLog("wake", s) }
 
 let dryRun = ProcessInfo.processInfo.environment["JARVIS_VOICE_DRYRUN"] == "1"
 
@@ -322,7 +324,7 @@ enum OutputMute {
     private static func addr(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
-    private static func defaultOutput() -> AudioDeviceID? {
+    static func defaultOutput() -> AudioDeviceID? {
         var id = AudioDeviceID(0), size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var a = addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
         return AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id) == noErr && id != 0 ? id : nil
@@ -427,6 +429,22 @@ enum InputDevice {
         var a = addr(sel)
         guard AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &v) == noErr, let s = v?.takeRetainedValue() else { return nil }
         return s as String
+    }
+    // The devices as last seen, each by its kind: a device that left can't be asked any more.
+    private static var seen: [AudioDeviceID: String] = [:], seenIn: AudioDeviceID?, seenOut: AudioDeviceID?
+    private static func kind(_ dev: AudioDeviceID) -> String {
+        // The device macOS makes for voice processing (a call's mic) is told by its name; no other name is logged.
+        if text(dev, kAudioObjectPropertyName)?.hasPrefix("VPAUAggregate") == true { return "voice processing" }
+        guard let t = transport(dev) else { return "?" }
+        return String(bytes: [24, 16, 8, 0].map { UInt8((t >> UInt32($0)) & 0xff) }, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) ?? "?"
+    }
+    /// Logs what came and went since last time, by kind: whether Balu's own closed engines move the devices.
+    static func logMoves(first: Bool = false) {
+        let now = Dictionary(all().map { ($0, seen[$0] ?? kind($0)) }) { a, _ in a }, input = defaultInput(), output = OutputMute.defaultOutput()
+        defer { seen = now; seenIn = input; seenOut = output }
+        let came = now.filter { seen[$0.key] == nil }.values.sorted(), went = seen.filter { now[$0.key] == nil }.values.sorted()
+        if first || (came.isEmpty && went.isEmpty && input == seenIn && output == seenOut) { return }
+        timeLog("mic", "devices changed: +[\(came.joined(separator: ", "))] -[\(went.joined(separator: ", "))]; default input \(input == seenIn ? "same" : "moved"); default output \(output == seenOut ? "same" : "moved")\(ClosedEngines.since)")
     }
     /// The mic picked in the panel, by its UID (the same across replugs); nil is automatic.
     static var chosen: String?
@@ -700,7 +718,10 @@ final class Voice {
     private(set) var micPaused = false
     private var wakeLoud = 0.0, wakeLevelAt = 0.0 // seconds loud enough to be speech in this wake window
     private var wakeCooldownUntil = 0.0, wakeRetryAt = 0.0, wakeAt = 0.0
-    private var wakeStartedAt = 0.0, wakeDrops = 0 // wake listening that keeps stopping soon after it starts (backOffWake)
+    // What stopped wake listening lately: its mic opened again at once (mayReopenWake), or it waited (backOffWake). Both
+    // start over at wakeCalmAt, and at whatever says the trouble is over (wakeFresh).
+    private var wakeReopens = 0, wakeDrops = 0, wakeMutes = 0, wakeCalmAt = 0.0 // wakeMutes: the waits for a mic that sent nothing
+    private var wakeDeaf = 0.0, wakeTickAt = 0.0 // seconds wake listening has gone without a sound from its open mic
     private var engineRestarted = false // this engine was restarted once after a device change
     private var takeRestarts = 0 // times this take's mic was opened again after a device change
     private var changeSettle: DispatchWorkItem? // the reopening after a device change, waiting for the changes to end
@@ -924,7 +945,7 @@ final class Voice {
 
     func setLiveCapture(_ on: Bool) {
         liveWanted = on
-        if !on { return liveMic.stop() }
+        if !on { wakeFresh(); return liveMic.stop() }
         guard liveMode else { return log("live capture refused: not in live mode") }
         if phase == .wake { stopWake() }
         switch LiveMic.access(AVCaptureDevice.authorizationStatus(for: .audio)) {
@@ -1025,6 +1046,7 @@ final class Voice {
             let quiet = now - voiceAt > Self.wakePause / 2 && now - heardAt > Self.wakePause
             if paused, let rest = WakeWord.ended(wakeText) { return wokenBy(wakeText, rest: rest, distance: 0) }
             if paused || (now - wakeAt > Self.wakeRecycle && quiet) || now - wakeAt > Self.wakeRecycle * 2 { recycleWake(now) }
+            watchWake(now)
         case .armed:
             // A shortcut (⌃⌥ plus a key pressed since, an extra ⇧ or ⌘) was already caught above.
             if highlighting {
@@ -1236,7 +1258,7 @@ final class Voice {
         guard on != micPaused else { return }
         micPaused = on
         log("mic \(on ? "paused" : "resumed")")
-        guard on else { return }
+        guard on else { return wakeFresh() }
         if phase == .wake { stopWake() } else if phase == .armed || phase == .holding || phase == .handsFree { cancel() }
         if phase == .idle { stopAudio(close: true) }
     }
@@ -1246,7 +1268,7 @@ final class Voice {
     func setWake(_ on: Bool) {
         guard on != wakeOn else { return }
         wakeOn = on
-        if on { wakeDrops = 0; wakeRetryAt = 0 }
+        if on { wakeFresh() }
         log("wake word \(on ? "on" : "off")")
         if !on { stopWake(); if phase == .idle { stopAudio(close: true) } }
     }
@@ -1257,9 +1279,8 @@ final class Voice {
     }
 
     private func startWake(_ now: Double) {
-        wakeRetryAt = now + 5 // if the mic won't open, try again in a moment rather than every frame
-        wakeStartedAt = now
         phase = .wake
+        wakeDeaf = 0; wakeTickAt = now
         best = ""; wakeText = ""; wakeMiss = nil; woke = false; wakeLoud = 0; greetedAt = -10
         wakeAt = now; heardAt = now; voiceAt = now
         let device = InputDevice.forListening()
@@ -1270,6 +1291,7 @@ final class Voice {
     /// Another mic was picked: wake listening, or a mic kept open between takes, starts again on it next time; an
     /// open Live call's mic moves to it now.
     func micChanged() {
+        wakeFresh()
         if phase == .wake { stopWake() }
         if phase == .idle { stopAudio(close: true) }
         if liveMic.running { log("live mic: reopening on the newly picked mic"); liveMic.stop(); openLiveMic() }
@@ -1283,7 +1305,8 @@ final class Voice {
     private var defaultSettle: DispatchWorkItem?
 
     func followDefaultInput() {
-        let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.defaultInputMoved() }
+        let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in InputDevice.logMoves(); self?.defaultInputMoved() }
+        InputDevice.logMoves(first: true)
         for sel in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices] {
             var a = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
             let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, DispatchQueue.main, changed)
@@ -1295,7 +1318,7 @@ final class Voice {
         defaultSettle?.cancel()
         ClosedEngines.changed()
         liveMic.holdOff() // the call's own reopening waits with this one
-        let work = DispatchWorkItem { [weak self] in self?.defaultInputSettled() }
+        let work = DispatchWorkItem { [weak self] in self?.defaultSettle = nil; self?.defaultInputSettled() }
         defaultSettle = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
@@ -1305,6 +1328,7 @@ final class Voice {
         let now = InputDevice.current()
         guard now != lastDefaultInput else { return }
         lastDefaultInput = now
+        wakeFresh()
         log("mic: the default input is now \(InputDevice.label(nil))")
         guard InputDevice.picked() == nil else { return } // a picked mic stays put
         if liveMic.running, liveMic.mic != now { log("live mic: reopening on the new default input"); liveMic.stop(); openLiveMic() }
@@ -1313,17 +1337,53 @@ final class Voice {
         if phase == .wake || phase == .idle, engine != nil, engineDevice == nil || engineDevice != InputDevice.forListening() {
             if phase == .wake { stopWake() }
             stopAudio(close: true)
-            wakeRetryAt = 0
         }
     }
 
-    // Wake listening that stops soon after starting, again and again: wait longer each time (5 s, 30 s, 2 min, 10 min),
-    // so a mic that keeps reporting changes doesn't interrupt what's playing every few seconds.
-    private func backOffWake(_ now: Double) {
-        wakeDrops = now - wakeStartedAt < 20 ? wakeDrops + 1 : 1
-        let wait = [5.0, 30, 120, 600][min(wakeDrops - 1, 3)]
+    // Wake listening that stops soon after starting, again and again, waits longer each time, so a mic that keeps
+    // reporting changes doesn't interrupt what's playing every few seconds. Never long: "Ei Balu" goes unheard meanwhile.
+    // Only a mic that opens and sends nothing (mute: the lid closed, a mute switch) goes on to the last two waits: it can
+    // stay so for hours, and each try may interrupt the music.
+    private static let wakeWaits = [1.0, 2, 5, 10], muteWaits = [1.0, 2, 5, 10, 30, 60], wakeCalm = 20.0, wakeReopenMax = 3
+    private func backOffWake(_ now: Double, mute: Bool = false) {
+        if now >= wakeCalmAt { wakeFresh() }
+        wakeDrops += 1
+        if mute { wakeMutes += 1 }
+        let most = mute ? max(Self.wakeWaits.count, min(wakeMutes, Self.muteWaits.count)) : Self.wakeWaits.count
+        let wait = Self.muteWaits[min(wakeDrops, most) - 1]
         wakeRetryAt = now + wait
-        if wakeDrops > 1 { wakeLog("stopped again soon after starting: next try in \(Int(wait)) s") }
+        wakeCalmAt = wakeRetryAt + Self.wakeCalm
+        // The longest wait is said once.
+        if mute ? wakeMutes <= Self.muteWaits.count : wakeDrops <= Self.wakeWaits.count { wakeLog("next try in \(Int(wait)) s") }
+    }
+
+    /// Whether wake listening may open its mic again at once: the devices changing is no failure (a call's own closed
+    /// engine moves them, seconds after it ends). A few times in wakeCalm; more is a mic that won't settle (backOffWake).
+    private func mayReopenWake(_ now: Double) -> Bool {
+        if now >= wakeCalmAt { wakeFresh() }
+        if wakeReopens == 0 && wakeDrops == 0 { wakeCalmAt = now + Self.wakeCalm }
+        guard wakeDrops == 0, wakeReopens < Self.wakeReopenMax else { return false }
+        wakeReopens += 1
+        return true
+    }
+
+    /// Wake listening has a clean slate and no wait: the only place that forgets what went wrong. The phrase was heard, a
+    /// call ended, listening was resumed or switched on, the mic is another one, or all went well for wakeCalm.
+    private func wakeFresh() { wakeReopens = 0; wakeDrops = 0; wakeMutes = 0; wakeCalmAt = 0; wakeRetryAt = 0 }
+
+    /// Listening, but nothing reaches it: an open mic always hears some room noise, so with none for this long (its engine
+    /// stopped or went mute and nothing said so) a new one opens. Not while the devices are changing: that ends in a
+    /// reopening of its own.
+    private static let wakeDeafMax = 2.0
+    private func watchWake(_ now: Double) {
+        guard phase == .wake, LiveTest.url == nil else { return }
+        wakeDeaf += min(0.1, max(0, now - wakeTickAt)) // a stalled or sleeping Mac isn't a mute mic
+        wakeTickAt = now
+        guard wakeDeaf > Self.wakeDeafMax, changeSettle == nil, defaultSettle == nil else { return }
+        wakeLog("no sound from the open mic for \(Int(Self.wakeDeafMax)) s: opening it again")
+        stopWake()
+        stopAudio(close: true)
+        if mayReopenWake(now) { startWake(now) } else { backOffWake(now, mute: true) }
     }
 
     private func stopWake() {
@@ -1341,7 +1401,7 @@ final class Voice {
         if WakeWord.isGreeting(wakeText) { greetedAt = now }
         feed.set(nil)
         rec?.cancel(); rec = nil
-        guard let r = makeRecognizer() else { stopWake(); wakeRetryAt = now + 30; return }
+        guard let r = makeRecognizer() else { stopWake(); return backOffWake(now) }
         rec = r; feed.set(r)
         wakeAt = now; heardAt = now; wakeText = ""
     }
@@ -1369,6 +1429,7 @@ final class Voice {
     private func wokenBy(_ text: String, rest: String, distance: Int) {
         let now = uptime()
         wakeLog("heard the phrase (distance \(distance))")
+        wakeFresh()
         wakeMiss = nil; wakeText = ""; wakeLoud = 0
         // Live mode: no take; the app opens a call (as a tap would), and the call's mic takes over.
         if liveMode { stopWake(); wakeCooldownUntil = now + Self.wakeCooldown; emit(["type": "live_wake"]); return }
@@ -1446,12 +1507,16 @@ final class Voice {
         if !retry { silentMics = []; triedMics = [] }
         // Wake listening fails quietly and tries again later; a take tells the user.
         let fail = { (code: String, extra: [String: Any]) in
-            if self.phase == .wake { self.phase = .idle; self.wakeRetryAt = uptime() + 30; wakeLog("couldn't start (\(code))") } else { emit(["type": "error", "code": code].merging(extra) { a, _ in a }); self.cancel() }
+            if self.phase == .wake { self.phase = .idle; wakeLog("couldn't start (\(code))"); self.backOffWake(uptime()) } else { emit(["type": "error", "code": code].merging(extra) { a, _ in a }); self.cancel() }
         }
         guard let r = makeRecognizer() else { return fail("unavailable", [:]) }
         let gain = autoGain, feed = feed
         let ingest = { [weak self] (buffer: AVAudioPCMBuffer) in
-            guard let samples = buffer.floatChannelData?[0] else { feed.append(buffer); return }
+            // Any channel's: a mic on the second input of an audio interface leaves the first one silent.
+            let heard = MicHeard()
+            heard.note(buffer)
+            let sound = heard.sounded
+            guard let samples = buffer.floatChannelData?[0] else { feed.append(buffer); DispatchQueue.main.async { self?.wakeDeaf = 0 }; return }
             let n = Int(buffer.frameLength)
             var sum: Float = 0
             for i in 0 ..< n { sum += samples[i] * samples[i] }
@@ -1460,7 +1525,7 @@ final class Voice {
             feed.append(buffer)
             // Level and pause detection use the mic's own level, so boosted room noise can't hold a session open.
             let level = min(1, max(0, (Double(20 * log10(max(rms, 1e-7))) + 55) / 40))
-            DispatchQueue.main.async { self?.onLevel(level) }
+            DispatchQueue.main.async { if sound { self?.wakeDeaf = 0 }; self?.onLevel(level) }
         }
         if LiveTest.url != nil { feed.set(r); rec = r; LiveTest.sink = ingest; return }
 
@@ -1521,6 +1586,7 @@ final class Voice {
         engine = mic.eng
         engineDevice = mic.device
         engineRestarted = false
+        wakeDeaf = 0
         watchSilence(mic)
         // Only noted here: the notification comes while the engine is still taking itself apart, so nothing touches it
         // until the changes have settled (livemic.swift does the same).
@@ -1539,13 +1605,14 @@ final class Voice {
     }
 
     /// The devices changed under the open mic and have settled. A take opens it again, a few times at most, and keeps its
-    /// recogniser, which converts whatever format comes. Wake listening does it once per start, then waits (backOffWake).
+    /// recogniser, which converts whatever format comes. So does wake listening, with a fresh one (mayReopenWake), then waits.
     /// A mic opened by name reports that move as a change of its own, on every new engine too: its first one starts that
     /// engine again (a new one each time reopened the mic every 5 s and kept interrupting what was playing).
     private func reopen(_ was: OpenMic) {
         let take = phase == .armed || phase == .holding || phase == .handsFree
         guard take || phase == .wake else { return }
         was.heard.again()
+        wakeDeaf = 0
         if was.eng.isRunning { return watchSilence(was) } // the change didn't stop it: only check that sound still comes
         if take { takeRestarts += 1 }
         if take ? takeRestarts <= 3 : was.device != nil && InputDevice.forListening() == was.device, let dev = was.dev, !engineRestarted {
@@ -1563,9 +1630,22 @@ final class Voice {
             } catch { log("mic: restarting after a device change failed: \(error.localizedDescription)") }
         }
         guard take else {
-            wakeLog("audio devices changed")
-            stopWake()
-            return backOffWake(uptime())
+            let now = uptime()
+            wakeLog("audio devices changed\(ClosedEngines.since)")
+            guard mayReopenWake(now) else { stopWake(); return backOffWake(now) }
+            // Another mic is the one to listen on now: tick starts on it.
+            if InputDevice.forListening() != was.device { stopWake(); return stopAudio(close: true) }
+            closeEngine()
+            do {
+                opened(try Self.open(was.dev, for: was.device, ingest: was.ingest))
+                recycleWake(now)
+                if phase == .wake { wakeLog("reopened after the change") }
+            } catch {
+                wakeLog("couldn't reopen after the change: \(error.localizedDescription)")
+                stopWake()
+                backOffWake(now)
+            }
+            return
         }
         guard takeRestarts <= 3 else { return nextMic(was) }
         closeEngine()
@@ -1623,7 +1703,7 @@ final class Voice {
             silentReported = true
             emit(["type": "error", "code": "mic_silent", "mode": "classic", "mic": triedMics.first ?? InputDevice.label(nil), "tried": triedMics])
         }
-        if phase == .wake { phase = .idle; backOffWake(uptime()) } else { cancel() }
+        if phase == .wake { phase = .idle; backOffWake(uptime(), mute: true) } else { cancel() }
     }
 
     /// With the wake word on, a running engine on the wake word's own mic stays open with its sound going nowhere (see
@@ -1663,7 +1743,7 @@ final class Voice {
         let benign = ns.domain == "kAFAssistantErrorDomain" && [203, 216, 301, 1110].contains(ns.code)
         // Wake listening never bothers the user: start fresh, or rest a while after a real failure.
         if phase == .wake {
-            if benign { recycleWake(uptime()) } else { wakeLog("recognition: \(msg)"); stopWake(); wakeRetryAt = uptime() + 30 }
+            if benign { recycleWake(uptime()) } else { wakeLog("recognition: \(msg)"); stopWake(); backOffWake(uptime()) }
             return
         }
         log("recognition: \(msg)")

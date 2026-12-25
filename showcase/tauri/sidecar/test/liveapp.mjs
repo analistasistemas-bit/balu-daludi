@@ -55,6 +55,8 @@ export async function liveApp({ settings = {}, env = {}, ai = true, root = temp(
     /** Calls Google let open so far; and how many times its voice was asked. */
     opened: () => lines('out.jsonl').filter((x) => x.open).length, voiced: () => lines('spoken.jsonl'),
     tap: async () => { const n = a.opened(); s.send({ type: 'live_toggle' }); await until(() => a.opened() > n, 'the call'); await settle(100); },
+    /** That many seconds of her voice, all at once, as Gemini sends it ahead of playback. */
+    voice: (secs) => server({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(secs * 48_000).toString('base64') } }] } } }),
     hear: (text) => server({ serverContent: { inputTranscription: { text } } }),
     answer: (text) => { server({ serverContent: { outputTranscription: { text } } }); server({ serverContent: { turnComplete: true } }); },
     /** Google closes the call; refuses the next ones (null: no more); answers its voice with an error (null: no more). */
@@ -75,6 +77,6 @@ export async function liveApp({ settings = {}, env = {}, ai = true, root = temp(
     again: async () => { await settle(400); s.child.kill(); await settle(200); return liveApp({ settings, env, ai, root }); },
   };
   open.push(a);
-  if (ai && !had.micPaused) await ready(s, model.baseUrl); else { s.send({ type: 'ui_ready' }); await s.next((m) => m.type === 'mic_pause', 'started'); await settle(500); }
+  if (ai && !had.micPaused && !had.localServers?.length) await ready(s, model.baseUrl); else { s.send({ type: 'ui_ready' }); await s.next((m) => m.type === 'mic_pause', 'started'); await settle(500); }
   return a;
 }

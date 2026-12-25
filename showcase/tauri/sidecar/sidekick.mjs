@@ -1747,7 +1747,11 @@ const liveCall = createLiveCall({
   hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
   paused: () => voiceGone || !!config.micPaused, onPaused: () => (voiceGone ? goneNotice() : pausedNotice('area')), // the talk keys and the wake word are told before they get there
-  log: (kind, data) => { if (kind === 'live_end') teach.end('hangup'); logLine(kind, data); }, // Me ensina ends with the call
+  log: (kind, data) => {
+    if (kind === 'live_end') teach.end('hangup'); // Me ensina ends with the call
+    logLine(kind, data);
+    if (kind === 'live_start' || kind === 'live_end') heard(); // talking in a call is using me, as a take is
+  },
   inkStarted: (id, seg) => ink.started(id, seg),
   // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
   onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
@@ -2764,11 +2768,14 @@ function setMicPaused(on, why) {
   heard();
   menu();
 }
+// Whether that pause takes the wake word with it. true: silence pauses all listening, "Ei Balu" too, until Resume.
+// false: with the wake word on, silence pauses nothing, so "Ei Balu" is always heard (Pause by hand still stops it).
+const QUIET_PAUSES_WAKE = true;
 // Pausing by itself: with voice on and nothing heard for autoPauseMins. Anything heard (or asked) starts the wait again.
 function heard() {
   clearTimeout(autoPauseTimer); autoPauseTimer = null;
   const ms = autoPauseMs();
-  if (!ms || config.micPaused || !voiceOn()) return;
+  if (!ms || config.micPaused || !voiceOn() || (!QUIET_PAUSES_WAKE && WAKE_OK && config.wakeWord)) return;
   autoPauseTimer = setTimeout(() => {
     autoPauseTimer = null;
     // Something going on (a reply, a call, the mic open, the Mac being worked, a question waiting): wait again.
@@ -3984,6 +3991,12 @@ const voiceConfig = () => {
   if (VOICE_OK) send({ type: 'mic_pause', on: !!config.micPaused });
   heard(); panel();
 };
+// The rest the helper has to know, when either of us just started: a sidecar that crashed in a call or a reply left its
+// mic with the call, or the wake word held, and the new one never sent the end of it.
+const voiceState = () => {
+  if (WAKE_OK) send({ type: 'wake_hold', on: wakeHeld });
+  if (VOICE_OK) send({ type: 'live_capture', on: liveCall.capturing });
+};
 
 // Progress goes to the setup guide often and to the tray menu now and then.
 let modelShownAt = 0, modelMenuAt = 0;
@@ -4058,7 +4071,7 @@ function onVoice(m) {
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
   else if (m.type === 'voice_gone') onVoiceGone();
-  else if (m.type === 'voice_ready') { if (voiceGone) { voiceGone = false; closeStrip('talk'); } const had = liveCall.open; micPick(); liveCall.hangUp('helper'); voiceConfig(); if (had) callBack(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
+  else if (m.type === 'voice_ready') { if (voiceGone) { voiceGone = false; closeStrip('talk'); } const had = liveCall.open; micPick(); liveCall.hangUp('helper'); voiceConfig(); voiceState(); if (had) callBack(); } // a restarted helper has no call mic and none of the settings (the live mode among them)
   else if (m.type === 'voice_mics') { mics = cleanMics(m); panel(); }
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
@@ -4823,7 +4836,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'user_took_over') { logLine('user_took_over', { input: m.input === 'keyboard' ? 'keyboard' : 'mouse' }); controlWatchOn = false; stopAll('user'); }
   // Paused: no wake word, and no tap opens a call (one already open can still be hung up).
   else if (config.micPaused && (m.type === 'live_wake' || m.type === 'live_open' || (m.type === 'live_toggle' && !liveCall.open))) { logLine('live_paused', { type: m.type }); pausedNotice(m.type); }
-  else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } }
+  else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } else logLine('live_wake_dropped', { why: voiceModeOf(config) === 'live' ? liveCall.wakeBlock() : 'classic' }); }
   else if (m.type === 'live_toggle') { if (voiceModeOf(config) === 'live') { if (!liveCall.open) { interruptQuietly('live'); speech.stop(); } liveCall.toggle().catch((e) => console.error('live', e)); } }
   // The overlay's Esc in a call. No call to hang up (the sidecar respawned mid-call): still say closed, so Esc is let go.
   // Holding the highlight keys in Live: the call opens straight away, so she listens while the circle is drawn.
@@ -5025,7 +5038,7 @@ pruneLogs(); pruneUsage();
 midnightClean();
 // Look for updates shortly after launch only (Check for updates in the panel looks on demand).
 setTimeout(() => checkUpdates(), 20_000);
-voiceConfig();
+voiceConfig(); voiceState();
 refreshCodex(); // the crew's Codex slots count only once the CLI is checked, so check now, not just when the panel opens
 // First run (or setup never finished): open the guide.
 // v2 added the "Control apps" (Accessibility) permission: people who finished setup before that

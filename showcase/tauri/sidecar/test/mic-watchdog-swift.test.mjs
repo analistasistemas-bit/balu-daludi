@@ -88,7 +88,8 @@ assert.match(watchSilence, /startAudio\(device: was\.device, retry: true\)/);
 const micSilent = body(main, 'private func micSilent()', '\n    }\n');
 assert.match(micSilent, /emit\(\["type": "error", "code": "mic_silent", "mode": "classic", "mic": [^,]+, "tried": triedMics\]\)/, 'none sends sound: mic_silent (classic)');
 assert.match(micSilent, /if phase != \.wake \|\| !silentReported/, 'wake listening says it only once');
-assert.match(micSilent, /backOffWake\(uptime\(\)\)/, 'wake listening waits longer each time, never a tight loop');
+assert.match(micSilent, /backOffWake\(uptime\(\), mute: true\)/, 'wake listening waits longer each time, never a tight loop');
+assert.match(main, /static let wakeWaits = \[1\.0, 2, 5, 10\]/, 'and never long: "Ei Balu" goes unheard meanwhile');
 
 // A take's engine stopped by a device change (AirPods switching to call quality) opens again; it used to restart only
 // for the wake word, so a take on AirPods heard nothing.

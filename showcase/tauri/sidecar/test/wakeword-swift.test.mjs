@@ -33,6 +33,8 @@ final class Voice {
     ${['greetedAt', 'greetingKept', 'wakePause', 'wakeRecycle', 'wakeCooldown'].map((v) => main.match(new RegExp(`^    private ((?:static let|var) ${v} = .*)$`, 'm'))?.[1] ?? '').join('\n    ')}
     func makeRecognizer() -> Rec? { made += 1; return Rec() }
     func stopWake() { phase = .idle; wakeText = "" }
+    func backOffWake(_ now: Double, mute: Bool = false) {}
+    func wakeFresh() {}
     func showListening(_ via: String, _ now: Double) { events.append("take \\(via)") }
     func tick(_ now: Double) {
         guard phase == .wake else { return }

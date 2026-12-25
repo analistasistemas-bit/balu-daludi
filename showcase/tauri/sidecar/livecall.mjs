@@ -44,8 +44,8 @@ export const DRAW_HOLD_MS = 5000;
 // goes on from where she stopped, and the rest of that reply is left to Gemini. All three are guesses: calibrate them
 // on the log's live_cut, live_cut_end and live_interrupted lines from real calls.
 export const CUT_IN = { rms: 0.04, holdMs: 150, confirmMs: 1500 };
-// After a hang-up the wake word waits until her voice sent so far has had time to play, plus this long, so her goodbye
-// ("Very good, Jarvis signing off") can't open a new call.
+// After a hang-up, which cuts her voice off, the wake word waits this long for the last of it to leave the speakers, so
+// her goodbye ("Very good, Jarvis signing off") can't open a new call.
 export const WAKE_SETTLE_MS = 1000;
 // A hung-up call gets a memory pass only when he said at least this many characters in it.
 export const MIN_LEARN_CHARS = 20;
@@ -275,7 +275,8 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     brain = null; call++;
     clearTimeout(idleTimer); idleTimer = null;
     b.stop();
-    wakeAfter = Math.max(now(), playEnd) + WAKE_SETTLE_MS;
+    playEnd = now(); // closed() stops her voice: what was still to play never will
+    wakeAfter = playEnd + WAKE_SETTLE_MS;
     closed();
     log('live_end', { why, ...callStats() });
     heard(true); keepAll();
@@ -302,8 +303,11 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   return {
     get open() { return !!brain || opening; },
-    /** Whether a wake word may open a call now: none is open, and her last voice has had time to play out. */
-    wakeOk() { return !brain && !opening && now() >= wakeAfter; },
+    /** The helper's mic is this call's. */
+    get capturing() { return capturing; },
+    /** Why a wake word can't open a call now (one is open, its question is up, or her last voice is still fading), or null. */
+    wakeBlock() { return brain || opening ? 'open' : noticing ? 'asking' : now() < wakeAfter ? 'settling' : null; },
+    wakeOk() { return !this.wakeBlock(); },
     /** Opens the call, or hangs up the open one. opts.hello: what the listening bubble says until they talk. */
     async toggle(opts = null) {
       if (brain) return hangUp('tap');

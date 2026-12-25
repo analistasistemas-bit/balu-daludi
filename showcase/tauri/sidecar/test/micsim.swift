@@ -17,6 +17,7 @@ var out: [[String: Any]] = [], logs: [String] = [], bad: [String] = []
 func emit(_ m: [String: Any]) { out.append(m) }
 func log(_ s: String) { logs.append(s) }
 func wakeLog(_ s: String) { logs.append("wake: " + s) }
+func timeLog(_ what: String, _ s: String) { logs.append(what + ": " + s) }
 func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 struct Raised: LocalizedError { let why: String; var errorDescription: String? { why } }
 
@@ -27,12 +28,13 @@ enum Fake {
     static var current: AudioDeviceID? = 1, bluetooth: Set<AudioDeviceID> = [2], mute: Set<AudioDeviceID> = []
     static var vpThrows: Set<AudioDeviceID> = [], tapThrows: Set<AudioDeviceID> = [], moveReports = false
     static var made: [Weak] = []
+    static var picked: AudioDeviceID?, onVoicedGone: (() -> Void)? // for wakesim.swift: the picked mic; a call's engine let go of
     final class Weak { weak var e: AVAudioEngine?; init(_ e: AVAudioEngine) { self.e = e } }
     static func raise(_ why: String) throws {
         if !safe { bad.append("killed by an exception: \(why)") }
         throw Raised(why: why)
     }
-    static func reset() { current = 1; mute = []; vpThrows = []; tapThrows = []; moveReports = false; out = []; logs = []; bad = []; made = []; changedAt = 0 }
+    static func reset() { current = 1; mute = []; vpThrows = []; tapThrows = []; moveReports = false; out = []; logs = []; bad = []; made = []; changedAt = 0; picked = nil; onVoicedGone = nil }
 }
 final class AVAudioInputNode {
     unowned let e: AVAudioEngine
@@ -50,13 +52,13 @@ final class AVAudioInputNode {
         e.touched("setVoiceProcessingEnabled")
         if e.stopped { bad.append("voice processing changed on a closing engine") }
         if Fake.vpThrows.contains(on) { try Fake.raise("setVoiceProcessingEnabled") }
-        vp = v
+        vp = v; e.voiced = v
     }
 }
 struct Duck { enum Level { case min }; let enableAdvancedDucking: Bool, duckingLevel: Level }
 final class AVAudioEngine: NSObject {
     private(set) var isRunning = false
-    var stopped = false, posting = false
+    var stopped = false, posting = false, voiced = false, dead = false // dead: runs on, sending only silence
     lazy var inputNode = AVAudioInputNode(self)
     override init() { super.init(); Fake.made.append(.init(self)) }
     func touched(_ what: String) { if posting { bad.append("\(what) inside the change notification") } }
@@ -72,8 +74,8 @@ final class AVAudioEngine: NSObject {
         isRunning = false; Fake.changedAt = uptime()
         DispatchQueue.global().async { self.posting = true; NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: self); self.posting = false }
     }
-    func hear(_ v: Float = 0.5) { if isRunning, !Fake.mute.contains(inputNode.on) { inputNode.block?(AVAudioPCMBuffer(v), AVAudioTime()) } }
-    deinit { if uptime() - Fake.changedAt < 1.5 { bad.append("engine let go right after a device change") } }
+    func hear(_ v: Float = 0.5) { if isRunning, !Fake.mute.contains(inputNode.on) { inputNode.block?(AVAudioPCMBuffer(dead ? 0 : v), AVAudioTime()) } }
+    deinit { if uptime() - Fake.changedAt < 1.5 { bad.append("engine let go right after a device change") }; if voiced { Fake.onVoicedGone?() } }
 }
 /// safeaudio.m, by its Swift names.
 enum SafeAudio {
@@ -90,10 +92,10 @@ enum SafeAudio {
     static func close(_ e: AVAudioEngine) throws { e.inputNode.removeTap(onBus: 0); e.stop() }
 }
 enum InputDevice {
-    static func picked() -> AudioDeviceID? { nil }
+    static func picked() -> AudioDeviceID? { Fake.picked }
     static func current() -> AudioDeviceID? { Fake.current }
     static func builtIn() -> AudioDeviceID? { 1 }
-    static func forListening() -> AudioDeviceID? { Fake.current.flatMap { Fake.bluetooth.contains($0) ? 1 : nil } }
+    static func forListening() -> AudioDeviceID? { Fake.picked ?? Fake.current.flatMap { Fake.bluetooth.contains($0) ? 1 : nil } }
     static func resolved(_ d: AudioDeviceID?) -> AudioDeviceID? { d ?? current() }
     static func isBluetooth(_ d: AudioDeviceID) -> Bool { Fake.bluetooth.contains(d) }
     static func label(_ d: AudioDeviceID?) -> String { "mic \(resolved(d) ?? 0)" }
@@ -110,7 +112,7 @@ final class MicHeard {
     static let wait = 1.5
     private var heard = false
     var sounded: Bool { heard }
-    func note(_ b: AVAudioPCMBuffer) { heard = true }
+    func note(_ b: AVAudioPCMBuffer) { if b.floatChannelData?[0][0] != 0 { heard = true } }
     func again() { heard = false }
 }
 final class Recognizer { var got = 0; func cancel() {}; func append(_ b: AVAudioPCMBuffer) { got += 1 } }
@@ -129,13 +131,15 @@ final class Voice {
     var engineRestarted = false, takeRestarts = 0, micWatch = 0, silentReported = false, changeSettle: DispatchWorkItem?
     var silentMics: [AudioDeviceID?] = [], triedMics: [String] = []
     var lastDefaultInput: AudioDeviceID? = 1, defaultSettle: DispatchWorkItem?
-    var backedOff = 0
+    var backedOff = 0, wakeDeaf = 0.0
     func makeRecognizer() -> Recognizer? { Recognizer() }
     func onLevel(_ v: Double) {}
     func cancel() { stopAudio(); rec = nil; phase = .idle }
     func stopWake() { stopAudio(); rec = nil; phase = .idle }
     func recycleWake(_ now: Double) { let r = Recognizer(); rec = r; feed.set(r) }
-    func backOffWake(_ now: Double) { backedOff += 1 }
+    func backOffWake(_ now: Double, mute: Bool = false) { backedOff += 1 }
+    func mayReopenWake(_ now: Double) -> Bool { true } // how often: wakesim.swift
+    func wakeFresh() { wakeRetryAt = 0 }
 //SLICE openLiveMic
 //SLICE follow
 //SLICE audio
@@ -216,8 +220,9 @@ do { // Wake listening on the built-in mic: naming the mic reports a change of i
     Fake.reset(); Fake.current = 2; Fake.moveReports = true; let v = Voice(); v.phase = .wake; v.wakeOn = true; v.startAudio(device: 1)
     wait(0.9); hear()
     check("the wake word's mic restarts once on the same engine", v.phase == .wake && Fake.made.count == 1 && running().count == 1 && v.rec!.got == 1)
-    running().first?.change(); wait(0.8)
-    check("a second change: it stops and waits", v.phase == .idle && v.backedOff == 1 && running().isEmpty)
+    running().first?.change(); wait(1.4); hear()
+    check("a second change: it listens on, on a new engine", v.phase == .wake && v.backedOff == 0 && Fake.made.count == 2 && running().count == 1 && v.rec!.got == 1)
+    v.wakeOn = false; v.cancel()
     clean("the wake word's mic changing")
 }
 wait(6)

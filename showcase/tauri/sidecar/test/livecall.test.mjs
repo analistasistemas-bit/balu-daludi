@@ -435,23 +435,24 @@ const setup = ({ tools = [], key = 'k', answer = null, newTurn, now, paused, onP
 }
 
 { // "Hey Jarvis" right after a hang-up doesn't open a new call while her last words may still be coming out of the
-  // speakers (the wake word hears her say "Jarvis"): wakeOk() stays false until her voice so far has had time to play
-  // out, plus a moment. Before any call, and once that's over, a wake opens one.
+  // speakers (the wake word hears her say "Jarvis"): wakeOk() stays false for a moment. Not for all she had left to say:
+  // the hang-up cuts it off, so it never plays. Before any call, and once that's over, a wake opens one.
   let t0 = 1_000_000;
   const { t, call } = setup({ now: () => t0 });
   assert.equal(call.wakeOk(), true, 'no call yet: a wake opens one');
   await call.toggle();
   await until(() => t.calls.length === 1);
   assert.equal(call.wakeOk(), false, 'a call is open');
-  // Two seconds of her voice (24 kHz s16le mono: 96,000 bytes) arrive at once, as Gemini sends it ahead of playback.
-  const pcm = Buffer.alloc(96_000).toString('base64');
+  // Twelve seconds of her voice (24 kHz s16le mono: 48,000 bytes each) arrive at once, as Gemini sends it ahead of playback.
+  const pcm = Buffer.alloc(12 * 48_000).toString('base64');
   t.calls[0].server({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm } }] }, outputTranscription: { text: 'Very good, Jarvis signing off.' } } });
   t0 += 200;
   await call.toggle(); // the hang-up
   assert.equal(call.open, false);
-  t0 += 1500;
-  assert.equal(call.wakeOk(), false, 'her goodbye may still be playing');
-  t0 += 1500; // past the end of her voice (1.8 s after the hang-up) and the moment after it
+  t0 += 900;
+  assert.equal(call.wakeOk(), false, 'the last of her goodbye may still be leaving the speakers');
+  assert.equal(call.wakeBlock(), 'settling', 'and the log says why');
+  t0 += 200;
   assert.equal(call.wakeOk(), true, 'then a wake opens a call again');
 }
 

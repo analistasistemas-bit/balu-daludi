@@ -134,6 +134,7 @@ final class LiveMic {
                     do {
                         // Before reading the format: voice processing changes it.
                         try SafeAudio.voiceProcessing(on: input)
+                        ClosedEngines.voiced.insert(ObjectIdentifier(eng))
                     } catch {
                         // Some mics refuse it: then the same mic without it, on a new engine (this one is half set up).
                         log("live mic: no echo cancellation on \(label): \(error.localizedDescription)")
@@ -283,16 +284,33 @@ enum ClosedEngines {
     static let hold = 5.0
     // Main thread only.
     private static var kept: [AVAudioEngine] = [], letGo: DispatchWorkItem?
+    static var voiced: Set<ObjectIdentifier> = [] // the engines with voice processing (a call's), until they're let go
+    private static var letGoAt: Double?, callAt: Double? // the last time any was let go, and a call's was closed
     static func close(_ eng: AVAudioEngine) {
         do { try SafeAudio.close(eng) } catch { log("mic: closing threw: \(error.localizedDescription)") }
         kept.append(eng)
+        let call = voiced.contains(ObjectIdentifier(eng))
+        if call { callAt = uptime() }
+        timeLog("mic", "engine closed and kept, \(call ? "with" : "without") voice processing")
         changed()
     }
     /// The devices changed, or an engine closed: the wait before letting them go starts over.
     static func changed() {
         letGo?.cancel()
-        let work = DispatchWorkItem { kept = [] }
+        let work = DispatchWorkItem {
+            guard !kept.isEmpty else { return }
+            let ids = Set(kept.map { ObjectIdentifier($0) })
+            timeLog("mic", "letting go of \(ids.count) closed engines (\(ids.intersection(voiced).count) with voice processing), \(Int(hold)) s after the last change")
+            voiced.subtract(ids)
+            letGoAt = uptime()
+            kept = []
+        }
         letGo = work
         DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
+    }
+    /// For the log: how long after Balu's own doings a device change came.
+    static var since: String {
+        let ago = { (t: Double?, what: String) in t.map { "; \(String(format: "%.1f", uptime() - $0)) s after \(what)" } ?? "" }
+        return ago(letGoAt, "letting engines go") + ago(callAt, "closing a call's mic")
     }
 }
