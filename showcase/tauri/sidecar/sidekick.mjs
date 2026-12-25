@@ -333,7 +333,11 @@ const tts = () => TTS[config.tts] ?? TTS.fish;
 // Which have a key to speak with: 'own' (saved for the voice), 'shared' (Gemini only: the AI's Gemini key, from the
 // Model page, when no key was saved just for the voice) or false. For the one in use, speech.on says.
 const ttsKeys = { fish: false, gemini: false, elevenlabs: false };
-const hasVoiceKey = (id) => (id === tts().id ? speech.on : !!ttsKeys[id]);
+// A key being checked ({ id, turn }) is already in the speaker: until it's saved, only the saved ones count. keyTurn goes up
+// with each check, change of service and removal, so a check knows it was overtaken; keyGone: the turn each was removed at.
+let keyTurn = 0, keyCheck = null;
+const keyGone = {};
+const hasVoiceKey = (id) => (id === tts().id && !keyCheck ? speech.on : !!ttsKeys[id]);
 // The key the AI uses for Gemini, if it's an API key (the same Google AI Studio key speaks too).
 const brainGeminiKey = () => auth.resolveApiKey('gemini').then((c) => c?.accessToken || null).catch(() => null);
 // A service's key and which kind it is. Throws while the secret store can't be read.
@@ -413,12 +417,13 @@ function aimSpeaker(id) {
 }
 // The same, with its key: the one given, else the saved one.
 async function useTts(id, key) {
+  const turn = keyTurn;
   voiceLimitOver(); // another service or key: whatever limit the last one was at isn't this one's
   elevenList = null; elevenNow = null; elevenPaid.clear(); // asked again with the key
   aimSpeaker(id);
   if (TTS[id]?.local) return;
   if (key === undefined) [key, ttsKeys[id]] = await voiceKey(id).catch(() => [null, false]);
-  if (speech.provider === id) speech.setKey(key);
+  if (speech.provider === id && !(keyCheck?.turn > turn)) speech.setKey(key); // not over a key pasted while the saved one was read
 }
 aimSpeaker(tts().id);
 // Read once, and again later if the keychain couldn't be read yet (locked at login, or its prompt unanswered): before,
@@ -3030,6 +3035,7 @@ function speakLine(text, mood = 'happy') {
 // Fish Audio, Gemini or ElevenLabs. One without a key yet speaks once it has one (the panel and the guide ask for it).
 async function setTts(id) {
   if (!TTS[id] || id === tts().id) return;
+  keyTurn++; // a key being checked is let go
   await voiceKeysLoaded;
   config.tts = id; saveConfig();
   agentStale = true; // with no key for it yet, replies are written for bubbles until there is one
@@ -3080,13 +3086,14 @@ function setGeminiVoice(v) {
 async function removeVoiceKey(id = tts().id) {
   const t = TTS[id];
   if (!t) return;
+  const turn = keyGone[id] = ++keyTurn; // a key being checked is let go
   try { await secrets.delete(t.secret); } catch { return say(MAC ? $t("I couldn't remove the key from your Keychain. Try again in a moment.") : LINUX ? $t("I couldn't remove the key from your keyring. Try again in a moment.") : $t("I couldn't remove the key. Try again in a moment."), 'concerned'); }
   if (config[`${id}KeySaved`]) { config[`${id}KeySaved`] = false; saveConfig(); }
   ttsKeys[id] = false;
   const used = t === tts();
-  if (used) { speech.stop(); await useTts(id); } // Gemini falls back to the AI's Gemini key, if there is one
+  if (used && !(keyCheck?.turn > turn)) { speech.stop(); await useTts(id); } // Gemini falls back to the AI's Gemini key, if there is one
   else ttsKeys[id] = (await voiceKey(id).catch(() => [null, false]))[1];
-  if (used && !speech.on && config.replies === 'voice') { config.replies = 'text'; saveConfig(); agentStale = true; }
+  if (used && !hasVoiceKey(id) && config.replies === 'voice') { config.replies = 'text'; saveConfig(); agentStale = true; }
   menu();
   say(ttsKeys[id] === 'shared' ? $t`${t.name} key removed. I'll use the Gemini key from the Model page.` : used ? $t`${t.name} key removed. Replies are text only.` : $t`${t.name} key removed.`, 'happy');
 }
@@ -3103,30 +3110,59 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   const key = (given ?? (await ask({ prompt: eleven ? `${$t(ELEVEN_PAYS)} ${prompt}` : prompt, placeholder: $t`${t.name} access key`, mask: true })))?.trim();
   if (!key) return note?.($t`Paste your ${t.name} key first.`, true);
   if (!/^[\x21-\x7e]{8,512}$/.test(key)) return say($t`That doesn't look like a ${t.name} key. Copy it again from ${t.site}.`, 'concerned');
-  const was = tts().id;
+  const turn = ++keyTurn;
+  keyCheck = { id: t.id, turn };
+  try { return await tryVoiceKey({ t, key, turn, eleven, thenVoice, note, say }); } catch (e) {
+    if (keyCheck?.turn === turn) { await useTts(tts().id); menu(); }
+    throw e;
+  } finally {
+    if (keyCheck?.turn === turn) keyCheck = null;
+  }
+}
+async function tryVoiceKey({ t, key, turn, eleven, thenVoice, note, say }) {
+  const was = tts().id, overtaken = () => turn !== keyTurn;
+  // Back to the saved key of the service in use, and the page drawn again. A newer check has the speaker: it's left alone.
+  const back = async () => { if (keyCheck?.turn === turn) await useTts(tts().id); menu(); };
+  const letGo = async (text = $t("I stopped checking that key because the voice settings changed. It wasn't saved."), saved = false) => {
+    await back();
+    if (keyCheck?.turn > turn && keyCheck.id === t.id) return; // another key for the same service: its answer is the one to hear
+    sayOut(text); note?.(text, !saved && note !== panelNote); // calm in the panel; the guide only goes on with a key
+  };
   await useTts(t.id, key);
+  if (overtaken()) return letGo();
   const a = await speech.check();
-  if (!a.ok) {
-    await useTts(was);
+  if (overtaken()) return letGo();
+  const blocked = eleven && a.reason === 'unusual'; // the network's fault, not the key's: kept, as with no credit
+  if (!a.ok && !blocked) {
+    await useTts(was); menu();
     if (eleven && a.reason !== 'other') return say(elevenText(a.reason), 'concerned');
     if (a.reason === 'speak') return say($t('The key is valid but is not allowed to speak. Create another at fish.audio and paste it here.'), 'concerned');
     return say(a.reason === 'key' ? $t`That key didn't work. Copy it again from ${t.site} and retry.` : $t`I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
   // ElevenLabs' only says who the key is: whether it may speak, has credit and may use the voice shows the same way.
-  const tried = t.id === 'gemini' || eleven ? await speech.probe() : { ok: true };
-  if (eleven && tried.why === 'key') { await useTts(was); return say(elevenText('key'), 'concerned'); }
+  const tried = blocked ? { ok: false, why: 'unusual' } : t.id === 'gemini' || eleven ? await speech.probe() : { ok: true };
+  if (overtaken()) return letGo();
+  if (eleven && tried.why === 'key') { await useTts(was); menu(); return say(elevenText('key'), 'concerned'); }
   if (!eleven && !tried.ok && tried.status >= 400 && tried.status < 500 && tried.status !== 429) {
-    await useTts(was);
+    await useTts(was); menu();
     return say($t`${t.name} took that key but won't speak with it: ${voiceWhy(tried.message)}.`, 'concerned');
   }
-  try { await secrets.set(t.secret, key); config[`${t.id}KeySaved`] = true; } catch (e) {
+  try { await secrets.set(t.secret, key); } catch (e) {
     console.error('voice key save', e.message);
-    await useTts(was);
+    if (overtaken()) return letGo();
+    await useTts(was); menu();
     const p = problem('key', e, { store: KEY_STORE });
     return say(p.text, 'concerned', p);
   }
-  ttsKeys[t.id] = 'own';
+  if (keyGone[t.id] > turn) { // removed while it was being saved
+    await secrets.delete(t.secret).catch((e) => console.error('voice key remove', e.message));
+    config[`${t.id}KeySaved`] = false; saveConfig();
+    ttsKeys[t.id] = (await voiceKey(t.id).catch(() => [null, false]))[1];
+    return letGo();
+  }
+  config[`${t.id}KeySaved`] = true; ttsKeys[t.id] = 'own';
+  if (overtaken()) { saveConfig(); return letGo($t`${t.name} key saved.`, true); } // the service just picked stays
   config.tts = t.id;
   if (thenVoice || config.replies !== 'voice') config.replies = 'voice';
   saveConfig(); agentStale = true;
@@ -3886,7 +3922,7 @@ function panelState() {
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
-    elevenlabsKey: hasVoiceKey('elevenlabs'), eleven: tts().id === 'elevenlabs' && speech.on ? elevenState() : null,
+    elevenlabsKey: hasVoiceKey('elevenlabs'), eleven: tts().id === 'elevenlabs' && hasVoiceKey('elevenlabs') ? elevenState() : null,
     voice: VOICE_OK ? {
       on: !!config.voice, gone: voiceGone, paused: !!config.micPaused, autoPause: autoPauseMins(), autoPauseChoices: AUTO_PAUSE_MINS, pauseKeys: HOTKEYS_OK && keys().pause ? keyWords(keys().pause) : null, lang: SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'app', langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkWords() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.

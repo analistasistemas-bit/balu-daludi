@@ -28,22 +28,24 @@ export const REFUSED = {
   busy: [429, refusal('rate_limit_error', 'rate_limit_exceeded', 'Too many requests')],
   paid: [403, refusal('authorization_error', 'voice_access_denied', 'You do not have access to this voice')],
   voice: [404, refusal('not_found', 'voice_not_found', 'A voice was not found')],
+  unusual: [401, { detail: { status: 'detected_unusual_activity', message: 'Unusual activity detected. Free Tier usage disabled.' } }],
+  refused: [401, refusal('authentication_error', 'some_code_of_theirs', 'Something about this account')],
   other: [500, refusal('internal_error', 'internal_server_error', 'Something broke at our end')],
 };
 /** The service's own words and numbers, which must never reach the person. */
-export const THEIRS = /invalid_api_key|Invalid API key|insufficient_|missing a permission|credits remaining|quota_exceeded|exceeds your quota|rate_limit|Too many requests|access_denied|do not have access|voice was not found|voice_not_found|Something broke|req_made_up|\b(40[1-4]|429|500)\b/;
+export const THEIRS = /invalid_api_key|Invalid API key|insufficient_|missing a permission|credits remaining|quota_exceeded|exceeds your quota|rate_limit|Too many requests|access_denied|do not have access|voice was not found|voice_not_found|Something broke|unusual_activity|Unusual activity|Free Tier|some_code_of_theirs|about this account|req_made_up|\b(40[1-4]|429|500)\b/;
 export const VOICES = [{ voice_id: 'voiceMarina01', name: 'Marina', category: 'professional' }, { voice_id: 'voiceCaio02', name: 'Caio', category: 'cloned' }];
 export const ELDRIN = '6WwXjDDEMyNmFG95zycZ', GEORGE = 'JBFqnCBsd6RMkjVDRZzb';
 
 /**
  * The server: { url, key, voices, list, speak, asked, spoken, close }. list, speak: a name in REFUSED, 'network' (it hangs
- * up), 'hold' (no answer until list or speak changes and go() is called), 'endless' (speak: audio that never ends) or
+ * up), 'hold' (no answer until list or speak changes and go() is called; more: other keys that are good), 'endless' (speak: audio that never ends) or
  * null (it answers); speak may also be a function of the voice's id that gives one of them.
  */
 export async function elevenServer({ key, voices = VOICES } = {}) {
-  const f = { key, voices, list: null, speak: null, asked: 0, spoken: [], errors: [], open: 0, held: [] };
+  const f = { key, more: [], voices, list: null, speak: null, asked: 0, spoken: [], errors: [], open: 0, held: [] };
   const answer = (req, res, how, ok) => {
-    const [code, body] = REFUSED[req.headers['xi-api-key'] === f.key ? how : 'key'] ?? [];
+    const [code, body] = REFUSED[[f.key, ...f.more].includes(req.headers['xi-api-key']) ? how : 'key'] ?? [];
     if (code) return res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     if (how === 'network') return req.socket.destroy();
     ok();
@@ -61,6 +63,7 @@ export async function elevenServer({ key, voices = VOICES } = {}) {
       });
     }
     if (!say || req.method !== 'POST') { f.errors.push(`${req.method} ${req.url}`); return res.writeHead(404).end(); }
+    if (f.speak === 'hold') await new Promise((r) => f.held.push(r));
     const how = typeof f.speak === 'function' ? f.speak(say) : f.speak, one = { voice: say, format: url.searchParams.get('output_format'), ...JSON.parse(body), how };
     f.spoken.push(one);
     answer(req, res, how, () => {

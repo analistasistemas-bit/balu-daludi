@@ -2250,6 +2250,10 @@ globalThis.JARVIS_PT_BR = {
   "The key is valid but is not allowed to speak. On the ElevenLabs site, turn on Text to Speech for this key and try again.": "A chave é válida, mas não tem permissão para falar. No site do ElevenLabs, ligue Text to Speech nessa chave e tente de novo.",
   "The key works but does not let me see your voices. I will use a default voice.": "A chave funciona, mas não me deixa ver as suas vozes. Vou usar uma voz padrão.",
   "Your ElevenLabs credit ran out. I keep answering in writing.": "Acabou o crédito do ElevenLabs. Continuo respondendo por escrito.",
+  "ElevenLabs blocked the free plan on this network. Turn off your VPN, try another internet connection or use a paid plan. I keep answering in writing.": "O ElevenLabs bloqueou o plano grátis nesta rede. Desligue a VPN, tente outra internet ou use um plano pago. Continuo respondendo por escrito.",
+  "ElevenLabs refused just now. Try again in a little while. I keep answering in writing.": "O ElevenLabs recusou agora. Tente de novo daqui a pouco. Continuo respondendo por escrito.",
+  "I stopped checking that key because the voice settings changed. It wasn't saved.": "Parei de conferir essa chave porque a configuração de voz mudou. Ela não foi salva.",
+  "{0} key saved.": "Chave {0} salva.",
   "ElevenLabs got too many requests just now. Try again in a moment.": "O ElevenLabs recebeu pedidos demais agora. Tente de novo daqui a pouco.",
   "With no internet, I have no voice. I keep answering in writing.": "Sem internet, eu fico sem voz. Continuo respondendo por escrito."
 };

@@ -19,6 +19,8 @@ export const SAYS = {
   credit: 'Your ElevenLabs credit ran out. I keep answering in writing.',
   busy: 'ElevenLabs got too many requests just now. Try again in a moment.',
   network: 'With no internet, I have no voice. I keep answering in writing.',
+  unusual: 'ElevenLabs blocked the free plan on this network. Turn off your VPN, try another internet connection or use a paid plan. I keep answering in writing.',
+  refused: 'ElevenLabs refused just now. Try again in a little while. I keep answering in writing.',
   other: "My voice isn't working right now, so replies are text for now.",
 };
 export const SAYS_PT = {
@@ -30,6 +32,8 @@ export const SAYS_PT = {
   standard: 'O ElevenLabs não libera a voz padrão na sua conta, então continuo respondendo por escrito. No site deles, ligue Voices nessa chave e escolha aqui uma das suas vozes.',
   credit: 'Acabou o crédito do ElevenLabs. Continuo respondendo por escrito.',
   busy: 'O ElevenLabs recebeu pedidos demais agora. Tente de novo daqui a pouco.',
+  unusual: 'O ElevenLabs bloqueou o plano grátis nesta rede. Desligue a VPN, tente outra internet ou use um plano pago. Continuo respondendo por escrito.',
+  refused: 'O ElevenLabs recusou agora. Tente de novo daqui a pouco. Continuo respondendo por escrito.',
   network: 'Sem internet, eu fico sem voz. Continuo respondendo por escrito.',
 };
 export const ON = 'Voice on. This is how I sound.';

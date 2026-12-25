@@ -21,19 +21,23 @@ const STANDARD_VOICES = ['6WwXjDDEMyNmFG95zycZ', 'JBFqnCBsd6RMkjVDRZzb'];
 const LEAD = /^\s*\[[a-z]+(?:[ ,-]+[a-z]+){0,3}\]\s*/; // a free description at the start ("[quietly proud]")
 export const plain = (text) => String(text ?? '').replace(LEAD, '').replace(CUE, '').replace(/\s{2,}/g, ' ').trim();
 
+const KEY_CODES = ['invalid_api_key', 'missing_api_key', 'invalid_authorization_header']; // theirs for a wrong key
 /**
  * Why it was refused, from the status and the body ({ detail: { code, status, message } }; older answers have no code):
- * 'key', 'permission', 'credit', 'busy', 'paid' (a voice of a paid plan), 'voice' (no such voice) or 'other'.
+ * 'key', 'permission', 'credit', 'busy', 'paid' (a voice of a paid plan), 'voice' (no such voice), 'unusual' (the free plan
+ * blocked on this network: the key is fine), 'refused' (a 401 whose code we don't know: not the key's fault) or 'other'.
  */
 export function elevenWhy(status, body) {
   let d = null;
   try { d = JSON.parse(body)?.detail; } catch {}
-  const codes = [d?.code, d?.status].map(String), is = (...c) => codes.some((x) => c.includes(x));
+  const codes = [d?.code, d?.status].filter((x) => x && typeof x === 'string'), is = (...c) => codes.some((x) => c.includes(x));
+  if (is('detected_unusual_activity')) return 'unusual'; // first: its message speaks of free users too
   if (is('insufficient_credits', 'quota_exceeded')) return 'credit';
   // Which one a library voice gets on the free plan isn't written anywhere, so its words count too.
   if (is('voice_access_denied', 'subscription_required', 'feature_not_available', 'paid_plan_required') || /library voice|free users?\b/i.test(d?.message ?? '')) return 'paid';
   if (is('insufficient_permissions', 'missing_permissions')) return 'permission';
   if (is('voice_not_found')) return 'voice';
+  if (status === 401 && codes.length && !is(...KEY_CODES)) return 'refused';
   return { 401: 'key', 402: 'credit', 429: 'busy' }[status] ?? 'other';
 }
 
@@ -47,6 +51,8 @@ export function elevenText(why) {
     case 'paid': return $t('This voice needs a paid ElevenLabs plan. Pick another.');
     case 'standard': return $t('ElevenLabs does not let your account use my default voice, so I keep answering in writing. On their site, turn on Voices for this key, then pick one of your voices here.');
     case 'credit': return $t('Your ElevenLabs credit ran out. I keep answering in writing.');
+    case 'unusual': return $t('ElevenLabs blocked the free plan on this network. Turn off your VPN, try another internet connection or use a paid plan. I keep answering in writing.');
+    case 'refused': return $t('ElevenLabs refused just now. Try again in a little while. I keep answering in writing.');
     case 'busy': return $t('ElevenLabs got too many requests just now. Try again in a moment.');
     case 'network': return $t('With no internet, I have no voice. I keep answering in writing.');
     default: return $t("My voice isn't working right now, so replies are text for now.");

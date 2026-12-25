@@ -41,6 +41,7 @@ for (const lang of ['pt', 'en']) await check(`${lang}: from the list to the voic
   await p.click('[data-k="elevenkeys"]'); await until(() => opened().includes('https://elevenlabs.io/app/developers/api-keys'), 'the page of the keys');
   // A wrong key, then the right one.
   await field.fill('another-made-up-key'); await field.press('Enter'); await p.getByText(t.why.key).first().waitFor(); assert.ok(!a.settings().elevenlabsKeySaved);
+  assert.ok((await pane()).includes(t.steps[0]), 'the steps are still there'); assert.equal(await p.locator('[data-k="elevenlabskey-remove"]').count(), 0, 'nothing to remove');
   if (!await field.isVisible()) await p.click('[data-k="addkey:elevenlabs"]');
   await field.fill(KEY); await p.click('[data-k="save:elevenlabs"]'); await until(() => f.spoken.some((s) => s.text === t.on), 'said aloud'); await kept(a, { elevenlabsKeySaved: true });
   const pick = p.locator('select[data-k="elevenvoice"]'); await pick.waitFor(); await has(t.voice);
@@ -50,7 +51,7 @@ for (const lang of ['pt', 'en']) await check(`${lang}: from the list to the voic
   assert.ok(!(await onPage()).includes(KEY), 'the key is not on the page once saved'); await p.click('[data-k="addkey:elevenlabs"]'); await field.waitFor(); assert.equal(await field.inputValue(), '', 'nor in the field'); await p.click('[data-k="addkey:elevenlabs"]');
   // Each refusal, on a voice just picked: its sentence, and none of the service's.
   const ids = ['voiceMarina01', 'voiceCaio02']; let n = 0;
-  for (const why of ['permission', 'paid', 'busy', 'network', 'key', 'credit']) {
+  for (const why of ['permission', 'paid', 'busy', 'network', 'unusual', 'refused', 'key', 'credit']) {
     f.speak = why; const from = a.mark(); await pick.selectOption(ids[n++ % 2]); await has(t.why[why], why); assert.doesNotMatch(await pane(), THEIRS);
     if (why === 'credit') { const s = await a.strip(from); assert.deepEqual([s.text, s.choices], [t.why.credit, t.buttons]); }
   }

@@ -48,7 +48,7 @@ assert.equal(plain('Dear [Landlord Name], hello.'), 'Dear [Landlord Name], hello
 }
 
 // Each refusal as the documentation shows it: its reason, and a sentence with none of the service's words or numbers.
-const why = { key: 'key', permission: 'permission', credit: 'credit', quota: 'credit', busy: 'busy', paid: 'paid', voice: 'voice', other: 'other' };
+const why = { key: 'key', permission: 'permission', credit: 'credit', quota: 'credit', busy: 'busy', paid: 'paid', voice: 'voice', unusual: 'unusual', refused: 'refused', other: 'other' };
 for (const [name, [status, body]] of Object.entries(REFUSED)) {
   assert.equal(elevenWhy(status, JSON.stringify(body)), why[name], name);
   reset({ speak: name }); const { v, got, over } = run(); v.say('One.'); v.say('Two.'); v.end(); await over(); await settle(20);
@@ -56,6 +56,8 @@ for (const [name, [status, body]] of Object.entries(REFUSED)) {
   assert.doesNotMatch(elevenText(got.errors[0].why), THEIRS); assert.doesNotMatch(got.errors[0].message, new RegExp(`${KEY}|credits|Invalid|do not`), 'nor in the log');
 }
 for (const [status, body, is] of [
+  [401, '{"detail":{"code":"detected_unusual_activity","message":"Free users are blocked here"}}', 'unusual'], [403, '{"detail":{"status":"detected_unusual_activity"}}', 'unusual'],
+  ...['invalid_api_key', 'missing_api_key', 'invalid_authorization_header'].map((c) => [401, JSON.stringify({ detail: { code: c } }), 'key']), [401, '{"detail":{"message":"x"}}', 'key'], [401, '{"detail":{"status":"new_one"}}', 'refused'],
   [401, '', 'key'], [401, '<html>', 'key'], [402, '{}', 'credit'], [429, 'null', 'busy'], [500, '{"detail":"x"}', 'other'], [422, '{"detail":[{"loc":["body"],"msg":"x","type":"y"}]}', 'other'],
   [401, '{"detail":{"status":"missing_permissions","message":"x"}}', 'permission'],
   [429, '{"detail":{"status":"too_many_concurrent_requests","message":"x"}}', 'busy'],
@@ -80,7 +82,7 @@ reset({ page: 1 }); assert.deepEqual(await elevenAccount(KEY, { fetchImpl }), { 
 reset({ voices: [] }); assert.deepEqual(await elevenAccount(KEY, { fetchImpl }), { ok: true, credit: null, voices: [] });
 reset({ voices: [{ voice_id: '../x', name: 'Bad' }, { voice_id: 'ok1', name: ' ' }] }); assert.deepEqual((await elevenAccount(KEY, { fetchImpl })).voices, [{ id: 'ok1', name: 'ok1', own: false }], 'an id that is not one is left out');
 reset({ list: 'permission' }); assert.deepEqual(await elevenAccount(KEY, { fetchImpl }), { ok: true, credit: null, voices: null });
-for (const x of ['key', 'busy', 'network', 'other']) { reset({ list: x }); assert.deepEqual(await elevenAccount(KEY, { fetchImpl }), { ok: false, reason: x }); }
+for (const x of ['key', 'busy', 'network', 'unusual', 'refused', 'other']) { reset({ list: x }); assert.deepEqual(await elevenAccount(KEY, { fetchImpl }), { ok: false, reason: x }); }
 reset(); assert.deepEqual(await elevenAccount('another-made-up-key', { fetchImpl }), { ok: false, reason: 'key' });
 assert.equal(f.spoken.length, 0, 'asking about the account speaks nothing');
 
