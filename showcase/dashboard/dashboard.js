@@ -4,8 +4,8 @@
 // dashboard's own messages (chat, chat_add, chat_update, now, reviews, log, log_add, history, history_open, connections,
 // assistant, home, flows, files, bridge) through window.__dashboard, and this window sends its actions back through the same bridge (sidecar_send).
 // Opened in a plain browser it shows a preview with sample data instead
-// (?page=chat&lang=en&paused|controlling|voiceoff&reviews=0..2&empty; ?page=home&empty|nohome|nobrain|noperm|limit|many; ?page=flows&empty; ?page=files&empty;
-// ?page=connections&nokey, &bridge for the hidden OpenBot team section; ?page=assistant).
+// (?page=chat&lang=en&paused|controlling|voiceoff|teaching|download&reviews=0..2&empty; ?page=home&empty|nohome|nobrain|signedout|noperm|limit|many; ?page=flows&empty|flowpaused; ?page=files&empty;
+// ?page=connections&nokey, &bridge for the hidden OpenBot team section; ?page=assistant&nogemini; the tour's words also change with &os=windows|linux and &live).
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -1793,6 +1793,20 @@
     win: 'dashboard', send, state: () => state,
     goPage: (p) => { const id = String(p).split(':')[0]; if (Object.hasOwn(PAGES, id) && id !== page) show(id); },
   }) ?? null;
+  // With a request waiting, a low window has no room for Now or for the log (dashboard.css): no step for a box that isn't
+  // there. Asked again whenever that may have changed: what came in, or the window's size.
+  let hides = '';
+  const hidden = (id) => window.getComputedStyle?.($(id))?.display === 'none';
+  function tourUpdate() {
+    const now = { nowHidden: hidden('box-now'), logHidden: hidden('box-log') };
+    hides = JSON.stringify(now);
+    tour?.update({ ...state, ...(state.tour ? { tour: { ...state.tour, conds: { ...state.tour.conds, ...now } } } : {}) });
+  }
+  function tourFollow() {
+    if (!tour || !state) return;
+    if (hides === JSON.stringify({ nowHidden: hidden('box-now'), logHidden: hidden('box-log') })) tour.place(); else tourUpdate();
+  }
+  addEventListener('resize', tourFollow);
 
   // ---------------------------------------------------------------- the mascot
   // The panel header's drawing (10-dither.js), your look, at the top of the menu. Decorative.
@@ -1856,7 +1870,7 @@
       if (!me) me = mascot($('mascot'), 120, 88, l); else if (l !== look) me.setLook(l);
       look = l;
       if (first && Object.hasOwn(PAGES, m.state.page ?? '')) show(m.state.page);
-      tour?.update(state); // after the page is drawn, so the lit place is there
+      tourUpdate(); // after the page is drawn, so the lit place is there
     } else if (m?.kind === 'status') { if (state) state.status = m.status; else state = { status: m.status }; drawStatus(); drawStop(); }
     else if (m?.kind === 'limit') { limit = m.text ? String(m.text) : null; drawNotice(); }
     else if (m?.kind === 'chat') {
@@ -1896,6 +1910,7 @@
       if (confirmId != null && !hist.items.some((h) => h.id === confirmId)) confirmId = null;
       if (page === 'history') drawHistoryList();
     }
+    if (m?.kind !== 'state') tourFollow(); // what it brought may have moved the lit place
   };
   drawAll();
   send({ type: 'dashboard', action: 'open' }); // the shell's: the last state again
@@ -1911,31 +1926,46 @@
   // Sample data, like the panel's preview: ?paused, ?controlling or ?voiceoff for the other statuses, ?look=hexa,
   // ?reviews=0, 1 or 2 cards waiting (2 unless said), ?empty for a fresh start, ?nokey for Connections before a Composio
   // key is saved, ?bridge for the hidden OpenBot team section on Connections, ?nohome for a sidecar that never sends the Home numbers,
-  // ?nobrain for no AI connected, ?noperm (or ?noperm=mic) for a permission that's missing, ?limit for the AI's limit, ?many for
-  // very long numbers and words. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
+  // ?nobrain for no AI connected, ?noperm (or ?noperm=mic) for a permission that's missing, ?limit for the AI's limit, ?teaching
+  // for a lesson going on, ?flowpaused for the active flow paused, ?os=windows or linux for the tour's words there, ?live for
+  // Live in the tour's words, ?nogemini for no Gemini key, ?signedout for the AI's account signed out (another one is in),
+  // ?download (or ?download=downloading or error) for a voice model that isn't here yet, ?many for very long numbers and words. Everything in it is made up (no real key: the preview keeps only a mask, as the sidecar does).
   function preview() {
     const p = new URLSearchParams(location.search);
     const s = {
       version: '2.0.0', name: 'Balu', look: p.get('look') ?? 'jarvis', appLang: p.get('lang') ?? JARVIS_I18N.lang,
-      status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
-      voice: { on: !p.has('voiceoff'), paused: p.has('paused') },
-      providers: [{ id: 'anthropic', label: 'Anthropic', on: !p.has('nobrain'), method: 'oauth' }, { id: 'local', label: 'Ollama', on: false, method: 'local' }],
+      status: { state: p.has('controlling') ? 'controlling' : p.has('paused') ? 'paused' : p.has('voiceoff') ? 'off' : 'listening', ...(p.has('teaching') ? { teaching: true } : {}), ...(p.has('paused') ? { reason: 'silence' } : {}), since: Date.now() },
+      voice: { on: !p.has('voiceoff'), paused: p.has('paused'), ...(p.has('download') ? { download: { status: p.get('download') || 'missing', size: '640 MB', pct: 40 } } : {}) },
+      geminiKey: !p.has('nogemini'),
+      providers: [{ id: 'anthropic', label: 'Anthropic', on: !p.has('nobrain') && !p.has('signedout'), method: 'oauth' }, { id: 'openai', label: 'OpenAI', on: p.has('signedout'), method: 'oauth' }, { id: 'local', label: 'Ollama', on: false, method: 'local' }],
       model: p.has('nobrain') ? null : { provider: 'anthropic', id: 'claude-sonnet-5', name: 'Claude Sonnet 5', providerLabel: 'Anthropic' },
       permsMissing: p.has('noperm') ? [p.get('noperm') || 'screen'] : [],
       // ?tour=<step>: the guided tour going on here at that step, as handed over by the panel.
       tour: { active: p.has('tour'), stepId: p.get('tour'), resumeStep: null, seen: [], offer: null, newCount: 0, lang: (p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt',
-        conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: false, claude: true, facts: !p.has('empty'), chats: !p.has('empty'), flows: !p.has('empty'), flowResult: !p.has('empty') },
-        keys: { talk: 'Control + Option', write: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S' }, platform: 'mac', hint: false },
+        conds: { snap: true, circle: true, hotkeys: true, wake: false, hands: true, notLite: true, bridge: false, gameMode: false, notch: false, updater: false, live: p.has('live'), claude: !p.has('nobrain'), mac: !p.has('os') || p.get('os') === 'mac', facts: !p.has('empty') },
+        keys: { talk: 'Control + Option', write: 'Option + Command', list: 'Control + Option + L', snap: 'Control + Option + A', pause: 'Control + Option + M', summon: 'Control + Option + S' }, platform: p.get('os') ?? 'mac', hint: false },
     };
     const S = sample((p.get('lang') ?? JARVIS_I18N.lang) === 'en' ? 'en' : 'pt-BR', p.has('empty'));
+    if ((p.get('os') ?? 'mac') !== 'mac') S.assistant.voices = []; // Live's voices are the Mac's
     if (p.has('many')) {
       for (const d of S.home.days) { d.voice *= 123456; d.text *= 98765; }
       S.home.totals = { conversations: 12345, messages: 98765432, approved: 1234567 };
       if (S.reviews[1]) S.reviews[1].action += `: ${S.reviews[1].text}`;
     }
-    s.tour.conds.account = !p.has('nobrain');
     const say = (m, ms = 0) => setTimeout(() => window.__dashboard(m), ms);
-    const push = (ms = 0) => say({ kind: 'state', state: { ...s } }, ms);
+    // The tour's conditions as the sidecar's tourConds() has them, from what is on show here.
+    const conds = () => {
+      const on = F.filter((f) => f.state !== 'draft'), st = s.status.state, used = H.days.some((d) => d.voice + d.text > 0), brain = s.providers.some((x) => x.on);
+      const out = !!s.model && brain && !s.providers.some((x) => x.id === s.model.provider && x.on);
+      const deaf = s.voice.on && s.permsMissing.some((x) => x === 'mic' || x === 'speech');
+      return { ...s.tour.conds, bridge: p.has('bridge'), claude: s.providers[0].on, account: brain, signedOut: out, strip: !brain || out || s.permsMissing.length > 0, chats: S.chat.length > 0, actionCard: S.chat.some((x) => x.role === 'action'),
+        homeUse: used, homeNumbers: used || Object.values(H.totals).some((x) => x > 0), history: S.history.length > 0, files: FL.length > 0,
+        flows: F.length > 0, flowResult: F.some((f) => f.lastResult), flowDraft: on.length < F.length, flowOn: on.length > 0, flowHeld: on[0]?.state === 'paused',
+        composioKey: C.key.set, moreApps: C.apps.some((a) => !a.featured),
+        statusTeaching: !!s.status.teaching && st !== 'controlling', statusWorking: st === 'controlling', showsOff: st === 'off' || (deaf && !s.status.teaching && st !== 'controlling'),
+        busy: !!S.now, waiting: queue.length > 0, logged: S.log.length > 0, aiLimit: p.has('limit'), voiceOn: s.voice.on, paused: s.voice.paused };
+    };
+    const push = (ms = 0) => { s.tour = { ...s.tour, conds: conds() }; say({ kind: 'state', state: { ...s } }, ms); };
     const fold = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     let queue = S.reviews.slice(0, Math.max(0, Math.min(2, Number(p.get('reviews') ?? 2)))), keep = 90, keepQ = null, n = 0;
     const histOut = (query) => {
@@ -1944,7 +1974,7 @@
     };
     const C = { key: p.has('nokey') ? { set: false, masked: null } : { set: true, masked: '••••••••k3Q9' }, apps: p.has('nokey') ? S.apps.filter((a) => a.featured).map((a) => ({ ...a, on: true, state: 'not_connected' })) : S.apps, askBeforeChange: true };
     const A = { ...S.assistant }, H = { ...S.home };
-    let F = S.flows.map((f) => JSON.parse(JSON.stringify(f))), fn = 0;
+    let F = S.flows.map((f) => ({ ...JSON.parse(JSON.stringify(f)), ...(p.has('flowpaused') && f.state === 'active' ? { state: 'paused' } : {}) })), fn = 0;
     const flowsOut = (ms, more = {}) => say({ type: 'flows', flows: JSON.parse(JSON.stringify(F)), max: 20, maxSteps: 10, ...more }, ms);
     const flow = (id) => F.find((f) => f.id === id);
     // Files: kept in memory; the pieces arrive a little apart, as through the app.
@@ -1973,7 +2003,7 @@
     const target = (to) => B.targets.find((t) => t.to === to);
     window.__sent = [];
     push();
-    return async (cmd, args) => {
+    const got = async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
       const m = args.msg;
       window.__sent.push(m);
@@ -2024,7 +2054,7 @@
       } else if (m.type === 'stop_all') {
         s.voice = { ...s.voice, paused: true };
         s.status = { state: 'paused', reason: 'stop', since: Date.now() }; push(120);
-        queue = []; say({ kind: 'reviews', items: [] }, 120); say({ kind: 'now', text: null }, 120);
+        queue = []; S.now = null; say({ kind: 'reviews', items: [] }, 120); say({ kind: 'now', text: null }, 120); push(120);
       } else if (m.type === 'answer') {
         const r = queue.find((v) => v.id === m.id);
         queue = queue.filter((v) => v.id !== m.id);
@@ -2104,6 +2134,12 @@
         setTimeout(() => { fbusy = null; filesOut(0); }, 900 + words.length * 90);
       }
       return null;
+    };
+    // What was done changed what the tour says (a list emptied, a flow turned on): its state again, as the sidecar does.
+    return async (cmd, args) => {
+      const out = await got(cmd, args);
+      if (s.tour.active && JSON.stringify(conds()) !== JSON.stringify(s.tour.conds)) push(150);
+      return out;
     };
   }
   // The preview's made-up conversation, in the window's language: speech and typing, one action that worked, one that

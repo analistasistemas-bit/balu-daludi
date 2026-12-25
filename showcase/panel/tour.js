@@ -63,12 +63,31 @@
       fish: ['tts', (v) => v !== 'gemini' && v !== 'voicestudio'], gemini: ['tts', (v) => v === 'gemini'], studio: ['tts', (v) => v === 'voicestudio'],
       voiceKey: ['tts', (v) => v === 'voicestudio' || !!s[v === 'gemini' ? 'geminiKey' : 'fishKey']], voiceShared: ['tts', (v) => v === 'gemini' && !!(s.geminiKey && s.geminiShared)],
       fishFree: ['fishFree', (v) => !!v], studioOk: ['studio', (v) => !!v?.ok && !v.checking], studioBusy: ['tts', (v) => v === 'voicestudio' && (!s.studio || !!s.studio.checking)], studioVoices: ['studio', (v) => !!v?.voices?.length],
+      // The Listening page: voice control, what it needs downloaded, and the switches that change the others.
+      wake: ['voice', (v) => !!v?.wake], wakeOn: ['voice', (v) => !!v?.wakeWord], voiceOn: ['voice', (v) => !!v?.on], paused: ['voice', (v) => !!v?.paused],
+      voiceLoading: ['voice', (v) => v?.download?.status === 'downloading'], voiceError: ['voice', (v) => v?.download?.status === 'error'],
+      voiceWait: ['voice', (v) => !!v?.on && !!v.download], snoozeOn: ['voice', (v) => !!v?.snoozeListen],
+      speechOnline: ['voice', (v) => v?.langOnline === true || (v?.langOnline == null && ['ar-SA', 'he-IL'].includes(v?.lang))], // as speakPicker in panel.js
+      voiceDownload: ['voice', (v) => !!v?.download && v.download.status !== 'downloading'],
+      pauseKey: ['voice', (v) => !!v?.pauseKeys], mics: ['voice', (v) => !!v?.mics?.length], listenOn: ['voice', (v) => !!v?.autoListen],
+      // The Shortcuts page: the keys that work from anywhere, or the commands to bind (Linux Wayland).
+      hotkeys: ['bind', (v) => !v], highlightOn: ['shortcuts', (v) => !!v?.highlight?.value], writeOn: ['writeKeys', (v) => !!v && v.value !== 'off'],
+      // Home and the rest of the lists: what I'm doing, and what each holds.
+      busy: ['busy', (v) => !!v], canNew: ['canNew', (v) => !!v], usage: ['usage', (v) => !!v], teachPerm: ['teachNeeds', (v) => !!v],
+      statusWorking: ['status', (v) => v?.state === 'controlling'], statusTeaching: ['status', (v) => !!v?.teaching && v.state !== 'controlling'],
+      statusPaused: ['status', (v) => v?.state === 'paused'], statusOff: ['status', (v) => v?.state === 'off'],
+      commits: ['commitments', (v) => !!v?.length], connections: ['connections', (v) => !!v?.length], connError: ['connections', (v) => !!v?.some((x) => x.state === 'error')],
+      briefOn: ['brief', (v) => !!v?.on], briefTodo: ['brief', (v) => !!v?.on && !!v.canTodoist], hands: ['focus', (v) => v != null], focusOn: ['focus', (v) => !!v?.until],
+      cursorSize: ['sizes', (v) => !!v?.some(([id]) => id === 'cursor')],
+      brainOn: ['secondBrain', (v) => !!v?.using?.root], brainSaved: ['secondBrain', (v) => !!v?.saved],
+      brainAuto: ['secondBrain', (v) => Object.entries(v?.saved ?? {}).some(([k, at]) => k !== 'root' && !!at)],
     };
     // The top of Home and the lists, and Model: an account, what's on, and whether its rows are there.
     const on = (p) => !!p?.on, account = !!s.providers?.some(on), helper = (id) => !!(s.subagents?.crew?.some((x) => x.id === id));
+    const out = !!s.model && !!s.providers && !s.providers.some((p) => p.id === s.model.provider && p.on), limit = account && !out && !!s.atLimit && !s.fallbacks?.on;
     Object.assign(drawn, {
-      account: ['providers', () => account], signedOut: ['model', (v) => !!v && !!s.providers && !s.providers.some((p) => p.id === v.provider && p.on)],
-      strip: ['providers', () => !account || (!!s.model && !s.providers.some((p) => p.id === s.model.provider && p.on)) || (!!s.permsMissing?.length && !(s.atLimit && !s.fallbacks?.on))],
+      account: ['providers', () => account], signedOut: ['model', () => out], limit: ['atLimit', () => limit],
+      strip: ['providers', () => !account || out || limit || !!s.permsMissing?.length],
       recent: ['recent', (v) => !!v?.length], skills: ['skills', (v) => !!v?.length], jobs: ['jobs', (v) => !!v?.length],
       effort: ['model', (v) => (s.providers?.find((p) => p.id === v?.provider && p.on)?.models?.find((m) => m.id === v.id)?.levels?.length ?? 0) > 0],
       hybridOn: ['hybrid', (v) => account && on(v)], helpersOn: ['subagents', (v) => (account || !!v?.codex?.ok) && on(v)], backupsOn: ['fallbacks', (v) => account && on(v)],
@@ -135,15 +154,18 @@
   }
   // The line that opens a menu, written on its first step: it goes on the first one that shows, whichever that is.
   const menuOpen = (cat, step, { lang, conds, keys }) => fillKeys(pick(cat.steps.find((s) => s.menu === step.menu && s.open)?.open, lang), conds.hotkeys ? keys : {}, lang);
-  // The step's words, or those of its first variant whose conditions hold. {name} in a title: mine, as the page writes it.
+  // The step's words, or those of its first variant whose conditions hold. {name} is mine, {wake} the name you call me by and
+  // {size} what the voice model takes to download, each as the page writes it.
   function stepText(step, ctx) {
-    const { lang, conds } = ctx, keys = conds.hotkeys ? ctx.keys : {}, say = (v) => fillKeys(pick(v, lang), keys, lang);
+    const { lang, conds, state } = ctx, keys = conds.hotkeys ? ctx.keys : {};
+    const mine = { name: state?.name || 'Balu', wake: state?.voice?.wakeName || 'Balu', size: state?.voice?.download?.size || '' };
+    const own = (v) => pick(v, lang)?.replace(/\{(name|wake|size)\}/g, (all, k) => mine[k]), say = (v) => fillKeys(own(v), keys, lang);
     const v = (step.variants ?? []).find((x) => whenOk(x.when, conds)), text = v?.text ?? step.text;
-    return { title: say(v?.title ?? step.title).replaceAll('{name}', () => ctx.state?.name || 'Balu'), text: fillText(pick(text, lang), keys, lang), example: say(v?.example ?? step.example) };
+    return { title: say(v?.title ?? step.title), text: fillText(own(text), keys, lang), example: say(v?.example ?? step.example), ...(v?.noTry ? { noTry: true } : {}) };
   }
   function itemText(item, ctx) {
-    const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {};
-    return { title: fillKeys(pick(item.title, lang), k, lang), text: fillText(pick(item.text, lang), k, lang), where: pick(item.where, lang), say: item.say ? fillKeys(pick(item.say, lang), k, lang) || null : null };
+    const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {}, v = (item.variants ?? []).find((x) => whenOk(x.when, conds)); // its text on this computer, as a step's
+    return { title: fillKeys(pick(item.title, lang), k, lang), text: fillText(pick(v?.text ?? item.text, lang), k, lang), where: pick(item.where, lang), say: item.say ? fillKeys(pick(item.say, lang), k, lang) || null : null };
   }
   const quoted = (s) => (/^["“'«]/.test(s) ? s : `“${s}”`);
 
@@ -174,7 +196,9 @@
     const nav = G.navigator;
     if (nav && nav.onLine === false) return t('tryOffline', ctx.lang);
     if ((item.when ?? []).includes('claude') && !ctx.conds.claude) return t('tryNoClaude', ctx.lang);
-    if (!ctx.conds.claude && !ctx.conds.model && !anyModel(ctx.state)) return t('tryNoModel', ctx.lang);
+    // Its account signed out leaves the AI chosen, and nothing answers: the same as none.
+    const { claude, model, account, signedOut } = ctx.conds;
+    if (account === false || signedOut || (!claude && !model && !anyModel(ctx.state))) return t('tryNoModel', ctx.lang);
     return null;
   }
 
@@ -238,7 +262,8 @@
       root = h('div', { className: `bt-root bt-${win}`, hidden: true }, veil, dim, hole, card);
       // A press on the dimmed window leaves the focus on the card's button, so Enter goes on working.
       root.addEventListener('mousedown', (e) => { if (!card.contains(e.target)) e.preventDefault(); });
-      root.addEventListener('click', (e) => { if (!card.contains(e.target) && onLit(e)) note(); });
+      // By the press's own way, not by where its button is now: a press on Next or on a menu's name draws the card again first.
+      root.addEventListener('click', (e) => { if (!e.composedPath().includes(card) && onLit(e)) note(); });
       D.body.append(root);
       return true;
     }
@@ -320,13 +345,13 @@
       const c = ctx(), list = run(), i = list.findIndex((s) => s.id === step.id), { x, y } = counter(list, step.id);
       const words = stepText(step, c), opening = x === 1 ? menuOpen(CAT(), step, c) : '';
       const items = (step.items ?? []).map((id) => (CAT()?.items ?? []).find((it) => it.id === id)).filter((it) => it && shows(it, c));
-      const tryItem = items.find((it) => it.tryIt && !isOff(it, c));
+      const tryItem = words.noTry ? null : items.find((it) => it.tryIt && !isOff(it, c));
       const why = tryItem ? tryBlock(tryItem, c) : null;
       const skipTo = nextMenu(list, step.id), last = i === list.length - 1;
       const say = words.example ? h('p', { className: 'bt-say', textContent: words.example }) : null;
       draw('step', 'step',
         h('div', { className: 'bt-count' },
-          h('b', { textContent: menuName(step.menu) }), h('span', { textContent: T('stepOf', x, y) }),
+          h('b', { textContent: [menuName(step.menu), tabOf(step)?.textContent].filter(Boolean).join(' › ') }), h('span', { textContent: T('stepOf', x, y) }),
           button(T('menus'), openMenus, { kind: 'link bt-to-menus', k: 'menus' }), closeX(() => close('x'))),
         h('div', { className: 'bt-bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${(x / y) * 100}%` } })),
         title(words.title),
@@ -372,6 +397,8 @@
         return r && (r.width > 0 || r.height > 0) ? n : null;
       } catch { return null; } // a selector the content got wrong
     }
+    // The open tab, on a page that has them (page 'listening:handsfree'): its name is on the card and a thin ring is around it.
+    const tabOf = (step) => { const id = String(step.page).split(':')[1]; return id ? findTarget(`#tab-${id}[aria-selected="true"]`) : null; };
     // ---- what a step lights
     // On the step whose lit place is the button that switches windows (Expand, Collapse), with the next step in the
     // other one: that step. A press on the lit button then does what Next does.
@@ -382,8 +409,8 @@
       return i >= 0 && nx && list[i].target === SWITCH && nx.window !== win ? nx : null;
     }
     // An option's whole row (its name, its description and its control) for the control a step points at, as the windows
-    // build it (ROW); or, for a control with no row of its own, the block around it while it holds no other control: up
-    // to its group, or up to the words that name or describe it. Never a page. Anything else is lit as it is.
+    // build it (ROW); or, for a control with no row of its own, the block around it while it holds no other control and no
+    // other option's row: up to its group, or up to the words that name or describe it. Never a page. Anything else is lit as it is.
     const ROW = '.setting, .list > li, .app-row, .ask-lock, .bridge-target, fieldset.keep, .field:not(.px)';
     const OPTION = 'select, input, textarea, [role="radiogroup"], [role="switch"]', PRESSABLE = 'button, a[href], select, input, textarea';
     const PAGE = '.pane, .body, .center, main, body';
@@ -396,7 +423,7 @@
       const option = n.matches(OPTION);
       let out = n;
       if (option || words.length) {
-        for (let a = n.parentElement; a && isRow(a) && ![...a.querySelectorAll(PRESSABLE)].some((x) => !n.contains(x)); a = a.parentElement) {
+        for (let a = n.parentElement; a && isRow(a) && ![...a.querySelectorAll(`${PRESSABLE}, .setting`)].some((x) => !n.contains(x) && !x.contains(n)); a = a.parentElement) {
           if (option || words.some((w) => a.contains(w))) out = a;
           if (a.matches('.group, .reveal, section, fieldset') || (!option && out === a)) break;
         }
@@ -405,11 +432,11 @@
       const field = n.closest('.px.field') ?? n, name = (out === n || out === field) && option ? field.previousElementSibling : null;
       return name?.matches('.sub, .ghead') ? [name, field] : [out];
     }
-    // Every place a step lights, its target's first: the target's row and those of `also` that are on screen.
+    // Every place a step lights, its target's first: the target's row and those of `also` that are on screen (each: just them).
     function litOf(step) {
       const out = [];
       for (const sel of step ? [step.target, ...(step.also ?? [])] : []) {
-        const n = findTarget(sel), nodes = n && rowOf(n);
+        const n = findTarget(sel), nodes = n && (step.each ? [n] : rowOf(n));
         if (nodes && !out.some((x) => x.nodes[0] === nodes[0])) out.push({ n, nodes });
       }
       return out;
@@ -505,16 +532,19 @@
     // It sits where the card's buttons go: gone as soon as the tour goes on, here or in the other window, or draws any card.
     function hideHint() { clearTimeout(hintTimer); if (hintBox) hintBox.hidden = true; }
 
-    // ---- where the card goes: always at the bottom of the page's column, whole, never over the sidebar or the top. The
+    // ---- where the card goes: at the bottom of the page's column, whole, never over the sidebar or the top (at its top for
+    // what never scrolls and is always at its bottom: the big window's message field and its buttons). The
     // page scrolls the lit place up over it, with room made at its end (tour.css) so the last option can rise too.
     const COLUMN = win === 'panel' ? { sel: '.body', side: 8, most: Infinity } : { sel: '.center', side: 36, most: 588 };
-    const EDGE = 8, AIR = 5, CLOSE = 1; // CLOSE: over and under a lone button or link, which has its own room; lines of links are near
+    const EDGE = 8, AIR = 5, CLOSE = 1; // CLOSE: over and under a lone button or link, which has its own room; lines of links are near. An app's whole row (.acct) has its room inside: none
     const edges = (q) => ({ ...q, width: Math.max(0, q.right - q.left), height: Math.max(0, q.bottom - q.top) });
     const box = (n) => { const q = n?.getBoundingClientRect?.(); return q && edges({ left: q.left, top: q.top, right: q.right, bottom: q.bottom }); };
     const grow = (q, p, v = p) => edges({ left: q.left - p, top: q.top - v, right: q.right + p, bottom: q.bottom + v });
     const around = (qs) => edges({ left: Math.min(...qs.map((q) => q.left)), top: Math.min(...qs.map((q) => q.top)), right: Math.max(...qs.map((q) => q.right)), bottom: Math.max(...qs.map((q) => q.bottom)) });
     const both = (a, b) => edges({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    // What a lit place draws: its box, and a button of its own drawn wider than it (Check for updates, under the version).
+    const drawnBox = (nodes) => around(nodes.flatMap((n) => [n, ...n.querySelectorAll(':scope > button:not([hidden])')]).map(box).filter((q, i) => !i || q.width));
     // The box of the page that scrolls a place, if one does (one drawn a page at a time, as Memory, does while it's lit).
     function scrollerOf(n) {
       for (let a = n.parentElement; a && a !== D.body; a = a.parentElement) {
@@ -542,10 +572,10 @@
       const move = q.top - top - clamp((floor - top - q.height) / 2, EDGE, 60);
       if (Math.abs(move) >= 1) s.scrollTop += move;
     }
-    // The dark layer with a clear place for each of these boxes, and a ring around each (none: all dark). The last ring is
-    // a thin one, around the open page's name in the sidebar, when there is one (nav).
-    function light(lit, nav = null) {
-      const rects = nav ? [...lit, nav] : lit;
+    // The dark layer with a clear place for each of these boxes, and a ring around each (none: all dark). The last rings are
+    // thin ones: around the open page's name in the sidebar and around its open tab, when they are there.
+    function light(lit, names = []) {
+      const rects = [...lit, ...names];
       veil.classList.toggle('dim', !rects.length);
       dim.toggleAttribute('hidden', !rects.length);
       const cuts = dim.firstElementChild, rings = () => [...root.querySelectorAll('.bt-hole')];
@@ -557,7 +587,7 @@
         const spot = { x: q.left, y: q.top, width: q.width, height: q.height };
         for (const [k, v] of Object.entries(spot)) cuts.children[i + 1].setAttribute(k, v);
         Object.assign(rings()[i].style, { left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${q.height}px` });
-        rings()[i].classList.toggle('thin', q === nav);
+        rings()[i].classList.toggle('thin', names.includes(q));
       });
       hole.hidden = !rects.length;
       hole.classList.toggle('press', !!pressNext());
@@ -566,15 +596,26 @@
       if (!root || root.hidden) return;
       const vw = V.innerWidth || 400, vh = V.innerHeight || 600, whole = { left: 0, top: 0, right: vw, bottom: vh };
       const col = box(D.querySelector(COLUMN.sel)) ?? edges(whole), width = Math.min(col.width - COLUMN.side * 2, COLUMN.most);
-      Object.assign(card.style, { left: `${col.left + COLUMN.side}px`, width: `${width}px`, maxHeight: `${vh - Math.max(0, col.top) - EDGE * 2}px` });
-      const top = vh - EDGE - (card.offsetHeight || 180), step = pane === 'step' ? findStep(run(), cur) : null, lit = litOf(step);
+      Object.assign(card.style, { left: `${col.left + COLUMN.side}px`, width: `${width}px`, maxHeight: `${vh - Math.max(0, col.top) - EDGE * 2}px`, top: '', bottom: '' });
+      card.classList.remove('tight', 'up');
+      const step = pane === 'step' ? findStep(run(), cur) : null, lit = litOf(step), above = () => vh - EDGE - (card.offsetHeight || 180);
       if (!lit.length) return light([]);
+      // No room for the whole lit place over the card (a low screen, a tall option): the card gives up what isn't needed.
+      const s = scrollerOf(lit[0].n);
+      if (s && around(lit[0].nodes.map(box)).height + AIR + EDGE + 10 > above() - Math.max(0, box(s).top)) card.classList.add('tight');
+      const foot = !s && lit[0].n.closest(COLUMN.sel) ? around(lit[0].nodes.map(box)) : null, high = Math.max(0, col.top) + EDGE;
+      card.classList.toggle('up', !!foot); // one height for all the steps like this (tour.css), so its buttons stay put there too
+      const up = !!foot && foot.bottom > above() && foot.top >= high + card.offsetHeight + EDGE + AIR; // it fits whole under the card at the top
+      card.classList.toggle('up', up);
+      if (up) Object.assign(card.style, { top: `${high}px`, bottom: 'auto' });
+      const top = above();
       raise(lit, top - 10);
       const nav = findTarget(`#nav-${String(step.page).split(':')[0]}`), named = nav && !lit.some((x) => x.n === nav);
       for (const n of [named ? nav : null, room ? null : lit[0].n]) { try { n?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* fine where it is */ } }
       // A lit place taller than the room over the card is lit down to it, never under it.
-      const over = (n) => (room || n.closest(COLUMN.sel) ? { ...whole, bottom: top - AIR } : whole);
-      light(lit.map((x) => both(grow(around(x.nodes.map(box)), AIR, x.nodes[0].matches(PRESSABLE) ? CLOSE : AIR), over(x.n))), named ? both(grow(box(nav), 2), whole) : null);
+      const over = (n) => (!up && (room || n.closest(COLUMN.sel)) ? { ...whole, bottom: top - AIR } : whole);
+      const sub = tabOf(step), at = sub && box(sub), tab = at && at.top >= col.top && at.bottom <= over(sub).bottom ? sub : null; // not when it's scrolled away
+      light(lit.map((x) => both(grow(drawnBox(x.nodes), AIR, x.nodes[0].matches('.acct') ? 0 : x.nodes[0].matches(PRESSABLE) ? CLOSE : AIR), over(x.n))), [named ? both(grow(box(nav), 2), whole) : null, tab && grow(box(tab), 2)].filter(Boolean));
     }
     let placeQueued = false;
     const queuePlace = () => {
@@ -680,7 +721,7 @@
       return wrap;
     }
     function itemRow(it, c, steps) {
-      const x = itemText(it, c), off = isOff(it, c), step = it.step != null ? findStep(steps, it.step) : null;
+      const x = itemText(it, c), off = isOff(it, c), step = it.step != null ? findStep(steps, it.step) ?? steps.find((s) => s.items?.includes(it.id)) : null; // its own step, else (not on this computer) the first one about it
       const why = it.tryIt && !off ? tryBlock(it, c) : null;
       return h('li', { className: 'bt-item', 'data-item': it.id },
         h('p', { className: 'bt-item-title', textContent: x.title }),

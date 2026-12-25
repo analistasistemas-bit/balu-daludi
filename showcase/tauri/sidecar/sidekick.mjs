@@ -72,7 +72,7 @@ import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
 import { CONNECT_MS, createAttempts } from './attempts.mjs';
 import { connectionApp } from './appnames.mjs';
-import { COMPOSIO, COMPOSIO_URL, KEY_HEADER, composioApp, createConnections, describeCall } from './composio.mjs';
+import { COMPOSIO, COMPOSIO_URL, FEATURED, KEY_HEADER, composioApp, createConnections, describeCall } from './composio.mjs';
 import { APPS_TOOL, APP_CONTENT_TOOLS, CONNECTION_TOOLS, KEPT_OFF, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
@@ -2190,7 +2190,8 @@ function showAsk(opts, signal) {
 const chatHistory = createHistory();
 // The period picked, from the settings; if they don't have it (new, or unreadable), the one the History itself keeps.
 try { if (RETENTION_CHOICES.includes(config.historyDays)) chatHistory.setRetention(config.historyDays); chatHistory.prune(); } catch (e) { console.error('history', e); }
-const feed = (msg) => send({ type: 'panel', msg });
+const feed = (msg) => { send({ type: 'panel', msg }); tourWatch?.(); };
+let tourWatch = null; // tourLook, while the guided tour is open
 let chatConv = { id: null, n: 0 }; // the History conversation on show (the session's), and how many entries it has
 const reviewQ = []; // [{ id, review, early }]: review cards waiting, the one on the overlay first
 let lastNo = null; // how the turn's last refused card was: 'answer', 'esc' or 'timeout' (one no can end several calls, forget.mjs)
@@ -2420,9 +2421,11 @@ function fillWindow() {
 function homeState() {
   const since = Number.isFinite(config.statsSince) ? config.statsSince : null;
   const s = chatHistory.stats({ days: 14, since });
+  homeHas = { use: s.days.some((d) => d.voice + d.text > 0) };
+  homeHas.any = homeHas.use || Object.values(s.totals).some((n) => n > 0);
   return { type: 'home', name: userName, totals: { conversations: s.totals.conversations, messages: s.totals.messages, approved: s.totals.approvedActions }, days: s.days, since };
 }
-let homeAt = 0, homeTimer = null;
+let homeAt = 0, homeTimer = null, homeHas = null; // homeHas: what the tour asks of the numbers (tourConds), null once they change
 function sendHome() {
   clearTimeout(homeTimer); homeTimer = null; homeAt = Date.now();
   try { feed(homeState()); } catch (e) {
@@ -2440,6 +2443,7 @@ function emptyHome() {
   return { type: 'home', name: userName, totals: { conversations: 0, messages: 0, approved: 0 }, days, since };
 }
 function homeSoon() {
+  homeHas = null;
   if (!homeTimer) homeTimer = setTimeout(sendHome, Math.max(0, homeAt + 1000 - Date.now()));
 }
 function resetStats() {
@@ -3560,9 +3564,24 @@ function tourCfg() {
 function tourHas(list, id) { return (TOUR()[list] ?? []).some((x) => x.id === id); }
 const tourPlatform = () => (MAC ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux');
 const claudeOn = () => !!signedIn.get('anthropic') && !(claudeLogin.stale && !oauthOn.get('anthropic') && !keyOn.get('anthropic'));
+// The Home numbers and the action cards of the conversation on show, as the big window draws them, kept until they change.
+function homeFacts() {
+  if (!homeHas) try { homeState(); } catch { homeHas = { use: false, any: false }; }
+  return homeHas;
+}
+let tourCards = { key: null, has: false };
+function hasActionCard() {
+  const key = `${chatConv.id}:${chatConv.n}`;
+  if (key !== tourCards.key) tourCards = { key, has: !!chatConv.id && !!chatHistory.get(chatConv.id)?.messages.slice(-200).some((m) => m.role === 'action') };
+  return tourCards.has;
+}
+const hasHistory = () => { try { return chatHistory.list({ limit: 1 }).length > 0; } catch { return false; } };
 // tutorial.js's conditions, from the same settings as the panel's state (the panel checks its own options again there).
 function tourConds() {
   const fl = flows.list(), account = MENU_PROVIDERS.some(accountOn), out = !!getModel(config.model) && !accountOn(config.provider);
+  const limit = account && !out && !!atAiLimit && !config.backups, apps = mcp.status(), sb = config.secondBrain;
+  const home = homeFacts(), onFlows = fl.filter((f) => f.state !== 'draft'), at = liveNow?.state, teaching = !!liveNow?.teaching;
+  const deaf = !!config.voice && permsMissing.some((id) => id === 'mic' || id === 'speech'); // dashboard.js drawStatus: shown as off
   return {
     snap: SNAP_OK, circle: CIRCLE_OK && SNAP_OK && (!MAC || !!keys().highlight), hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, hands: HANDS_OK,
     notLite: !config.lite, bridge: config.openbotBridge === true, gameMode: HANDS_OK, notch: notchMode() != null,
@@ -3576,11 +3595,34 @@ function tourConds() {
     studioOk: !!(tts().local && speech.local?.ok), studioBusy: !!tts().local && !speech.local, studioVoices: !!(tts().local && speech.local?.voices?.length),
     // What the lists hold: Memory, the big window's conversation and its flows (a result, or the line that says why there's none).
     facts: listFacts().length > 0, chats: chatConv.n > 0, flows: fl.length > 0, flowResult: fl.some((f) => f.lastResult || typeof f.lastRun?.text === 'boolean'),
+    // The big window's pages, as dashboard.js draws them from the same lists.
+    homeUse: home.use, homeNumbers: home.any, actionCard: hasActionCard(), history: hasHistory(),
+    flowDraft: fl.some((f) => f.state === 'draft'), flowOn: onFlows.length > 0, flowHeld: onFlows[0]?.state === 'paused', files: files.list().length > 0,
+    composioKey: mcp.has(COMPOSIO), moreApps: [...(config.composioMore ?? []), ...(config.composioOff ?? [])].some((id) => !FEATURED.some(([f]) => f === id)),
+    // Its Live column: Voice off as it shows it, and what Stop everything has to stop (with busy and the statuses below).
+    showsOff: at === 'off' || (deaf && !teaching && (at === 'listening' || at === 'paused')),
+    waiting: reviewQ.length > 0, logged: actionLog.length > 0,
+    nowHidden: false, logHidden: false, // the big window's own word: they go by its height
+    aiLimit: !!atAiLimit,
     // The top of Home, its list, Abilities' lists, and what Model shows.
-    account, signedOut: out, strip: !account || out || (permsMissing.length > 0 && !(atAiLimit && !config.backups)), recent: activity.recent.length > 0, skills: listSkills().length > 0, jobs: listJobs().length > 0,
+    account, signedOut: out, limit, strip: !account || out || limit || permsMissing.length > 0, recent: activity.recent.length > 0, skills: listSkills().length > 0, jobs: listJobs().length > 0,
     effort: accountOn(config.provider) && !!getModel(config.model)?.supportsThinking && levelsOf(config.provider, config.model).length > 0,
     hybridOn: account && !!config.hybrid, helpersOn: (account || codexState.ok) && !!config.subagents, backupsOn: account && !!config.backups,
     reviewer: SUBAGENTS.some((x) => x.id === 'reviewer'), tidier: SUBAGENTS.some((x) => x.id === 'tidier'),
+    // The Listening page, as panelState gives it.
+    voiceOn: VOICE_OK && !!config.voice, voiceDownload: NEEDS_MODEL && !!config.voice && !voiceReady() && voiceModel.status !== 'downloading',
+    voiceLoading: NEEDS_MODEL && !!config.voice && voiceModel.status === 'downloading', voiceError: NEEDS_MODEL && !!config.voice && voiceModel.status === 'error',
+    paused: !!config.micPaused, pauseKey: HOTKEYS_OK && !!keys().pause, mics: !!mics.list.length, listenOn: !!config.autoListen, wakeOn: !!config.wakeWord,
+    voiceWait: NEEDS_MODEL && !!config.voice && !voiceReady(), snoozeOn: !!config.snoozeListen,
+    speechOnline: (langInfo?.id === speechLangId() ? langInfo.online : null) ?? ['ar-SA', 'he-IL'].includes(config.speechLang),
+    // The Shortcuts page, as panelState gives it.
+    highlightOn: MAC && !!keys().highlight, writeOn: HOTKEYS_OK && !!keys().write,
+    // The top of the panel, Home, Memory, Abilities, Appearance and Second brain, as panelState gives them.
+    busy, canNew: !busy && !!session?.messages.length, usage: usageToday.requests > 0, teachPerm: !!teachNeeds,
+    statusWorking: at === 'controlling', statusTeaching: teaching && at !== 'controlling', statusPaused: at === 'paused', statusOff: at === 'off',
+    commits: openCommitments().length > 0, connections: apps.length > 0, connError: apps.some((x) => x.state === 'error'),
+    briefOn: !!config.morningBrief, briefTodo: !!config.morningBrief && HANDS_OK, focusOn: !!focusBlock?.until, cursorSize: POINTER_OK,
+    brainOn: !!brain(), brainSaved: !!sb, brainAuto: Object.entries(sb ?? {}).some(([k, at]) => k !== 'root' && !!at),
   };
 }
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
@@ -3606,6 +3648,7 @@ function tourNew(conds) {
 function tourState() {
   const t = tourCfg(), conds = tourConds(), fresh = tourNew(conds), hint = tourHint;
   if (hint) { tourHint = false; t.hintShown = true; saveConfig(); }
+  tourLast = JSON.stringify(conds);
   return {
     active: tourActive, stepId: tourActive ? t.stepId : null, resumeStep: t.stepId, seen: t.seen, mode: tourMode, offer: tourOffer,
     newCount: fresh.length, newItems: fresh, seenRev: t.seenRev, lang: /^pt/i.test(I18N.lang) ? 'pt' : 'en',
@@ -3616,9 +3659,16 @@ function tourState() {
 // not in (or before) the setup guide, and the intro's drawn tour done.
 const tourBusy = () => !!(busy || queued || controlling || voiceBusy || liveCall.open || pending.size || reviewQ.length);
 const guidedIdle = () => !(tourBusy() || focusBlock || onboarding || !config.onboarded || tourPending || introPlaying || intro);
+// While the tour is open, news for the big window (a reply, a card waiting, a list) may change what its step says.
+let tourLast = '', tourLooking = false;
+function tourLook() {
+  if (tourLooking) return;
+  tourLooking = true;
+  setImmediate(() => { tourLooking = false; if (tourActive && JSON.stringify(tourConds()) !== tourLast) panel(); });
+}
 function tourSetActive(on) {
   if (tourActive === on) return;
-  tourActive = on;
+  tourActive = on; tourWatch = on ? tourLook : null;
   send({ type: 'tour_active', on }); // the shell's Esc closes the tour only, never pairs into Stop all
 }
 // The armed offer, once I'm idle: the panel opens with it (tried again every TOUR_RETRY_MS while I'm not).

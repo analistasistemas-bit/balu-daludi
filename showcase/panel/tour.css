@@ -7,6 +7,9 @@
   position: fixed; inset: 0; z-index: 9000; font: 400 12px/1.4 var(--sans, system-ui, sans-serif); color: var(--bt-ink);
 }
 .bt-root[hidden], .bt-root [hidden], .bt-hint[hidden] { display: none !important; }
+/* What the mascot says for a moment (a new look, an update) waits for the tour: it goes over the status line, a lit place. */
+body:has(> .bt-root:not([hidden])) .saying { visibility: hidden; }
+body:has(> .bt-root:not([hidden])) .by.quiet { visibility: visible; }
 /* Catches clicks on the whole window, lit places too: nothing behind the tour is pressed while it's open. */
 .bt-veil { position: fixed; inset: 0; background: transparent; }
 .bt-veil.dim { background: rgba(3, 6, 8, 0.72); }
@@ -62,16 +65,33 @@
 .bt-intro { font-size: 13px; line-height: 1.38; color: var(--bt-ink); }
 /* A window too low for all of a menu's first card: what the option is and that nothing changes here come first. */
 @media (max-height: 500px) { .bt-card:has(.bt-intro, .bt-open) :is(.bt-open, .bt-say) { display: none; } }
+/* A low window and a tall option: a closer card, without the menu's line and the example, so the whole option stays in view. */
+.bt-card.tight { gap: 3px; padding-top: 4px; }
+.bt-card.tight .bt-bar { margin-bottom: 0; }
+.bt-card.tight :is(.bt-open, .bt-say) { display: none; }
+.bt-card.tight :is(.bt-text, .bt-note, .bt-intro) { font-size: 12px; line-height: 1.3; }
+.bt-card.tight .bt-line:has(.bt-intro) { padding-top: 0; border-top: 0; }
+.bt-card.tight .bt-foot { margin-top: 2px; }
+/* With no words of its own there, the line keeps no room: what a press on the lit option says shows in place of the text. */
+.bt-card.tight .bt-line:not(:has(.bt-intro)) { position: relative; height: 0; }
+.bt-card.tight .bt-line:not(:has(.bt-intro)) .bt-note { position: absolute; inset: auto 0 0; }
+.bt-card.tight:has(.bt-line.noted):not(:has(.bt-intro)) .bt-text { visibility: hidden; }
+/* At the top of its column (the big window's message field and its buttons): one height, with room for the longest text. */
+.bt-card.up { min-height: 182px; }
+@media (max-width: 1180px) { .bt-card.up { min-height: 236px; } }
+.bt-card.up .bt-foot { margin-top: auto; }
 .bt-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bt-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .bt-why { font-size: 12px; color: var(--danger, #ffb4a8); }
 .bt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
 .bt-offer .bt-foot { justify-content: flex-start; }
 .bt-offer .bt-title, .bt-menus .bt-title { padding-right: 22px; }
-/* The same widths on every step and in both languages, so the buttons stay put: Next has room for "Next: <menu>". */
+/* The same widths on every step and in both languages, so the buttons stay put: Next has room for "Next: <menu>" (the
+   panel's longest is "Próximo: Segundo cérebro"). */
 .bt-moves { display: flex; gap: 8px; margin-left: auto; }
 .bt-moves .bt-btn { min-width: 58px; }
 .bt-moves .bt-btn.primary { min-width: 136px; }
+.bt-panel .bt-moves .bt-btn.primary { min-width: 178px; }
 .bt-btn {
   font: 600 12px/1 var(--sans, system-ui, sans-serif); padding: 7px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
   background: transparent; color: var(--bt-ink, #e6f1f0); border: 1px solid var(--bt-line, #2e3e4a);
@@ -89,8 +109,10 @@
 .bt-x:hover { color: var(--bt-ink, #e6f1f0); }
 /* The index of menus. */
 .bt-index { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+/* More menus than the window has room for: the list scrolls (with room for the focus ring), its title and Continue stay. */
+.bt-menus .bt-index { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
 .bt-menu {
-  width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--bt-line); border-radius: 4px;
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 5px 10px; border: 1px solid var(--bt-line); border-radius: 4px;
   background: transparent; color: var(--bt-ink-3); font: 400 12px/1.2 var(--sans, system-ui, sans-serif); cursor: pointer; text-align: start;
 }
 .bt-menu:hover { border-color: var(--bt-accent); }

@@ -1,7 +1,7 @@
 // The guided tour in the big window (showcase/dashboard): the page loads the shared engine and words, mounts it as the
 // 'dashboard' window, picks the tour up from state.tour at a step of its own, lights each step's real place, sends the
-// tour's close before Collapse, and Esc closes only the tour. The menus of today are all the panel's (General), so a made
-// up menu of this window stands in, after the real steps. And the shell's side: guard.rs lets the
+// tour's close before Collapse, and Esc closes only the tour. Its real steps, in every state of tourstates.mjs; and a made
+// up menu of this window, after them, for what is checked with few steps. And the shell's side: guard.rs lets the
 // panel and the big window send 'tour', and main.rs / voice.rs keep Esc the tour's while it's open (TOUR_ACTIVE).
 // No browser, no app: the real index.html in linkedom, tutorial.js, tour.js and dashboard.js (its preview) in node:vm.
 // Run: npm test
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
+import { ALL_STATES, STATES, stepsIn, unsaid } from './tourstates.mjs';
 import { LANG } from './windowlang.mjs';
 
 LANG.JARVIS_I18N.set('en'); // the titles below are the English ones, whatever language this runs in (npm test sets it too)
@@ -42,7 +43,7 @@ assert.ok(at('href="dashboard.css"') < at('href="../panel/tour.css"'), "the tour
 assert.match(js, /window\.BaluTour\?\.create\(\{\s*win: 'dashboard', send, state: \(\) => state,/, "created with win 'dashboard', the page's send and its state");
 assert.match(js, /goPage: \(p\) => \{[^\n]*show\(id\)/, "goPage is the page switch (show)");
 const onState = js.slice(js.indexOf('window.__dashboard = (m) => {'), js.indexOf("} else if (m?.kind === 'status')"));
-assert.match(onState, /tour\?\.update\(state\);/, 'every state goes to the tour');
+assert.match(onState, /tourUpdate\(\);/, 'every state goes to the tour');
 assert.ok(js.indexOf('const tour = window.BaluTour') < js.indexOf('  drawAll();\n  send({ type: \'dashboard\', action: \'open\' });'), 'mounted before the first draw');
 
 // ---------- Collapse: the tour's close first ----------
@@ -73,11 +74,14 @@ function open(search, made = true) { // tour=<step's name> in it: the tour is on
   vm.runInContext(read('i18n/tutorial.js'), c, { filename: 'i18n/tutorial.js' });
   if (made) { page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE); }
   for (const f of ['jarvis/markdown.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
+  // The step of the tour in the last state the preview sent, once the page has drawn it.
+  const told = {}, draw = page.__dashboard;
+  page.__dashboard = (m) => { draw(m); if (m.kind === 'state') told.step = m.state.tour.stepId; };
   const $ = (q) => w.document.querySelector(q);
   const click = (q) => $(q).dispatchEvent(new page.Event('click', { bubbles: true, cancelable: true }));
   const tours = () => JSON.parse(JSON.stringify(page.__sent.filter((m) => m.type === 'tour' || (m.type === 'dashboard' && m.action !== 'open'))));
   const esc = () => listeners.find((l) => l.type === 'keydown' && l.cap === true);
-  return { page, w, $, $$: (q) => [...w.document.querySelectorAll(q)], click, tours, esc };
+  return { page, w, $, $$: (q) => [...w.document.querySelectorAll(q)], click, tours, esc, told };
 }
 const title = (id) => MINE.find((s) => s.id === id).title.en;
 const current = (d) => d.$('.navi[aria-current="page"]')?.dataset.page;
@@ -109,26 +113,83 @@ const up = (d) => { const r = d.$('.bt-root'); return !!r && !r.hidden; };
   eq(d.tours(), [{ type: 'tour', action: 'close', reason: 'done' }]);
 }
 
-// The real steps of this window, on the page as it is with something in it and on its first day: each on its page, its
-// place there and lit, in its menu's order; then Finish.
-for (const empty of [false, true]) {
-  const shown = REAL.filter((s) => !empty || !s.when.includes('flowResult')), d = open(`?page=home&tour=${shown[0].id}${empty ? '&empty' : ''}`, false);
-  const menus = [...new Set(shown.map((s) => s.menu))].map((id) => CAT.menus.find((m) => m.id === id));
+// The real steps of this window in every state that adds one, takes one away or changes its words (tourstates.mjs): each on
+// its page, its place there and lit, in its menu's order, with the words of that state. Nothing it says is left unread.
+eq(unsaid(), [], 'every text of every step is said in one of the states');
+eq([...new Set(ALL_STATES.map(([menu]) => menu))], [...CAT.menus.filter((m) => m.window === 'dashboard').map((m) => m.id)], 'every menu of this window, in the order of the tour');
+const card = (d) => `${d.$('.bt-count b').textContent} ${d.$('.bt-count span').textContent}`;
+// It is on that step, and so is the preview, which hears of it a moment later, as the app does; or it never is, and the
+// check after this says what is there instead.
+const until = async (ok) => { for (let i = 0; i < 1000 && !ok(); i++) await tick(10); };
+const reach = (d, id, want) => until(() => up(d) && card(d) === want && d.told.step === id);
+// Through those menus from the first one's first step, checking each; it ends on the last one's last step.
+async function through(menus, query) {
+  const shown = menus.flatMap((m) => stepsIn(m, query, 'en').map((s, i, all) => ({ ...s, menu: CAT.menus.find((x) => x.id === m), count: `${i + 1} of ${all.length}`, last: i === all.length - 1 })));
+  const d = open(`?page=home&tour=${shown[0].id}&${query}`, false);
+  let page = 'home';
   for (const [i, s] of shown.entries()) {
+    const label = `${s.id} (${query || 'as used'})`;
     if (i) d.click('[data-tour="next"]');
-    await tick(200);
-    const mine = shown.filter((x) => x.menu === s.menu), words = s.variants.find((v) => empty && v.when.every((w) => w.startsWith('!') && w !== '!account')) ?? {}; // an AI is connected
-    assert.ok(up(d), `${s.id} is shown here`);
-    assert.equal(d.$('.bt-title').textContent, (words.title ?? s.title).en, `${s.id}'s card`);
-    assert.equal(d.$('.bt-text').textContent, (words.text ?? s.text).en, `${s.id}: the words of ${empty ? 'an empty' : 'a used'} page`);
-    assert.equal(d.$('.bt-count b').textContent + ' ' + d.$('.bt-count span').textContent, `${menus.find((m) => m.id === s.menu).title.en} ${mine.indexOf(s) + 1} of ${mine.length}`);
-    assert.equal(current(d), s.page, `${s.id} opens ${s.page}`);
-    assert.ok(d.$(s.target) && !d.$('.bt-hole').hidden, `${s.id}: ${s.target} is there and lit`);
+    await reach(d, s.id, `${s.menu.title.en} ${s.count}`);
+    page = s.page ?? page;
+    assert.ok(up(d), `${label} is shown here`);
+    assert.equal(card(d), `${s.menu.title.en} ${s.count}`, label);
+    assert.equal(d.$('.bt-title').textContent, s.title, `${label}: its card`);
+    assert.equal(d.$('.bt-text').textContent, s.text, `${label}: its words there`);
+    if (!d.$('.bt-intro')) assert.equal(d.$('.bt-say')?.textContent, s.example, `${label}: its example there`); // a run's first card says instead that nothing changes
+    assert.equal(current(d), page, `${label} is on ${page}`);
+    assert.ok(d.$(s.target) && !d.$('.bt-hole').hidden, `${label}: ${s.target} is there and lit`);
+    assert.ok(!d.$(s.target).closest('[hidden]'), `${label}: and on the screen, not a hidden one`);
+    const next = CAT.menus[CAT.menus.indexOf(s.menu) + 1];
+    assert.equal(d.$('[data-tour="next"]').textContent, !s.last ? 'Next' : next ? `Next: ${next.title.en}` : 'Finish', `${label}: its button`);
   }
+  return { d, shown };
+}
+// The whole of it, with something on every page and on the first day; then Finish.
+await Promise.all(['', 'empty'].map(async (query) => {
+  const { d, shown } = await through(Object.keys(STATES), query);
   d.click('[data-tour="next"]');
-  await tick(120);
+  await until(() => !up(d));
   assert.ok(!up(d), 'Finish');
-  eq(d.tours(), [...shown.flatMap((s, i) => [...(i ? [{ type: 'tour', action: 'step', stepId: s.id }] : []), ...(shown.findLast((x) => x.menu === s.menu) === s ? [{ type: 'tour', action: 'seen', menu: s.menu }] : [])]), { type: 'tour', action: 'close', reason: 'done' }]);
+  eq(d.tours(), [...shown.flatMap((s, i) => [...(i ? [{ type: 'tour', action: 'step', stepId: s.id }] : []), ...(s.last ? [{ type: 'tour', action: 'seen', menu: s.menu.id }] : [])]), { type: 'tour', action: 'close', reason: 'done' }]);
+  eq([...new Set(d.page.__sent.map((m) => m.type))].filter((t) => !['tour', 'dashboard'].includes(t) && !/_(get|list)$/.test(t)), [], 'and nothing else than what each page asks for to draw itself');
+}));
+// Each menu alone in its other states, and on to the next one and back: each in a window of its own, all at once.
+await Promise.all(ALL_STATES.filter(([, , q]) => q && q !== 'empty').map(async ([menu, , query]) => {
+  const { d, shown } = await through([menu], query), after = CAT.menus[CAT.menus.findIndex((m) => m.id === menu) + 1];
+  d.click('[data-tour="next"]');
+  const first = stepsIn(after.id, query, 'en');
+  await reach(d, first[0].id, `${after.title.en} 1 of ${first.length}`);
+  assert.equal(d.$('.bt-title').textContent, first[0].title, `${menu} (${query}): and on to ${after.id}`);
+  d.click('[data-tour="back"]');
+  await reach(d, shown.at(-1).id, `${shown.at(-1).menu.title.en} ${shown.at(-1).count}`);
+  assert.equal(d.$('.bt-title').textContent, shown.at(-1).title, `${menu} (${query}): and back to its last one`);
+}));
+// What was done under the tour's eyes changes what it says at once: a list emptied, a flow turned on, as the app tells it.
+{
+  const d = open('?page=home&tour=grande-pausar', false), [was, now] = ['', 'paused'].map((q) => stepsIn('live', q, 'en').find((s) => s.id === 'grande-pausar'));
+  await reach(d, 'grande-pausar', 'Live 2 of 6');
+  assert.equal(d.$('.bt-title').textContent, was.title);
+  d.click(was.target); // the page's own press: the engine's catch is on the window, which this one has none of
+  await until(() => d.$('.bt-title').textContent === now.title);
+  assert.equal(d.$('.bt-title').textContent, now.title, 'paused meanwhile: the button and its card say Resume listening');
+  assert.equal(d.$('.bt-text').textContent, now.text);
+}
+// A low window with a request waiting has no room for Now and the log in the Live column (dashboard.css, whose styles only a
+// browser reads: made up here): they have no step, and are back in the count when the request goes.
+{
+  const d = open('?page=home&tour=grande-estado', false), low = stepsIn('live', '', 'en', 620), all = stepsIn('live', '', 'en');
+  let waits = true;
+  d.page.getComputedStyle = (n) => ({ display: waits && ['box-now', 'box-log'].includes(n.id) ? 'none' : '' });
+  eq(all.map((s) => s.id).filter((id) => !low.some((s) => s.id === id)), ['grande-agora', 'grande-log']);
+  await until(() => d.$('.bt-count span')?.textContent === '1 of 4');
+  for (const [i, s] of low.entries()) {
+    if (i) d.click('[data-tour="next"]');
+    await reach(d, s.id, `Live ${i + 1} of 4`);
+    assert.equal(`${card(d)}: ${d.$('.bt-title').textContent}`, `Live ${i + 1} of 4: ${s.title}`);
+  }
+  waits = false; d.page.__dashboard({ kind: 'reviews', items: [] });
+  assert.equal(card(d), 'Live 6 of 6', 'the request went: the two boxes are there again, and so are their steps');
 }
 
 // Messages, before anything is said: the examples only when they're there. With no AI, the button that is there instead.
@@ -150,6 +211,19 @@ for (const empty of [false, true]) {
   assert.ok(out && /Sign in/.test(out.text.en) && /Entrar/.test(out.text.pt) && !/example puts|num exemplo/.test(out.text.en + out.text.pt), 'signed out: the Sign in button');
   assert.ok(step.variants.indexOf(out) < step.variants.findIndex((v) => v.when.length === 1), 'before the one with the examples');
   assert.ok(step.variants.indexOf(out) < step.variants.findIndex((v) => v.when.includes('!account')), 'and before Connect: the page asks for the sign in first');
+  // And the field below and its Send: signing in first too, and no word of Enter sending what stays there.
+  for (const id of ['grande-escrever', 'grande-enviar']) {
+    const field = CAT.steps.find((s) => s.id === id).variants, first = field.findIndex((v) => v.when.includes('signedOut')), none = field.findIndex((v) => v.when.includes('!account'));
+    eq([first, none], [0, 1], `${id}: Sign in, then Connect, before any other`);
+    for (const [v, en, pt] of [[field[first], /Sign in button/, /botão Entrar/], [field[none], /Connect button/, /botão Conectar/]]) {
+      assert.match(v.text.en, en); assert.match(v.text.pt, pt); assert.match(v.text.en, /stays in the field/); assert.match(v.text.pt, /fica guardado no campo/);
+      assert.ok(!/Enter (sends|envia)/.test(v.text.en + v.text.pt), 'with no AI, Enter sends nothing');
+    }
+  }
+  // Its microphone listens all the same: the card says when it gets an answer. Live has a key of its own, and goes before.
+  const talk = CAT.steps.find((s) => s.id === 'grande-falar').variants, [liveAt, outAt, noneAt] = ['live', 'signedOut', '!account'].map((k) => talk.findIndex((v) => v.when.includes(k)));
+  assert.ok(liveAt >= 0 && liveAt < outAt && outAt < noneAt, 'Talk: Live, then Sign in, then Connect');
+  for (const [v, en, pt] of [[talk[outAt], /only answer after.*Sign in button/, /só respondo depois.*botão Entrar/], [talk[noneAt], /only answer after.*Connect button/, /só respondo depois.*botão Conectar/]]) { assert.match(v.text.en, en); assert.match(v.text.pt, pt); }
   LANG.JARVIS_I18N.set('en');
 }
 

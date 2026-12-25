@@ -10,6 +10,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import { LANG } from './windowlang.mjs';
+import { ALL_STATES, factsOf } from './tourstates.mjs';
+import { sizeLabel } from '../voicemodel.mjs';
+import { cleanWakeName } from '../wakename.mjs';
+import { talkChords, writeChords } from '../platform.mjs';
 
 const PANEL = new URL('../../../panel/', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, PANEL), 'utf8');
@@ -86,7 +90,24 @@ for (const [name, on, off] of [['problem', { problem: { code: 'E1' } }, { proble
   ['voiceShared', { tts: 'gemini', geminiKey: true, geminiShared: true }, { tts: 'gemini', geminiKey: true, geminiShared: false }], ['voiceShared', { tts: 'gemini', geminiKey: true, geminiShared: true }, { tts: 'fish', geminiKey: true, geminiShared: true }],
   ['fishFree', { fishFree: true }, { fishFree: false }], ['studioOk', { studio: { ok: true } }, { studio: { ok: false } }], ['studioOk', { studio: { ok: true } }, { studio: null }],
   ['studioBusy', { tts: 'voicestudio', studio: null }, { tts: 'voicestudio', studio: { ok: false } }], ['studioBusy', { tts: 'voicestudio', studio: { checking: true } }, { tts: 'fish', studio: null }],
-  ['studioVoices', { studio: { ok: true, voices: [{ id: 'a' }] } }, { studio: { ok: true, voices: [] } }]]) {
+  ['studioVoices', { studio: { ok: true, voices: [{ id: 'a' }] } }, { studio: { ok: true, voices: [] } }],
+  // The top's, Home's, Memory's, Abilities', Appearance's and Second brain's.
+  ...Object.entries({ busy: [{ busy: true }, { busy: false }], canNew: [{ canNew: true }, { canNew: false }], usage: [{ usage: { requests: 1 } }, { usage: null }], teachPerm: [{ teachNeeds: 'screen' }, { teachNeeds: null }],
+    statusWorking: [{ status: { state: 'controlling', teaching: true } }, { status: { state: 'ready' } }], statusTeaching: [{ status: { state: 'ready', teaching: true } }, { status: { state: 'controlling', teaching: true } }],
+    statusPaused: [{ status: { state: 'paused' } }, { status: { state: 'ready' } }], statusOff: [{ status: { state: 'off' } }, { status: { state: 'paused' } }],
+    commits: [{ commitments: [{}] }, { commitments: [] }], connections: [{ connections: [{ state: 'off' }] }, { connections: [] }], connError: [{ connections: [{ state: 'error' }] }, { connections: [{ state: 'connected' }] }],
+    briefOn: [{ brief: { on: true } }, { brief: { on: false } }], briefTodo: [{ brief: { on: true, canTodoist: true } }, { brief: { on: false, canTodoist: true } }], hands: [{ focus: {} }, { focus: null }], focusOn: [{ focus: { until: 1 } }, { focus: { until: null } }],
+    cursorSize: [{ sizes: [['default', 'Default'], ['cursor', 'Cursor']] }, { sizes: [['default', 'Default']] }],
+    brainOn: [{ secondBrain: { using: { root: '/n' } } }, { secondBrain: { using: null, saved: { root: '/n' } } }], brainSaved: [{ secondBrain: { saved: { root: '/n' } } }, { secondBrain: { saved: null } }],
+    brainAuto: [{ secondBrain: { saved: { root: '/n', raw: '/r' } } }, { secondBrain: { saved: { root: '/n', raw: null } } }] }).map(([k, [on, off]]) => [k, on, off]),
+  // Listening's: voice control and its download, the pause and its key, the microphones, and what is switched on.
+  ...[['voiceOn', { on: true }, { on: false }], ['wake', { wake: true }, { wake: false }], ['wakeOn', { wakeWord: true }, { wakeWord: false }], ['listenOn', { autoListen: true }, { autoListen: false }],
+    ['paused', { paused: true }, { paused: false }], ['pauseKey', { pauseKeys: '⌃⌥M' }, { pauseKeys: null }], ['mics', { mics: [{ id: 'a' }] }, { mics: [] }],
+    ['voiceDownload', { download: { status: 'missing' } }, { download: null }], ['voiceDownload', { download: { status: 'error' } }, { download: { status: 'downloading' } }],
+    ['voiceWait', { on: true, download: { status: 'downloading' } }, { on: true, download: null }], ['snoozeOn', { snoozeListen: true }, { snoozeListen: false }],
+    ['speechOnline', { lang: 'es-ES', langOnline: true }, { lang: 'es-ES', langOnline: null }], ['speechOnline', { lang: 'ar-SA', langOnline: null }, { lang: 'ar-SA', langOnline: false }],
+    ['voiceLoading', { download: { status: 'downloading' } }, { download: { status: 'missing' } }], ['voiceError', { download: { status: 'error' } }, { download: { status: 'missing' } }],
+  ].map(([k, on, off]) => [k, { voice: on }, { voice: off }])]) {
   assert.equal(cond(on, { [name]: false })[name], true, `${name}: on by the page's state`);
   assert.equal(cond(off, { [name]: true })[name], false, `${name}: off by the page's state`);
   assert.equal(cond({}, { [name]: true })[name], true, `${name}: the sidecar's when the state says nothing`);
@@ -128,6 +149,9 @@ const titled = (s, c) => B.stepText(named, B.ctxOf({ ...stateOf({}, c), ...s }))
 assert.equal(titled({ name: 'Bit' }), 'Voice for Bit'); assert.equal(titled({}), 'Voice for Balu', 'before the state names it');
 assert.equal(titled({ name: 'Bit' }, { live: true }), 'The other key', 'the wording\'s title'); assert.equal(titled({ name: 'Bit' }, { wake: true }), 'Voice for Bit', 'a wording with none: the step\'s');
 assert.equal(B.stepText({ ...named, variants: [{ when: ['live'], text: L('x'), example: L('Say hi.') }] }, ctx({}, { live: true })).example, 'Say hi.', 'an example of its own');
+// The name that wakes me and the size of the download, anywhere in a step, as the page writes them.
+const mine = B.stepText({ ...ask, title: L('Get ({size})'), text: L('Say “Hey {wake}”.'), example: L('{name}, {wake}, {size}'), variants: [] }, B.ctxOf({ ...stateOf(), name: 'Bit', voice: { wakeName: 'Sol', download: { size: '640 MB' } } }));
+eq([mine.title, mine.text, mine.example], ['Get (640 MB)', 'Say “Hey Sol”.', 'Bit, Sol, 640 MB']);
 eq(B.stepText(ask, ctx()), { title: 'Title ask', text: 'Hold ⌃⌥, speak and let go.', example: 'Say: “What is 15% of 230?”' });
 
 // A menu's opening line is written on its first step, and goes on the first one that shows.
@@ -155,6 +179,7 @@ assert.equal(B.isOff(files, B.ctxOf({ ...stateOf(), actions: false })), true, 'A
 assert.equal(B.isOff(files, ctx()), false);
 assert.ok(B.tryBlock(CAT.items[0], B.ctxOf({ tour: { conds: conds({ claude: false }) }, providers: [] })), 'no model: Try it is off with a reason');
 assert.equal(B.tryBlock(CAT.items[0], ctx()), null);
+assert.equal(B.stepText({ ...ask, variants: [{ when: ['live'], text: L('Not yet.'), noTry: true }] }, ctx({}, { live: true })).noTry, true, 'a wording for when it can\'t be used says so');
 
 // ---------- the real catalog ----------
 // Speaking as the panel draws it with each voice: the state, and the steps after the three that are always there.
@@ -177,19 +202,80 @@ const VOICES = [
 ].map(([s, more, what]) => [{ ...FRESH, ...s }, ['fala-modo', 'fala-respostas', 'fala-servico', ...more], what]);
 // What goes before Speaking and after General, with nothing conditional on.
 const MODEL = ['modelo-padrao', 'modelo-leve', 'modelo-contas', 'modelo-contas-locais', 'modelo-contas-lmstudio', 'modelo-contas-servidor', 'modelo-avancado'], SWITCHES = ['modelo-hibrido', 'modelo-subagentes', 'modelo-reservas'];
-const BEFORE = ['inicio-ensina', 'inicio-recentes', 'memoria-guardar', 'memoria-lembro', 'recursos-habilidades', 'recursos-agendadas', ...MODEL, ...SWITCHES], AFTER = ['grande-mensagens', 'grande-fluxo-lista'];
-// General as the panel draws it: 14 options, or up to 17 with the ones that come and go.
-const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: true }, sync: { dir: '' }, actions: false, problem: null, update: { on: false, available: null } };
+const TOP = ['balu', 'estado', 'expandir', 'daludi', 'encerrar'].map((x) => `topo-${x}`);
+const HOME = (platform = 'mac', snap = true) => ['perguntar', 'explicar', 'ensina', 'lista', ...(snap ? ['area'] : []), 'nova', ...(platform === 'mac' ? [] : ['mostrar']), 'recentes'].map((x) => `inicio-${x}`); // on a Mac I'm always in the notch: no Show me
+const LOOKS = ['aparencia-visual', 'aparencia-visual-2', 'aparencia-visual-3', 'aparencia-tamanho'];
+const before = (platform, snap) => [...TOP, ...HOME(platform, snap), 'memoria-guardar', 'memoria-lembro', 'memoria-conhecer', 'memoria-compromissos', 'recursos-habilidades', 'recursos-conexoes', 'recursos-conectar', 'recursos-resumo', 'recursos-distracoes', 'recursos-agendadas', ...MODEL, ...SWITCHES, ...LOOKS];
+const BEFORE = before();
+const BRAIN = ['em-uso', 'como', 'raiz', 'provas', 'contexto', 'pesquisa', 'projetos', 'agentes', 'salvar'].map((x) => `cerebro-${x}`);
+// And what goes after General: Second brain, What's new and the big window's, one line a menu, with nothing on its pages yet. Off a Mac there is no Live, so none of its two steps.
+const BIG = { 'g-inicio': ['numeros', 'grafico', 'zerar'], 'g-conversa': ['mensagens', 'falar', 'escrever', 'enviar'], 'g-historico': ['buscar', 'guardar', 'abrir'], 'g-fluxos': ['fluxo-descrever', 'fluxo-quando', 'fluxo-montar', 'fluxo-lista'],
+  'g-arquivos': ['arquivo-aviso', 'arquivo-escolher', 'arquivo-espaco', 'arquivo-perguntar'], 'g-conexoes': ['conexoes-aviso', 'chave', 'perguntar-antes', 'app-lista', 'app-atualizar'],
+  'g-assistente': ['voz', 'ouvir', 'idioma', 'personalidade', 'saudacao', 'descartar', 'salvar'], live: ['estado', 'pausar', 'agora', 'aguardando', 'log', 'parar'], 'g-fim': ['recolher'] };
+const AFTER = (platform = 'mac') => [...BRAIN, 'novidades-lista', 'novidades-versao', 'expandir-agora', ...Object.values(BIG).flat().filter((x) => platform === 'mac' || !['voz', 'ouvir'].includes(x)).map((x) => `grande-${x}`)];
+// Listening as the panel draws it, on a Mac, on Windows and on Linux with no global keys: the state, the steps, the computer.
+const HEAR = { on: true, paused: false, autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: '⌃⌥M', keys: '⌃⌥', ready: true, mac: true, mute: true, autoListen: false, listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], snoozeListen: false, wake: true, wakeWord: false, wakeName: 'Balu', mics: [{ id: 'a', name: 'Built-in' }], mic: '', micAuto: 'Built-in', download: null };
+const PC = { mac: false }, NOKEYS = { ...PC, keys: null, pauseKeys: null }, DOWN = (status) => ({ ...PC, ready: false, download: { status, pct: 40, size: '640 MB' } });
+const T1 = ['controle', 'pausar', 'pausar-sozinho', 'microfone'], MAC1 = [...T1, 'silenciar', 'idioma'], T2 = ['sozinho', 'lembretes', 'palavra', 'nome'], T2ON = ['sozinho', 'cada-resposta', 'espera', 'lembretes', 'palavra', 'nome'], GET = ['controle', 'baixar', ...T1.slice(1)];
+const HEARS = [
+  [{}, [...MAC1, ...T2], 'a fresh Mac'],
+  [{ on: false }, [...MAC1.slice(0, -1), ...T2], 'voice control off on a Mac'],
+  [{ paused: true, autoListen: true, wakeWord: true, snoozeListen: true }, [...MAC1, ...T2ON], 'paused, with the hands-free ones on'],
+  [{ paused: true, pauseKeys: null }, [...MAC1, ...T2], 'paused, with no key for it'],
+  [{}, [...MAC1, ...T2], 'Live', 'mac', { voiceMode: 'live', geminiKey: true }],
+  [{ on: false, wakeWord: true, pauseKeys: null }, [...MAC1.slice(0, -1), ...T2], 'Live with voice control off and the wake word on', 'mac', { voiceMode: 'live', geminiKey: true }],
+  [{ autoListen: true, wakeWord: true, snoozeListen: true }, [...MAC1, ...T2ON], 'all the hands-free ones on'],
+  [{ mics: [] }, [...MAC1.filter((x) => x !== 'microfone'), ...T2], 'no microphone to pick'],
+  [DOWN('missing'), [...GET, ...T2], 'Windows, the voice model to download', 'windows'],
+  [DOWN('downloading'), [...T1, ...T2], 'Windows, downloading', 'windows'],
+  [DOWN('error'), [...GET, ...T2], 'Windows, the download failed', 'windows'],
+  [PC, [...T1, ...T2], 'Windows, ready', 'windows'],
+  [{ ...PC, on: false, autoListen: true }, [...T1, ...T2ON], 'Windows, voice control off', 'windows'],
+  [PC, [...T1, ...T2], 'Windows set to Live, where the keys work as in Classic', 'windows', { voiceMode: 'live' }],
+  [NOKEYS, [...T1, ...T2], 'Linux with no global keys', 'linux'],
+  [{ ...DOWN('missing'), ...NOKEYS, wake: false }, [...GET, 'sozinho', 'lembretes'], 'a computer with no wake word or global keys, to download', 'linux'],
+  [{}, [...MAC1, ...T2], 'Live with no Gemini key', 'mac', { voiceMode: 'live' }],
+  [{ paused: true }, [...MAC1, ...T2], 'Live, paused', 'mac', { voiceMode: 'live', geminiKey: true }],
+  [{ lang: 'ar-SA' }, [...MAC1, ...T2], 'a language Apple understands online', 'mac'],
+  [{ lang: 'es-ES', langOnline: true, autoListen: true }, [...MAC1, ...T2ON], 'and the same on Live, with auto-listen on', 'mac', { voiceMode: 'live', geminiKey: true }],
+].map(([v, want, what, platform = 'mac', more]) => [{ ...FRESH, ...more, voice: { ...HEAR, ...v } }, want.map((x) => `escuta-${x}`), what, { platform }, { hotkeys: !('keys' in v) }]);
+// Shortcuts as the panel draws it on each system, with the keys it comes with; and the commands to bind where no app may hold any.
+const KEYS = { talk: 'Control + Option', write: 'Option + Command', highlight: 'Control + Command', summon: 'Control + Option + S', snap: 'Control + Option + A', list: 'Control + Option + L', pause: 'Control + Option + M' };
+const PAIRS = { bind: null, shortcuts: { talk: { value: 'control+option', pairs: [] }, keys: [], highlight: { value: 'control+command', words: 'Control + Command', note: '' } }, writeKeys: { value: 'option+command', pairs: [] } };
+const PC_KEYS = { ...PAIRS, shortcuts: { ...PAIRS.shortcuts, highlight: null }, voice: { ...HEAR, ...PC } }, BIND = { ...PC_KEYS, shortcuts: null, writeKeys: null, bind: { talk: 'balu --talk' }, voice: { ...HEAR, ...NOKEYS } };
+const K = ['falar', 'escrever', 'mostrar', 'area', 'lista', 'pausar'], MAC_K = ['falar', 'destacar', ...K.slice(1)], COPY = ['falar', 'mostrar', 'perguntar', 'lista', 'painel'].map((x) => `comando-${x}`);
+const keySteps = (platform, hotkeys = true) => (!hotkeys ? COPY : platform === 'mac' ? MAC_K : K).map((x) => `atalhos-${x}`);
+const PRESSED = [
+  [PAIRS, MAC_K, 'the keys a Mac comes with'],
+  [{ ...PAIRS, shortcuts: { ...PAIRS.shortcuts, highlight: { value: null, words: null, note: '' } }, writeKeys: { value: 'off', pairs: [] }, voice: { ...HEAR, pauseKeys: null } }, MAC_K, 'no keys for circling, writing or pausing'],
+  [{ ...PAIRS, voiceMode: 'live', geminiKey: true }, MAC_K, 'the keys on Live'],
+  [PC_KEYS, K, 'the keys on Windows', 'windows'],
+  [PC_KEYS, K.filter((x) => x !== 'area'), 'the keys on Linux, with no area to pick', 'linux', { snap: false, circle: false }],
+  [BIND, COPY, 'the commands on Linux', 'linux', { hotkeys: false, snap: false, circle: false }],
+  [{ ...BIND, voice: { ...BIND.voice, on: false } }, COPY, 'the commands, voice control off', 'linux', { hotkeys: false, snap: false, circle: false }],
+].map(([s, want, what, platform = 'mac', c]) => [{ ...FRESH, ...s }, want.map((x) => `atalhos-${x}`), what, { platform, keys: KEYS }, c]);
+// General as the panel draws it: 14 options, or up to 17 with the ones that come and go. And Listening and Shortcuts on a fresh Mac.
+const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkills: true, login: { on: true }, sync: { dir: '' }, actions: false, problem: null, update: { on: false, available: null } };
 {
   const real = (s = {}, o = {}, c = {}) => B.ctxOf({ ...stateOf(o, c), ...GENERAL, ...s });
   const whole = (s, o, c) => ids(B.visibleSteps(REAL, real(s, o, c))), run = (...a) => whole(...a).filter((id) => id.startsWith('geral-'));
   const base = run();
-  eq(REAL.menus.map((m) => m.id), ['inicio', 'memoria', 'recursos', 'modelo', 'fala', 'geral', 'g-conversa', 'g-fluxos'], 'the menus, in the sidebar\'s order, then the big window\'s');
-  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...BEFORE, ...(platform === 'mac' ? want : want.slice(1)), ...run({}, { platform }), ...AFTER], `${what}: exactly its options, between Model's and General's (${platform})`);
+  const listen = (platform) => HEARS[platform === 'mac' ? 0 : 11][1], speak = (want, platform) => (platform === 'mac' ? want : want.slice(1));
+  eq(REAL.menus.map((m) => m.id), ['topo', 'inicio', 'memoria', 'recursos', 'modelo', 'aparencia', 'fala', 'escuta', 'atalhos', 'geral', 'segundo-cerebro', 'novidades', ...Object.keys(BIG)], 'the menus, in the sidebar\'s order, then the big window\'s');
+  for (const [s, want, what] of VOICES) for (const platform of ALL) eq(whole(s, { platform }), [...before(platform), ...speak(want, platform), ...listen(platform), ...keySteps(platform), ...run({}, { platform }), ...AFTER(platform)], `${what}: exactly its options, between Model's and Listening's (${platform})`);
+  for (const [s, want, what, o, c] of HEARS) eq(whole({ ...s, ...(c.hotkeys ? {} : { bind: BIND.bind }) }, o, c), [...before(o.platform), ...speak(VOICES[0][1], o.platform), ...want, ...keySteps(o.platform, c.hotkeys), ...run({}, o, c), ...AFTER(o.platform)], `${what}: exactly its options, between Speaking's and Shortcuts'`);
+  for (const [s, want, what, o, c] of PRESSED) eq(whole(s, o, c).filter((id) => id.startsWith('atalhos-')), want, `${what}: exactly its options`);
+  // Circling is a step of its own on a Mac; elsewhere it is in Talk, and only where it works. A page with no keys says how to make them.
   assert.equal(base.length, 14);
   // This version's: Check for updates only in a build that updates, waiting or not; a flow's result once there is one.
-  for (const available of [null, '9.9.9']) eq(whole({ update: { on: true, available } }, {}, { updater: true }).slice(0, 3), ['inicio-ensina', 'inicio-recentes', 'topo-atualizar'], `the menu's update button (waiting: ${available})`);
-  eq(whole({}, {}, { flowResult: true }).slice(-2), ['grande-fluxo-lista', 'grande-fluxo-resultado']);
+  for (const available of [null, '9.9.9']) eq(whole({ update: { on: true, available } }, {}, { updater: true }).slice(0, 7), [...TOP, 'topo-atualizar', 'inicio-perguntar'], `the menu's update button (waiting: ${available})`);
+  eq(whole({}, {}, { flowResult: true }).filter((id) => id.startsWith('grande-fluxo-')).slice(-2), ['grande-fluxo-lista', 'grande-fluxo-resultado']);
+  // The big window's others that come and go, each by what is on its page: what it adds, and what it takes away.
+  for (const [c, more, less = []] of [[{ flowResult: true }, ['fluxo-resultado']], [{ actionCard: true }, ['acao']], [{ flows: true }, ['fluxo-editar', 'fluxo-apagar']], [{ flows: true, flowDraft: true }, ['fluxo-custo', 'fluxo-aprovar', 'fluxo-editar', 'fluxo-apagar']],
+    [{ flows: true, flowOn: true }, ['fluxo-rodar', 'fluxo-pausar', 'fluxo-editar', 'fluxo-apagar']], [{ files: true }, ['arquivo-apagar']], [{ moreApps: true }, ['app-mais']], [{ bridge: true }, ['equipe']], [{ showsOff: true }, [], ['pausar']], [{ chats: true, history: true, homeUse: true, homeNumbers: true, composioKey: true, busy: true, waiting: true, logged: true }, []]]) {
+    const mine = AFTER().filter((id) => id.startsWith('grande-')), got = whole({}, {}, c).filter((id) => id.startsWith('grande-')), big = (x) => `grande-${x}`;
+    eq([got.filter((id) => !mine.includes(id)), mine.filter((id) => !got.includes(id))], [more.map(big), less.map(big)], `${Object.keys(c).join(', ')}: exactly its options`);
+  }
   assert.ok(whole({ lite: true }).includes('inicio-ensina') && whole({}, {}, { claude: false }).includes('inicio-ensina'), 'Teach me shows its step where it can\'t be used yet, as its button does');
   eq([run({ update: { on: true, available: null } }), run({ actions: true }), run({ problem: { code: 'E1' } })].map((x) => x.filter((id) => !base.includes(id))),
     [['geral-ajuda-atualizacao'], ['geral-pular-pedidos'], ['geral-ajuda-copiar-erro']], 'the three that come and go, each with its own state');
@@ -199,8 +285,8 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   // The strip over Home, and Model: what shows with no account, with one that went out, with a permission off, and with each
   // of Advanced's three on (its own page then, with a step per row).
   const CLAUDE = { id: 'anthropic', on: true, models: [{ id: 'm', levels: ['low', 'high'] }] }, WITH = { providers: [CLAUDE], model: { provider: 'anthropic', id: 'm' } }, OUT = { ...WITH, providers: [{ ...CLAUDE, on: false }] };
-  const model = (s, c) => whole(s, {}, c).filter((id) => id.startsWith('modelo-')), strip = (s, c) => whole(s, {}, c)[0] === 'inicio-conectar';
-  eq([{ providers: [] }, OUT, WITH, { ...WITH, permsMissing: [] }, { ...WITH, permsMissing: ['mic'] }, { ...WITH, permsMissing: ['mic'], atLimit: true }, { ...WITH, permsMissing: ['mic'], atLimit: true, fallbacks: { on: true } }].map((s) => strip(s)), [true, true, false, false, true, false, true], 'the strip\'s step only while there is a strip');
+  const model = (s, c) => whole(s, {}, c).filter((id) => id.startsWith('modelo-')), strip = (s, c) => whole(s, {}, c)[TOP.length] === 'inicio-conectar';
+  eq([{ providers: [] }, OUT, WITH, { ...WITH, permsMissing: [] }, { ...WITH, permsMissing: ['mic'] }, { ...WITH, permsMissing: ['mic'], atLimit: true }, { ...WITH, permsMissing: ['mic'], atLimit: true, fallbacks: { on: true } }].map((s) => strip(s)), [true, true, false, false, true, true, true], 'the strip\'s step only while there is a strip');
   eq(model({ providers: [] }), MODEL, 'no account: none of the switches that need one');
   eq(model(WITH), ['modelo-padrao', 'modelo-esforco', ...MODEL.slice(1), ...SWITCHES], 'a model with levels: its Effort too');
   const ON = { hybrid: [{ on: true }, ['modelo-hibrido-todas', 'modelo-hibrido-codigo', 'modelo-hibrido-computador', 'modelo-hibrido-web', 'modelo-hibrido-desenho', 'modelo-hibrido-agentes']],
@@ -216,14 +302,59 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   const key = (s, lang) => B.stepText(REAL.steps.find((st) => st.id === 'fala-chave'), real({ ...FRESH, ...s }, { lang })).title;
   for (const s of [{}, { fishKey: true }]) eq([key(s, 'en'), key(s, 'pt')], ['Fish Audio key', 'Chave Fish Audio']);
   for (const s of [{}, { geminiKey: true }, { geminiKey: true, geminiShared: true }]) eq([key({ tts: 'gemini', ...s }, 'en'), key({ tts: 'gemini', ...s }, 'pt')], ['Gemini key', 'Chave Gemini']);
+  // The download's step is named after its button, which says the size, or that it failed.
+  const get = (s, lang) => B.stepText(REAL.steps.find((st) => st.id === 'escuta-baixar'), real(s, { lang })).title;
+  eq(['en', 'pt'].map((l) => get(HEARS[8][0], l)), ['Download (640 MB)', 'Baixar (640 MB)']); eq(['en', 'pt'].map((l) => get(HEARS[10][0], l)), ['Retry the download', 'Tentar baixar de novo']);
   // Every wording is one some state shows, and none shows a raw key.
-  const states = [{}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, { lite: true }, { facts: [] }, { facts: [{ id: 'a' }] }, { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }, { providers: [], recent: [], skills: [], jobs: [], facts: [] }, OUT, { ...WITH, permsMissing: ['mic'], recent: [{ id: 'a' }], skills: [{ id: 'a' }], jobs: [{ id: 'a' }] }, ...Object.entries(ON).map(([k, [on]]) => ({ ...WITH, [k]: on })), ...VOICES.map(([s]) => s)], said = new Set();
-  for (const s of states) for (const st of REAL.steps) for (const c of [{}, { hands: false }, { claude: false }, { account: true }, { account: true, signedOut: true }, { updater: true, chats: true, flows: true, flowResult: true }]) for (const platform of ALL) { const x = real(s, { platform }, c); if (B.visibleSteps(REAL, x).includes(st)) said.add(B.stepText(st, x).text); }
-  for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(v.text.en), `real: ${st.id} shows its wording ${i} in some state`);
+  const LIVE = { voiceMode: 'live', geminiKey: true }, MORE_KEYS = [...[PC_KEYS, BIND].flatMap((s) => [{ on: false }, { paused: true }, DOWN('missing'), DOWN('downloading')].map((v) => ({ ...s, voice: { ...s.voice, ...v } }))), ...[{ voiceMode: 'live' }, { voiceMode: 'live', geminiKey: true, voice: { ...HEAR, paused: true } }, { voice: { ...HEAR, on: false } }, { voice: { ...HEAR, paused: true } }].map((s) => ({ ...FRESH, ...PAIRS, ...s })),
+    ...[{}, { pauseKeys: null }].flatMap((k) => [{ paused: true }, {}].flatMap((p) => [[{}], [{ on: false }], [DOWN('missing')], [{}, LIVE]].map(([v, live]) => ({ ...FRESH, ...PAIRS, ...live, voice: { ...HEAR, ...k, ...p, ...v } }))))]; // Pause listening: with its keys or not, on or not, with a voice that hears or not, and on Live
+  // What the top, Home, Memory, Abilities, Appearance and Second brain go by.
+  const APP = (state, more) => ({ connections: [{ name: 'Notion', state, ...more }] }), SIZES = [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']], NOTES = { root: '/home/eu/Notas', raw: '/home/eu/Notas/_raw' };
+  const PLACES = [...['ready', 'paused', 'off', 'controlling'].map((x) => ({ status: { state: x } })), { status: { state: 'ready', teaching: true } }, { busy: true }, { canNew: false }, { canNew: true }, { teachNeeds: 'screen' }, { ...WITH, atLimit: true }, { ...WITH, recent: [] },
+    { commitments: [] }, { commitments: [{ id: 'a' }] }, { connections: [] }, APP('connected'), APP('error'), { brief: { on: false, canTodoist: true } }, { brief: { on: true, canTodoist: true } }, { brief: { on: true, canTodoist: false } }, { brief: { on: false, canTodoist: false }, focus: null },
+    { focus: { until: null } }, { focus: { until: 1 } }, { sizes: SIZES }, { sizes: SIZES.slice(0, 2) }, { secondBrain: { saved: null, using: null } }, { secondBrain: { saved: NOTES, using: null, missing: true } }, { secondBrain: { saved: NOTES, using: NOTES } }];
+  const states = [...PLACES, ...PLACES.map((x) => ({ ...WITH, ...x })), {}, { actions: true }, { notchReal: true, notch: 'spread' }, { sync: { dir: '/x' } }, { sync: { dir: '/x', paused: true } }, { problem: { code: 'E1' } }, { lite: true }, { facts: [] }, { facts: [{ id: 'a' }] }, { update: { on: true, available: null } }, { update: { on: true, available: '9.9.9' } }, { providers: [], recent: [], skills: [], jobs: [], facts: [] }, OUT, { ...WITH, permsMissing: ['mic'], recent: [{ id: 'a' }], skills: [{ id: 'a' }], jobs: [{ id: 'a' }] }, ...Object.entries(ON).map(([k, [on]]) => ({ ...WITH, [k]: on })), ...VOICES.map(([s]) => s), ...HEARS.map(([s]) => s), ...PRESSED.map(([s]) => s), ...MORE_KEYS], said = new Set();
+  for (const s of states) for (const c of [{}, { hands: false }, { hotkeys: false }, { claude: false }, { updater: true, chats: true, flows: true, flowResult: true }]) for (const platform of ALL) { const x = real(s, { platform }, c); for (const st of B.visibleSteps(REAL, x)) said.add(B.stepText(st, x).text); }
+  // The big window's, in each of its states (tourstates.mjs), as the sidecar tells it.
+  for (const [, , query] of ALL_STATES) {
+    const f = factsOf(query), is = (k) => f.has(k), told = stateOf({ platform: is('mac') ? 'mac' : 'windows' }, { claude: false, ...Object.fromEntries([...f].map((k) => [k, true])) }).tour;
+    const x = B.ctxOf({ tour: told, voice: { ...HEAR, on: is('voiceOn'), paused: is('paused'), download: is('voiceWait') ? { status: is('voiceLoading') ? 'downloading' : 'missing', pct: 40, size: '640 MB' } : null } });
+    for (const st of B.visibleSteps(REAL, x)) if (st.window === 'dashboard') said.add(B.stepText(st, x).text);
+  }
+  for (const st of REAL.steps) for (const [i, v] of st.variants.entries()) assert.ok(said.has(B.stepText({ ...st, text: v.text, variants: [] }, real({ voice: { ...HEAR, ...DOWN('missing') } })).text), `real: ${st.id} shows its wording ${i} in some state`);
   const none = real({}, { keys: {} }, { hotkeys: false });
   for (const x of [...REAL.steps.map((st) => B.stepText(st, none)), ...REAL.items.map((it) => B.itemText(it, none))]) assert.ok(!/\{key:/.test(JSON.stringify(x)), 'real: never a raw key placeholder');
   // Speaking, state by state: what each wording has to say there, and what it must not. [state, step, has, hasn't, example]
   const OFF = { ok: false, reason: 'offline' }, SAYS = [
+    // The top: how I am now, and what brings me back.
+    [{ status: { state: 'ready' } }, 'topo-estado', ['Listening: ready to hear you.', 'Ouvindo: pronto para escutar você.']],
+    [{ status: { state: 'paused' } }, 'topo-estado', ['Resume, beside it, turns listening back on', 'Retomar, ao lado, liga a escuta de novo'], /Turn on|Ligar/],
+    [{ status: { state: 'off' } }, 'topo-estado', ['Turn on, which makes me listen, or See why', 'Ligar, que me faz ouvir, ou Ver por quê'], /Resume|Retomar/],
+    // The strip over Home says what is missing, and its button's own name.
+    [{ providers: [] }, 'inicio-conectar', ['Connect opens the Accounts tab', 'Conectar abre a aba Contas']],
+    [OUT, 'inicio-conectar', ['Sign in opens the page', 'Entrar abre a página'], /Connect |Conectar /],
+    [{ ...WITH, atLimit: true }, 'inicio-conectar', ['Change AI opens Model', 'Trocar IA abre Modelo'], /permission|permissão/],
+    [{ ...WITH, permsMissing: ['mic'] }, 'inicio-conectar', ['Fix shows where to turn it on', 'Resolver mostra onde ligar'], /Change AI|Trocar IA/],
+    // Teach me: where it can't work, that it can't, why, and never what to write.
+    [WITH, 'inicio-ensina', ['Finish it with what you want to learn', 'Complete com o que quer aprender'], null, ['Write: “Teach me to', 'Escreva: “Me ensina a']],
+    ...[[{ ...WITH, lite: true }, ['Lite mode is on', 'o Modo leve está ligado']], [{ ...WITH, teachNeeds: 'screen' }, ['a computer permission is missing', 'falta uma permissão do computador']]].map(([x, why]) => [x, 'inicio-ensina', why, /Finish it|Complete com|already written|já escrito/]),
+    // With no AI, or one that went out: asking can't be used yet, and no example says to write.
+    ...[{ providers: [] }, OUT].flatMap((x) => ['inicio-perguntar', 'inicio-explicar', 'memoria-conhecer', 'recursos-conectar'].map((id) => [x, id, ['You cannot use it yet', 'Ainda não dá para usar'], null, ['with an AI connected', 'com uma IA conectada']])),
+    // Memory, Abilities: empty, the examples to press only with an AI; a list, its buttons.
+    [{ providers: [], facts: [] }, 'memoria-lembro', ['It is still empty.', 'Ainda está vazio.'], /The examples|Os exemplos/],
+    [{ ...WITH, facts: [] }, 'memoria-lembro', ['The examples are buttons', 'Os exemplos são botões']],
+    [{ commitments: [] }, 'memoria-compromissos', ['It is still empty.', 'Ainda está vazio.']],
+    [{ commitments: [{ id: 'a' }] }, 'memoria-compromissos', ['Both ask you to Confirm.', 'Os dois pedem Confirmar.'], /empty|vazio/],
+    [{ connections: [] }, 'recursos-conexoes', ['There are none yet.', 'Ainda não há nenhum.']],
+    [APP('needs-login'), 'recursos-conexoes', ['Connect opens the account or links it again', 'Conectar abre a conta ou liga de novo'], /Sign in|Entrar/],
+    [APP('error'), 'recursos-conexoes', ['Try again makes the link again. Copy details', 'Tentar de novo refaz a ligação. Copiar detalhes']],
+    [{ brief: { on: false, canTodoist: true } }, 'recursos-resumo', ['It is off at first', 'Vem desligado'], /It is on|Está ligado/],
+    [{ brief: { on: true, canTodoist: true } }, 'recursos-resumo', ['It is on: use the switch if you want it off', 'Está ligado: use a chavinha se quiser desligar'], /off at first|Vem desligado/],
+    // Appearance: Cursor only where there is one. Second brain: none yet, in use, and one that can't be found.
+    [{ sizes: SIZES }, 'aparencia-tamanho', ['Cursor: I become', 'Cursor: viro']], [{ sizes: SIZES.slice(0, 2) }, 'aparencia-tamanho', ['Small: half', 'Pequeno: metade'], /Cursor/],
+    [{ secondBrain: { saved: null, using: null } }, 'cerebro-em-uso', ['There is none yet', 'Ainda não há nenhuma']],
+    [{ secondBrain: { saved: NOTES, using: NOTES } }, 'cerebro-em-uso', ['deletes nothing in it', 'não apaga nada dela'], /none yet|Ainda não há/],
+    [{ secondBrain: { saved: NOTES, using: null, missing: true } }, 'cerebro-em-uso', ['I cannot find the folder you saved', 'Eu não encontro a pasta que você salvou']],
     // Before Live is picked: whose key, that it may cost, and where the voice goes. On Live too.
     [{}, 'fala-modo', ['with your Google key. It may be charged, and what you say goes to Google.', 'com a sua chave do Google. Pode ser cobrado, e a sua fala vai para o Google.']],
     [{ voiceMode: 'live' }, 'fala-modo', ['the Gemini key is missing', 'falta a chave do Gemini'], null, ['with the key', 'com a chave']],
@@ -254,17 +385,122 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
     if (not) assert.doesNotMatch(JSON.stringify(w), not, what);
     if (example) assert.ok(w.example.includes(example[i]), `${what}: ${w.example}`);
   }
+  // Listening the same way, on each computer: [state, computer, step, has, hasn't, example]. What it costs and where the voice
+  // goes are said before the switch; what is on and can't work yet says why; an example is one they can use now.
+  const FREE = { autoListen: true, wakeWord: true, snoozeListen: true }, NO_LIVE = /\bLive\b|Ao vivo/, NOT_MAC = /\bMac\b|Apple|\bLive\b|Ao vivo/;
+  const HANDS = ['escuta-sozinho', 'escuta-lembretes', 'escuta-palavra'], size = sizeLabel();
+  const HEARD = [
+    [{}, 'mac', 'escuta-controle', ['text on this Mac or, in some languages, on Apple’s computers', 'texto neste Mac ou, em alguns idiomas, nos computadores da Apple'], NO_LIVE],
+    [PC, 'windows', 'escuta-controle', ['right here, and only the text goes to the AI', 'aqui mesmo, e só o texto vai para a IA'], NOT_MAC],
+    [NOKEYS, 'linux', 'escuta-controle', ['the Shortcuts menu shows how', 'o menu Atalhos mostra como'], NOT_MAC],
+    [{ ...PC, on: false }, 'windows', 'escuta-controle', [`starts the download of a ${size} file`, `começa a baixar um arquivo de ${size}`], NOT_MAC, ['With it on', 'Com ele ligado']],
+    [{ on: false }, 'mac', 'escuta-controle', ['It is off', 'Está desligado'], /download|baixar/, ['With it on', 'Com ele ligado']],
+    [{}, 'mac', 'escuta-controle', ['your voice goes to Google', 'a sua voz vai para o Google'], null, ['In the call', 'Na chamada'], LIVE],
+    [{ on: false }, 'mac', 'escuta-controle', ['with it on or off', 'com ela ligada ou não'], null, null, LIVE],
+    [{}, 'mac', 'escuta-controle', ['The Gemini key is missing, so the call does not start', 'Falta a chave do Gemini, então a chamada não começa'], null, ['pick Classic', 'escolha Clássico'], { voiceMode: 'live' }],
+    [{ paused: true }, 'mac', 'escuta-controle', ['no call starts now', 'nenhuma chamada começa'], null, ['Once you resume', 'Depois de retomar'], LIVE],
+    [{ paused: true }, 'mac', 'escuta-controle', ['I am not hearing you now', 'agora eu não ouço você'], NO_LIVE, ['Once you resume', 'Depois de retomar']],
+    ...['missing', 'error', 'downloading'].flatMap((x) => [
+      [DOWN(x), 'windows', 'escuta-controle', ['Until then, write to me', 'Até lá, escreva para mim'], NOT_MAC, ['After the download', 'Depois do download']],
+      ...HANDS.map((id) => [{ ...DOWN(x), ...FREE }, 'windows', id, ['only works after the download on the Talking tab is done', 'Só funciona depois que o download da aba Falar terminar'], NOT_MAC])]),
+    [DOWN('missing'), 'windows', 'escuta-baixar', ['a file of 640 MB, just once. It costs nothing.', 'um arquivo de 640 MB, uma única vez. Não custa nada.']],
+    [DOWN('error'), 'windows', 'escuta-baixar', ['the internet and the free space on the disk', 'a internet e o espaço livre no disco']],
+    [{ paused: true }, 'mac', 'escuta-pausar', ['It is on', 'Está ligada'], /Good for meetings|Serve para reuniões/, ['is the meeting over?', 'a reunião acabou?']],
+    [{}, 'mac', 'escuta-pausar-sozinho', ['it stays on until you turn it off', 'ela fica ligada até você desligar']],
+    [{ ...PC, on: false }, 'windows', 'escuta-pausar-sozinho', ['only works with Voice control on', 'Só funciona com o Controle por voz ligado'], NOT_MAC],
+    [PC, 'windows', 'escuta-microfone', ['the computer’s default microphone', 'o microfone padrão do computador'], NOT_MAC],
+    [{}, 'mac', 'escuta-silenciar', ['through the same headset, they keep playing', 'pelo mesmo fone, eles continuam'], NO_LIVE],
+    [{}, 'mac', 'escuta-silenciar', ['It is for Classic mode', 'Vale para o modo Clássico'], null, null, LIVE],
+    [{ lang: 'ar-SA' }, 'mac', 'escuta-idioma', ['In this one, your voice goes to Apple.', 'Neste, a sua voz vai para a Apple.'], NO_LIVE],
+    [{ lang: 'ar-SA' }, 'mac', 'escuta-idioma', ['to Google on Live and to Apple on Classic', 'para o Google em Ao vivo e para a Apple no Clássico'], null, null, LIVE],
+    [{}, 'mac', 'escuta-idioma', ['your voice goes to Google in any language', 'a sua voz vai para o Google em qualquer idioma'], null, null, LIVE],
+    // The microphone opens by itself only after what was asked aloud, and never on Live (a reminder's neither).
+    [{}, 'mac', 'escuta-sozinho', ['When you talk to me and I end with a question', 'Quando você fala comigo e eu termino com uma pergunta'], NO_LIVE],
+    [FREE, 'mac', 'escuta-cada-resposta', ['When you talk to me', 'Quando você fala comigo'], NO_LIVE],
+    ...['escuta-cada-resposta', 'escuta-espera'].map((id) => [FREE, 'mac', id, ['This is for Classic mode', 'Vale para o modo Clássico'], null, null, LIVE]),
+    ...['escuta-sozinho', 'escuta-lembretes'].flatMap((id) => [{}, { on: false }].map((v) => [v, 'mac', id, ['This is for Classic mode', 'Vale para o modo Clássico'], /Voice control|Controle por voz/, null, LIVE])),
+    [{}, 'mac', 'escuta-lembretes', ['it does not open by itself', 'ele não abre sozinho'], null, ['start the call', 'comece a chamada'], LIVE],
+    ...HANDS.flatMap((id) => [
+      [{ ...PC, on: false }, 'windows', id, ['It needs Voice control, which is off now, on the Talking tab', 'Precisa do Controle por voz, que está desligado agora, na aba Falar'], NOT_MAC],
+      [{ ...FREE, paused: true }, 'mac', id, ['but Pause listening is on too', 'mas Pausar a escuta também está'], NO_LIVE],
+      [FREE, 'mac', id, ['It is on', 'Está ligad'], /comes off|Vem desligad/]]),
+    // The name alone never wakes me: it is said with "Hey". What is heard while waiting stays here; a Live call goes to Google.
+    ...[[{}, 'mac'], [PC, 'windows'], [NOKEYS, 'linux'], [{ wakeWord: true }, 'mac']].map(([v, os]) => [v, os, 'escuta-palavra', ['What it hears while it waits does not leave this computer', 'O que ele ouve na espera não sai deste computador'], NO_LIVE, ['“Hey Balu, ', '“Ei Balu, ']]),
+    [{ wakeName: 'Nina' }, 'mac', 'escuta-palavra', ['Say “Hey Nina” and', 'Diga “Ei Nina” e'], /Balu/, ['“Hey Nina, ', '“Ei Nina, ']],
+    ...[{}, { wakeWord: true }].map((v) => [v, 'mac', 'escuta-palavra', ['the Gemini key is missing, so the call does not start', 'falta a chave do Gemini, então a chamada não começa'], null, ['With the key and this one on', 'Com a chave e esta opção ligada'], { voiceMode: 'live' }]),
+    [{ wakeWord: true }, 'mac', 'escuta-palavra', ['only the call goes to Google', 'só a chamada vai para o Google'], null, null, LIVE],
+    [{}, 'mac', 'escuta-nome', ['only works with the Wake word on', 'Só funciona com a Palavra de ativação ligada']],
+    [{ wakeWord: true }, 'mac', 'escuta-nome', ['with 4 letters or more', 'de 4 letras ou mais'], /only works|Só funciona/],
+  ];
+  for (const [v, platform, id, has, not, example, more] of HEARD) for (const [i, lang] of ['en', 'pt'].entries()) {
+    const c = real({ ...FRESH, ...more, voice: { ...HEAR, ...v }, ...(v.keys === null ? { bind: BIND.bind } : {}) }, { platform, lang }, { hotkeys: v.keys !== null }), w = B.stepText(REAL.steps.find((st) => st.id === id), c), what = `real: ${id}, ${platform}, ${JSON.stringify({ ...v, ...more })}, ${lang}`;
+    assert.ok(w.text.includes(has[i]), `${what}: "${has[i]}" in "${w.text}"`);
+    if (not) assert.doesNotMatch(JSON.stringify(w), not, what);
+    if (example) assert.ok(w.example.includes(example[i]), `${what}: ${w.example}`);
+  }
+  // Shortcuts the same way: [state, computer, step, has, hasn't, example]. Keys that do nothing now say why, where the picture and
+  // the voice go is said, and the pair it comes with is the app's own (platform.mjs).
+  const words = (platform, [a, b]) => [a, b].map((m) => (platform === 'mac' ? { control: 'Control', option: 'Option', command: 'Command' } : { control: 'Ctrl', option: 'Alt', shift: 'Shift' })[m]).join(' + '), DEFAULTS = { mac: 'darwin', windows: 'win32', linux: 'linux' };
+  const v = (s, x) => ({ ...s, voice: { ...(s.voice ?? HEAR), ...x } }), LIVE_K = { ...PAIRS, ...LIVE }, IN_LISTENING = ['in the Listening menu', 'no menu Escuta'], PICTURE = ['The picture goes to the AI you use', 'A imagem vai para a IA que você usa'];
+  const NO_WAIT = /few seconds|alguns segundos/, NO_PICK = ['These keys cannot be picked here', 'Estas teclas não podem ser escolhidas aqui'], YOU_MAKE = ['On this system, you create the shortcuts', 'Neste sistema, quem cria os atalhos é você'];
+  const PRESS = [
+    ...['mac', 'windows', 'linux'].flatMap((os) => { const s = os === 'mac' ? PAIRS : PC_KEYS; return [
+      [s, os, 'atalhos-falar', [`It comes set to ${words(os, talkChords(DEFAULTS[os])[0])}.`, `Vem em ${words(os, talkChords(DEFAULTS[os])[0])}.`], NO_LIVE],
+      [s, os, 'atalhos-escrever', [`It comes set to ${words(os, writeChords(DEFAULTS[os])[0])}.`, `Vem em ${words(os, writeChords(DEFAULTS[os])[0])}.`], NO_LIVE]]; }),
+    [v(PAIRS, { on: false }), 'mac', 'atalhos-falar', ['nothing happens, because Voice control is off', 'nada acontece, porque o Controle por voz está desligado'], NO_LIVE, ['With Voice control on', 'Com o Controle por voz ligado']],
+    [v(PAIRS, { paused: true }), 'mac', 'atalhos-falar', ['Pause listening is on', 'Pausar a escuta está ligada'], NO_LIVE, ['Once you resume', 'Depois de retomar']],
+    ...['missing', 'error', 'downloading'].map((x) => [v(PC_KEYS, DOWN(x)), 'windows', 'atalhos-falar', ['only works once the file that understands your voice is here', 'só funciona depois que o arquivo que entende a sua voz chegar'], NOT_MAC, ['After the download', 'Depois do download']]),
+    [LIVE_K, 'mac', 'atalhos-falar', ['your voice goes to Google', 'a sua voz vai para o Google'], null, ['In the call', 'Na chamada']],
+    [{ ...LIVE_K, geminiKey: false }, 'mac', 'atalhos-falar', ['the Gemini key is missing, so it does not start', 'Falta a chave do Gemini, então ela não começa']],
+    [v(LIVE_K, { paused: true }), 'mac', 'atalhos-falar', ['no call starts now', 'agora nenhuma chamada começa']],
+    // Circling: on Windows in Talk, on Linux nowhere.
+    [PC_KEYS, 'windows', 'atalhos-falar', ['circle something with the mouse and its picture goes along to the AI', 'circule algo com o mouse, e a imagem vai junto para a IA'], NOT_MAC],
+    [PC_KEYS, 'linux', 'atalhos-falar', ['Hold', 'Segure'], /circle|circul/, null, { circle: false }],
+    [PAIRS, 'mac', 'atalhos-destacar', PICTURE], [PAIRS, 'mac', 'atalhos-destacar', NO_PICK, NO_LIVE],
+    [{ ...PAIRS, shortcuts: { ...PAIRS.shortcuts, highlight: { value: null } } }, 'mac', 'atalhos-destacar', ['It is off, because', 'Está desligado, porque'], /Hold|Segure/],
+    [v(PAIRS, { on: false }), 'mac', 'atalhos-destacar', ['nothing happens, because Voice control is off', 'nada acontece, porque o Controle por voz está desligado']],
+    ...[PAIRS, LIVE_K].map((s) => [v(s, { paused: true }), 'mac', 'atalhos-destacar', ['nothing happens, because Pause listening is on', 'nada acontece, porque Pausar a escuta está ligada']]),
+    [LIVE_K, 'mac', 'atalhos-destacar', ['what you marked goes to Google, with your voice', 'o que você marcou vai para o Google, com a sua voz']],
+    [{ ...PAIRS, writeKeys: { value: 'off', pairs: [] } }, 'mac', 'atalhos-escrever', ['It is off', 'Está desligado'], /Vem em|comes set/],
+    // With no AI to answer, never connected or signed out: the words stay in the box, and nothing says Enter sends them.
+    ...[[PAIRS, 'mac', 'Option + Command'], [PC_KEYS, 'windows', 'Ctrl + Shift']].flatMap(([k, os, pair]) => [{ providers: [], model: null }, { providers: [{ id: 'openai', on: true }, { id: 'anthropic', on: false }], model: { provider: 'anthropic', id: 'claude' } }]
+      .map((x) => [{ ...k, ...x }, os, 'atalhos-escrever', [`what you write stays in the box, and a notice has the button that fixes it. It comes set to ${pair}.`, `o que você escrever fica na caixa, e um aviso traz o botão que resolve. Vem em ${pair}.`], /Enter (sends|envia)/])),
+    [PAIRS, 'mac', 'atalhos-area', PICTURE, NO_LIVE], [LIVE_K, 'mac', 'atalhos-area', ['The picture and your voice go to Google', 'A imagem e a sua voz vão para o Google']],
+    [{ ...LIVE_K, geminiKey: false }, 'mac', 'atalhos-area', ['does not start without the Gemini key', 'não começa sem a chave do Gemini']],
+    [v(PC_KEYS, { on: false }), 'windows', 'atalhos-area', ['a box opens for you to write', 'uma caixa abre para você escrever'], NOT_MAC],
+    // Paused, there is no wait: on Classic the box opens at once, on Live nothing is selected. Only a voice that isn't ready yet takes its seconds.
+    ...[[PAIRS, 'mac', NO_WAIT], [PC_KEYS, 'windows', NO_WAIT], [PC_KEYS, 'windows', NOT_MAC]].map(([k, os, not]) => [v(k, { paused: true }), os, 'atalhos-area', ['a box opens right away', 'uma caixa abre na hora'], not]),
+    ...[{}, { on: false }].map((x) => [v(LIVE_K, { ...x, paused: true }), 'mac', 'atalhos-area', ['a notice with the Resume button shows up instead', 'em vez disso, aparece um aviso com o botão Retomar'], NO_WAIT, ['Once you resume', 'Depois de retomar']]),
+    ...['missing', 'error', 'downloading'].map((x) => [v(PC_KEYS, DOWN(x)), 'windows', 'atalhos-area', ['after a few seconds a box opens', 'depois de alguns segundos abre uma caixa'], NOT_MAC]),
+    ...[PAIRS, LIVE_K, v(PAIRS, { on: false })].map((k) => [k, 'mac', 'atalhos-area', ['you select a piece of the screen', 'você seleciona um pedaço da tela'], NO_WAIT]),
+    [v(PAIRS, { pauseKeys: null }), 'mac', 'atalhos-pausar', ['It has no keys now', 'Está sem teclas agora']],
+    [v(PAIRS, { paused: true }), 'mac', 'atalhos-pausar', ['I am not listening now', 'Eu não estou ouvindo agora']],
+    [LIVE_K, 'mac', 'atalhos-pausar', ['ends the Live call', 'encerra a chamada Ao vivo']],
+    [BIND, 'linux', 'atalhos-comando-falar', YOU_MAKE, NOT_MAC], [v(BIND, { on: false }), 'linux', 'atalhos-comando-falar', ['which is off now', 'que está desligado agora'], NOT_MAC],
+    [v(BIND, DOWN('missing')), 'linux', 'atalhos-comando-falar', ['The first use of this one downloads the file that understands your voice, 640 MB', 'No primeiro uso, este baixa o arquivo que entende a sua voz, de 640 MB']],
+    [v(BIND, DOWN('downloading')), 'linux', 'atalhos-comando-falar', ['once the download in the Listening menu is done', 'quando o download do menu Escuta terminar']],
+    [v(BIND, { paused: true }), 'linux', 'atalhos-comando-falar', ['Pause listening is on', 'Pausar a escuta está ligada']],
+  ];
+  for (const [s, platform, id, has, not, example, cond] of PRESS) for (const [i, lang] of ['en', 'pt'].entries()) {
+    const w = B.stepText(REAL.steps.find((st) => st.id === id), real({ ...FRESH, ...s }, { platform, lang, keys: KEYS }, { hotkeys: !s.bind, circle: platform !== 'linux', ...cond })), what = `real: ${id}, ${platform}, ${JSON.stringify(s.voice)}, ${lang}`;
+    assert.ok(w.text.includes(has[i]), `${what}: "${has[i]}" in "${w.text}"`);
+    if (not) assert.doesNotMatch(JSON.stringify(w), not, what);
+    if (example) assert.ok(w.example.includes(example[i]), `${what}: ${w.example}`);
+  }
+  // The names the examples suggest are ones the app takes.
+  for (const lang of ['en', 'pt']) { const n = REAL.steps.find((st) => st.id === 'escuta-nome').example[lang].match(/“(?:Hey|Ei) (\p{L}+)”/u)[1]; eq(cleanWakeName(n), { ok: true, name: n }); }
   // Items by computer, and the search.
   const items = (o, c) => B.visibleItems(REAL, real({}, o, c));
   assert.ok(!items({ platform: 'linux' }, { snap: false, circle: false }).some((i) => !i.platforms.includes('linux')), 'real Linux: no Mac or Windows-only item');
-  // Live is a Mac's: elsewhere no step, no item and no word of it.
+  // Live is a Mac's: elsewhere no step, no item and no word of it. Gemini's limit is everyone's: its voice speaks the answers too.
   for (const platform of ALL) {
     const x = { ...FRESH, voiceMode: platform === 'mac' ? 'live' : 'classic' }, here = B.visibleItems(REAL, real(x, { platform })), mac = platform === 'mac';
-    eq(['live-call', 'gemini-quota', 'assistant-voice'].map((id) => ids(here).includes(id)), [mac, mac, mac], `real: the items of Live (${platform})`);
-    assert.ok(!/\bvoz\b|\bvoice\b/i.test(JSON.stringify(here.find((i) => i.id === 'assistant'))), `real: the Assistant item has no voice in it (${platform})`);
-    if (!mac) for (const lang of ['pt', 'en']) for (const [s] of VOICES) {
+    eq(['live-call', 'gemini-quota', 'assistant-voice'].map((id) => ids(here).includes(id)), [mac, true, mac], `real: the items of Live (${platform})`);
+    assert.ok(!/\bvoz\b|\bvoice\b/i.test(JSON.stringify({ ...here.find((i) => i.id === 'assistant'), step: null })), `real: the Assistant item has no voice in it (${platform})`);
+    for (const lang of ['pt', 'en']) { const c = real({ ...x, voice: HEAR }, { platform, lang }), w = B.itemText(REAL.items.find((i) => i.id === 'wake-word'), c).text; assert.equal(/Live mode|modo Ao vivo/.test(w), mac, `real: "Hey Balu" opens the Live call only where there is one (${platform}, ${lang}): ${w}`); }
+    if (!mac) for (const lang of ['pt', 'en']) for (const [s] of [...VOICES, ...[...HEARS, ...PRESSED].filter(([, , , o]) => o.platform !== 'mac')]) {
       const c = real({ ...s, voiceMode: 'classic' }, { platform, lang }), said = JSON.stringify([...B.visibleSteps(REAL, c).map((st) => [B.stepText(st, c), B.menuOpen(REAL, st, c)]), ...B.visibleItems(REAL, c).map((it) => B.itemText(it, c))]);
-      assert.doesNotMatch(said.replace(/Live column|Coluna Ao vivo/g, ''), /\bLive\b|Ao vivo/, `real: nothing of Live (${platform}, ${lang})`);
+      assert.doesNotMatch(said.replace(/Live column|[Cc]oluna Ao vivo/g, ''), /\bLive\b|Ao vivo/, `real: nothing of Live (${platform}, ${lang})`);
     }
   }
   assert.ok(!ids(items()).includes('bridge') && ids(items({}, { bridge: true })).includes('bridge'), 'real: the bridge item only with the bridge');
@@ -275,6 +511,9 @@ const GENERAL = { notch: 'off', gameMode: true, learnSkills: true, login: { on: 
   // The Speaking items: by the provider's whole name, the menu's name and the key.
   for (const [c, words] of [[pc, ['fish audio', 'fala', 'chave']], [real(), ['fish audio', 'speaking', 'key']]]) for (const w of words) assert.ok(q(w, c).includes('spoken-replies'), `real: "${w}" finds Spoken replies in ${c.lang}`);
   for (const [c, words] of [[pc, ['fala', 'chave', 'google']], [real(), ['speaking', 'key', 'google']]]) for (const w of words) assert.ok(q(w, c).includes('live-call'), `real: "${w}" finds the Live call in ${c.lang}`);
+  // Listening's: by the menu's name, and the option's words.
+  for (const [c, words] of [[pc, ['escuta', 'voz']], [real(), ['listening', 'voice']]]) for (const w of words) for (const id of ['talk-hold', 'wake-word', 'auto-listen', 'mac-voice', 'mic-auto', 'mic-silent', 'pause-listening']) assert.ok(q(w, c).includes(id), `real: "${w}" finds ${id} in ${c.lang}`);
+  assert.ok(q('escuta').includes('snooze') && q('listening', real()).includes('snooze'));
   eq(q('xyzzyq'), [], 'real: nothing found');
 }
 
@@ -543,10 +782,10 @@ for (const win of ['panel', 'dashboard']) {
 {
   box.BALU_TUTORIAL = REAL;
   for (const lang of ['en', 'pt']) {
-    const m = mount({ html: '<div data-k="learnskills">x</div>', st: { ...stateOf({ lang }), ...GENERAL, actions: false, skipAllow: false } }), cat = m.tour.catalog(), off = (id) => cat.querySelector(`[data-item="${id}"] .bt-off`)?.textContent;
+    const m = mount({ html: '<div id="ab-panel">x</div>', st: { ...stateOf({ lang }), ...GENERAL, actions: false, skipAllow: false } }), cat = m.tour.catalog(), off = (id) => cat.querySelector(`[data-item="${id}"] .bt-off`)?.textContent;
     assert.equal(off('skip-allow'), REAL.ui.offPlain[lang]);
     assert.equal(off('files-commands'), B.t('off', lang, REAL.items.find((i) => i.id === 'files-commands').off.where[lang]));
-    m.fire(cat.querySelector('[data-tour="see:skills"]')); await m.on('geral-aprender');
+    m.fire(cat.querySelector('[data-tour="see:skills"]')); await m.on('recursos-habilidades');
     m.tour.destroy();
   }
   box.BALU_TUTORIAL = CAT;
@@ -624,17 +863,18 @@ const realPage = () => REAL.steps.map((s) => s.target.split(', ')[0].split(/ (?:
   return `<div${id ? ` id="${id}"` : ''}${k ? ` data-k="${value}${any ? 'x' : ''}"` : ''}${cls ? ` class="${cls.slice(1).replaceAll('.', ' ')}"` : ''}>${inside}</div>`;
 }, 'x')).join('');
 // Every real step's card in each language, as the sidecar sends the state: its own words, nothing missing in them. General
-// with all its options, and Speaking with each voice.
+// with all its options, Speaking with each voice and Listening on each computer. Try it is only where one of the safe items is.
 {
   box.BALU_TUTORIAL = REAL;
   const html = realPage(), done = new Set(), all = { ...GENERAL, actions: true, problem: { code: 'E1' }, update: { on: true, available: null }, permsMissing: ['mic'], model: { provider: 'anthropic', id: 'm' },
-    providers: [{ id: 'anthropic', on: true, models: [{ id: 'm', levels: ['low', 'high'] }] }], hybrid: { on: true }, fallbacks: { on: true }, subagents: { on: true, crew: [{ id: 'reviewer' }, { id: 'tidier' }] } };
-  for (const lang of ['pt', 'en']) for (const [s, talk] of VOICES) {
-    const st = { ...stateOf({ lang, newItems: [] }, { updater: true, flowResult: true }), ...all, ...s }, c = B.ctxOf(st), wins = { panel: mount({ html, st }), dashboard: mount({ win: 'dashboard', html, st }) };
+    providers: [{ id: 'anthropic', on: true, models: [{ id: 'm', levels: ['low', 'high'] }] }], hybrid: { on: true }, fallbacks: { on: true }, subagents: { on: true, crew: [{ id: 'reviewer' }, { id: 'tidier' }] },
+    facts: [{ id: 'a' }], usage: { requests: 3 }, brief: { on: true, canTodoist: true }, focus: { until: null }, secondBrain: { saved: { root: '/n', raw: '/r' }, using: { root: '/n' } } };
+  const plenty = Object.fromEntries(REAL.menus.filter((x) => !['fala', 'escuta', 'atalhos'].includes(x.id)).map((menu) => [menu.id, REAL.steps.filter((x) => x.menu === menu.id && x.id !== 'inicio-mostrar').map((x) => x.id)])); // the other menus are the same with any voice: once
+  const PC_HOME = [[FRESH, { inicio: ['inicio-conectar', ...HOME('windows'), 'inicio-uso'] }, { platform: 'windows' }]]; // and Home where I have a Show me button
+  for (const lang of ['pt', 'en']) for (const [s, drawn, o, k] of [...PC_HOME, ...VOICES.map(([s, talk], i) => [s, { fala: talk, ...(i ? {} : plenty) }]), ...HEARS.map(([s, hear, , o, k]) => [s, { escuta: hear }, o, k]), ...PRESSED.map(([s, ids, , o, k]) => [s, { atalhos: ids }, o, k])]) {
+    const st = { ...stateOf({ lang, newItems: [], ...o }, { updater: true, actionCard: true, flows: true, flowResult: true, flowDraft: true, flowOn: true, files: true, moreApps: true, bridge: true, ...k }), ...all, ...s }, c = B.ctxOf(st), wins = { panel: mount({ html, st }), dashboard: mount({ win: 'dashboard', html, st }) };
     for (const menu of REAL.menus) {
-      const mine = menu.id === 'fala' ? talk : REAL.steps.filter((x) => x.menu === menu.id).map((x) => x.id);
-      if (menu.id !== 'fala' && s !== VOICES[0][0]) continue; // the others are the same with any voice: once
-      const m = wins[menu.window];
+      const mine = drawn[menu.id] ?? [], m = wins[menu.window];
       for (const [i, id] of mine.entries()) {
         const real = REAL.steps.find((x) => x.id === id), words = B.stepText(real, c); done.add(id);
         m.tour.startAt(id); await m.on(id);
@@ -642,73 +882,103 @@ const realPage = () => REAL.steps.map((s) => s.target.split(', ')[0].split(/ (?:
         assert.equal(m.$('.bt-text').textContent, words.text);
         assert.equal(m.$('.bt-say').textContent, words.example);
         assert.ok(!/null|undefined|\{/.test(m.$('.bt-card').textContent), `${id} (${lang}): no word missing`);
-        assert.equal(!!m.btn('try'), id === 'inicio-ensina', `Try it only for Teach me (${id})`);
+        assert.equal(!!m.btn('try'), ['inicio-explicar', 'inicio-ensina', 'inicio-lista', 'escuta-controle'].includes(id), `Try it only for a drawing, Teach me, a reminder and with Voice control (${id})`);
       }
     }
     for (const m of Object.values(wins)) m.tour.destroy();
   }
   eq([...done].sort(), [...REAL.steps].map((x) => x.id).sort(), 'every step was drawn');
+  // Teach me where it can't work: nothing to try, in Lite or with a permission off or no Claude.
+  for (const [s, k, on] of [[{}, {}, true], [{ lite: true }, { notLite: false }, null], [{ teachNeeds: 'screen' }, {}, null], [{}, { claude: false }, null]]) {
+    const m = mount({ html, st: { ...stateOf({}, k), ...all, permsMissing: [], ...s } }); m.tour.startAt('inicio-ensina'); await m.on('inicio-ensina');
+    const b = m.btn('try'); assert.equal(b ? !b.disabled : null, on, `Teach me with ${JSON.stringify({ ...s, ...k })}`); m.tour.destroy();
+  }
   box.BALU_TUTORIAL = CAT;
 }
 
-// The real menus, one after the other: from Home to Model, then Speaking's last step names General and marks Speaking as seen; Back from General's
-// first is Speaking's last; Skip goes on with nothing seen. And each taken up again in the middle and at its longest step.
+// The real menus, one after the other: from Home to Speaking in one go; then a menu's last step names the next one and marks its own as seen; Back from a menu's
+// first step is the last of the one before; Skip goes to the next menu with nothing seen. And each menu taken up again in the
+// middle and at its longest step.
 {
   box.BALU_TUTORIAL = REAL;
-  const html = realPage();
-  for (const lang of ['pt', 'en']) for (const [s, talk, what] of VOICES) {
-    const [fala, geral] = ['fala', 'geral'].map((id) => REAL.menus.find((x) => x.id === id).title[lang]), st = { ...stateOf({ lang }), ...GENERAL, ...s }, m = mount({ html, st }), end = talk.at(-1), n = talk.length;
-    const count = (x, of) => m.at().startsWith(`${x} ${of}: `) || assert.fail(`${what} (${lang}): "${m.at()}", not ${x} ${of}`), of = (x, y) => B.t('stepOf', lang, x, y);
-    m.tour.begin(); await m.on(BEFORE[0]); // from Home to Model first
-    assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps[0].open[lang]);
-    for (const id of [...BEFORE.slice(1), 'fala-modo']) { m.press('next'); await m.on(id); }
-    const menuOf = (id) => REAL.steps.find((x) => x.id === id)?.menu;
-    eq(m.sent.splice(0), [...BEFORE.flatMap((id, i) => [i ? told(id) : start(id), ...(menuOf(BEFORE[i + 1]) !== menuOf(id) ? [saw(menuOf(id))] : [])]), told('fala-modo')], 'each menu before Speaking, seen at its last');
-    assert.ok(!m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps.find((x) => x.id === 'fala-modo').open[lang]);
-    for (const id of talk.slice(1)) { assert.equal(m.btn('next').textContent, B.t('next', lang)); m.press('next'); await m.on(id); }
-    count(fala, of(n, n));
-    assert.equal(m.btn('next').textContent, lang === 'pt' ? 'Próximo: Geral' : 'Next: General');
+  const html = realPage(), NEXT = { aparencia: { pt: 'Próximo: Fala', en: 'Next: Speaking' }, fala: { pt: 'Próximo: Escuta', en: 'Next: Listening' }, escuta: { pt: 'Próximo: Atalhos', en: 'Next: Shortcuts' }, atalhos: { pt: 'Próximo: Geral', en: 'Next: General' } };
+  const PAGES = { fala: ['speaking'], escuta: ['listening:talking', 'listening:handsfree'], atalhos: ['shortcuts'], geral: ['general'] };
+  // One menu (`now`) in one state, from its first step into the next one: mine are its steps.
+  const walk = async (now, st, mine, what, lang) => {
+    const c = B.ctxOf(st), list = B.visibleSteps(REAL, c), at = REAL.menus.findIndex((x) => x.id === now), [menu, then] = [REAL.menus[at], REAL.menus[at + 1]];
+    const after = list.filter((x) => x.menu === then.id), before = list[list.findIndex((x) => x.id === mine[0]) - 1], end = mine.at(-1), n = mine.length;
+    const m = mount({ html, st }), of = (x, y) => B.t('stepOf', lang, x, y), count = (x, o) => m.at().startsWith(`${x.title[lang]} ${o}: `) || assert.fail(`${what} (${lang}): "${m.at()}", not ${x.title[lang]} ${o}`);
+    m.tour.startAt(mine[0]); await m.on(mine[0]); count(menu, of(1, n));
+    assert.equal(m.btn('back').disabled, false); assert.equal(m.$('.bt-open').textContent, REAL.steps.find((x) => x.menu === now && x.open).open[lang]);
+    for (const id of mine.slice(1)) { assert.equal(m.btn('next').textContent, B.t('next', lang)); m.press('next'); await m.on(id); assert.ok(!m.$('.bt-open')); }
+    count(menu, of(n, n));
+    assert.equal(m.btn('next').textContent, NEXT[now][lang]);
     assert.equal(m.btn('skippart').textContent, B.t('skipPart', lang));
-    eq(m.sent.splice(0), [...talk.slice(1).map(told), saw('fala')], `${what}: each step told, and Speaking seen at its last`);
-    m.press('next'); await m.on('geral-idioma'); count(geral, of(1, 14));
-    assert.ok(!m.btn('back').disabled && m.$('.bt-open'), 'General opens with its own line, and Back goes to the menu before');
-    m.press('back'); await m.on(end); count(fala, of(n, n));
-    eq(m.sent.splice(0), [told('geral-idioma'), told(end)], 'seen once');
-    eq([...new Set(m.pages)], ['home', 'memory', 'abilities:skills', 'abilities:routines', 'model:default', 'model:accounts', 'model:accounts:ollama', 'model:accounts:lmstudio', 'model:accounts:local-add', 'model:advanced', 'speaking', 'general'], 'each menu\'s page is opened, its tab, and the account it is about');
+    eq(m.sent.splice(0), [start(mine[0]), ...mine.slice(1).map(told), saw(now)], `${what}: each step told, and the menu seen at its last`);
+    m.press('next'); await m.on(after[0].id); count(then, of(1, after.length));
+    assert.ok(!m.btn('back').disabled && m.$('.bt-open'), 'the next menu opens with its own line, and Back goes to the menu before');
+    m.press('back'); await m.on(end); count(menu, of(n, n));
+    eq(m.sent.splice(0), [told(after[0].id), told(end)], 'seen once');
+    eq([...new Set(m.pages)], [...PAGES[now], PAGES[then.id][0]], 'each menu\'s page is opened, and each of its tabs');
     m.tour.destroy();
+    if (before) { // Back from its first step: the last of the menu before, with the button that comes here
+      const o = mount({ html, st }); o.tour.startAt(mine[0]); await o.on(mine[0]); o.press('back'); await o.on(before.id);
+      assert.equal(o.btn('next').textContent, NEXT[before.menu][lang]); o.tour.destroy();
+    }
     // Skip this menu, from the first step and from the middle.
-    for (const from of [talk[0], talk[2]]) {
-      const o = mount({ html, st }); o.tour.startAt(from); await o.on(from); o.press('skippart'); await o.on('geral-idioma');
-      eq(o.sent, [start(from), told('geral-idioma')], `${what}: skipped from ${from}, not seen`);
+    for (const from of [mine[0], mine[2]]) {
+      const o = mount({ html, st }); o.tour.startAt(from); await o.on(from); o.press('skippart'); await o.on(after[0].id);
+      eq(o.sent, [start(from), told(after[0].id)], `${what}: skipped from ${from}, not seen`);
       o.press('menus'); assert.equal(o.doc.querySelectorAll('.bt-seen').length, 0);
       o.tour.destroy();
     }
-    // Closed, and taken up again from what the sidecar kept.
-    const c = B.ctxOf(st), list = B.visibleSteps(REAL, c);
-    for (const menu of REAL.menus.filter((x) => x.window === 'panel' && x.id !== 'inicio')) { // Home's one step is where the tour starts: nothing to resume
-      const mine = list.filter((x) => x.menu === menu.id), size = (x) => B.stepText(x, c).text.length, longest = mine.reduce((a, b) => (size(b) > size(a) ? b : a));
-      for (const x of new Set([mine[Math.ceil(mine.length / 2) - 1], longest])) {
-        const o = mount({ html, st }), at = mine.indexOf(x) + 1;
-        o.tour.startAt(x.id); await o.on(x.id); o.press('x');
-        eq(o.sent.filter((y) => y.action !== 'seen'), [start(x.id), shut('x')]);
-        o.sent.length = 0; o.tour.update({ ...st, tour: { ...st.tour, resumeStep: x.id, seen: at === mine.length ? [menu.id] : [] } }); o.tour.begin();
-        assert.equal(o.btn('resume').textContent, B.t('resume', lang, at, mine.length, menu.title[lang]), `${what} (${lang}): the offer at ${x.id}`);
-        o.press('resume'); await o.on(x.id);
-        eq(o.sent.slice(0, 1), [start(x.id)]); assert.equal(o.at(), `${menu.title[lang]} ${of(at, mine.length)}: ${B.stepText(x, c).title}`);
-        o.tour.destroy();
-      }
+  };
+  // Closed, and taken up again from what the sidecar kept.
+  const resumed = async (now, st, what, lang) => {
+    const c = B.ctxOf(st), menu = REAL.menus.find((x) => x.id === now), mine = B.visibleSteps(REAL, c).filter((x) => x.menu === now);
+    const size = (x) => B.stepText(x, c).text.length, longest = mine.reduce((a, b) => (size(b) > size(a) ? b : a));
+    for (const x of new Set([mine[Math.ceil(mine.length / 2) - 1], longest])) {
+      const o = mount({ html, st }), at = mine.indexOf(x) + 1;
+      o.tour.startAt(x.id); await o.on(x.id); o.press('x');
+      eq(o.sent.filter((y) => y.action !== 'seen'), [start(x.id), shut('x')]);
+      o.sent.length = 0; o.tour.update({ ...st, tour: { ...st.tour, resumeStep: x.id, seen: at === mine.length ? [now] : [] } }); o.tour.begin();
+      assert.equal(o.btn('resume').textContent, B.t('resume', lang, at, mine.length, menu.title[lang]), `${what} (${lang}): the offer at ${x.id}`);
+      o.press('resume'); await o.on(x.id);
+      eq(o.sent.slice(0, 1), [start(x.id)]); assert.equal(o.at(), `${menu.title[lang]} ${B.t('stepOf', lang, at, mine.length)}: ${B.stepText(x, c).title}`);
+      o.tour.destroy();
     }
-    // Stopped in the big window: the panel offers it, and hands it over.
-    const o = mount({ html, st: { ...st, tour: { ...st.tour, resumeStep: 'grande-mensagens' } } });
-    o.tour.begin(); assert.equal(o.btn('resume').textContent, B.t('resume', lang, 1, 1, lang === 'pt' ? 'Conversa' : 'Conversation'));
-    o.press('resume'); await until(() => o.sent.length === 2, 'handed over'); eq(o.sent, [start('grande-mensagens'), EXPAND]);
-    o.tour.destroy();
+  };
+  for (const lang of ['pt', 'en']) {
+    for (const [s, talk, what] of VOICES) {
+      const st = { ...stateOf({ lang }), ...GENERAL, ...s };
+      // From the start: the top, Home, Memory, Abilities, Model and Appearance, each seen at its last step, then Speaking.
+      const m = mount({ html, st }), menuOf = (id) => REAL.steps.find((x) => x.id === id)?.menu;
+      m.tour.begin(); await m.on(BEFORE[0]);
+      assert.ok(m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps[0].open[lang]);
+      for (const id of [...BEFORE.slice(1), 'fala-modo']) { m.press('next'); await m.on(id); }
+      eq(m.sent.splice(0), [...BEFORE.flatMap((id, i) => [i ? told(id) : start(id), ...(menuOf(BEFORE[i + 1]) !== menuOf(id) ? [saw(menuOf(id))] : [])]), told('fala-modo')], `${what}: each menu before Speaking, seen at its last`);
+      assert.ok(!m.btn('back').disabled); assert.equal(m.$('.bt-open').textContent, REAL.steps.find((x) => x.id === 'fala-modo').open[lang]);
+      eq([...new Set(m.pages)], ['home', 'memory', 'memory:commits', 'abilities:skills', 'abilities:connections', 'abilities:routines', 'model:default', 'model:accounts', 'model:accounts:ollama', 'model:accounts:lmstudio', 'model:accounts:local-add', 'model:advanced', 'appearance:look', 'appearance:size', 'speaking'], 'each menu\'s page is opened, its tab, and the account it is about');
+      m.tour.destroy();
+      assert.equal(B.visibleSteps(REAL, B.ctxOf(st)).filter((x) => x.menu === 'geral').length, 14);
+      await walk('fala', st, talk, what, lang);
+      for (const menu of REAL.menus.filter((x) => x.window === 'panel')) await resumed(menu.id, st, what, lang);
+      // Stopped in the big window: the panel offers it, and hands it over.
+      const o = mount({ html, st: { ...st, tour: { ...st.tour, resumeStep: 'grande-mensagens' } } });
+      o.tour.begin(); assert.equal(o.btn('resume').textContent, B.t('resume', lang, 1, BIG['g-conversa'].length, lang === 'pt' ? 'Conversa' : 'Conversation'));
+      o.press('resume'); await until(() => o.sent.length === 2, 'handed over'); eq(o.sent, [start('grande-mensagens'), EXPAND]);
+      o.tour.destroy();
+    }
+    for (const [menu, states] of [['escuta', HEARS], ['atalhos', PRESSED]]) for (const [s, mine, what, o, c] of states) {
+      const st = { ...stateOf({ lang, ...o }, c), ...GENERAL, ...s };
+      await walk(menu, st, mine, what, lang); await resumed(menu, st, what, lang);
+    }
   }
   // Off a Mac there is no Voice mode: the menu opens at Spoken replies, with the menu's line there and only there, and so
   // does a tour that had stopped at Voice mode (a config from a Mac).
   for (const platform of ['windows', 'linux']) for (const lang of ['pt', 'en']) {
     const st = { ...stateOf({ lang, platform }), ...GENERAL, ...FRESH }, m = mount({ html, st }), of = (id) => REAL.steps.find((x) => x.id === id), line = of('fala-modo').open[lang];
-    m.tour.startAt(BEFORE.at(-1)); await m.on(BEFORE.at(-1)); m.press('next'); await m.on('fala-respostas');
+    m.tour.startAt(LOOKS.at(-1)); await m.on(LOOKS.at(-1)); m.press('next'); await m.on('fala-respostas');
     assert.equal(m.at(), `${lang === 'pt' ? 'Fala' : 'Speaking'} ${B.t('stepOf', lang, 1, 3)}: ${B.stepText(of('fala-respostas'), B.ctxOf(st)).title}`);
     assert.equal(m.$('.bt-open').textContent, line, `${platform} (${lang}): the menu's line on the first step that shows`);
     m.press('next'); await m.on('fala-servico'); assert.equal(m.$('.bt-open'), null, 'and on no other');
@@ -721,12 +991,29 @@ const realPage = () => REAL.steps.map((s) => s.target.split(', ')[0].split(/ (?:
   const st = (s) => ({ ...stateOf({ active: true, stepId: s.at }), ...GENERAL, ...FRESH, ...s }), m = mount({ html, st: st({ at: 'fala-chave', replies: 'voice', fishKey: true }) });
   await m.on('fala-chave'); assert.equal(m.at(), 'Speaking 5 of 5: Fish Audio key');
   m.tour.update(st({ at: 'fala-chave', tts: 'gemini' })); assert.equal(m.at(), 'Speaking 4 of 4: Gemini key');
-  m.tour.update(st({ at: 'fala-chave', tts: 'voicestudio', studio: STUDIO })); await m.on('geral-idioma');
+  m.tour.update(st({ at: 'fala-chave', tts: 'voicestudio', studio: STUDIO })); await m.on('escuta-controle');
+  // The same in Listening: the download comes to its end under its step, and auto-listen is switched off under one of its two.
+  const hear = (at, v) => ({ ...st({ at }), voice: { ...HEAR, ...v } });
+  m.tour.update({ ...hear('escuta-baixar', DOWN('missing')), tour: { ...stateOf({ active: true, stepId: 'escuta-baixar', platform: 'windows' }).tour } }); await m.on('escuta-baixar');
+  assert.equal(m.at(), 'Listening 2 of 9: Download (640 MB)');
+  m.tour.update({ ...hear('escuta-baixar', PC), tour: { ...stateOf({ active: true, stepId: 'escuta-baixar', platform: 'windows' }).tour } }); await m.on('escuta-pausar');
+  m.tour.update(hear('escuta-espera', { autoListen: true })); await m.on('escuta-espera'); assert.equal(m.at(), 'Listening 9 of 12: Mic waits for you');
+  m.tour.update(hear('escuta-espera', {})); await m.on('escuta-lembretes');
   m.tour.destroy();
-  // "What Balu does": the items of Speaking go to their step.
+  // "What Balu does": the items of Speaking and Listening go to their step.
   const o = mount({ html, st: { ...stateOf(), ...GENERAL, ...FRESH } }), cat = o.tour.catalog();
-  for (const [item, id] of [['live-call', 'fala-modo'], ['gemini-quota', 'fala-modo'], ['spoken-replies', 'fala-respostas']]) { o.fire(cat.querySelector(`[data-tour="see:${item}"]`)); await o.on(id); o.tour.close('x'); }
+  for (const [item, id] of [['live-call', 'fala-modo'], ['gemini-quota', 'fala-modo'], ['spoken-replies', 'fala-respostas'], ['talk-hold', 'escuta-controle'], ['wake-word', 'escuta-palavra'], ['auto-listen', 'escuta-sozinho'],
+    ['mac-voice', 'escuta-silenciar'], ['mic-auto', 'escuta-microfone'], ['mic-silent', 'escuta-microfone'], ['snooze', 'escuta-lembretes'], ['pause-listening', 'escuta-pausar'], ['shortcuts', 'atalhos-falar'], ['circle-talk', 'atalhos-destacar']]) { o.fire(cat.querySelector(`[data-tour="see:${item}"]`)); await o.on(id); o.tour.close('x'); }
   o.tour.destroy();
+  // One whose own step isn't on this computer goes to the one there that shows it.
+  for (const [s, item, id] of [[PRESSED[3], 'circle-talk', 'atalhos-falar'], [PRESSED[5], 'shortcuts', 'atalhos-comando-falar']]) {
+    const [x, , , y, c] = s, p = mount({ html, st: { ...stateOf(y, c), ...GENERAL, ...x } }); p.fire(p.tour.catalog().querySelector(`[data-tour="see:${item}"]`)); await p.on(id); p.tour.destroy();
+  }
+  // On a page with tabs, the card says which one is open, by the name on it; with another one open, or none, only the page.
+  const tabs = (on) => `<div>${['Talking', 'Hands-free'].map((x, i) => `<button role="tab" id="tab-${['talking', 'handsfree'][i]}" aria-selected="${on === i}">${x}</button>`).join('')}</div>${html}`;
+  for (const [page, id, want] of [[tabs(0), 'escuta-controle', 'Listening › Talking 1 of 10'], [tabs(1), 'escuta-nome', 'Listening › Hands-free 10 of 10'], [tabs(1), 'escuta-controle', 'Listening 1 of 10'], [tabs(0), 'geral-idioma', 'General 1 of 14']]) {
+    const t = mount({ html: page, st: { ...stateOf(), ...GENERAL, ...FRESH } }); t.tour.startAt(id); await t.on(id); assert.ok(t.at().startsWith(`${want}: `), t.at()); t.tour.destroy();
+  }
   box.BALU_TUTORIAL = CAT;
 }
 // Never a field called from (main.rs owns it).

@@ -1063,9 +1063,9 @@
       sc.talk ? group($t('Talk'), $t('Hold two keys to talk. Tap them to talk hands-free.'), null,
         picks($t('Talk keys'), sc.talk.pairs.map(([id, keys]) => [id, spaced(keys)]), sc.talk.value, (x) => act(`talk:${x}`), 'talk',
           Object.fromEntries(sc.talk.pairs.map(([id, keys]) => [id, $t`Hold ${spaced(keys)} to talk. If they’re your typing keys, the two swap.`])))) : null,
-      sc.highlight ? group($t('Highlight'), $t('Hold two keys and move the cursor round something to show me.'), null,
+      sc.highlight ? Object.assign(group($t('Highlight'), $t('Hold two keys and move the cursor round something to show me.'), null,
         el('div', { className: 'setting' }, el('span', {}, sc.highlight.words ? spaced(sc.highlight.words) : $t('No keys'),
-          el('small', { className: 'wrap', textContent: sc.highlight.note })))) : null,
+          el('small', { className: 'wrap', textContent: sc.highlight.note })))), { id: 'highlight-keys' }) : null, // no control in it: the tour finds it by this
       w ? group($t('Type to me'), $t('Tap two keys together to open a text box by the cursor.'), null,
         picks($t('Type-to-ask keys'), [...w.pairs.map(([id, keys]) => [id, spaced(keys)]), ['off', $t('Off§keys')]], w.value, (x) => act(`write:${x}`), 'write',
           Object.fromEntries([...w.pairs.map(([id, keys]) => [id, $t`Tap ${spaced(keys)} together, anywhere, to type to me.`]),
@@ -1378,8 +1378,17 @@
   // pages and the Expand button's own message (at the Expand step it goes on in the big window). Without them, nothing.
   const tour = window.BaluTour?.create({
     win: 'panel', send, state: () => state,
-    // 'page', 'page:tab', or 'page:tab:row' for a row of a long list, whatever page of it that's on.
-    goPage: (p) => { const [page, sub, row] = String(p).split(':'); ui.tourRow = row ?? null; if (page === 'memory') ui.mtab = 'facts'; show((page === 'abilities' || page === 'model') && sub ? sub : page); if (row) refresh(); },
+    // 'page', 'page:tab', or 'page:tab:row' for a row of a long list, whatever page of it that's on. On the page that is open
+    // already, another tab of it is only a redraw.
+    goPage: (p) => {
+      const [page, sub, row] = String(p).split(':'), own = page === 'abilities' || page === 'model'; // show() opens the tabs of these by name
+      const mem = page !== 'memory' ? null : sub === 'commits' ? 'commits' : 'facts';
+      const turned = page === tab && (mem ? ui.mtab !== mem : !!sub && !own && ui.tabs[page] !== sub);
+      ui.tourRow = row ?? null;
+      if (mem) ui.mtab = mem; else if (sub && !own) ui.tabs[page] = sub;
+      if (turned) render(); else show(own && sub ? sub : page);
+      if (row) refresh();
+    },
     openCatalog: () => show('catalog'),
   }) ?? null;
   const tourT = (k, ...a) => (tour ? tour.t(k, ...a) : k);
@@ -1696,7 +1705,7 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control + Option + M', keys: 'Control + Option', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      voice: { on: !q.has('voiceoff'), paused: q.has('paused'), autoPause: 10, autoPauseChoices: [0, 5, 10, 30], pauseKeys: 'Control + Option + M', keys: 'Control + Option', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Balu', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }, { id: 'pause', words: 'Control+Option+M' }], highlight: { value: 'control+command', words: 'Control+Command', note: $t`Hold ${'Control+Command'} and circle part of the screen.` } }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : 'off', notchReal: q.has('notch'), gameMode: true,
       // ?allow: file edits and commands on (?allow=skip: Skip Allow prompts too).
       actions: q.has('allow'), skipAllow: q.get('allow') === 'skip', login: { on: true },

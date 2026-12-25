@@ -115,6 +115,17 @@ try {
     assert.equal(st.tour.conds.bridge, false);
     // A fresh install of Speaking: Classic, Text only, Fish Audio, and no key.
     assert.deepEqual(['live', 'geminiKey', 'speaks', 'fish', 'gemini', 'studio', 'voiceKey', 'voiceShared', 'fishFree', 'studioOk', 'studioBusy', 'studioVoices'].filter((k) => st.tour.conds[k]), ['fish']);
+    // And of Listening: voice control on, nothing paused, nothing hands-free. The voice model, where one is needed, isn't here.
+    const v = st.voice, hears = ['voiceOn', 'voiceDownload', 'voiceLoading', 'voiceError', 'paused', 'pauseKey', 'mics', 'listenOn', 'wakeOn', 'voiceWait', 'snoozeOn', 'speechOnline'];
+    assert.deepEqual(hears.filter((k) => st.tour.conds[k]), hears.filter((k) => ({ voiceOn: v.on, voiceDownload: v.download?.status === 'missing', voiceLoading: v.download?.status === 'downloading', voiceWait: v.on && v.download, pauseKey: v.pauseKeys })[k]));
+    assert.deepEqual([v.on, v.paused, v.autoListen, v.wakeWord, v.snoozeListen, v.listenEvery, v.mute, v.autoPause, v.listenSecs, v.lang, v.mic], [true, false, false, false, false, false, true, 10, 8, 'app', ''], 'what the texts of Listening say it comes with');
+    // And of Shortcuts, as its page is drawn: the keys, or the commands where no app may hold any; circling's pair is a Mac's.
+    assert.deepEqual(['hotkeys', 'highlightOn', 'writeOn'].map((k) => !!st.tour.conds[k]), [!st.bind, !!st.shortcuts?.highlight?.value, !!st.writeKeys && st.writeKeys.value !== 'off']);
+    // And of the big window: nothing on its pages, no key for the apps, nothing going on or waiting. Its status is Off only with nothing that hears.
+    const { conds } = st.tour, empty = ['homeUse', 'homeNumbers', 'chats', 'actionCard', 'history', 'flows', 'flowResult', 'flowDraft', 'flowOn', 'flowHeld', 'files', 'composioKey', 'moreApps', 'busy', 'waiting', 'logged', 'aiLimit', 'statusTeaching', 'statusWorking'];
+    assert.deepEqual(empty.filter((k) => conds[k] !== false), [], 'a fresh install has nothing of the big window\'s');
+    assert.equal(typeof conds.showsOff, 'boolean'); if (conds.voiceWait) assert.equal(conds.showsOff, true, 'with the voice model still to download, it says Off');
+    assert.equal(shownHere(st).some((x) => x.id === 'grande-pausar'), !conds.showsOff, 'and its Pause listening is there only when it hears');
     assert.ok(['mac', 'windows', 'linux'].includes(st.tour.platform));
     for (const k of Object.keys(st.tour.keys)) assert.ok(T.keys.includes(k), `key ${k} is one tutorial.js documents`);
     // Not now: seen, the hint once.
@@ -216,17 +227,18 @@ try {
     assert.ok(want.length > 0, `steps with something new (${want})`);
     if (seenRev === 2) { // coming from 1.2.0: this version's own, in both windows
       assert.ok(want.length < shownHere(st).length && want.every((id) => step(id).rev === 3 || step(id).items.some((i) => T.items.find((x) => x.id === i).rev === 3)), `only what is new since then: ${want}`);
-      for (const id of ['inicio-ensina', 'memoria-guardar', 'grande-mensagens']) assert.ok(want.includes(id), `${id} is in it: ${want}`);
+      for (const id of ['inicio-ensina', 'memoria-guardar', 'grande-numeros', 'grande-mensagens', 'grande-buscar', 'grande-fluxo-descrever', 'grande-arquivo-aviso', 'grande-chave', 'grande-idioma', 'grande-estado', 'grande-recolher']) assert.ok(want.includes(id), `${id} is in it: ${want}`);
     }
     const fresh = expectedNew(st).map((id) => T.items.find((i) => i.id === id));
-    for (const i of fresh.filter((x) => x.step != null)) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
+    const here = shownHere(st).map((x) => x.id ?? x); // an item can be on every system and its step on a Mac only (gemini-quota)
+    for (const i of fresh.filter((x) => here.includes(x.step))) assert.ok(want.some((id) => step(id).items?.includes(i.id)), `the new item ${i.id} is on a step of the run`);
     const p = panelEngine(s, from);
     try {
       const all = shownHere(st).length;
       assert.equal(!!p.doc.querySelector('[data-tour="new"]'), want.length < all, "the offer has Only what's new, unless that is the whole tour");
       if (want.length < all) p.click('new'); else p.engine.begin('new');
       await until(() => settings(s).tour.stepId === want[0], `the sidecar keeps step ${want[0]} (saved: ${JSON.stringify(settings(s).tour)})`);
-      await until(() => p.doc.querySelector('.bt-title')?.textContent === step(want[0]).title.en, 'its card');
+      await until(() => p.doc.querySelector('.bt-title')?.textContent === step(want[0]).title.en.replace('{name}', st.name), 'its card');
       await until(() => s.out.filter(isState).at(-1).msg.state.tour.active, 'on in the state');
       await settle(600); // nothing closes it after
       const on = s.out.filter(isState).at(-1).msg.state.tour;
@@ -287,8 +299,8 @@ try {
     assert.equal(off.tour.offer, null);
     assert.ok(off.tour.newCount > 0, 'what\'s new is still new');
     await until(() => / tour \{"action":"close","reason":"done".*"blank":true/.test(logs(s)), 'logged as blank');
+    await until(() => settings(s).tour.stepId === null, 'saved: nothing to go back to'); // written after the log
     assert.equal(settings(s).tour.seenRev, 0, 'not seen');
-    assert.equal(settings(s).tour.stepId, null, 'nothing to go back to');
     s.child.kill();
   }
 
