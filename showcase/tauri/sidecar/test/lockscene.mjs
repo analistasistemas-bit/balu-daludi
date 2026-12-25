@@ -7,6 +7,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { isAsk, isDone, settle } from './scriptedmodel.mjs';
 
+const READER = new URL('./readlines.mjs', import.meta.url).href;
+
 // Only in what the lock alone reads (`ui … all`): nothing outside it may have it.
 export const MARK = 'FRASE-MARCA-7391';
 export const BAR = 'Address and search bar';
@@ -14,7 +16,7 @@ const TEXT = /^(?:text field|text area|search field|password field)$/i;
 
 export const field = (label, value, role = 'text field') => [role, label, value], button = (label) => ['button', label];
 /** A plain screen and a payment one: { app, title, url, all, bar, short (what the everyday reading says), controls: [role,
- *  label, value?], focus (the control that has it), told: false (the focus isn't told), read: 'cut' | 'fails' | 'old' (an older helper) | 'junk' (no answer at all, only text) |
+ *  label, value? ('0' or '1' for a checkbox or a radio)], focus (the control that has it), told: false (the focus isn't told), read: 'cut' | 'fails' | 'old' (an older helper) | 'junk' (no answer at all, only text) |
  *  'none' (no controls), win: 'new' (a window that wasn't there before), over (another window of the app, in front of it), pic (words that are only in an
  *  image), money (is each press there to be asked about?) }. */
 export const PLAIN = { app: 'Meu App', title: 'Cadastro', all: ['Bem-vindo', 'Preencha seu nome'], controls: [field('Nome'), button('Continuar'), button('Seguir'), button('OK')], money: false };
@@ -42,7 +44,7 @@ export function lockScene(dir) {
   const file = path.join(dir, 'hands.mjs'), scene = path.join(dir, 'scene.json');
   // Like the real ones: a plan goes to the window it names; a key and a typed text to the one in front; words are looked for in
   // the one named, then in the one in front; `expect` is compared before the first step, and nothing is done if it changed.
-  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), F = process.env.SCENE;
+  fs.writeFileSync(file, `import fs from 'node:fs'; import { readLines } from ${JSON.stringify(READER)}; const a = process.argv.slice(2), F = process.env.SCENE;
 const S = JSON.parse(fs.readFileSync(F, 'utf8')), st = JSON.parse(fs.readFileSync(F + '.at', 'utf8')), save = () => { const x = F + '.at' + process.pid; fs.writeFileSync(x, JSON.stringify(st)); fs.renameSync(x, F + '.at'); };
 const write = (e) => fs.appendFileSync(F + '.log', JSON.stringify({ t: Date.now(), at: st.at, ...e }) + '\\n');
 const base = () => S.screens[st.at], front = () => { const x = base(); return x.over ? { ...x, over: null, bar: [], read: '', focus: undefined, ...x.over } : x; };
@@ -50,11 +52,11 @@ const at = (spec) => { const n = /^window:(\\d+)$/.exec(spec ?? '')?.[1]; return
 const TEXT = ${TEXT}, fold = (s) => String(s ?? '').trim().toLowerCase();
 const win = (x) => ({ id: x.win, app: x.app, title: x.title, bounds: [0, 0, 800, 600] });
 const focusOf = (x) => st.focus ?? x.focus ?? null;
-const controlsOf = (x) => (x.read === 'none' ? [] : x.controls.map(([role, label, value], i) => ({ id: i + 1, role, label, name: label, bounds: [10, 10 + 30 * i, 180, 24], ...(value ? { value } : {}), ...(focusOf(x) === label && x.told !== false ? { focused: true } : {}) })));
+const controlsOf = (x) => (x.read === 'none' ? [] : x.controls.map(([role, label, value], i) => ({ id: i + 1, role, label, name: label, bounds: [10, 10 + 30 * i, 180, 24], ...(value ? { value } : {}), ...(focusOf(x) === label && x.told !== false ? { focused: true } : {}) })).slice(0, 300)); // (the real one stops too; what \`all\` says and \`expect.all\` compares doesn't)
 const wins = () => [front(), ...(base().over ? [base()] : [])].map((x) => ({ id: x.win, title: x.title })).concat(S.others.filter((n) => n !== base().win).map((n) => ({ id: n, title: 'Outra janela' })));
 const textsOf = (x) => x.short ?? ['Bem-vindo'];
-// Every phrase of a window, as \`ui … all\` tells them; and \`expect.all\` against them: each line in its place, or what is around a time.
-const allOf = (x) => { const all = x.all.length ? [...x.all, ${JSON.stringify(MARK)} + ' dentro da janela', ...x.controls.map((c) => c[1]).filter((l) => l && l !== ${JSON.stringify(BAR)})] : []; return all; };
+// Every phrase of a window, as \`ui … all\` tells them (readlines.mjs); and \`expect.all\` against them: each line in its place, or what is around a time.
+const allOf = (x) => { const all = x.all.length ? [...x.all, ${JSON.stringify(MARK)} + ' dentro da janela'] : []; return all.length ? readLines(all, x.controls.filter((c) => c[1] !== ${JSON.stringify(BAR)}).map(([role, label, value]) => ({ role, label, value }))) : []; };
 const isTime = (t) => t.length <= 24 && /^(?=.*\\d)(?:[\\d: \\u00a0]|(?<![a-z])(?:mins?|minutos?|minutes?|m|segs?|segundos?|secs?|seconds?|s)(?![a-z]))+$/i.test(t);
 const sameAll = (want, now) => Array.isArray(want) && want.length === now.length && want.every((w, i) => (typeof w === 'string' ? w === now[i] : Array.isArray(w) && w.length === 2 && w.every((y) => typeof y === 'string') && now[i].length > w[0].length + w[1].length && now[i].startsWith(w[0]) && now[i].endsWith(w[1]) && isTime(now[i].slice(w[0].length, now[i].length - w[1].length))));
 const NONE = { ok: false, error: 'No matching window is open.' };

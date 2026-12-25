@@ -39,7 +39,8 @@ export const tellsNothing = (read) => saysLittle(read) && !isKnownApp(read?.wind
 export function moneyScreen(read) {
   if (!read || read.ok === false || read.whole !== true || !Array.isArray(read.controls) || !Array.isArray(read.all)) return true;
   const list = (x) => (Array.isArray(x) ? x.map((y) => (typeof y === 'string' ? y : String(y?.text ?? ''))) : []);
-  const said = list(read.all).filter((x) => x.trim());
+  // (An option's mark, see the helper's optionMark, is no text, nor does it part two lines of a phrase.)
+  const said = list(read.all).filter((x) => x.trim() && !/^[○◉◐]$/.test(x));
   if (!said.length) return true;
   const { app = '', title = '' } = read.window ?? {}, url = String(read.url ?? '');
   // The browser's own tabs, favourites and address bar say nothing of the page.

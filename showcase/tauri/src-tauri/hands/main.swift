@@ -1119,11 +1119,11 @@ func pageText(_ app: AXUIElement, _ w: Win, cap: Int = 1800, scan: TextScan? = n
 
 /// What one element gives: its phrases, what's in it, whether a page or a dialog starts there, and whether the app didn't answer for it.
 struct WholeNode<T> { var texts: [String?] = [], kids: [T] = [], web = false, dialog = false, lost = false }
-/// all: the page's (or the app's) phrases and its dialogs'; bar: what a browser shows around its page (tabs, favourites, address).
+/// all: the page's (or the app's) phrases and its dialogs', in their order and each time they come; bar: what a browser shows around its page (tabs, favourites, address).
 struct WholeText { var all: [String] = [], bar: [String] = [], whole = false, lost = false }
 /// Reads the roots (each with: is it page already?) to the last element. Any limit reached, no time left or no answer: whole stays false.
 func readWhole<T>(_ roots: [(T, Bool)], visits: Int = 40_000, deepest: Int = 400, bytes: Int = 2_000_000, late: () -> Bool, read: (T, Bool) -> WholeNode<T>) -> WholeText {
-    var r = WholeText(), inAll = Set<String>(), inBar = Set<String>(), count = 0, size = 0
+    var r = WholeText(), count = 0, size = 0
     var stack = roots.reversed().map { (el: $0.0, depth: 0, page: $0.1, web: false) }
     if stack.isEmpty { return r }
     while let s = stack.popLast() {
@@ -1132,7 +1132,7 @@ func readWhole<T>(_ roots: [(T, Bool)], visits: Int = 40_000, deepest: Int = 400
         let n = read(s.el, s.web), page = s.page || n.web || n.dialog
         for case let raw? in n.texts {
             let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty || !(page ? inAll.insert(t) : inBar.insert(t)).inserted { continue }
+            if t.isEmpty { continue }
             size += t.utf8.count
             if size > bytes { return r }
             if page { r.all.append(t) } else { r.bar.append(t) }
@@ -1152,6 +1152,11 @@ func wholeTexts(role: String, subrole: String, root: Bool, web: Bool, leaf: Bool
     if root || (role == "AXWebArea" && !web) || ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(subrole) { return [] }
     if role == "AXSecureTextField" || subrole == "AXSecureTextField" || (web && !leaf && role == "AXGroup") { return names }
     return [value()] + names
+}
+/// What a checkbox or a radio button shows: only a sign, so it never counts as a word. nil: any other element, or no number.
+func optionMark(role: String, _ n: Int?) -> String? {
+    guard let n, ["AXCheckBox", "AXRadioButton"].contains(role) else { return nil }
+    return n == 0 ? "○" : n == 1 ? "◉" : "◐"
 }
 /// Did the app fail to answer, rather than say there's none? Any doubt counts for what's inside an element (kids).
 func unanswered(_ e: AXError, kids: Bool) -> Bool {
@@ -1237,11 +1242,14 @@ func wholeCases() -> [(String, Bool)] {
     var asked = false, ticks = 0
     let secret = { (role: String, sub: String) in wholeTexts(role: role, subrole: sub, root: false, web: true, leaf: true, names: ["Senha"]) { asked = true; return "1234" } }
     let plain = { (role: String, sub: String, root: Bool, web: Bool, leaf: Bool) in wholeTexts(role: role, subrole: sub, root: root, web: web, leaf: leaf, names: ["Nome"]) { "R$ 5,00" }.compactMap { $0 } }
+    let bill = { (last: String, bytes: Int) in readWhole([(1, true)], bytes: bytes, late: never) { (_: Int, _: Bool) in WholeNode(texts: ["Fatura", "R$ 900,00", "Mínimo", "R$ 90,00", "Você vai pagar", last]) } }
+    let least = bill("R$ 90,00", 999).all, total = bill("R$ 900,00", 999).all
     let lost = readWhole([(1, true)], late: never) { id, _ in id == 5 ? WholeNode(lost: true) : read(id, false) }
     return [
         ("a price at the end of a long paragraph is read", long.count > 160 && page.all.contains { $0.hasSuffix("R$ 120,00") }),
         ("a long label is read to its end", page.all.contains(label)),
-        ("a phrase comes once, in the page's order", page.all == [long, label, "Ajuda", "Salvar senha?"]),
+        ("every phrase, repeated ones too, in order", page.all == [long, label, long, "Ajuda", "Salvar senha?"]),
+        ("an amount that turns into another one on the screen is another screen", least.count == 6 && total.count == 6 && least != total && sameLines(least, least) && !sameLines(least, total) && !sameLines(total, least)),
         ("a favourite is only in bar", page.bar == ["Nubank", "Favoritos"] && !page.all.contains("Nubank")),
         ("an app that is no browser has no bar", app.bar.isEmpty && app.all.first == "Nubank" && app.whole),
         ("read to the end, it's whole", page.whole && !page.lost),
@@ -1249,6 +1257,9 @@ func wholeCases() -> [(String, Bool)] {
         ("too many elements isn't whole", !readWhole([(1, false)], visits: 6, late: never, read: read).whole && readWhole([(1, false)], visits: 7, late: never, read: read).whole),
         ("too deep isn't whole", !readWhole([(1, true)], deepest: 7, late: never, read: deep).whole && readWhole([(1, true)], deepest: 8, late: never, read: deep).whole),
         ("too much text isn't whole", !readWhole([(1, true)], bytes: 8, late: never, read: deep).whole && readWhole([(1, true)], bytes: 9, late: never, read: deep).whole),
+        ("repeated ones count as text too", !bill("R$ 90,00", 52).whole && bill("R$ 90,00", 53).whole),
+        ("an option's mark: off, on, mixed", [0, 1, 2, -1].map { optionMark(role: "AXCheckBox", $0) } == ["○", "◉", "◐", "◐"] && [0, 1].map { optionMark(role: "AXRadioButton", $0) } == ["○", "◉"]),
+        ("no mark for what isn't an option, or has no number", ["AXSlider", "AXScrollBar", "AXProgressIndicator", "AXDisclosureTriangle", "AXStaticText"].allSatisfy { optionMark(role: $0, 1) == nil } && optionMark(role: "AXCheckBox", nil) == nil),
         ("no time left isn't whole", !readWhole([(1, true)], late: { ticks += 1; return ticks > 3 }, read: deep).whole),
         ("no window or no answer isn't whole", !readWhole([], late: never, read: read).whole && !lost.whole && lost.lost),
         ("a password's value isn't asked for, its name is read", secret("AXSecureTextField", "") + secret("AXTextField", "AXSecureTextField") == ["Senha", "Senha"] && !asked),
@@ -1329,11 +1340,11 @@ func wholeWindow(_ app: AXUIElement, _ w: Win) -> WholeText {
             let role = strOf(a[0].0) ?? "", subrole = strOf(a[1].0) ?? "", kids = a[2].0 as? [AXUIElement] ?? []
             var n = WholeNode<AXUIElement>(kids: kids, web: role == "AXWebArea", dialog: overWindow(role, subrole))
             n.lost = a.enumerated().contains { unanswered($0.element.1, kids: $0.offset == 2) }
-            // (Only words: a scroll bar's 0.25 isn't a price.)
+            // (Only words and an option's mark: a scroll bar's 0.25 isn't a price.)
             n.texts = wholeTexts(role: role, subrole: subrole, root: CFEqual(el, root), web: web, leaf: kids.isEmpty, names: a[3...].map { string($0.0) }) {
                 let v = attrsAsked(el, [kAXValueAttribute])[0]
                 if unanswered(v.1, kids: false) { n.lost = true }
-                return string(v.0)
+                return string(v.0) ?? optionMark(role: role, (v.0 as? NSNumber)?.intValue)
             }
             if n.dialog, same(frame(el)) { found = true }
             return n
