@@ -18,7 +18,7 @@ export const MAX_CHARS = 2000, PER_HOUR = 10, KEEP = 50, TIMEOUT_MS = 15_000;
 const HOUR = 3_600_000;
 export const secretName = (to) => `openbot-${to}`; // secrets.mjs NAME: [a-z0-9-]{1,40}
 // Tools whose results bring nothing from outside (screen, web, mail, apps, files). Any other tool in the request: refused.
-export const SAFE_TOOLS = new Set(['send_to_team', 'about_jarvis', 'remember_commitment', 'update_commitment', 'snooze_reminder', 'list_commitments', 'show_list', 'forget_fact', 'plan_steps', 'start_focus', 'stop_focus', 'open']);
+export const SAFE_TOOLS = new Set(['send_to_team', 'about_jarvis', 'find_in_app', 'remember_commitment', 'update_commitment', 'snooze_reminder', 'list_commitments', 'show_list', 'forget_fact', 'plan_steps', 'start_focus', 'stop_focus', 'open']);
 
 // What a person reads on the panel (English keys, shown through $t when sent).
 const BAD_URL = $k('Use a full https:// address.');

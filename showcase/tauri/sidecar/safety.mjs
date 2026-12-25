@@ -380,6 +380,7 @@ export function redactArgs(name, args = {}) {
   if (name === 'use_connection') return { ...args, args: len(args.args) };
   if (name === 'save_skill') return { ...args, steps: len(args.steps) };
   if (name === 'schedule_job') return { ...args, brief: len(args.brief) };
+  if (name === 'find_in_app') return { question: len(args.question) }; // their own words
   return args;
 }
 /** A tool call's 'tool' line in the activity log, the same for Classic and Live: its arguments through redactArgs. */

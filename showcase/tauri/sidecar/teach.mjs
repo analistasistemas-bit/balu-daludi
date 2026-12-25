@@ -5,6 +5,7 @@
 // or Gemini as the chat model) the steps come from Claude on the app's "Sign in with Claude" (claudecode.mjs), never
 // on an API key, and when Claude isn't signed in nothing else steps in.
 import { z } from 'zod';
+import { signInPath } from './findapp.mjs';
 import { claudeTalk } from './liveclaude.mjs';
 import { isYes } from './safety.mjs';
 
@@ -82,7 +83,7 @@ const NOT_SIGNED_IN = /^Claude isn't signed in/;
 const LIVE_STEP = `The next step is marked on their screen, with its words. Say only a short neutral line in their language, like "Look at the screen and tell me when you've done it." You don't know what the step says: don't guess it or add to it. When they say done, next or pronto, call ${TEACH_LIVE_TOOL} again with their words.`;
 const LIVE_FINISHED = 'Teach me is finished and the marks are cleared. Say one short line in their language, like "Done, that was the last step."';
 const LIVE_STOPPED = 'Teach me mode ended and the marks are cleared. Say one short line in their language that you stopped.';
-const LIVE_SIGNED_OUT = "Teach me needs Claude, and Claude isn't signed in on this app, so nothing was shown and the mode ended. Tell them now, in their language: Teach me needs Claude connected (Sign in with Claude on the Model page in Settings). Don't look at their screen yourself.";
+const LIVE_SIGNED_OUT = () => `Teach me needs Claude, and Claude isn't signed in on this app, so nothing was shown and the mode ended. Tell them now, in their language: Teach me needs Claude connected (Sign in with Claude, in the panel, at ${signInPath()}). Don't look at their screen yourself.`;
 const LIVE_FAILED = "Claude didn't answer, so Teach me ended. Tell them so, in their language. Don't look at their screen yourself.";
 const LIVE_ASK = `They didn't say it's about their screen, so Teach me didn't start and nothing was shown. Ask them now, exactly this, in their language: "Quer que eu te mostre na tela?" (in English: "Want me to show you on the screen?"). Only if they say yes, call ${TEACH_LIVE_TOOL} again with the same request and confirmed: true. If they say no, just answer their request yourself, without the screen.`;
 const CANCELLED = { content: 'Cancelled: no step is coming for this. Nothing to say about it.', scheduling: 'SILENT' };
@@ -235,7 +236,7 @@ export function createTeach({ geminiNow = () => false, claude = null, onChange =
       let answer;
       try { answer = await ask(request, signal); } catch (err) {
         end('error');
-        return signedOut(err) ? LIVE_SIGNED_OUT : LIVE_FAILED;
+        return signedOut(err) ? LIVE_SIGNED_OUT() : LIVE_FAILED;
       }
       if (answer === null) return CANCELLED;
       await show(answer);

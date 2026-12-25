@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { agentEvents } from './agentstream.mjs';
 import { ClaudeCodeAgent } from './claudecode.mjs';
 import { claudeLogin } from './claudelogin.mjs';
+import { placeNote, signInPath } from './findapp.mjs';
 import { APPS_TOOL } from './livebrain.mjs';
 
 // The quickest Claude: in a call the wait is what's felt. settings.json's liveClaudeModel picks another (claude-sonnet-5-5).
@@ -19,7 +20,7 @@ export const CLAUDE_GUIDANCE = `Claude is your deeper thinking in this call. Ans
 
 const SYSTEM = `You are the thinking half of a voice assistant. A voice model is on a live call with the user and passes you what needs real thought; it then says your answer out loud. Answer in the language of the question (Brazilian Portuguese if unclear). Lead with the answer, then the reasons that matter. Plain spoken prose, no markdown, lists, links or emoji, about 120 words at most, unless they asked for a text to keep (an email, a document): then write that text in full. You have no tools and can't see their screen, files or the web: if something you need is missing, say what it is instead of guessing.`;
 
-const NOT_SIGNED_IN = "Claude isn't signed in on this app, so nothing was asked. Tell them now, in their language: Claude is not connected, and they can sign in with Claude on the Model page in Settings. Don't answer the question in its place unless they ask you to.";
+const NOT_SIGNED_IN = () => `Claude isn't signed in on this app, so nothing was asked. Tell them now, in their language: Claude is not connected, and they can sign in with Claude in the panel, at ${signInPath()}. Don't answer the question in its place unless they ask you to.`;
 const failed = (why) => `Claude didn't answer (${why}). Tell them so. Don't answer the question in its place unless they ask you to.`;
 
 // Connected apps (e-mail, sheets, docs, the calendar, any MCP or Composio connection) are Claude's alone: Gemini never
@@ -65,7 +66,7 @@ export function claudeTalk({ route, model, cwd, system, tools = () => [], maxTur
     let id, a, text = '', ok = false;
     const work = (async () => {
       const cc = await route();
-      if (!cc) { if (!told) { told = true; onSignedOut(); } throw new Error(NOT_SIGNED_IN); }
+      if (!cc) { if (!told) { told = true; onSignedOut(); } throw new Error(NOT_SIGNED_IN()); }
       id = modelId();
       if (all.aborted) return null;
       a = agentFor(cc, id);
@@ -91,7 +92,7 @@ export function claudeTalk({ route, model, cwd, system, tools = () => [], maxTur
     } catch (err) {
       const why = err?.message || String(err);
       // Claude Code itself says it isn't signed in ("Not logged in · Please run /login"): the same as no sign-in.
-      if (!/^Claude (isn't|didn't)/.test(why) && claudeLogin.check(why)) { if (!told) { told = true; onSignedOut(); } throw new Error(NOT_SIGNED_IN); }
+      if (!/^Claude (isn't|didn't)/.test(why) && claudeLogin.check(why)) { if (!told) { told = true; onSignedOut(); } throw new Error(NOT_SIGNED_IN()); }
       throw new Error(/^Claude (isn't|didn't)/.test(why) ? why : failed(why));
     } finally {
       if (!ok && agent === a) agent = null;
@@ -138,9 +139,10 @@ export function createAppsClaude({ route, model = DEFAULT_LIVE_CLAUDE_MODEL, cwd
  * The tools for one call: { tools, warm() }. route(): claudeCodeRoute's { executable, env }, null when Claude isn't
  * signed in. model: a Claude model id (a value or a function, read for each question). onSignedOut: runs the first time
  * a question finds no sign-in. apps: a createAppsClaude, whose tool joins these (cancel_claude stops it too).
- * query/startup: test seams.
+ * place(question): createAppAsk's answer when it asks where something is in the app; its note goes with the question,
+ * since Claude has no tools here. query/startup: test seams.
  */
-export function createLiveClaude({ route, model = DEFAULT_LIVE_CLAUDE_MODEL, cwd, onSignedOut = () => {}, log = () => {}, timeoutMs = TIMEOUT_MS, query, startup, apps = null }) {
+export function createLiveClaude({ route, model = DEFAULT_LIVE_CLAUDE_MODEL, cwd, onSignedOut = () => {}, log = () => {}, timeoutMs = TIMEOUT_MS, query, startup, apps = null, place = () => null }) {
   const talk = claudeTalk({ route, model, cwd, system: SYSTEM, maxTurns: 1, onSignedOut, log, timeoutMs, query, startup });
   return {
     tools: [
@@ -151,7 +153,10 @@ export function createLiveClaude({ route, model = DEFAULT_LIVE_CLAUDE_MODEL, cwd
           question: z.string().min(1).describe('The full request, in their language, so it makes sense on its own.'),
           context: z.string().optional().describe('What Claude needs to know that the question leaves out: facts they said, or text another tool returned.'),
         }),
-        execute: async ({ question, context }, { signal } = {}) => (await talk.ask(context ? `${question}\n\nContext from the call:\n${context}` : question, signal)) ?? CANCELLED,
+        execute: async ({ question, context }, { signal } = {}) => {
+          const note = placeNote(place(question)), asked = context ? `${question}\n\nContext from the call:\n${context}` : question;
+          return (await talk.ask(note ? `${asked}\n(${note})` : asked, signal)) ?? CANCELLED;
+        },
       },
       {
         name: 'cancel_claude',

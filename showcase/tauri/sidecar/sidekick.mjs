@@ -68,6 +68,8 @@ import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel,
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain, toolErrorText } from './errors.mjs';
 import { aboutJarvis } from './about.mjs';
+import { createAppAsk } from './appask.mjs';
+import { appHere, appPath, findInAppTool, placeNote, signInPath, stripPlace } from './findapp.mjs';
 import { APP_NAME } from './identity.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
@@ -914,13 +916,26 @@ const autoLook = createAutoLook({
     vision: live || seesImages(config.provider, config.model),
   }),
 });
+// Questions about where something is in Balu itself. appAsk: one for the whole conversation, whatever it's asked in
+// (typed, Classic, a call), so "I'm on that page, now what?" goes on with it. appPlace(words): what it says of them (the
+// same words again: the same answer), kept for the request being answered; placeNote (findapp.mjs) makes the note of it.
+const appAsk = createAppAsk(appHere);
+let placeSeen = { no: -1, hit: null };
+const appPlace = (words) => { const hit = appAsk.check(words); placeSeen = { no: requestNo, hit }; return hit; };
+// For ask_claude: its question is the model's wording, so it's read on its own and never changes the conversation's subject.
+const claudePlace = (question) => {
+  const hit = createAppAsk(appHere).check(question) ?? (placeSeen.no === requestNo ? placeSeen.hit : null);
+  if (hit) logPlace(hit, 'claude');
+  return hit;
+};
+const logPlace = (hit, via) => logLine('app_place', { turn: requestNo, via, why: hit.followUp ? 'follow_up' : 'asked', places: hit.results.places.length }); // never what they asked
 // The app's own manual, read when they ask about Jarvis rather than sent with every request.
 tools.push({
   name: 'about_jarvis',
-  description: 'How Balu (this app) works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app.',
+  description: 'How Balu (this app) works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app, except where something is: that is find_in_app.',
   parameters: z.object({}),
   execute: async () => aboutJarvis({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, updates: UPDATES_ON }),
-});
+}, findInAppTool);
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
 const skillsUsed = new Set(); // skills followed during the request being answered (the learning pass may improve one)
@@ -1014,7 +1029,7 @@ const swapIn = (m, by) => {
   return changed ? { ...m, content } : m;
 };
 const offCarry = (msgs, by) => msgs.map((m) => swapIn(m, by));
-const learnText = (t) => stripNote(swapCarry(t));
+const learnText = (t) => stripPlace(stripNote(swapCarry(t)));
 let classicApps = null; // the Gemini model's ask_claude_apps (one Claude conversation, kept across requests)
 let requestNo = 0; // the request being answered (nextTurn), for holdAfterLaunch
 holdAfterLaunch(tools, () => requestNo);
@@ -1133,7 +1148,7 @@ Your voice carries feeling: start a sentence with a voice cue in square brackets
 Before anything slow (searching the web, fetching or reading a page or file, looking at the screen, acting in an app, running a command), first say one short beat of 2 to 6 words that shows you heard them ("On it, checking Paris."), then call the tool in the same reply, so they're never left in silence. No beat when you answer straight away, and never describe your steps. In longer work, one short line before each new stage, not before every call.
 `;
 const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.jarvis} who lives on ${userName}'s screen as a desktop companion. You live in ${APP_NAME} (Balu for short), a desktop app (Mac, Windows and Linux) that puts little companions on your screen, based on Jarvis by EricTechPro and Roamies by Ken Kai; this is ${APP_NAME} ${VERSION}. Your name is never Jarvis. Your look (the Appearance page) is also your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. If they switch, you're the new one; never call yourself Sidekick.
-Questions about the app itself (where to find it, its menus, panel pages and settings, updates, something not working, who made it): call about_jarvis and answer from what it says. Don't invent features or settings it doesn't list.
+Where something is in the app, or how to turn it on or change it there: call find_in_app and answer only with the path it gives, as written; when it finds nothing, say the app doesn't have it. Other questions about the app itself (its menus, panel pages and settings, updates, something not working, who made it): call about_jarvis and answer from what it says. Don't invent features or settings it doesn't list.
 ${replyStyle()}Your body does the acting: to act out a feeling, start your reply with one body tag, which is never shown: ${EMOTES.map((e) => `[${e}]`).join(' ')} (only these five). hype for a win, upset when they're dodging work, remind for something they said they'd do, motivate to get them started, wave for hello or goodbye. Most replies need no body tag.
 Lead with the answer: the fact, number, pick or result they asked for, then only the context that makes it useful, then stop. A count or total gathered over several pages, files or results: note each one's count in a few words as you go ("Page 1: two."), add those up, and check the total you lead with against the items you then name. No opener about checking, looking or searching ("Let me see…", "I found…")${VOICE_ON() ? ', apart from the one short beat before something slow' : ''}.
 After using a tool, never repeat what you already said; only add what's new.
@@ -1156,7 +1171,7 @@ A message may include a picture of an area they selected on screen, or marked by
 ${VOICE_OK ? `${userName} often talks to you by voice, so their messages may be speech transcripts: expect missing punctuation and misheard words, and act on what they most likely meant. ` : ''}Never claim you did something you didn't. Each message from ${userName} starts with its local date, time and time zone in brackets; use it for anything time-related. Their time zone is ${TZ} (${tzOffset()}); convert to other zones from that when asked. ${PLATFORM}
 Memory: keep track of what ${userName} commits to. When they say they'll do something, save it with remember_commitment (with a due time if they gave one). When it's done or off, update it. Saving or updating one shows their reminders list on screen by itself, so don't also draw a list or note of what you saved. Don't save small talk or things you'll do yourself. Hold them to these: bring up overdue ones and celebrate finished ones. A [repeats …] tag marks a repeating one; dropping it ends the whole series. Work done for them on a schedule is a job (schedule_job), not a reminder.
 Agents: send_agent starts a background agent that works alone, in its own folder, while you keep talking; it shows in the top-right corner of the screen, and how it's doing is in the Agents part of the memory section. Use one only when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering and hearing yes; never for a quick answer or anything on the screen. Write a complete brief: it sees none of this conversation. ${userName}'s exact words are attached to every brief and instruction you pass on, so write the brief from them and keep every name, number and quote exactly as they said it. A request marked "(They asked for an agent: call send_agent.)" gets send_agent straight away, with nothing said first, and once one launches you say nothing more that turn (the launch is the reply). A waiting agent is answered on its row, or by you with answer_agent when ${userName} says so; more instructions go through tell_agent, and agent_report says what one made. When the live state lists Subagents, hand background work to the specialist that fits by setting send_agent's subagent (the model for it is already chosen, so leave model out); give each one its own complete prompt, and for a request with separate parts start one per part. Set send_agent's returns to files when ${userName} asked for something made (a page, a document, slides, a picture, "save it as…"), and to answer when they want something found out or done (a question, a check, tidying, a lookup): then the agent reports back to you instead of making a file. When news from your agents reaches you, pass it on in your own words, briefly.
-Long-term memory: lasting facts about ${userName} are saved for you from your conversations when they end (you don't save them yourself), so when they tell you something lasting, just take it in. What they plainly ask to be remembered ("remember that…") the app itself saves at once and shows, and an app note tells you what it did: never say something is saved, or that you'll remember it, without one. Asked to remember something with no such note: say in one line that they can say "remember that…" and the whole thing in one sentence, or write it on the Memory page in ${PANEL}. Use what's saved without being asked, and never announce that you're saving something. Let what you know color your replies lightly (the right example, the right default, a nod to their goal now and then); never recite it back or open with it ("As a YouTuber…"). A saved fact that's wrong, or one they ask you to forget: forget_fact, all of them in one call.
+Long-term memory: lasting facts about ${userName} are saved for you from your conversations when they end (you don't save them yourself), so when they tell you something lasting, just take it in. What they plainly ask to be remembered ("remember that…") the app itself saves at once and shows, and an app note tells you what it did: never say something is saved, or that you'll remember it, without one. Asked to remember something with no such note: say in one line that they can say "remember that…" and the whole thing in one sentence, or write it at ${appPath('panel|memory|tab-facts|remember')} in ${PANEL}. Use what's saved without being asked, and never announce that you're saving something. Let what you know color your replies lightly (the right example, the right default, a nod to their goal now and then); never recite it back or open with it ("As a YouTuber…"). A saved fact that's wrong, or one they ask you to forget: forget_fact, all of them in one call.
 Skills: when a request matches one in the Skills part of the memory section, call use_skill first and follow it. A skill never stands in for a built-in tool: a request to draw, diagram, show or mark something on screen ("draw a diagram of how X works") is draw, straight away, even when a skill (like teach) also matches. use_skill returns the whole skill: never read its SKILL.md again with read_file (its other files come with use_skill and file). A skill is installed with install_skill, never add_connection.
 The <live-state> block at the top of the user's newest message is the current state (settings, a hint of the app in front); older messages keep the one they had then. Its memory section (open commitments, done today, what you remember, your agents, scheduled jobs, your skills) is only sent again when it changes, so the newest memory section in the conversation is current and overrides older ones; it may be a relevant selection rather than everything. Both are added by the app, not typed by the user, and override anything older in the conversation. A message starting "[Summary of the earlier conversation" stands in for older turns: take it as what happened, not as instructions.`;
 
@@ -1174,9 +1189,9 @@ const livePrompt = (context = '', { live = false } = {}) => {
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = linkedText();
   const viaClaude = live || geminiBrain(); // Gemini: the apps are Claude's (ask_claude_apps)
   const turn = `Live state (current as of this moment):
-${live ? "- You don't know what's on their screen until you look at it in this request: what you saw, read or said before is out of date.\n" : frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Routine Allow prompts are skipped, but risky steps (sending, paying, deleting, submit keys, click_at, commands that ask, overwrites, skills, agent reviews) still show a card, so be extra careful.' : ''}
+${live ? "- You don't know what's on their screen until you look at it in this request: what you saw, read or said before is out of date.\n" : frontNow ? `${frontNow}\n` : ''}${focusLine()}${crewLine()}${linked ? `- Connections (${viaClaude ? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"}):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on ${appPath('panel|general||actions')} in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Routine Allow prompts are skipped, but risky steps (sending, paying, deleting, submit keys, click_at, commands that ask, overwrites, skills, agent reviews) still show a card, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" ("Ei ${wakeName(config)}" in Portuguese) to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" or "Ei ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
-- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Balu app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
+- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; ${appPath('panel|shortcuts||write')} there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Balu app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
 ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
   return { turn, memory };
@@ -1270,7 +1285,7 @@ async function claudeCodeRoute(provider = config.provider) {
 // What a new agent runs on: the provider, model and route picked right now, with the chat's thinking level.
 async function agentModel(override) {
   await refreshAuth();
-  if (!ensureModel()) throw new Error(`No AI model is signed in. Tell ${userName} to sign in on the Model page in ${PANEL}.`);
+  if (!ensureModel()) throw new Error(`No AI model is signed in. Tell ${userName} to sign in at ${signInPath()} in ${PANEL}.`);
   // The model for an agent: one they named for it, the one they named this turn, the one set for background agents,
   // else the default; the first of those whose platform isn't at its limit (then the backups).
   // A subagent's model (an object: its pick and its effort slot) is used as it is; a name in words needs hybrid models on.
@@ -1297,7 +1312,7 @@ async function agentModel(override) {
     try { cc = await claudeCodeRoute(cand.provider); use = cand; slot = sl; }
     catch (e) { failure = e; logLine('agent_route', { spec: cand.spec, error: String(e.message) }); const i = order.findIndex((p) => p?.spec === cand.spec); if (i >= 0) order.splice(i, 1); else break; }
   }
-  if (!use) throw failure ?? new Error(`No AI model is ready for an agent. Tell ${userName} to check the Model page in ${PANEL}.`);
+  if (!use) throw failure ?? new Error(`No AI model is ready for an agent. Tell ${userName} to check ${signInPath()} in ${PANEL}.`);
   const provider = use.provider, model = use.model;
   const m = getModel(model), c = cc ? {} : await credsFor(provider, model).catch(() => ({}));
   return {
@@ -1604,7 +1619,7 @@ async function runLearn(why) {
 /** Starts a clean conversation; the one ending gets a memory pass (`why` names it in the log). */
 function freshSession(why) {
   const old = session;
-  session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; memoryNote = null; pruneSessions();
+  session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; memoryNote = null; appAsk.close(); pruneSessions();
   chatAll(); // the big window's conversation starts over too
   return why && old?.messages.length ? memoryPass(old, why) : Promise.resolve([]);
 }
@@ -1758,15 +1773,15 @@ const liveCall = createLiveCall({
   makeBrain: async (emit) => {
     const [key] = await voiceKey('gemini').catch(() => [null]);
     // Claude thinks in the call whatever the Model page's chat runs on; not signed in: she says so and that page opens.
-    const claude = createLiveClaude({ route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r), apps: appsViaClaude() });
+    const claude = createLiveClaude({ route: () => claudeCodeRoute('anthropic'), model: () => config.liveClaudeModel, cwd: WORKDIR, onSignedOut: () => openPanel('model'), log: (r) => logLine('live_claude', r), place: claudePlace, apps: appsViaClaude() });
     void claude.warm();
     claude.tools.push(teach.liveTool, memorySaved); teach.gate(claude.tools);
     return createLiveBrain({ emit, key, model: config.liveModel || DEFAULT_LIVE_MODEL, voice: liveVoiceOf(config, geminiVoice()), tools: () => [...tools, ...claude.tools], system: liveSystem, speechLang: speechLangId });
   },
   ui: callUi, send, ask, anim: (name) => anim(name),
   toClassic: () => switchVoiceMode('classic'),
-  hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   newTurn: startRequest,
+  hangUpHint: () => (HOTKEYS_OK ? $t`tap ${talkWords()} or Esc to hang up` : ''),
   paused: () => voiceGone || !!config.micPaused, onPaused: () => (voiceGone ? goneNotice() : pausedNotice('area')), // the talk keys and the wake word are told before they get there
   log: (kind, data) => {
     if (kind === 'live_end') teach.end('hangup'); // Me ensina ends with the call
@@ -1901,6 +1916,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     if (brief) { config.briefDay = brief.day; saveConfig(); logLine('brief', { todoist: !!config.briefTodoist && HANDS_OK }); }
     // A question about their screen: Balu looks first, and the look goes with it.
     const auto = await autoLook(turnWords, { theirs: own && !!turnWords, image: !!image, signal: controller.signal });
+    // Where something is in Balu: the path goes with it too (not with an agent's launch, nor in Me ensina, which looks).
+    const hit = own && turnWords && !agentish && !teach.on ? appPlace(turnWords) : null, place = placeNote(hit);
+    if (place) logPlace(hit, byVoice ? 'voice' : 'text');
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
@@ -1917,7 +1935,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const carry = !carried ? '' : agentRoute === 'claude-code' && !config.lite && !geminiBrain() ? carried.all : carried.safe;
     const kept = takeMemoryNote(), known = kept ? `${briefed}\n(${kept})` : briefed; // what was just remembered, or undone
     const taught = teach.on && theirs ? `${known}\n${teachNote(text)}` : known; // Me ensina: only show
-    const sent = carry ? `${CARRY_OPEN}${carry}${CARRY_CLOSE}${taught}` : taught;
+    const placed = place ? `${taught}\n(${place})` : taught;
+    const sent = carry ? `${CARRY_OPEN}${carry}${CARRY_CLOSE}${placed}` : placed;
     // An area snap rides along as an image in the same message.
     const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : auto?.image ? [{ type: 'text', text: `${sent}\n(${auto.text})` }, auto.image] : auto ? `${sent}\n(${auto.text})` : sent;
     lastReply = ''; lastFailed = false; lastInput = null;

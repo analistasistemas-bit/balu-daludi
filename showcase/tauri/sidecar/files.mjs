@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { signInPath } from './findapp.mjs';
 import { $k, $t } from './i18n.mjs';
 import { claudeTalk } from './liveclaude.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
@@ -52,7 +53,7 @@ const ASK_SYSTEM = `You answer a person's questions about files they keep on the
 // What a caller that isn't Claude on the subscription (Gemini, in a Live call or as the chat's model; any other model)
 // gets: never a file's name, what it says or the answer.
 const DONE_PRIVATE = `Done: Claude's answer about the file is on their screen. Say only a short neutral line in their language, like "A resposta está na tela." You don't know what it says or what the file is: don't guess it, sum it up or add to it.`;
-const SIGNED_OUT_TOOL = "Questions about files need Claude, and Claude isn't signed in on this app, so nothing was asked. Tell them now, in their language: to ask about files, sign in with Claude (the Model page in Settings). Don't answer in its place and don't guess what the file says.";
+const SIGNED_OUT_TOOL = () => `Questions about files need Claude, and Claude isn't signed in on this app, so nothing was asked. Tell them now, in their language: to ask about files, sign in with Claude (in the panel, at ${signInPath()}). Don't answer in its place and don't guess what the file says.`;
 const CANCELLED = { content: 'Cancelled: no answer about the file is coming. Nothing to say about it.', scheduling: 'SILENT' };
 
 // ---------- names, kinds ----------
@@ -427,7 +428,7 @@ export function createFiles({
         if (f.many) throw new Error(hidden ? `More than one file matches that. Ask ${userName} which one, by another word of its name.` : `More than one file matches:\n${(f.matches ?? load().files).map(line).join('\n')}\nCall again with the id.`);
         let r;
         try { r = await ask([f], question, ctx.signal); } catch (e) {
-          if (e instanceof FileError && e.key === SIGNED_OUT) return SIGNED_OUT_TOOL;
+          if (e instanceof FileError && e.key === SIGNED_OUT) return SIGNED_OUT_TOOL();
           if (e instanceof FileError && e.key === BUSY) throw new Error('Claude is already reading a file. Try again when it finishes.');
           if (e instanceof FileError && [CANT_READ, IMAGE_BIG, NO_TEXT].includes(e.key)) throw new Error(`${e.message} Tell them so.`);
           throw new Error("Claude didn't answer about the file. Tell them so; don't answer in its place.");

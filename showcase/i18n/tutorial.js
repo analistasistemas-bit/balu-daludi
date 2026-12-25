@@ -875,7 +875,7 @@
       where: T('Any spoken or written request', 'Qualquer pedido falado ou escrito'),
       say: T('Can you read my emails?', 'Você consegue ler meus e-mails?'),
       synonyms: { en: ['help', 'what can you do', 'settings', 'how'], pt: ['ajuda', 'o que você faz', 'ajustes', 'como'] },
-      covers: { tools: ['about_jarvis'] },
+      covers: { tools: ['about_jarvis', 'find_in_app'] },
     }),
 
     // 13. Hidden unless the bridge is on

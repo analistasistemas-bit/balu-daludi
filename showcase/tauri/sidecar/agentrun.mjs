@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { ClaudeCodeAgent } from './claudecode.mjs';
 import { CodexAgent } from './codex.mjs';
 import { agentEvents } from './agentstream.mjs';
+import { findInAppTool } from './findapp.mjs';
 import { createTools } from './tools.mjs';
 import { guardTools } from './loopguard.mjs';
 import { $k } from './i18n.mjs';
@@ -95,7 +96,7 @@ async function run({ agent: a, model: md, content }) {
     },
   });
   const tools = [
-    ...guardTools(toolsFor(a.type, all)),
+    ...guardTools(toolsFor(a.type, [...all, findInAppTool])),
     {
       name: 'plan', description: 'Say what you are doing now, in one short line (under 60 characters). It shows on your row in the corner of their screen. Call it at the start of each new stage.',
       parameters: z.object({ now: z.string().min(1).max(120) }),
