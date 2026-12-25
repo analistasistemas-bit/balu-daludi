@@ -1757,10 +1757,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   let answered = false;
   if (theirs) {
     const asked = teach.heard(text);
-    if (asked === null) {
-      const off = refused && await readyAgent(); // nothing to teach with: said now, not after their yes
-      return off ? noAnswer(off, refused) : teachOffer(text, byVoice);
-    }
+    if (asked === null) return teachOffer(text, byVoice, refused);
     if (asked !== text) { chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text }); answered = true; text = asked; }
   }
   if (theirs && teach.on && isGoogleModel(config.provider, config.model)) return teachClassic(text, byVoice, answered);
@@ -2026,7 +2023,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   }
 }
 // "Me ensina a tabuada": nothing on the screen in it, so Balu asks before showing (teach.heard keeps it 2 minutes).
-function teachOffer(text, byVoice) {
+async function teachOffer(text, byVoice, refused) {
+  const off = refused && await readyAgent(); // nothing to teach with: said now, not after their yes
+  if (off) return noAnswer(off, refused);
   const line = $t('Want me to show you on the screen?');
   if (!session && !intro) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
   chatAppend({ role: 'user', via: byVoice ? 'voice' : 'text', text: String(text) });
