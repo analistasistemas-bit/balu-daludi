@@ -65,7 +65,7 @@ const NOBODY = /^(?:channels?|cana(?:l|is)|search|pesquisar?|buscar?|(?:mentions
 const HEADER_WORDS = /^(?:search|pesquisar?|buscar?|procurar|(?:video |voice |start (?:a )?|audio )?calls?|(?:video|audio|voice) ?call|ligar|liga[çc](?:[ãa]o|[õo]es)|chamadas?(?: de (?:v[ií]deo|voz|[áa]udio))?|v[ií]deo|video|voice|voz|[áa]udio|online|offline|away|ausente|dispon[ií]vel|available|details|detalhes|info|menu|more(?: options)?|mais(?: op[çc][õo]es)?|options|op[çc][õo]es|back|voltar|close|fechar|minimi[sz]e|minimizar|maximi[sz]e|maximizar|zoom|settings|ajustes|configura[çc][õo]es|profile|perfil|contact info|dados do (?:contato|grupo)|archived?|arquivad[ao]s?|status|calls|send|enviar|add|adicionar|mute|silenciar|unread|n[ãa]o lidas?|all|tod[ao]s|favorites|favorit[ao]s|pin(?:ned)?|fixad[ao]s?|today|hoje|yesterday|ontem)$|^(?:last seen|visto por|(?:tap|click|clique|toque) )|(?:typing|digitando|escrevendo|recording|gravando)(?:…|\.{3})?$|^[\d\s:.,/+()-]*(?:[ap]\.?m\.?)?$/iu;
 // "Message to Ana", "Digite uma mensagem para Ana", "Message #team".
 const NAMED_BOX = /(?:message|mensagem)\s+(?:(?:to|para|for)\s+|(?=[@#]))(\S.*)$/iu;
-const quoted = (s) => String(s).replace(/[^\p{L}\d ]/gu, '\\$&');
+const quoted = (s) => String(s).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'); // (only these: with u, any other one escaped is an error)
 /** A window's title without what changes on its own: the unread count next to the app's name ("(3) WhatsApp"; in any other
  *  place "(1)" may be somebody's name), "Edited", a browser's name. */
 export const plainTitle = (title, app = '') => {

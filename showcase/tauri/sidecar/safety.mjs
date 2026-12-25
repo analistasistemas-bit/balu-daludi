@@ -129,7 +129,7 @@ const LABEL_CUT = 80; // where the helpers cut a label
 // Names too common to ask every time, which still publish a text ('post') or settle a payment ('money') in some windows.
 // Only the plan's side knows the window (tools.mjs act_in_app), so they aren't in RISKY_CLICK nor in the helpers. Only the
 // whole name, with no more letters: "✓ Confirmar", "Confirmar R$ 120,00", "Comentar (12)".
-const MAYBE = /^[^\p{L}]*(?:(comentar|comment|tuitar)|confirmar|confirm|aprovar|liquidar|amortizar)(?!\p{L})(?:[^\p{L}]|r(?=\$))*$/iu;
+const MAYBE = /^[^\p{L}]*(?:(comentar|comment|tuitar|(?:publicar|adicionar|postar|add|post) (?:(?:um|o|seu|a|your) )?(?:coment[aá]rio|comment))|confirmar|confirm|aprovar|liquidar|amortizar)(?!\p{L})(?:[^\p{L}]|r(?=\$))*$/iu;
 export const maybeRisky = (name) => { const m = readings(String(name ?? '').slice(0, NAME_MAX)).map((s) => MAYBE.exec(s)).find(Boolean); return !m ? '' : m[1] ? 'post' : 'money'; };
 /** Does this text speak of a payment, a Pix, a transfer or an amount? */
 export const aboutMoney = (text) => /[$€]|(?<!\p{L})(?:pagamentos?|pagar|payments?|pay|pix|transfer[eê]ncias?|transferir|transfers?|valor|amount)(?!\p{L})/iu.test(String(text ?? '').normalize('NFC'));
@@ -254,6 +254,19 @@ export function placeKind(app, title = '', { id = '', url = '' } = {}) {
   return a ? 'other' : 'unknown';
 }
 export const isCodeEditor = (app) => CODE_EDITOR.test(String(app ?? ''));
+// The apps where typing only writes, by their whole name: "Terminal de pagamento" is none of them, nor is any page.
+const ONLY_WRITES = {
+  terminal: /^(?:terminal|windows ?terminal|openconsole|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|konsole|gnome-terminal(?:-server)?|(?:windows )?powershell(?: 7)?|pwsh|cmd|command prompt|prompt de comando|git bash|mintty|xterm|tabby|tilix|terminator|ptyxis|kgx|putty)(?:\.exe)?$/i,
+  editor: /^(?:textedit|editor de texto|text editor|gnome-text-editor|gedit|kate|mousepad|notes|notas|notepad|bloco de notas|(?:microsoft )?(?:word|onenote)|wordpad|pages|stickies|sticky notes|libreoffice(?: writer)?|soffice(?:\.bin)?|obsidian|bear|notion|evernote|typora|ulysses|scrivener)$/i,
+  code: /^(?:(?:microsoft )?visual studio(?: code)?(?: - insiders)?|vs ?code|code(?: - (?:insiders|oss))?|vscodium|codium|cursor|windsurf|zed(?: preview)?|sublime text(?: \d)?|xcode|intellij idea(?: (?:ce|ultimate|community edition))?|pycharm(?: (?:ce|professional|community edition))?|webstorm|phpstorm|goland|rider|clion|rubymine|datagrip|android studio|textmate|nova|bbedit|coteditor|notepad\+\+|macvim|gvim|emacs)(?:\.exe)?$/i,
+};
+/** 'editor' (its lines go in whatever they say), 'terminal' (a line does nothing until Return), or '' for any other app. */
+export function onlyWritesIn(app, title = '') {
+  const a = String(app ?? '').trim();
+  if (ONLY_WRITES.terminal.test(a)) return 'terminal';
+  if (ONLY_WRITES.editor.test(a)) return 'editor';
+  return ONLY_WRITES.code.test(a) ? (placeKind(a, title) === 'terminal' ? 'terminal' : 'editor') : '';
+}
 // The terminal inside a code editor, by the name of the control that has the focus ("Terminal 1, zsh").
 export const isShellField = (label) => /^\s*(?:(?:terminal|entrada do terminal|terminal input)(?![-\w.])|(?:zsh|bash|pwsh|powershell)(?![-\w.]))/i.test(String(label ?? ''));
 // In an e-mail: its own fields, by name; the box of a chat that shares the window (Google Chat in Gmail: "History is
@@ -1310,6 +1323,24 @@ function pausedAds(args) {
   return walk(args, 0) === true;
 }
 
+// Money, in a tool's name or in what a field of its arguments is called, in English and Portuguese: a payment, a charge, a
+// credit, a price or an amount. Whole words ("tooltip", "feed" and "payload" are none), and what's written on to the longer ones ("paymentLink").
+const MCP_MONEY = new RegExp('(?:^|_)(?:pay(?!load|ne)[a-z]*|paid|pag[oa]s?|(?:pagament|pagar|checkout|invoice|fatura|boleto|cobranc|subscription|assinatura|purchas|donat|doac|topup|recarga|giftcard|refund|reembols|estorn|deposit|withdraw|transferenc|emprestim|investiment|investment|installment|billing|parcela|currenc|crypto|cripto|bitcoin|pix)[a-z]*|top_ups?|' +
+  'teds?|credits?|creditos?|debits?|debitos?|bids?|lances?|bets?|wagers?|apostas?|gifts?|tips?|gorjetas?|loans?|trades?|offers?|ofertas?|bills?|charges?|fees?|taxas?|saques?|resgates?|compras?|pedidos?|balances?|saldos?|wallets?|carteiras?|' +
+  'money|dinheiro|moedas?|coins?|budgets?|amounts?|valor(?:es)?|prices?|pricing|precos?|costs?|custos?|cents|centavos|brl|usd|eur)[0-9]*(?:_|$)');
+const moneyWord = (x) => MCP_MONEY.test(snake(String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')));
+/** Do a call's arguments have a field about money (amount, valor, price, currency…, mode: "payment"), however deep? In doubt (too deep) it's a yes. */
+function moneyArgs(raw, depth = 0) {
+  let v = raw;
+  if (typeof v === 'string' && /^\s*[[{]/.test(v)) try { v = JSON.parse(v); } catch { return false; }
+  if (v == null || typeof v !== 'object') return false;
+  if (depth > 12) return true;
+  if (Array.isArray(v)) return v.some((x) => moneyArgs(x, depth + 1));
+  return Object.entries(v).some(([k, x]) => x != null && (moneyWord(k) || moneyArgs(x, depth + 1)
+    // What the call is for, or a field given as { name: "amount", value: 10 }.
+    || (typeof x === 'string' && x.length <= 40 && moneyWord(x) && (/(?:^|_)(?:mode|type|kind|intent|purpose)$/.test(snake(k)) || (/^(?:name|key|field|property|id)$/i.test(k) && Object.keys(v).some((y) => /^values?$/i.test(y)))))));
+}
+
 /** Does a tool's name say it acts on the world (send, delete, pay…)? */
 export const riskyMcpName = (name) => MCP_RISKY.test(snake(name));
 
@@ -1333,7 +1364,7 @@ const knownRead = (name, where) => KNOWN_READS.find((k) => k.at.test(String(wher
 
 /** A call to a connected server's tool: { name, annotations, args, server, where }, where: the server's address or command.
  *  A read-only tool (readOnlyHint, not destructive, not named like an action) is SAFE. Anything else ASKs; `always` means even "Skip Allow prompts" doesn't
- *  skip it: all but the everyday steps simpleMcpStep knows. The server's own marks can add a question, never free one. */
+ *  skip it: all but the everyday steps simpleMcpStep knows, and those too when they're about money. The server's own marks can add a question, never free one. */
 export function checkMcpCall({ name, annotations, args, server, where } = {}) {
   const a = annotations ?? {}, always = () => ({ ...verdict(ASK, $t('It can change, send or delete things.')), always: true });
   const known = knownRead(name, where);
@@ -1348,5 +1379,6 @@ export function checkMcpCall({ name, annotations, args, server, where } = {}) {
   if (riskyMcpArgs(args, { reads: reads || step === 'read', draft: draftOnly(snake(name)) })) return always();
   if (reads) return verdict(SAFE);
   if (step === 'write' && adsStep(name, server) && !pausedAds(args)) return always();
+  if (step === 'write' && (moneyWord(name) || moneyArgs(args))) return always(); // a name that only reads (list_payments) keeps its own rule
   return step ? { ...verdict(ASK, $t("The server doesn't say it only reads.")), always: false } : always();
 }

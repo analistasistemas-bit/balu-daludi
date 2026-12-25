@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { wholeRead } from './wholeread.mjs';
 
 const HANDS_OS = ['darwin', 'win32'].includes(process.platform);
 // Inside HOME (npm test gives each file a temp HOME): write_file only writes under the home folder.
@@ -21,7 +22,8 @@ if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'butto
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Chrome', title: 'Cards', frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 process.env.JARVIS_HANDS = fake;
 const { createTools, guardFetch, sideSearchFor } = await import('../tools.mjs');

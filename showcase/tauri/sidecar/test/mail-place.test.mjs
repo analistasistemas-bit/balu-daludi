@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mail-place-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -66,7 +67,8 @@ if (a[0] === 'locate' && a[1] === 'front' && s.front) o = { ok: true, window: { 
 if (a[0] === 'front') o = { ok: true, app: s.app, title: s.title ?? '', ...(s.bundle ? { bundle: s.bundle } : {}), ...(s.exe ? { exe: s.exe } : {}), ...(s.url ? { url: s.url } : {}) };
 if (s.swap && a[0] === 'ui' && a[2] !== 'controls') fs.writeFileSync(file, JSON.stringify(s.swap));
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((x) => x.do), window, controls: list, texts: [] };
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o, { url: s.url })));
 `);
 const END = process.platform === 'darwin' ? 'cmd+right' : 'end'; // only takes the cursor to the end of a text that's there
 const type = (text) => ({ do: 'type', text }), fill = (field, text) => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });

@@ -827,7 +827,7 @@ const userName = (() => {
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply. In a
 // Live call, she says them after draw answers, and draw's overlay messages wait in the call for her voice (livecall.mjs).
 let turnVoice = null;
-const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
+const { tools, hands, whereNow, frontNow: frontData, frontBounds, askAddress, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
@@ -1381,7 +1381,8 @@ function onInkButton(part) {
   const v = checkDrawAction({ kind: 'button', action: a });
   if (v.level !== SAFE) return console.error('ink button blocked:', v.reason);
   if (a.do === 'ask') enqueue(a.value.slice(0, 600), { interrupt: true });
-  else if (a.do === 'open') openUrl(a.value);
+  // (One that pays, confirms or signs by being opened needs a yes: the button's words are the model's.)
+  else if (a.do === 'open') askAddress(a.value, {}).then(() => openUrl(a.value), () => logLine('ink_button_not_opened', {}));
   else if (a.do === 'copy') ink.copy(a.value);
 }
 // A quiz answered on screen: how it went rides along with their next message (within half an hour), so the model

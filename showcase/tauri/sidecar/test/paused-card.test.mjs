@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chrome } from './chromewindow.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const AFTER = 700; // JARVIS_PAUSED_AFTER_MS
 const model = await scriptedModel(), failed = [];
@@ -20,7 +21,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'balu-paused-hands-')), slowHa
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 fs.writeFileSync(slowHands, `const a = process.argv[2], window = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
 if (a === 'act') await new Promise((r) => setTimeout(r, 2000));
-console.log(JSON.stringify(a === 'windows' ? { ok: true, windows: [{ ...window, frontApp: true }] } : { ok: true, app: 'WhatsApp', title: 'Ana', window, done: ['click_text'], controls: [{ id: 1, role: 'button', label: 'Open', bounds: [10, 10, 80, 24] }], texts: ['Ana'] }));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(process.argv.slice(2), a === 'windows' ? { ok: true, windows: [{ ...window, frontApp: true }] } : { ok: true, app: 'WhatsApp', title: 'Ana', window, done: ['click_text'], controls: [{ id: 1, role: 'button', label: 'Open', bounds: [10, 10, 80, 24] }], texts: ['Ana'] })));
 `);
 let n = 0;
 

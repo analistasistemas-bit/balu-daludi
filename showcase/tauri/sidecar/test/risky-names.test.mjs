@@ -17,9 +17,12 @@ async function part(lang, skipAllow) {
     const r = await bank([click(name)], ['no']);
     assert.deepEqual([r.cards.length, clicked(r, name)], [1, false], r.result);
   });
-  for (const name of FINE) await it(`"${name}" asks nothing`, async () => {
-    const r = await bank([click(name)], ['no']);
+  // (In a bank any press asks: presslock.mjs.)
+  for (const name of FINE) await it(`"${name}" asks nothing, but in a bank`, async () => {
+    const r = await request(chats('', { app: 'Painel' }), [click(name)], ['no']);
     assert.deepEqual([r.cards.length, clicked(r, name)], [0, true], r.result);
+    const there = await bank([click(name)], ['no']);
+    assert.deepEqual([there.cards.length, clicked(there, name)], [1, false], there.result);
   });
   for (const name of ['Encaminhar', 'Forward']) {
     await it(`"${name}" in a chat asks, and the card doesn't say it goes to the chat that is open`, async () => {

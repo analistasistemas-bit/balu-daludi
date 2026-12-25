@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chrome } from './chromewindow.mjs';
 import { createLiveCall, LIVE_SCREEN_NOTICE, liveErrorText, liveScreenNotice } from '../livecall.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 import { oneYesNoAtATime } from '../tools.mjs';
 
 const failed = [];
@@ -99,7 +100,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'balu-live-hands-')), slowHand
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 fs.writeFileSync(slowHands, `const a = process.argv[2], window = { id: 7, app: 'WhatsApp', title: 'Ana', bounds: [0, 0, 800, 600] };
 if (a === 'act') await new Promise((r) => setTimeout(r, 2000));
-console.log(JSON.stringify(a === 'windows' ? { ok: true, windows: [{ ...window, frontApp: true }] } : { ok: true, app: 'WhatsApp', title: 'Ana', window, done: ['click_text'], controls: [], texts: ['Ana'] }));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(process.argv.slice(2), a === 'windows' ? { ok: true, windows: [{ ...window, frontApp: true }] } : { ok: true, app: 'WhatsApp', title: 'Ana', window, done: ['click_text'], controls: [{ id: 1, role: 'button', label: 'Open', bounds: [10, 10, 80, 24] }], texts: ['Ana'] })));
 `);
 const liveMac = `--import=${new URL('./livemac.mjs', import.meta.url)}`; // Live is a Mac's: this sidecar takes itself for one
 let n = 0;

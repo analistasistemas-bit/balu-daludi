@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_FOLDER } from '../identity.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cp14-test-'));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
@@ -24,7 +25,8 @@ const win = { id: 7, app: 'TextEdit', title: 'notes.txt', bounds: [0, 0, 800, 60
 let o = { ok: true, window: win };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window: win };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 process.env.JARVIS_HANDS = handsFake;
 

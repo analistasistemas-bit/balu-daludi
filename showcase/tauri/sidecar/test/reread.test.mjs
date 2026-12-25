@@ -12,6 +12,8 @@ async function common(lang, skipAllow, kinds) {
     assert.deepEqual([r.cards, r.sent, r.left.Bia, r.said.length], [[], [], typed ? LEFT + NEW : LEFT, 1], r.result);
     assert.ok(r.said[0].startsWith(w.noName) && r.reason.startsWith(w.noName), `${r.said} ${r.reason}`);
   };
+  // A window nobody can read may be a payment: the click that opens the chat has a card of its own, and so has the typing.
+  const PRESS = [false, undefined], cardsOf = (r) => r.cards.map((c) => [c.unread, c.text]);
   for (const [kind, scene, send, card] of kinds) {
     const is = (what, fn) => check(`${lang}, Skip Allow ${skipAllow ? 'on' : 'off'}, ${kind}: ${what}`, fn);
     const plan = [click('Bia'), type(NEW), send], before = ['Bia', NEW]; // looked at in between: is there a text there?
@@ -63,14 +65,16 @@ async function common(lang, skipAllow, kinds) {
       assert.deepEqual([r.sent, r.left.Bia], [[], ''], 'nor typed in the other one');
     });
     await is('not read before the yes', async () => {
-      const r = await request(scene(LEFT, { fail: ['ui'] }), plan, ['yes']);
-      if (scene === chats) return nameless(r, false);
-      assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[[true, undefined], [true, undefined]], [], LEFT + NEW], 'the yes to the warning is for typing: what is there then has its own');
+      const r = await request(scene(LEFT, { fail: ['ui'] }), plan, ['yes', 'yes', 'yes', 'yes']);
+      assert.deepEqual(cardsOf(r)[0], PRESS, r.result);
+      if (scene === chats) return nameless({ ...r, cards: r.cards.slice(1) }, false);
+      assert.deepEqual([cardsOf(r).slice(1), r.sent, r.left.Bia], [[[true, undefined], [false, NEW], [true, undefined]], [], LEFT + NEW], 'the yes to the warning is for typing: what is there then has its own');
     });
     await is('not read before the yes, another one opened', async () => {
-      const r = await request(scene(LEFT, { fail: ['ui'] }), plan, [[(x) => { x.open = 'Caio'; }, 'yes'], 'no']);
-      if (scene === chats) return nameless(r, false);
-      assert.deepEqual([r.cards[0].unread, r.sent, r.left.Bia, r.left.Caio], [true, [], LEFT, OTHER], r.result);
+      const r = await request(scene(LEFT, { fail: ['ui'] }), plan, ['yes', [(x) => { x.open = 'Caio'; }, 'yes'], 'no']);
+      assert.deepEqual(cardsOf(r)[0], PRESS, r.result);
+      if (scene === chats) return nameless({ ...r, cards: r.cards.slice(1) }, false);
+      assert.deepEqual([r.cards[1].unread, r.sent, r.left.Bia, r.left.Caio], [true, [], LEFT, OTHER], r.result);
     });
     await is('not read after the yes', async () => {
       const r = await request(scene(LEFT), plan, [[(x) => { x.fail = ['ui', 'find-text']; }, 'yes'], 'no']);

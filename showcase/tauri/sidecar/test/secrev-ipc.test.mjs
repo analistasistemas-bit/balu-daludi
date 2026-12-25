@@ -16,6 +16,7 @@ import { createBridge } from '../bridge.mjs';
 import { createFlows } from '../flows.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 import { LANG } from './windowlang.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-secrev-ipc-')));
 
@@ -291,19 +292,21 @@ Date.now = () => { try { return Number(fs.readFileSync(${JSON.stringify(clock)},
     const log = path.join(dir, 'hands.jsonl'), hands = path.join(dir, 'hands.mjs');
     fs.writeFileSync(hands, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
-const win = { id: 7, app: 'Shop', title: 'Cart', bounds: [0, 0, 800, 600] };
+const win = { id: 7, app: 'Panel', title: 'Items', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') { const p = JSON.parse(a[1]); o = p.steps[0].do === 'click_text' ? { ok: false, error: 'Step 1: no visible text "Continue"', done: [] } : { ok: true, done: p.steps.map((s) => s.do), window: win }; if (!fs.existsSync(${JSON.stringify(clock)})) fs.writeFileSync(${JSON.stringify(clock)}, String(Date.now())); }
 if (a[0] === 'ocr-find') o = { ok: true, matches: [{ text: 'Pay now', bounds: [100, 100, 60, 20] }] };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [] };
-if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Shop', title: 'Cart', frontApp: true }] };
+if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Panel', title: 'Items', frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
-console.log(JSON.stringify(o));
+if (a[2] === 'all') o.controls = [{ id: 1, role: 'button', label: 'Next', bounds: [100, 100, 60, 20] }]; // (a window with nothing in it can't be told from a payment)
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
     const acts = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c[0] === 'act');
     const s = await sidecar({ settings: { allowActions: true }, env: { JARVIS_HANDS: hands, NODE_OPTIONS: `--import=${pathToFileURL(stopped)}` }, prefix: 'jarvis-secrev-ipc-' });
     await ready(s, model.baseUrl);
-    model.queue('pay', 'act_in_app', { target: 'Shop', steps: [{ do: 'click_text', text: 'Continue' }] });
+    model.queue('pay', 'act_in_app', { target: 'Panel', steps: [{ do: 'click_text', text: 'Continue' }] });
     const from = s.out.length;
     s.send({ type: 'voice', text: 'go on with the order [[pay]]' });
     const ask = (await s.next(isAsk, 'the card after the act', from, 30000)).msg;

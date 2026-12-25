@@ -12,6 +12,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-secrev-')));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
@@ -28,7 +29,9 @@ if (a[0] === 'act') { const p = JSON.parse(a[1]); o = { ok: true, done: p.steps.
 if (a[0] === 'ui') o = { ok: true, window: win, controls: /WhatsApp|Slack|Mail|Outlook|Messages|Telegram/.test(a[1] + win.app) ? [{ id: 1, role: 'text area', label: 'Message', value: box, bounds: [220, 540, 500, 40], focused: true }, { id: 2, role: 'button', label: win.title, bounds: [10, 200, 180, 24] }, { id: 3, role: 'button', label: win.title, bounds: [230, 12, 80, 20] }] : [], texts: [], note: '' }; // the open chat's row in the list of chats, and its top
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: win.id, app: win.app, title: win.title }] };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
-console.log(JSON.stringify(o));
+if (a[2] === 'all' && !o.controls.length) o.controls = [{ id: 1, role: 'text area', label: 'Document', value: 'My notes', focused: true, bounds: [0, 40, 800, 500] }, { id: 2, role: 'button', label: 'Open', bounds: [10, 10, 80, 20] }]; // (a window with nothing in it can't be told from a payment)
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 process.env.JARVIS_HANDS = fake;
 const { createTools } = await import('../tools.mjs');
@@ -94,7 +97,7 @@ for (const key of ['enter', 'kp enter', 'ctrl+enter', 'cmd+enter', 'cmd+shift+d'
   await t.act({ target: 'Finder', steps: [{ do: 'key', key: 'return' }] });
   await t.act({ target: 'TextEdit', steps: [{ do: 'fill', field: 'Name', text: 'Ana' }, { do: 'click_text', text: 'Open' }] });
   assert.equal(t.asked.length, 0, 'no card for normal steps');
-  assert.equal(acts().length, 3);
+  assert.equal(ran().length, 7);
 }
 { // click_at: always a card (no helper command says what is at a point); approved, marked confirmed.
   const t = make({ answers: [null] });

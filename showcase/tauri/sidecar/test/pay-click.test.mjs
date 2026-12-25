@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pay-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -29,18 +30,25 @@ const DIRECT = ['Solicitar reembolso', 'Ver estorno', 'Request a refund', 'Refun
   'Submit job offer', 'Submit work order', 'Confirm sort order', 'Confirm reservation details', 'Fazer upgrade do navegador', 'Retomar plano de leitura', 'Make default payment method', 'Oferta do dia', 'Clear all filters', 'Auto-renew subscription',
   'Get $10 off', 'Obter cupom de R$ 20', 'Complete this offer form', 'Top-up history', 'Retomar plano de aula', 'Começar plano de estudos', 'Assine nossa newsletter agora',
   'Agendar reunião', 'Reagendar', 'Schedule a meeting', 'Scheduled posts', 'Post schedule', 'Pagamentos agendados', 'Alterar plano de fundo', 'Minha assinatura', 'Investimentos', 'Empty state', 'Resgatar cupom', 'Atualizar plano de aula', 'Aceitar proposta de horário', 'Alterar plano de fundo da mesa…', 'Resgatar pontos', 'Alterar assinatura de e-mail', 'Alterar o plano de fundo da área de trabalho', 'Atualizar plano de projeto', 'View post comments', 'Agendar nova reunião', 'Baixar DOC', 'Fazer documento', 'Mandar mensagem'];
+// These names are about money by themselves, so on a page with them any press waits for a yes (presslock.mjs).
+const MONEY = ['Request a refund', 'Refund policy', 'Confirmar resgate de cupom', 'Ver investimentos', 'Baixar fatura', 'Solicitar Pix', 'View bill', 'Order history', 'Meus pedidos', 'Payment methods', 'Pagamentos',
+  'Ver parcelas', 'Quitar filtro', 'Quitar 3 filtros', 'Confirmar valor do filtro', 'Tênis R$ 199,90', 'Submit work order', 'Confirm sort order', 'Make default payment method', 'Auto-renew subscription', 'Get $10 off', 'Obter cupom de R$ 20',
+  'Assine nossa newsletter agora', 'Pagamentos agendados', 'Minha assinatura', 'Investimentos', 'Resgatar cupom', 'Resgatar pontos', 'Alterar assinatura de e-mail',
+  'Aceitar proposta de horário', 'Aposta', 'Bet slip', 'Confirm reservation details', 'Fazer upgrade do navegador', 'Liberar acesso', 'Minhas apostas', 'My bets', 'Oferta do dia', 'Redeem coupon', 'Retomar plano de aula', 'Retomar plano de leitura', 'Solicitar reembolso', 'Top-up history', 'Ver planos'];
 // An email of several paragraphs, longer than a card shows at once.
 const EMAIL = ['Olá, equipe!', ...Array.from({ length: 30 }, (_, i) => `Parágrafo ${i + 1}: ${'o orçamento da reforma, com ação e preço. '.repeat(6)}`), 'Até amanhã 👋\nEquipe'].join('\n\n');
 const LABELS = [...PAY, ...DELETE, ...SEND, ...DIRECT];
-// A stand-in for each of the two sidecars, with its own log of what ran.
+// A stand-in for each of the two sidecars, with its own log of what ran. Each click is in an app of its own, whose whole
+// reading has only that button.
 const hands = (name) => {
-  const log = path.join(TMP, `${name}.jsonl`), file = path.join(TMP, `${name}.mjs`);
-  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
+  const log = path.join(TMP, `${name}.jsonl`), file = path.join(TMP, `${name}.mjs`), shown = path.join(TMP, `${name}.json`);
+  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), wholeRead = ${wholeRead};
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 // The message has what this app's acts typed: a field's value comes with 80 characters, its whole text with find-text, up to 2000.
 let body = '';
 for (const c of fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act')) for (const x of JSON.parse(c[1]).steps) body = x.do === 'type' ? body + x.text : x.text === 'Programar envio' ? '' : body;
-const mail = a.some((x) => /Mail|window"?:8/.test(x)), said = [...body], window = { id: mail ? 8 : 7, app: mail ? 'Mail' : 'Loja', title: mail ? 'Nova mensagem' : 'Carrinho', bounds: [0, 0, 800, 600] };
+const shown = JSON.parse(fs.readFileSync(${JSON.stringify(shown)}, 'utf8'));
+const mail = a.some((x) => /Mail|window"?:8(?!\\d)/.test(x)), said = [...body], window = { id: mail ? 8 : shown.id, app: mail ? 'Mail' : 'Loja ' + shown.id, title: mail ? 'Nova mensagem' : 'Vitrine', bounds: [0, 0, 800, 600] };
 const controls = ${JSON.stringify(LABELS)}.map((label, i) => ({ id: i + 1, role: 'button', label, bounds: [10, 10 + 20 * i, 180, 18] }));
 if (mail) controls.push({ id: 901, role: 'text field', label: 'Para', bounds: [300, 10, 400, 24] }, { id: 902, role: 'text area', label: 'Corpo da mensagem', bounds: [300, 40, 400, 300], focused: true, ...(body ? { value: said.slice(0, 80).join('') } : {}) });
 let o = { ok: true, window };
@@ -49,24 +57,28 @@ if (a[0] === 'find-text') o = { ok: true, window, matches: body.includes(a[2]) ?
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: window.app, title: window.title };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window, controls, texts: [] };
-console.log(JSON.stringify(o));
+if (a[2] === 'all') o.controls = controls.filter((c) => c.id > 900 || c.label === (mail ? 'Programar envio' : shown.label));
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
   // Somebody empties the message.
   const clear = () => fs.appendFileSync(log, `${JSON.stringify(['act', JSON.stringify({ steps: [{ do: 'click_text', text: 'Programar envio' }] })])}\n`);
-  return { file, clear, plans: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []) };
+  const show = (label, id) => fs.writeFileSync(shown, JSON.stringify({ label, id }));
+  show('', 7);
+  return { file, clear, show, plans: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []) };
 };
 
 const model = await scriptedModel(), failures = [];
 try {
   // Skip Allow on and off at once: each has its own sidecar, home and helper.
   await Promise.all([true, false].map(async (skipAllow) => {
-    const { file, plans, clear } = hands(`hands-${skipAllow}`);
+    const { file, plans, clear, show } = hands(`hands-${skipAllow}`);
     const s = await sidecar({ settings: { allowActions: true, skipAllow }, prefix: 'jarvis-pay-e2e-', env: { JARVIS_HANDS: file } });
     await ready(s, model.baseUrl);
     let k = 0;
     // One click on the label, by its words or (byId) by the id a read of the window gave it.
     const turn = async (label, answer, byId = false) => {
       const marker = `p${skipAllow}${++k}`, act = byId ? `${marker}>` : marker, from = s.out.length, before = plans().length;
+      show(label, 100 + k);
       if (byId) model.queue(marker, 'read_window', {});
       model.queue(act, 'act_in_app', { target: 'front', steps: [byId ? { do: 'click', id: LABELS.indexOf(label) + 1 } : { do: 'click_text', text: label }] });
       s.send({ type: 'voice', text: `please [[${marker}]]` });
@@ -100,10 +112,11 @@ try {
       });
     }
     for (const [i, label] of DIRECT.entries()) {
-      await check(`"${label}" goes ahead`, async () => {
+      const asks = MONEY.includes(label);
+      await check(`"${label}" ${asks ? 'asks, as any press where there is money' : 'goes ahead'}`, async () => {
         const r = await turn(label, null, i % 3 === 0);
-        assert.equal(r.review, undefined, 'no card');
-        assert.equal(r.ran.length, 1);
+        assert.equal(r.review?.target, asks ? label : undefined);
+        assert.equal(r.ran.length, asks ? 0 : 1);
       });
     }
     // The email typed, then "Programar envio": the click's card has all of it, and nothing runs before it. Once typed,

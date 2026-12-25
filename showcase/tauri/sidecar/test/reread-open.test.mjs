@@ -89,9 +89,9 @@ async function rest() {
     const other = await request(lines(chats(LEFT, { untitled: true })), plan, [[(x) => { x.open = 'Caio'; }, 'yes'], 'no']);
     assert.deepEqual([other.cards.length, other.sent], [0, []], other.result);
   });
-  await check('nothing of the window can be read: no card, nothing typed or sent', async () => {
+  await check('nothing of the window can be read: only the click that opens the chat asks (it may be a payment), nothing typed or sent', async () => {
     const r = await request(chats(LEFT, { fail: ['ui', 'find-text', 'locate'] }), plan, ['yes', 'yes', 'yes', 'yes']);
-    assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[], [], LEFT], r.result);
+    assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[[false, undefined]], [], LEFT], r.result);
   });
   await check('what was read there goes to no file', async () => {
     await request(chats(LEFT), plan, ['no']);

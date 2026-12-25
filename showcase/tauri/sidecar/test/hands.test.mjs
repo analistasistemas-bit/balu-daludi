@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { wholeRead } from './wholeread.mjs';
 
 if (!['darwin', 'win32'].includes(process.platform)) { console.log('hands tests: skipped (macOS and Windows only)'); process.exit(0); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hands-test-'));
@@ -14,9 +15,9 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const swap = ${JSON.stringify(path.join(dir, 'front.json'))};
 const win = fs.existsSync(swap) ? JSON.parse(fs.readFileSync(swap, 'utf8')) : { id: 7, app: 'TextEdit', title: 'notes.txt', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
-if (a[0] === 'act') { const p = JSON.parse(a[1]); o = p.app === 'NoSuchAppJarvisTest' ? { ok: false, error: 'No matching window is open.' } : { ok: true, done: p.steps.map((s) => s.do), window: win }; }
+if (a[0] === 'act') { const p = JSON.parse(a[1]); o = p.app === 'NoSuchAppJarvisTest' || win.gone ? { ok: false, error: 'No matching window is open.' } : { ok: true, done: p.steps.map((s) => s.do), window: win }; }
 // Live progress on stderr, as the real helpers write it: where each step lands, what it types, when it takes the cursor.
-if (a[0] === 'act' && JSON.parse(a[1]).app === 'HopTest') {
+if (a[0] === 'act' && JSON.parse(a[1]).steps.some((s) => s.text === 'my secret words')) {
   for (const d of [{ ev: 'start', window: win, steps: 3 }, { ev: 'step', i: 0, do: 'click', label: 'Save', bounds: [100, 200, 80, 24] }, { ev: 'step', i: 1, do: 'key', label: 'cmd+a' },
     { ev: 'borrow' }, { ev: 'step', i: 2, do: 'type', label: '', text: 'my secret words', bounds: [300, 400, 200, 30] }, { ev: 'return' }]) console.error('@' + JSON.stringify(d));
   console.error('not progress');
@@ -25,7 +26,11 @@ if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact'
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
 if (a[0] === 'front') { if (win.slowFront) { const t = Date.now(); while (Date.now() - t < 2000); } o = { ok: true, app: win.app, title: win.title, ...(win.url ? { url: win.url } : {}) }; }
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
-console.log(JSON.stringify(o));
+// (What is read right before a press: a note, with the cursor in it.)
+if (a[2] === 'all') { o.controls = [{ id: 1, role: 'text area', label: 'Nota', bounds: [0, 0, 800, 600], focused: true }]; o.texts = ['Oi']; }
+if (a[1] === 'app:NoSuchAppJarvisTest' && a[2] === 'all') o = { ok: false, error: 'No matching window is open.' };
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 process.env.JARVIS_HANDS = fake;
 const { createTools } = await import('../tools.mjs');
@@ -39,8 +44,7 @@ const ctx = { toolCallId: 't1' };
 fs.writeFileSync(log, '');
 const r = await tool('act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'key', key: 'cmd+end' }, { do: 'read_window' }, { do: 'type', text: 'hi' }] }, ctx);
 assert.match(r, /key, type/);
-const act = calls().find((c) => c[0] === 'act');
-assert.deepEqual(JSON.parse(act[1]).steps.map((s) => s.do), ['key', 'type']);
+assert.deepEqual(calls().filter((c) => c[0] === 'act').flatMap((c) => JSON.parse(c[1]).steps.map((s) => s.do)), ['key', 'type']);
 assert.ok(!calls().some((c) => c[0] === 'capture'), 'no window pictures taken while it works in an app');
 // Regression: only a read_window step failed the call; it reads the window instead.
 assert.match(await tool('act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'read_window' }] }, ctx), /^TextEdit — notes\.txt/);
@@ -60,7 +64,9 @@ assert.equal(calls().find((c) => c[0] === 'capture').length, 4, 'no preview thum
 {
   const seen = [];
   const made = createTools({ allowActions: () => true, ui: (m) => { if (m.kind === 'hands') seen.push(m); }, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
-  await made.hands('act', JSON.stringify({ app: 'HopTest', steps: [{ do: 'click', id: 1 }, { do: 'key', key: 'cmd+a' }, { do: 'type', text: 'my secret words' }] }));
+  // (Only the lock before every press reaches the helper's act: presslock.mjs.)
+  await assert.rejects(made.hands('act', JSON.stringify({ app: 'HopTest', steps: [{ do: 'click', id: 1 }] })), /through the lock/);
+  await made.tools.find((t) => t.name === 'act_in_app').execute({ target: 'HopTest', steps: [{ do: 'key', key: 'cmd+a' }, { do: 'type', text: 'my secret words' }] }, ctx);
   assert.deepEqual(seen, [{ kind: 'hands', on: true }, { kind: 'hands', step: { bounds: [100, 200, 80, 24] } }, { kind: 'hands', borrow: true },
     { kind: 'hands', step: { bounds: [300, 400, 200, 30] } }, { kind: 'hands', on: false }]);
   assert.ok(!JSON.stringify(seen).includes('secret'), 'typed text never reaches the overlay');
@@ -235,7 +241,9 @@ assert.match(opened, /no app called "NoSuchAppJarvisTest"/, 'treated as a link o
   await t.find((x) => x.name === 'act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'key', key: 'return' }] }, ctx);
   assert.deepEqual(seen, [{ on: true, acted: false }, { on: false, acted: true }], 'click-through on before acting, off after');
   seen.length = 0;
-  await t.find((x) => x.name === 'act_in_app').execute({ target: 'NoSuchAppJarvisTest', steps: [{ do: 'key', key: 'return' }] }, ctx).catch(() => {});
+  fs.writeFileSync(path.join(dir, 'front.json'), JSON.stringify({ id: 13, app: 'TextEdit', title: 'x', bounds: [0, 0, 800, 600], gone: true })); // closed right before the press
+  await assert.rejects(t.find((x) => x.name === 'act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'key', key: 'return' }] }, ctx));
+  fs.rmSync(path.join(dir, 'front.json'));
   assert.equal(seen.at(-1)?.on, false, 'click-through released after a failed act');
 }
 
@@ -341,13 +349,15 @@ assert.match(opened, /no app called "NoSuchAppJarvisTest"/, 'treated as a link o
   fs.writeFileSync(path.join(dir, 'front.json'), JSON.stringify({ id: 11, app: 'Notes', title: 'y', bounds: [0, 0, 800, 600] }));
   await T('take_screenshot').execute({ target: 'front' }, ctx);
   await typeFront();
-  assert.equal(lastPlan().window, undefined, 'another window in front: no pin to the old one');
+  assert.equal(lastPlan().window, 11, 'another window in front: no pin to the old one'); // the one just looked at
   fs.rmSync(path.join(dir, 'front.json'));
   if (process.platform === 'darwin') {
     await T('read_window').execute({ target: 'front' }, ctx);
     await assert.rejects(T('open').execute({ target: 'NoSuchAppJarvisTest' }, ctx), /no app called/);
+    fs.writeFileSync(path.join(dir, 'front.json'), JSON.stringify({ id: 12, app: 'Notes', title: 'z', bounds: [0, 0, 800, 600] }));
     await typeFront();
-    assert.equal(lastPlan().window, undefined, 'after an open: no pin to the window read before it');
+    assert.equal(lastPlan().window, 12, 'after an open: no pin to the window read before it');
+    fs.rmSync(path.join(dir, 'front.json'));
   }
 }
 // Every risky click gets its own card (F9): no Allow is remembered for the rest of the request, so two sends in one

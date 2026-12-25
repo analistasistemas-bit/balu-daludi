@@ -54,9 +54,15 @@ const SIMPLE = [
   ['meta', 'create_ad', { name: 'x', status: 'PAUSED' }], ['meta', 'create-ad', { ad: { name: 'x', status: 'paused' } }], ['meta', 'createAdSet', { name: 'x', status: 'DRAFT' }], ['meta', 'update_ad', { id: '1', status: 'pausado' }], ['meta', 'create_ads', { ads: [{ status: 'PAUSED' }, { status: 'DRAFT' }] }], ['meta', 'create_ad', { data: { name: 'x', status: 'PAUSED' } }], ['meta', 'create_ad', { paused: true }],
   ['acme', 'add_note', { title: 'x' }], ['acme', 'upload_photo', { path: 'a' }], ['acme', 'update_address', { street: 'x' }], ['acme', 'update_heading', { text: 'x' }], ['acme', 'create_download_folder', { name: 'x' }], ['acme', 'create_ad_hoc_note', { text: 'x' }], ['acme', 'update_task', { status: 'active' }],
   ['db', 'read_query', { query: 'select 1' }, RO], ['notion', 'query_database', { id: '1' }, RO],
+  // money: only looked up, or a word that only holds one, or in a text
+  ['bank', 'list_payment_links', {}, RO], ['shop', 'search_products', { max_price: 50, currency: 'BRL' }], ['shop', 'get_price', { id: '1' }], ['acme', 'get_balance', {}], ['acme', 'create_tooltip', { text: 'x' }], ['acme', 'update_payload', { payload: 'x' }],
+  ['trello', 'update_card', { type: 'text', mode: 'light', name: 'Pagar o boleto, R$ 120,00' }], ['docs', 'create_document', { title: 'Payment plan', content: 'Total amount: 10' }],
 ];
 // Risky or unknown: always asks, [tool, args, annotations].
 const ASKS = [
+  // money, in the name or in a field however deep
+  ['createPIXCharge'], ['create_paymentLink'], ['criar_pix'], ['create_deposit'], ['add_to_wallet'], ['update_budget'], ['create_row', { fields: [{ data: { 'Preço': 10 } }] }], ['create_item', { body: '{"unit_amount": 1200}' }],
+  ['create_record', { fields: [{ name: 'amount', value: 10 }] }], ['create_link', { options: { mode: 'subscription' } }], ['add_item', { totalPrice: '10' }],
   // delete, send, pay (as before)
   ['delete_email'], ['send_email'], ['sendMessage'], ['pay_invoice'], ['move_to_trash'], ['trash_file'], ['untrash_file'], ['create_payment'], ['create_payment_intent'], ['create_comment'], ['post_message'], ['archive', {}, { destructiveHint: true }],
   // the app doesn't know what the name does

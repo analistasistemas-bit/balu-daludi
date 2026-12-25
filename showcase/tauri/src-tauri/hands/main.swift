@@ -7,6 +7,7 @@
 //   jarvis-hands locate front|app:<name>|window:<id>   which window that is, without capturing (for the animation)
 //   jarvis-hands select <out.png>             drag to choose an area (built-in macOS selection UI)
 //   jarvis-hands ui front|app:<name>          the window's buttons, fields, etc. with ids
+//   jarvis-hands ui <target> all             its every phrase, page and browser bar apart, and whether that's all of it (for the sidecar's lock on a press only)
 //   jarvis-hands act <json>                   {"app":"Brave","steps":[{"do":"focus","id":3},{"do":"type","text":"hi"}]}
 //   jarvis-hands trusted [--prompt]           Accessibility permission status
 //   jarvis-hands locate-control <target> <id>  where one control (from `ui`) is on screen, for pointing
@@ -258,7 +259,7 @@ func axWindow(_ app: AXUIElement, _ w: Win?) -> AXUIElement? {
 }
 
 /// Walks the window's tree and numbers every control. Ids are stable for the same walk, so
-/// `act` re-walks and finds the same element by id (checking its label still matches).
+/// `act` re-walks and finds the element that has the id now, whatever it's called: only expect.target checks its role and label.
 func frontPid() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
 
 /// Brings the window's app forward and waits until macOS reports it frontmost (up to ~1.2 s).
@@ -428,6 +429,52 @@ func asExpected(_ x: [String: Any], title: String, lines: Set<String>, fields: [
     return now.count == want.count && zip(now, want).allSatisfy { f, w in
         guard w.count >= 3, w[0] as? String == f.0["role"] as? String, w[1] as? String == f.0["label"] as? String ?? "", w[2] as? String == f.0["value"] as? String ?? "" else { return false }
         return w.count < 4 || (w[3] as? NSNumber)?.uint32Value == textSum(f.1())
+    }
+}
+
+/// What `expect` may also have, for the lock on a press (sidecar/presslock.mjs). Each key only counts when it's there, and
+/// what it's about must be read and the same: target { id, role, label } (and name, a long label's whole), the control with
+/// that id now; url, the page's address; windows, the ids of the app's windows; dialogs, how many are on the window (`ui <target> all` gives the last three); focus
+/// { role, label } (and name), the one control that has the keyboard.
+func sameAround(_ x: [String: Any], controls: [[String: Any]], windows: () -> [Int], around: () -> (url: String, dialogs: Int)?) -> Bool {
+    if let v = x["windows"] {
+        let now = Set(windows())
+        guard let want = v as? [Int], !now.isEmpty, Set(want) == now else { return false }
+    }
+    if x["url"] != nil || x["dialogs"] != nil {
+        guard let now = around() else { return false }
+        if let v = x["url"], v as? String != now.url { return false }
+        if let v = x["dialogs"], v as? Int != now.dialogs { return false }
+    }
+    if let v = x["target"] {
+        guard let t = v as? [String: Any], let id = t["id"] as? Int, let role = t["role"] as? String, let label = t["label"] as? String else { return false }
+        let its = controls.filter { $0["id"] as? Int == id }
+        guard its.count == 1, its[0]["role"] as? String == role, its[0]["label"] as? String ?? "" == label else { return false }
+        if let n = t["name"], n as? String != its[0]["name"] as? String { return false }
+    }
+    if let v = x["focus"] {
+        guard let t = v as? [String: Any], let role = t["role"] as? String, let label = t["label"] as? String else { return false }
+        let its = controls.filter { $0["focused"] as? Bool == true }
+        guard its.count == 1, its[0]["role"] as? String == role, its[0]["label"] as? String ?? "" == label else { return false }
+        if let n = t["name"], n as? String != its[0]["name"] as? String { return false }
+    }
+    return true
+}
+
+/// expect.all: every phrase of the window as `ui <target> all` gave them, in that order, against the ones it has now (wholeWindow),
+/// byte by byte. A clock or a countdown comes as [what's before it, what's after it]: only a short time may be between them.
+func sameLines(_ want: Any, _ now: [String]) -> Bool {
+    guard let want = want as? [Any], want.count == now.count else { return false }
+    let units: Set<String> = ["m", "min", "mins", "minuto", "minutos", "minute", "minutes", "s", "seg", "segs", "segundo", "segundos", "sec", "secs", "second", "seconds"]
+    return zip(want, now).allSatisfy { w, line in
+        if let same = w as? String { return same.utf8.elementsEqual(line.utf8) }
+        guard let ends = w as? [String], ends.count == 2 else { return false }
+        let all = Array(line.utf8), before = Array(ends[0].utf8), after = Array(ends[1].utf8), end = all.count - after.count
+        guard before.count < end, all.starts(with: before), all.suffix(after.count).elementsEqual(after),
+              let time = String(bytes: all[before.count..<end], encoding: .utf8), time.count <= 24 else { return false }
+        let digit = { (c: Character) in "0123456789".contains(c) }
+        return time.contains(where: digit) && time.allSatisfy { digit($0) || $0.isLetter || ": \u{a0}".contains($0) }
+            && time.lowercased().split { !$0.isLetter }.allSatisfy { units.contains(String($0)) }
     }
 }
 
@@ -1064,6 +1111,239 @@ func pageText(_ app: AXUIElement, _ w: Win, cap: Int = 1800, scan: TextScan? = n
         out.append(t); total += t.count + 1
     }
     return out
+}
+
+// ---------- every phrase in the window (ui <target> all) ----------
+// Only for the sidecar's lock on a press, never for the model, a log or a file. pageText and offscreenText cut what they
+// show; this gives each phrase to its end, on screen or not, or says it isn't the whole window (whole: false).
+
+/// What one element gives: its phrases, what's in it, whether a page or a dialog starts there, and whether the app didn't answer for it.
+struct WholeNode<T> { var texts: [String?] = [], kids: [T] = [], web = false, dialog = false, lost = false }
+/// all: the page's (or the app's) phrases and its dialogs'; bar: what a browser shows around its page (tabs, favourites, address).
+struct WholeText { var all: [String] = [], bar: [String] = [], whole = false, lost = false }
+/// Reads the roots (each with: is it page already?) to the last element. Any limit reached, no time left or no answer: whole stays false.
+func readWhole<T>(_ roots: [(T, Bool)], visits: Int = 40_000, deepest: Int = 400, bytes: Int = 2_000_000, late: () -> Bool, read: (T, Bool) -> WholeNode<T>) -> WholeText {
+    var r = WholeText(), inAll = Set<String>(), inBar = Set<String>(), count = 0, size = 0
+    var stack = roots.reversed().map { (el: $0.0, depth: 0, page: $0.1, web: false) }
+    if stack.isEmpty { return r }
+    while let s = stack.popLast() {
+        count += 1
+        if count > visits || late() { return r }
+        let n = read(s.el, s.web), page = s.page || n.web || n.dialog
+        for case let raw? in n.texts {
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if t.isEmpty || !(page ? inAll.insert(t) : inBar.insert(t)).inserted { continue }
+            size += t.utf8.count
+            if size > bytes { return r }
+            if page { r.all.append(t) } else { r.bar.append(t) }
+        }
+        if n.lost { r.lost = true; return r }
+        if n.kids.isEmpty { continue }
+        if s.depth >= deepest { return r }
+        stack += n.kids.reversed().map { (el: $0, depth: s.depth + 1, page: page, web: s.web || n.web) }
+    }
+    r.whole = true
+    return r
+}
+/// An element's phrases. Not a password's value, which isn't even asked for (what the field is called counts). A window's or
+/// a page's own title is the window's, and its close, minimise and zoom buttons say nothing: with those, one that shows
+/// no text at all would look read. In a page a group's value is only what's inside it.
+func wholeTexts(role: String, subrole: String, root: Bool, web: Bool, leaf: Bool, names: [String?], value: () -> String?) -> [String?] {
+    if root || (role == "AXWebArea" && !web) || ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(subrole) { return [] }
+    if role == "AXSecureTextField" || subrole == "AXSecureTextField" || (web && !leaf && role == "AXGroup") { return names }
+    return [value()] + names
+}
+/// Did the app fail to answer, rather than say there's none? Any doubt counts for what's inside an element (kids).
+func unanswered(_ e: AXError, kids: Bool) -> Bool {
+    if e == .success || e == .noValue || e == .attributeUnsupported { return false }
+    return kids || e == .cannotComplete || e == .invalidUIElement || e == .apiDisabled
+}
+/// What one element says of what's around the page: page is its size and address, when it is one.
+struct AroundNode<T> { var kids: [T] = [], dialog = false, lost = false, page: (size: Double, url: String)? = nil }
+/// The main page's address ("" with no page) and how many sheets, dialogs and popovers are on a window (over: those that
+/// are windows of their own). It never goes into a page. Not read to the end: nil.
+func readAround<T>(_ root: T, over: [T], visits: Int = 8000, late: () -> Bool, read: (T) -> AroundNode<T>) -> (url: String, dialogs: Int)? {
+    var url = "", biggest = -1.0, dialogs = over.count, count = 0
+    var stack = (over.reversed() + [root]).map { (el: $0, top: true) }
+    while let s = stack.popLast() {
+        count += 1
+        if count > visits || late() { return nil }
+        let n = read(s.el)
+        if n.lost { return nil }
+        if n.dialog, !s.top { dialogs += 1 }
+        if let p = n.page { if p.size > biggest { biggest = p.size; url = p.url }; continue }
+        stack += n.kids.reversed().map { (el: $0, top: false) }
+    }
+    return (url, dialogs)
+}
+/// Made-up windows for --self-test and sidecar/test/whole-read-swift.test.mjs.
+func aroundCases() -> [(String, Bool)] {
+    var tree: [Int: AroundNode<Int>] = [
+        1: AroundNode(kids: [2, 3, 5]), 2: AroundNode(kids: [6]), 3: AroundNode(kids: [4], page: (900, "https://loja.test/pagar")), 4: AroundNode(dialog: true, lost: true),
+        5: AroundNode(kids: [7], dialog: true), 6: AroundNode(page: (20, "https://anuncio.test/")), 7: AroundNode(dialog: true), 8: AroundNode(dialog: true),
+    ]
+    let look = { (over: [Int], visits: Int, late: Bool) in readAround(1, over: over, visits: visits, late: { late }) { tree[$0] ?? AroundNode() } }
+    let a = look([], 99, false), b = look([8], 99, false), few = look([], 5, false), enough = look([], 6, false), late = look([], 99, true)
+    tree[2]?.lost = true
+    let lost = look([], 99, false), none = readAround(1, over: [], late: { false }) { _ in AroundNode<Int>() }
+    let pay: [String: Any] = ["id": 2, "role": "button", "label": "Continuar"], controls: [[String: Any]] = [["id": 1, "role": "link", "label": "Ajuda"], pay, ["id": 3, "role": "button", "label": "x", "name": "x e pagar"]]
+    let same = { (x: [String: Any], now: (url: String, dialogs: Int)?) in sameAround(x, controls: controls, windows: { [7, 9] }, around: { now }) }
+    let now = (url: "https://loja.test/pagar", dialogs: 1), all: [String: Any] = ["target": pay, "url": now.url, "windows": [9, 7], "dialogs": 1]
+    let with = { (k: String, v: Any) in same(all.merging([k: v]) { $1 }, now) }
+    let keys = { (want: Any, on: [Int]) in sameAround(["focus": want], controls: controls.map { c in on.contains(c["id"] as? Int ?? 0) ? c.merging(["focused": true]) { $1 } : c }, windows: { [] }, around: { nil }) }
+    var asked = false
+    let old = sameAround(["title": "Loja", "fields": [Any](), "lines": [String]()], controls: [], windows: { asked = true; return [] }, around: { asked = true; return nil })
+    return [
+        ("the biggest page's address, without going into it", a?.url == "https://loja.test/pagar"),
+        ("a sheet and the one on it are counted, and a dialog window", a?.dialogs == 2 && b?.dialogs == 3),
+        ("a window with no page has no address", none?.url == "" && none?.dialogs == 0),
+        ("no answer, no time or too much isn't read", lost == nil && late == nil && few == nil && enough != nil),
+        ("without the lock's keys nothing more is looked at", old && !asked),
+        ("all the same goes on, windows in any order", same(all, now)),
+        ("the control with that id has another name, role or is gone", !with("target", ["id": 2, "role": "button", "label": "Pagar"]) && !with("target", ["id": 2, "role": "link", "label": "Continuar"]) && !with("target", ["id": 4, "role": "button", "label": "Continuar"])),
+        ("a long name is compared whole when it's given", with("target", ["id": 3, "role": "button", "label": "x", "name": "x e pagar"]) && !with("target", ["id": 3, "role": "button", "label": "x", "name": "x e sair"])),
+        ("another address", !with("url", "https://loja.test/") && !with("url", "")),
+        ("a window more or less", !with("windows", [7]) && !with("windows", [7, 9, 11])),
+        ("the keyboard is in another control, in two or in none", keys(pay, [2]) && !keys(pay, [1]) && !keys(pay, [1, 2]) && !keys(pay, []) && !keys(NSNull(), [2]) && !keys(["role": "link", "label": "Continuar"], [2])),
+        ("a dialog more or less", !with("dialogs", 0) && !with("dialogs", 2)),
+        ("what can't be read has changed", !same(["url": ""], nil) && !same(["dialogs": 0], nil) && !sameAround(["windows": [Int]()], controls: [], windows: { [] }, around: { nil })),
+        ("a key that says nothing has changed too", ["target", "url", "windows", "dialogs"].allSatisfy { !with($0, NSNull()) }),
+    ]
+}
+func lineCases() -> [(String, Bool)] {
+    let was: [Any] = ["Entrada", "R$ 10,00", "Total", "R$ 90,00", ["Expira em ", ""]]
+    let now = { (lines: String...) in sameLines(was, lines) }, time = { (line: String) in sameLines([["Expira em ", " (Pix)"]], [line]) }
+    return [
+        ("every line the same, and the countdown went on", now("Entrada", "R$ 10,00", "Total", "R$ 90,00", "Expira em 09:57")),
+        ("two amounts that change places", !now("Entrada", "R$ 90,00", "Total", "R$ 10,00", "Expira em 09:57")),
+        ("a line more, a line less, another line", !now("Entrada", "R$ 10,00", "Total", "R$ 90,00", "Expira em 09:57", "Seguro R$ 5,00") && !now("Entrada", "R$ 10,00", "Total", "R$ 90,00") && !now("Entrada", "R$ 10,00", "Total", "R$ 90,01", "Expira em 09:57")),
+        ("a time in any of its ways", ["09:57", "00:09:57", "9 min 57 s", "09m57s", "9 minutes 57 seconds", "30\u{a0}segundos", "2 MIN"].allSatisfy { time("Expira em \($0) (Pix)") }),
+        ("between what is around it only a short time", ["", " ", "min", "R$ 9", "9,57", "9 dias", "9 min para Bia", "٩:٥٧", "5\u{301}", "9\n57", "1111111111111111111111111"].allSatisfy { !time("Expira em \($0) (Pix)") }),
+        ("another start or end, or one inside the other", !time("Vence em 09:57 (Pix)") && !time("Expira em 09:57 (TED)") && !sameLines([["1:2", "2:1"]], ["1:2:1"])),
+        ("the same letters written another way aren't the same", !sameLines(["caf\u{e9}"], ["cafe\u{301}"])),
+        ("what says nothing has changed", !sameLines(NSNull(), []) && !sameLines("x", ["x"]) && !sameLines([NSNull()], ["x"]) && !sameLines([["x"]], ["x1"]) && !sameLines([["", "", ""]], ["1"]) && !sameLines([1], ["1"]) && sameLines([Any](), [])),
+    ]
+}
+func wholeCases() -> [(String, Bool)] {
+    let long = String(repeating: "Leia com calma. ", count: 20) + "Total R$ 120,00", label = String(repeating: "x", count: 80) + " e pagar R$ 9,90"
+    let tree: [Int: WholeNode<Int>] = [
+        1: WholeNode(kids: [2, 3, 7]), 2: WholeNode(texts: ["Nubank", "Favoritos"]), 3: WholeNode(kids: [4, 5], web: true),
+        4: WholeNode(texts: [long, nil, "  "]), 5: WholeNode(texts: [label, long], kids: [6]), 6: WholeNode(texts: ["Ajuda"]),
+        7: WholeNode(texts: ["Salvar senha?"], dialog: true),
+    ]
+    let read = { (id: Int, _: Bool) in tree[id] ?? WholeNode<Int>() }, never = { false }
+    let page = readWhole([(1, false)], late: never, read: read), app = readWhole([(1, true)], late: never, read: read)
+    let deep = { (id: Int, _: Bool) in WholeNode(texts: ["\(id)"], kids: id < 9 ? [id + 1] : []) }
+    var asked = false, ticks = 0
+    let secret = { (role: String, sub: String) in wholeTexts(role: role, subrole: sub, root: false, web: true, leaf: true, names: ["Senha"]) { asked = true; return "1234" } }
+    let plain = { (role: String, sub: String, root: Bool, web: Bool, leaf: Bool) in wholeTexts(role: role, subrole: sub, root: root, web: web, leaf: leaf, names: ["Nome"]) { "R$ 5,00" }.compactMap { $0 } }
+    let lost = readWhole([(1, true)], late: never) { id, _ in id == 5 ? WholeNode(lost: true) : read(id, false) }
+    return [
+        ("a price at the end of a long paragraph is read", long.count > 160 && page.all.contains { $0.hasSuffix("R$ 120,00") }),
+        ("a long label is read to its end", page.all.contains(label)),
+        ("a phrase comes once, in the page's order", page.all == [long, label, "Ajuda", "Salvar senha?"]),
+        ("a favourite is only in bar", page.bar == ["Nubank", "Favoritos"] && !page.all.contains("Nubank")),
+        ("an app that is no browser has no bar", app.bar.isEmpty && app.all.first == "Nubank" && app.whole),
+        ("read to the end, it's whole", page.whole && !page.lost),
+        ("a page with no text leaves all empty", { let r = readWhole([(1, false)], late: never) { id, _ in id == 1 ? WholeNode(kids: [2, 3]) : id == 2 ? WholeNode(texts: ["Aba"]) : WholeNode(web: true) }; return r.all.isEmpty && r.bar == ["Aba"] }()),
+        ("too many elements isn't whole", !readWhole([(1, false)], visits: 6, late: never, read: read).whole && readWhole([(1, false)], visits: 7, late: never, read: read).whole),
+        ("too deep isn't whole", !readWhole([(1, true)], deepest: 7, late: never, read: deep).whole && readWhole([(1, true)], deepest: 8, late: never, read: deep).whole),
+        ("too much text isn't whole", !readWhole([(1, true)], bytes: 8, late: never, read: deep).whole && readWhole([(1, true)], bytes: 9, late: never, read: deep).whole),
+        ("no time left isn't whole", !readWhole([(1, true)], late: { ticks += 1; return ticks > 3 }, read: deep).whole),
+        ("no window or no answer isn't whole", !readWhole([], late: never, read: read).whole && !lost.whole && lost.lost),
+        ("a password's value isn't asked for, its name is read", secret("AXSecureTextField", "") + secret("AXTextField", "AXSecureTextField") == ["Senha", "Senha"] && !asked),
+        ("any other element gives its value and names", plain("AXImage", "", false, false, true) == ["R$ 5,00", "Nome"] && plain("AXGroup", "", false, false, false) == ["R$ 5,00", "Nome"] && plain("AXGroup", "", false, true, true) == ["R$ 5,00", "Nome"]),
+        ("a window's own title and buttons aren't its text", plain("AXWindow", "", true, false, false) == [] && plain("AXButton", "AXCloseButton", false, false, true) == [] && plain("AXWebArea", "", false, false, false) == [] && plain("AXWebArea", "", false, true, false) == ["R$ 5,00", "Nome"]),
+        ("no answer isn't the same as none", !unanswered(.noValue, kids: true) && !unanswered(.attributeUnsupported, kids: true) && unanswered(.failure, kids: true) && !unanswered(.failure, kids: false) && unanswered(.cannotComplete, kids: false)),
+    ]
+}
+/// attrs(), saying also which error each one gave.
+func attrsAsked(_ el: AXUIElement, _ names: [String]) -> [(AnyObject?, AXError)] {
+    var v: CFArray?
+    let e = AXUIElementCopyMultipleAttributeValues(el, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &v)
+    if e == .cannotComplete || e == .invalidUIElement { return names.map { _ in (nil, e) } }
+    guard e == .success, let arr = v as [AnyObject]?, arr.count == names.count else {
+        return names.map { n -> (AnyObject?, AXError) in var x: AnyObject?; let e = AXUIElementCopyAttributeValue(el, n as CFString, &x); return (e == .success ? x : nil, e) }
+    }
+    return arr.map { x -> (AnyObject?, AXError) in
+        if x is NSNull { return (nil, .noValue) }
+        guard CFGetTypeID(x) == AXValueGetTypeID(), AXValueGetType(x as! AXValue) == .axError else { return (x, .success) }
+        var why = AXError.failure
+        return (nil, AXValueGetValue(x as! AXValue, .axError, &why) ? why : .failure)
+    }
+}
+/// A sheet, a dialog or a popover.
+func overWindow(_ role: String, _ subrole: String) -> Bool { isModal(role, subrole) || role == "AXPopover" || subrole == "AXSystemDialog" }
+/// The app's windows, and the ones among them that are dialogs over this one (root). nil: the app didn't answer.
+func dialogWindows(_ app: AXUIElement, _ root: AXUIElement, _ here: CGRect) -> (wins: [AXUIElement], over: [AXUIElement])? {
+    let own = attrsAsked(app, [kAXWindowsAttribute, kAXChildrenAttribute]), wins = own[0].0 as? [AXUIElement] ?? []
+    if own.contains(where: { unanswered($0.1, kids: true) }) { return nil }
+    var over: [AXUIElement] = []
+    for e in wins + (own[1].0 as? [AXUIElement] ?? []) where !CFEqual(root, e) && !over.contains(where: { CFEqual($0, e) }) {
+        let a = attrs(e, [kAXRoleAttribute, kAXSubroleAttribute, "AXModal"]), modal = (a[2] as? Bool) == true
+        if modal || (overWindow(strOf(a[0]) ?? "", strOf(a[1]) ?? "") && frame(e)?.intersects(here) != false) { over.append(e) }
+    }
+    return (wins, over)
+}
+/// readAround of a real window, the one read for `ui <target> all` and for act's last look alike, in at most a second.
+func aroundPage(_ app: AXUIElement, _ w: Win) -> (url: String, dialogs: Int)? {
+    let until = Date().addingTimeInterval(1), everything = AXUIElementCreateSystemWide()
+    // An app that hangs isn't waited for past that; after it, the usual wait again.
+    AXUIElementSetMessagingTimeout(everything, 1)
+    defer { AXUIElementSetMessagingTimeout(everything, 0) }
+    guard let root = axWindow(app, w), let tops = dialogWindows(app, root, CGRect(x: w.x, y: w.y, width: w.w, height: w.h)) else { return nil }
+    return readAround(root, over: tops.over, late: { Date() > until }) { (el: AXUIElement) -> AroundNode<AXUIElement> in
+        let a = attrsAsked(el, [kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute]), role = strOf(a[0].0) ?? ""
+        var n = AroundNode<AXUIElement>(kids: a[2].0 as? [AXUIElement] ?? [], dialog: overWindow(role, strOf(a[1].0) ?? ""))
+        n.lost = a.enumerated().contains { unanswered($0.element.1, kids: $0.offset == 2) }
+        if role == "AXWebArea" {
+            let u = attrsAsked(el, ["AXURL"])[0]
+            if unanswered(u.1, kids: true) { n.lost = true }
+            n.page = (frame(el).map { Double($0.width * $0.height) } ?? 0, (u.0 as? URL)?.absoluteString ?? strOf(u.0) ?? "")
+        }
+        // A long list: only the rows in view can have a popover.
+        if n.kids.count > 100, role == "AXTable" || role == "AXOutline", let rows = attr(el, "AXVisibleRows") as? [AXUIElement], !rows.isEmpty { n.kids = rows }
+        return n
+    }
+}
+/// The window's every phrase (with the sheets, dialogs and popovers on it, windows of their own too), in at most ~3 s.
+func wholeWindow(_ app: AXUIElement, _ w: Win) -> WholeText {
+    let until = Date().addingTimeInterval(3), browser = BROWSERS.contains(w.app) || BROWSERS.contains(NSRunningApplication(processIdentifier: w.pid)?.localizedName ?? "")
+    // An app that hangs isn't waited for past that; after it, the usual wait again.
+    let everything = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(everything, 1)
+    defer { AXUIElementSetMessagingTimeout(everything, 0) }
+    let here = CGRect(x: w.x, y: w.y, width: w.w, height: w.h)
+    let same = { (f: CGRect?) in f.map { abs($0.minX - here.minX) <= 2 && abs($0.minY - here.minY) <= 2 && abs($0.width - here.width) <= 2 && abs($0.height - here.height) <= 2 } ?? false }
+    let mostly = { (f: CGRect) in let i = f.intersection(here); return !i.isNull && i.width * i.height >= max(f.width * f.height, here.width * here.height) * 0.8 }
+    let string = { (v: AnyObject?) in (v as? String) ?? (v as? NSAttributedString)?.string }
+    var text = WholeText(), tries = 0
+    // A page redrawing itself loses an element now and then: read once more, in the time that's left.
+    repeat {
+        text = WholeText(); tries += 1
+        guard let root = axWindow(app, w) else { return text }
+        guard let tops = dialogWindows(app, root, here) else { text.lost = true; continue }
+        var found = same(frame(root)) || (tops.wins.count == 1 && (frame(root).map(mostly) ?? false))
+        text = readWhole(([root] + tops.over).enumerated().map { ($0.element, !browser || $0.offset > 0) }, late: { Date() > until }) { (el: AXUIElement, web: Bool) -> WholeNode<AXUIElement> in
+            let a = attrsAsked(el, [kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute, kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue", kAXHelpAttribute])
+            let role = strOf(a[0].0) ?? "", subrole = strOf(a[1].0) ?? "", kids = a[2].0 as? [AXUIElement] ?? []
+            var n = WholeNode<AXUIElement>(kids: kids, web: role == "AXWebArea", dialog: overWindow(role, subrole))
+            n.lost = a.enumerated().contains { unanswered($0.element.1, kids: $0.offset == 2) }
+            // (Only words: a scroll bar's 0.25 isn't a price.)
+            n.texts = wholeTexts(role: role, subrole: subrole, root: CFEqual(el, root), web: web, leaf: kids.isEmpty, names: a[3...].map { string($0.0) }) {
+                let v = attrsAsked(el, [kAXValueAttribute])[0]
+                if unanswered(v.1, kids: false) { n.lost = true }
+                return string(v.0)
+            }
+            if n.dialog, same(frame(el)) { found = true }
+            return n
+        }
+        // Another window than the one asked for (axWindow falls back to the one in use) says nothing of this one.
+        if !found { text.whole = false }
+    } while text.lost && tries < 2 && Date() < until
+    // Without Screen Recording the window list has no titles: the title is only here.
+    if w.title.isEmpty, !text.all.isEmpty, let t = axWindow(app, w).flatMap({ str($0, kAXTitleAttribute) }) { text.all.insert(t, at: 0) }
+    return text
 }
 
 /// After a click or key press the page may be loading: re-read until the controls stop changing (max ~1.2 s).
@@ -1946,6 +2226,7 @@ case "--self-test":
     check("the plan's window gone: that app's front window", currentWindow([pw(9, 7), pw(5, 1), pw(4, 1)], pinned: pw(2, 1))?.id == 5)
     check("the plan's window gone and none left: nothing", currentWindow([], pinned: pw(2, 1)) == nil)
     check("another app's windows are never taken", currentWindow([pw(9, 7), pw(8, 7)], pinned: pw(2, 1)) == nil)
+    for (name, ok) in wholeCases() + aroundCases() + lineCases() { check(name, ok) }
     exit(bad == 0 ? 0 : 1)
 
 case "trusted":
@@ -2062,6 +2343,13 @@ case "ui":
     let items = walk(uiApp, w).map { $0.1 }
     // ui <target> controls: just the controls (to re-find ids before acting), without the page's text.
     if args.count >= 3, args[2] == "controls" { out(["ok": true, "window": winInfo(w), "controls": items]) }
+    // ui <target> all: every phrase in it, for the lock on a press (sidecar/presslock.mjs), never for the model.
+    if args.count >= 3, args[2] == "all" {
+        // Before the text: what changes while it's read is then not what act's `expect` finds. (dialogs: null when that couldn't be read.)
+        let its = windows().filter { $0.pid == w.pid }, around = aroundPage(uiApp, w), text = wholeWindow(uiApp, w)
+        out(["ok": true, "window": winInfo(w), "controls": items, "all": text.all, "bar": text.bar, "url": around?.url ?? "", "whole": text.whole,
+             "dialogs": around.map { $0.dialogs as Any } ?? NSNull(), "windows": its.map { ["id": $0.id, "title": $0.title] as [String: Any] }])
+    }
     let scan = scanText(uiApp, w)
     out(["ok": true, "window": winInfo(w), "controls": items, "texts": pageText(uiApp, w, cap: 5000, scan: scan), "elsewhere": offscreenText(uiApp, w, cap: 4000, scan: scan), "note": items.isEmpty ? "This app shares no controls. Use a screenshot plus click at coordinates instead." : ""])
 
@@ -2170,7 +2458,9 @@ case "act":
     }
     var controls = walk(app, w)
     if let expect = plan["expect"] as? [String: Any],
-       !asExpected(expect, title: resolve(target)?.title ?? "", lines: said, fields: controls.map { c in (c.1, { str(c.0, kAXValueAttribute) ?? "" }) }) {
+       !(asExpected(expect, title: resolve(target)?.title ?? "", lines: said, fields: controls.map { c in (c.1, { str(c.0, kAXValueAttribute) ?? "" }) })
+         && sameAround(expect, controls: controls.map { $0.1 }, windows: { windows().filter { $0.pid == w.pid }.map { $0.id } }, around: { aroundPage(app, w) })
+         && expect["all"].map { sameLines($0, wholeWindow(app, w).all) } != false) {
         out(["ok": false, "changed": true, "error": "The window changed right before this step, so nothing was done.", "done": []])
     }
     var done: [String] = []

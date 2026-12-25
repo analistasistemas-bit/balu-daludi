@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_FOLDER } from '../identity.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 export const settle = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -110,7 +111,8 @@ if (a[0] === 'act') {
 if (a[0] === 'ui') o = { ok: true, window: win, controls, texts: ['Ana'] };
 if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'WhatsApp', title: 'Ana', frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
   return { file, hungPid: () => (fs.existsSync(`${log}.hung`) ? +fs.readFileSync(`${log}.hung`, 'utf8') : 0), calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }

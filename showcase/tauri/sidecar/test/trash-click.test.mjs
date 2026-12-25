@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-trash-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -30,7 +31,9 @@ if (a[0] === 'act') {
   const { steps } = JSON.parse(a[1]), k = steps.findIndex((s) => s.do === 'click_text' && s.text === 'Lixo');
   o = k >= 0 ? { ok: false, error: 'Step ' + (k + 1) + ': no visible text "Lixo" in Fotos. Check the exact words with a screenshot or read_window.', done: [] } : { ok: true, done: steps.map((s) => s.do), window, controls, texts: [] };
 }
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+if (a[2] === 'all') o.controls = controls.filter((c) => c.label !== 'Subscribe'); // a page about money: any press would ask there
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 // The clicks that ran: every plan the helper was given, less the one whose words it didn't find.
 const plans = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []).filter((s) => !s.some((x) => x.text === 'Lixo'));

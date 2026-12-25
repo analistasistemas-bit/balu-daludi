@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 export const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-typed-before-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -47,7 +48,8 @@ if (a[0] === 'ui' || a[0] === 'find-text') {
       ? [{ text: cut(value, 80), ...([...value].length >= 80 ? { name: cut(value, 2000) } : {}), ...([...value].length > 2000 ? { cut: true } : {}), match: 'partial', role, ...at(i), bounds: fields[i].bounds, window }] : []))
       .concat([...(s.texts ?? []).map(([text, bounds]) => ({ text, role: 'static text', bounds })), ...(s.more ?? []).map(({ label, bounds }) => ({ text: label, role: 'button', bounds }))].filter((m) => m.text.toLowerCase().includes(a[2].trim().toLowerCase())).map((m) => ({ ...m, match: 'partial', window }))).slice(0, 8) };
 }
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o, { url: s.url })));
 `);
 
 export const type = (text) => ({ do: 'type', text }), fill = (field, text) => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });
@@ -119,6 +121,8 @@ export async function run(lang, skipAllow, cases) {
     }
     // Sent, or the fields empty: the next case starts with nothing typed.
     await request({ ...first, fields: first.fields.map(([role, label, , ...place]) => [role, label, '', ...place]) }, target, [click('Enviar')], 'yes');
+    // One that spoke of paying still holds in that app until another one is used.
+    if (/pagar/i.test(JSON.stringify([then, steps]))) await request({ ...WA(''), window: { id: 900, app: 'Notas', title: 'Ideias' } }, 'Notas', [key('esc')], 'yes');
   });
   s.child.kill();
 }

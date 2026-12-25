@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-reread-')));
 process.on('exit', () => { killAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -87,7 +88,8 @@ else if (a[0] === 'field-text' && !s.old) { const c = all().find((c) => FIELD.te
 else if (a[0] === 'windows') o = { ok: true, windows: [{ id: 1, app: 'Balu', title: 'Balu', frontApp: true }, window()] };
 else if (a[0] === 'front') o = { ok: true, app: 'Balu', title: 'Balu' };
 else o = { ok: true, window: window() };
-console.log(JSON.stringify(o));
+const wholeRead = ${wholeRead};
+console.log(JSON.stringify(wholeRead(a, o)));
 `);
 
 export const type = (text) => ({ do: 'type', text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });

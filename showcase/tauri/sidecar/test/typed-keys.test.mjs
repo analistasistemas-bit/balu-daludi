@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { wholeRead } from './wholeread.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-typed-')));
 process.env.HOME = TMP; process.env.USERPROFILE = TMP; delete process.env.JARVIS_DATA_DIR;
@@ -84,9 +85,9 @@ const log = path.join(TMP, 'hands.jsonl'), file = path.join(TMP, 'hands.mjs'), s
 // The helper's window is whatever the scene says; after an act, the control in `then` has the focus. The field has what
 // this turn typed there (`from`: the acts before it), as an app would: in a chat a line break sends what is before it,
 // unless it `keeps` it as a new line, and Return or Enviar empties it.
-fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2);
+fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2), wholeRead = ${wholeRead};
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
-const s = JSON.parse(fs.readFileSync(${JSON.stringify(scene)}, 'utf8')), window = { id: 7, app: s.app, title: s.title ?? '', bounds: [0, 0, 800, 600] };
+const s = JSON.parse(fs.readFileSync(${JSON.stringify(scene)}, 'utf8')), window = { id: s.win ?? 7, app: s.app, title: s.title ?? '', bounds: [0, 0, 800, 600] };
 let list = (focus) => [{ role: 'text field', label: 'Nome' }, { role: 'button', label: 'Enviar' }, { role: 'button', label: '' }, { role: 'button', label: 'Cancelar' }].map((c, i) => ({ ...c, id: i + 1, bounds: [10, 10 + 30 * i, 180, 24], ...(focus === i + 1 ? { focused: true } : {}) }));
 const acts = fs.readFileSync(${JSON.stringify(log)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').slice(s.from ?? 0), chat = /WhatsApp|Slack|Telegram/.test(s.app + s.title) || /chat/.test(s.url ?? '');
 let value = '';
@@ -102,7 +103,7 @@ if (a[0] === 'find-text') o = { ok: true, window, matches: [{ text: 'Nome', labe
 if (a[0] === 'windows') o = { ok: true, windows: [{ ...window, frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: s.app, title: s.axTitle ?? s.title ?? '', ...(s.url ? { url: s.url } : {}) };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((x) => x.do), window, controls: list(s.then), texts: [] };
-console.log(JSON.stringify(o));
+console.log(JSON.stringify(wholeRead(a, o, { url: s.url })));
 `);
 const plans = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]).steps) : []);
 const type = (text) => ({ do: 'type', text }), fill = (text, field = 'Nome') => ({ do: 'fill', field, text }), key = (k) => ({ do: 'key', key: k });
@@ -138,25 +139,26 @@ const CASES = [
   ['a form on a web page', { app: 'Safari', title: 'Contato — Loja' }, 'Safari', [[fill(TWO)]], []],
   ['one line in a chat', { app: 'WhatsApp', title: 'Ana' }, '', [[type('Oi, Ana!')]], []],
   // 2. Tab, then Space or Return, on something nobody can name
-  ['Tab, Space', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab'), key('space')]], [['other', 'Space']]],
-  ['Shift+Tab, Return', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('shift+tab'), key('return')]], [['other', 'Enter']]],
-  ['text, Tab, Space', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[fill('Ana'), key('tab'), key('space')]], [['other', 'Space']]],
-  ['Tab, then a typed space', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab'), type(' ')]], [['other', 'Space']]],
-  ['Tab, then Space in the next call, on a button with no name', { app: 'Safari', title: 'Loja', then: 3 }, 'Safari', [[key('tab')], [key('space')]], [['other', 'Space']]],
-  ['Tab, then Space in the next call, on Enviar', { app: 'Safari', title: 'Loja', then: 2 }, 'Safari', [[key('tab')], [key('space')]], [['send', 'Enviar']]],
-  ['the focus put on a button with no name', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', ['read', [{ do: 'focus', id: 3 }, key('space')]], [['other', 'Space']]],
-  ['text, then the focus on Enviar and Space', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', ['read', [type('oi'), { do: 'focus', id: 2 }, key('space')]], [['send', 'Enviar']]],
+  ['Tab, Space', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('tab'), key('space')]], [['other', 'Space']]],
+  ['Shift+Tab, Return', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('shift+tab'), key('return')]], [['other', 'Enter']]],
+  ['text, Tab, Space', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[fill('Ana'), key('tab'), key('space')]], [['other', 'Space']]],
+  ['Tab, then a typed space', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('tab'), type(' ')]], [['other', 'Space']]],
+  ['Tab, then Space in the next call, on a button with no name', { app: 'Safari', title: 'Contato', then: 3 }, 'Safari', [[key('tab')], [key('space')]], [['other', 'Space']]],
+  ['Tab, then Space in the next call, on Enviar', { app: 'Safari', title: 'Contato', then: 2 }, 'Safari', [[key('tab')], [key('space')]], [['send', 'Enviar']]],
+  ['the focus put on a button with no name', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', ['read', [{ do: 'focus', id: 3 }, key('space')]], [['other', 'Space']]],
+  ['text, then the focus on Enviar and Space', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', ['read', [type('oi'), { do: 'focus', id: 2 }, key('space')]], [['send', 'Enviar']]],
   // and filling in a form
-  ['Tab from field to field', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab'), type('Ana Souza'), key('tab'), type('São Paulo'), key('tab')]], []],
-  ['Space after text', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab'), type('Ana'), key('space'), type('Souza')]], []],
-  ['Tab, then Space in the next call, on Cancelar', { app: 'Safari', title: 'Loja', then: 4 }, 'Safari', [[key('tab')], [key('space')]], []],
-  ['Tab, then Space in the next call, in a field', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab')], [key('space')]], []],
+  ['Tab from field to field', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('tab'), type('Ana Souza'), key('tab'), type('São Paulo'), key('tab')]], []],
+  ['Space after text', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('tab'), type('Ana'), key('space'), type('Souza')]], []],
+  ['Tab, then Space in the next call, on Cancelar', { app: 'Safari', title: 'Contato', then: 4 }, 'Safari', [[key('tab')], [key('space')]], []],
+  ['Tab, then Space in the next call, in a field', { app: 'Safari', title: 'Contato', then: 1 }, 'Safari', [[key('tab')], [key('space')]], []],
+  ['Tab, Space in a shop, by its title: each asks', { app: 'Safari', title: 'Loja', then: 1 }, 'Safari', [[key('tab'), key('space')]], [['other', 'Space'], ['other', 'Tab']]],
   ['Tab and Space in a text editor', { app: 'TextEdit', title: 'x' }, 'TextEdit', [[key('tab'), key('space')]], []],
   // 3. Delete in a browser
   ...['Safari', 'Google Chrome', 'Microsoft Edge', 'Firefox', 'Arc', 'Brave Browser', 'Opera', 'Vivaldi'].map((app) => [`Delete in ${app}`, { app, title: 'Arquivos' }, app, [[key('delete')]], [['delete', 'Delete']], app !== 'Safari']),
   ['Backspace in the browser in front', { app: 'Google Chrome', title: 'Arquivos' }, '', [[key('backspace')]], [['delete', 'Delete']]],
-  ['Backspace after typing', { app: 'Safari', title: 'Loja' }, 'Safari', [[fill('Anaa'), key('backspace')]], []],
-  ['Backspace after typing in the call before', { app: 'Safari', title: 'Loja' }, 'Safari', [[fill('Anaa')], [key('backspace')]], []],
+  ['Backspace after typing', { app: 'Safari', title: 'Contato' }, 'Safari', [[fill('Anaa'), key('backspace')]], []],
+  ['Backspace after typing in the call before', { app: 'Safari', title: 'Contato' }, 'Safari', [[fill('Anaa')], [key('backspace')]], []],
   ['Backspace in a text editor', { app: 'TextEdit', title: 'x' }, 'TextEdit', [[key('backspace')]], []],
 ];
 
@@ -169,7 +171,7 @@ try {
     // The calls in one request; each card is answered with `answer`. Returns the cards, and what ran before the first.
     const turn = async (what, sc, calls, answer) => {
       const marker = `t${skipAllow}${++k}`, from = s.out.length, before = plans().length, cards = [];
-      fs.writeFileSync(scene, JSON.stringify({ ...sc, from: before }));
+      fs.writeFileSync(scene, JSON.stringify({ win: 100 + k, ...sc, from: before }));
       calls.forEach(([tool, args], i) => model.queue(marker + '>'.repeat(i), tool, args));
       s.send({ type: 'voice', text: `please [[${marker}]]` });
       let seen = from, early = null;

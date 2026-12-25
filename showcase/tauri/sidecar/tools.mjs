@@ -8,8 +8,10 @@ import path from 'node:path';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
-import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, aboutMoney, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isChatApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, maybeRisky, replyKind, makeReview, NAME_MAX, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
+import { ASK, BLOCK, MESSAGING, REVIEW_TIMED_OUT, TYPED_KEYS, aboutMoney, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, commandErases, computerName, dialogAsks, dialogKey, isBrowserApp, isChatApp, isCodeEditor, isComposeClick, isRiskyClick, isRiskyControl, isShellField, isYes, mailFieldKind, maybeRisky, replyKind, makeReview, NAME_MAX, onlyWritesIn, placeKind, reviewKind, riskyKind, splitCommand, wholeName } from './safety.mjs';
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
+import { addressBar, cursorIn, everyLine, freeOnMoney, hasFocus, isBrowser, isClearName, isKnownApp, isThere, moneyScreen, riskyAddress, sameScreen, saidAddress, saysLittle, stepTarget, tellsNothing, turnsPage, writesCode } from './presslock.mjs';
+import { createCard, createMarks } from './moneymarks.mjs';
 import { $t } from './i18n.mjs';
 import { plain } from './intro.mjs';
 import { APP_NAME } from './identity.mjs';
@@ -329,6 +331,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     // Acting in an app may take the real cursor: meanwhile clicks go through the overlay, even where the Sidekick or
     // its bubble sits on the spot being clicked.
     const acting = args[0] === 'act';
+    if (acting && args.pop() !== LOCK) throw new Error('Nothing is pressed but through the lock.');
     if (acting) ui({ kind: 'hands', on: true });
     // While it acts, the Sidekick hops to where each step lands. Only the spot is passed on, never what is typed.
     const onLine = acting ? (line) => {
@@ -343,7 +346,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     let r;
     try {
       if (signal?.aborted) throw new Error('Stopped by the user.');
-      r = await runHands(args, { timeout: 120_000, onLine, ...(signal ? { signal } : {}) });
+      r = await runHands(args, { timeout: args[2] === 'all' ? 10_000 : 120_000, onLine, ...(args[2] === 'all' ? { maxBuffer: 64 << 20 } : {}), ...(signal ? { signal } : {}) });
     } finally { if (acting) ui({ kind: 'hands', on: false }); }
     if (signal?.aborted) throw new Error('Stopped by the user.');
     let res;
@@ -368,6 +371,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     });
     lastRead = { win: res.window.id, app: res.window.app, title: res.window.title ?? '', controls: res.controls, turn };
     settleFocus(res.window.app, res.controls);
+    if (all?.windows) sawWindows(res.window.app, [res.window.id, ...all.windows.filter((w) => w.app === res.window.app).map((w) => w.id)]);
     const others = (all?.windows ?? []).filter((w) => w.app === res.window.app && w.id !== res.window.id).length;
     const head = `${res.window.app}${res.window.title ? ` — ${res.window.title}` : ''}${others ? ` (front window; ${res.window.app} has ${others} more, which draw with text also searches)` : ''}`;
     if (!res.controls.length) return `${head}\n${res.note}`;
@@ -860,6 +864,225 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Words read off a window's pixels (ocr-find): text in canvases and images too, which accessibility never sees.
   // Exact boxes in screen points; [] when it isn't there (or the helper can't read it).
   const ocrFind = async (where, find) => (await hands('ocr-find', where, String(find), 'all').catch(() => null))?.matches ?? [];
+  // ---------- the lock on every press (presslock.mjs) ----------
+  // The helper's `act` only runs from lockedAct: LOCK is what tells its call from any other. What the window says as a whole
+  // (`ui … all`) stays in here.
+  const LOCK = Symbol('lock'), marks = createMarks(), cards = createCard();
+  const yeses = new WeakMap(); // a step → the screen its yes was given on: spent by the press, and nothing a model writes makes one
+  const wasAt = new WeakMap(); // a step → the control it is about, as it was read before the plan
+  let known = { turn: -1, apps: new Map() }; // the windows each app had when this request first looked at it
+  let typedNow = { turn: -1, texts: [] };
+  const ownWords = () => forgetOpts.turn?.()?.words ?? '';
+  const isClosed = (err) => /No matching window/.test(String(err?.message ?? err));
+  function sawWindows(app, ids) {
+    if (known.turn !== turn) known = { turn, apps: new Map() };
+    if (app && !known.apps.has(app)) known.apps.set(app, new Set(ids));
+  }
+  // The whole of a window, right now: { read (null: it can't be read), money, marked: is it a payment's (moneymarks.mjs)? }
+  async function readAll(spec) {
+    const r = await hands('ui', spec, 'all').catch((err) => { if (isClosed(err) || /Stopped by the user|needs the Balu app|Accessibility is off/.test(String(err?.message ?? err))) throw err; return null; });
+    if (r?.window?.id == null) return { read: null, money: true, marked: false };
+    marks.sawApp(r.window.app);
+    // (Cut short, it asks. But only what it says makes it a payment's window from here on.)
+    const held = marks.holds(r, turn), sign = Array.isArray(r.all) && r.all.length > 0 && moneyScreen({ ...r, whole: true });
+    if (sign) marks.add(r);
+    return { read: r, money: held || !r.controls?.length || moneyScreen(r) || tellsNothing(r), marked: held || sign }; // (with not one control, nobody can say what is pressed)
+  }
+  const BY_PLACE = ['click', 'click_text', 'press_button', 'fill', 'set', 'focus', 'choose'];
+  // The step with the number its control has in this window now; null when it isn't there any more.
+  const placed = (s, read) => {
+    const was = wasAt.get(s);
+    if (s.id == null || !was || !read) return s;
+    const c = rematch(was, read.controls ?? [], s.id);
+    return c ? { ...s, id: c.id } : null;
+  };
+  // A text editor's own text area, where keys only write (its lines go in whatever it says), and a terminal's line until
+  // Return: only in an app known by its whole name, letter by letter, never a page, a one-line field, nor a code.
+  const onlyWrites = (s, read, asked = '') => {
+    const app = read?.window?.app ?? asked, controls = read?.controls ?? [], on = controls.filter((c) => c.focused), into = s.do === 'type' ? on : stepTarget(s, read);
+    if (!isClearName(app)) return false;
+    if (!['type', 'fill', 'set'].includes(s.do) || on.some((c) => !isField(c) || (isShellField(c.label) && breaksIn(s))) || (s.do !== 'type' && !stepTarget(s, read).every(isField)) || writesCode(s, read)) return false;
+    const kind = onlyWritesIn(app, read?.window?.title ?? '');
+    return (kind === 'editor' && into.length === 1 && into[0].role === 'text area') || (kind === 'terminal' && !breaksIn(s));
+  };
+  // Return where an address was typed opens it: the one that would pay, confirm or sign, unless they wrote it themselves.
+  function goesTo(s, read, asked = '') {
+    const text = s.do === 'key' ? '' : String((s.do === 'choose' ? s.option : s.text) ?? ''), sends = s.do === 'key' ? isSubmitKey(s.key) || /^(?:ctrl|control)\+[jm]$/i.test(plainKey(s.key)) : breaksIn(s);
+    if (!sends || !isBrowserApp(read?.window?.app ?? asked)) return '';
+    const bar = addressBar(read), on = hasFocus(read);
+    if (!bar && s.do !== 'fill' && s.do !== 'set' && cursorIn(read)) return ''; // a field of the page's
+    const has = String((bar ?? on)?.value ?? ''), last = typedNow.turn === turn ? typedNow.texts.at(-1) ?? '' : '';
+    return [has, ...[text, has + text, last, last + text].flatMap((x) => x.split(/[\n\r\t]+/))].map((x) => x.trim()).find((x) => x && !/\s/.test(x) && riskyAddress(x) && !saidAddress(x, ownWords())) ?? '';
+  }
+  const BEHIND = 6; // how many windows behind another one are read
+  // The window a step is for as it is now, with the one of the same app in front of it: a dialog or a page just opened is where
+  // the step lands when it isn't in the other. → { on, reads (what must be about nothing for it to go on), step, goes, asks }
+  async function lookAt(spec, s, asked = '') {
+    const first = await readAll(spec), app = first.read?.window.app, front = first.read?.windows?.[0]?.id;
+    let on = first, over = null;
+    if (front != null && front !== first.read.window.id) over = await readAll(`window:${front}`).catch((err) => { if (isClosed(err)) return { read: null, money: true, marked: false }; throw err; });
+    const isNew = !!over?.read && known.turn === turn && known.apps.has(app) && !known.apps.get(app).has(front);
+    if (first.read) sawWindows(app, [first.read.window.id, ...(first.read.windows ?? []).map((w) => w.id)]);
+    const there = (r) => { const p = placed(s, r); return !!p && isThere(p, r); };
+    const here = BY_PLACE.includes(s.do) && there(first.read);
+    if (isNew && !here) on = over;
+    // What it asks may be about what is in a window behind it: the nearest ones, when it says next to nothing, or is a page or
+    // of an app nobody knows. Said in full, it asks for one that speaks of money, that has more than could be read or that
+    // doesn't answer (one that closed says nothing); with next to nothing, for more windows than are read too.
+    const seen = here || !over ? [first] : [on, on === over ? first : over], little = saysLittle(on.read), wins = on.read?.windows ?? [];
+    const behind = on.read && (little || !isKnownApp(app)) ? wins.slice(wins.findIndex((w) => w.id === on.read.window.id) + 1).filter((w) => !seen.some((r) => r.read?.window.id === w.id)) : [];
+    const backs = await Promise.all(behind.slice(0, BEHIND).map((w) => readAll(`window:${w.id}`).catch((err) => { if (isClosed(err)) return { read: null, money: true, marked: false, closed: true }; throw err; })));
+    if (little && behind.length > BEHIND) backs.push({ read: null, money: true, marked: false });
+    const reads = [...seen, ...backs.filter((b) => little || b.marked || (b.read ? b.read.whole !== true && b.read.all?.length : !b.closed))];
+    const step = placed(s, on.read), look = { on, reads, step, goes: '', asks: false, at: performance.now(), clock: Date.now() };
+    return step ? { ...look, goes: goesTo(step, on.read, asked), asks: asksOn(step, look, asked) } : look;
+  }
+  const asksOn = (s, { on, reads }, asked = '') => !!goesTo(s, on.read, asked) || reads.some((r) => r.money && !freeOnMoney(s, r.read) && !onlyWrites(s, r.read, asked));
+  const sameLook = (a, b) => a.goes === b.goes && a.reads.length === b.reads.length && a.reads.every((r, i) => sameScreen(r.read, b.reads[i].read, { was: a.step, now: b.step, seconds: (b.at - a.at) / 1000, clock: [a.clock, b.clock] }));
+  // A card shown for a step by the rest of the app (a Send, a delete) is its yes here too, for the screen it was asked on.
+  const yesFor = (s, spec, askIt) => async (card) => {
+    yeses.delete(s);
+    const look = await lookAt(spec(), s).catch(() => null), done = look && !look.asks ? null : cards.take();
+    let yes;
+    try { yes = await askIt(card); } finally { done?.(); }
+    if (yes && look?.step) yeses.set(s, look);
+    return yes;
+  };
+  // While a card of the lock is open, and until its press is done, nothing else goes in or is pressed: a moment's wait for
+  // an answer that is about to come, then a no to whoever asked for it. A step with a yes of its own (approved) waits for as
+  // long as it takes: that yes isn't lost, and its screen is looked at again after.
+  async function noCardOpen(ctx, mine, approved = false) {
+    for (const until = approved ? Infinity : performance.now() + 4000; cards.busy(mine); await new Promise((r) => setTimeout(r, 60))) {
+      if (ctx?.signal?.aborted) throw new Error('Stopped by the user.');
+      if (performance.now() > until) throw Object.assign(new Error(`A card about a press on a screen about money is waiting for ${userName}'s answer, and nothing else is typed or pressed until then, so this step (and what came after it) wasn't done. Wait for that answer before you try it again; don't do it another way.`), { refused: true, ranNothing: true });
+    }
+  }
+  // The lock's own card: what will be pressed, by its whole name when the window has it, and why it asks.
+  async function askPress(s, look, spec, ctx, { app: asked = '', text = '' } = {}) {
+    const { step, on: { read } } = look, app = read?.window?.app || appOf(asked), where = app ? $t` in ${app}` : '', targets = stepTarget(step, read), c = targets.length === 1 && wholeName(targets[0]).trim() ? targets[0] : null;
+    const spot = { kind: 'other', action: $t('Click a spot on the screen'), app, text, textKind: 'message', risk: $t("I can't tell what is there; it could send, pay or delete.") };
+    let review;
+    if (look.goes) review = { kind: 'other', action: $t('Open an address'), app, target: look.goes, targetKind: 'url' };
+    else if (s.do === 'choose') review = { kind: 'other', action: $t`Choose "${shortName(String(s.option ?? ''))}"`, app, target: [c ? wholeName(c) : s.field ?? s.label, s.option].filter(Boolean).join(': '), targetKind: 'item' };
+    else if (['type', 'fill', 'set'].includes(s.do)) {
+      const field = s.do === 'type' ? hasFocus(read) : c, name = wholeName(field).trim() || String(s.field ?? s.label ?? '').trim();
+      const secret = /password/i.test(field?.role ?? '') || SECRET.test(name);
+      review = { kind: 'other', action: $t('Type this text'), app, ...(name ? { target: name, targetKind: 'item' } : {}), ...(secret ? {} : { text: String(s.text ?? ''), textKind: 'message' }), ...(field ? {} : { risk: $t("I can't tell what has the focus; it could send, pay or delete.") }) };
+    } else if (s.do === 'key') {
+      // Return answers the open dialog, Space presses what has the focus.
+      const kind = dialogKey(s.key), dialog = kind === 'other' ? null : (await hands('dialog', spec).catch(() => null))?.dialog, on = hasFocus(read), focus = on && !isField(on) ? on : null;
+      const b = kind === 'enter' ? dialog?.button ?? focus : kind === 'space' ? focus ?? (dialog?.focus?.field ? null : dialog?.focus) : null;
+      review = b && wholeName(b).trim() ? clickReview(b, app, text) : blindReview(s.key, app, text);
+    } else {
+      const name = s.do === 'click_at' ? wasAt.get(s)?.label : c ?? (s.do === 'click_text' ? s.text : wasAt.get(s) ?? s.label);
+      review = name && wholeName(typeof name === 'string' ? { label: name } : name).trim() ? clickReview(name, app, text) : spot;
+    }
+    const why = look.goes ? $t('Opening this address may pay, confirm or sign something.') : look.reads.some((r) => r.money && r.marked) ? $t('This screen is about money, so each press on it needs your yes.') : $t("I couldn't read this whole window, so each press in it needs your yes.");
+    review.risk = [why, review.risk].filter(Boolean).join(' ');
+    let yes;
+    try { yes = await confirm(`${review.action}${where}? ${why}`, ctx, review, true); } catch (err) { throw Object.assign(err, { refused: true }); }
+    if (!yes) throw Object.assign(new Error(`${userName} said no, so I didn't do that step (${s.do === 'key' ? `press ${s.key}` : s.do.replace('_', ' ')}; nothing after it ran either).`), { refused: true });
+  }
+  // Runs an act plan a press at a time: the window is read whole right before each one, a press on a screen about money (or
+  // one that can't be read whole) has a yes of its own, given on that same screen, and the helper compares it once more
+  // before it does anything. What presses nothing goes together. freeOnly: a key that only goes where nothing asks,
+  // and about money only with the cursor in a text field (else null). An error says in `at` which window it was in.
+  async function lockedAct(plan, ctx, before = '', { freeOnly = false } = {}) {
+    const { steps, names: _, expect: given, ...to } = plan, asked = planApp(plan), did = [];
+    let at = to.window != null ? `window:${to.window}` : to.app ? `app:${to.app}` : 'front', app = '', last = null, expected = given, i = 0, withYes = false, card = null;
+    const go = async (group, expect) => {
+      const { app: _a, window: _w, ...rest } = to, where = at.startsWith('window:') ? { window: +at.slice(7) } : at.startsWith('app:') ? { app: at.slice(4) } : {};
+      last = await hands('act', JSON.stringify({ ...rest, ...where, ...(expect ? { expect } : {}), steps: group }), LOCK);
+      did.push(...(last.done ?? []));
+      if (last.window?.id != null) at = `window:${last.window.id}`;
+    };
+    const soon = async () => { if (ctx?.signal?.aborted) throw new Error('Stopped by the user.'); await new Promise((r) => setTimeout(r, 60)); };
+    const waits = (s) => s?.do === 'wait' || (s?.do === 'scroll' && s.id == null);
+    const calm = (s) => (['type', 'fill', 'set'].includes(s?.do) ? !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(String(s.text ?? '')) : s?.do === 'key' && /^(?:cmd|command|ctrl|control)\+a$/i.test(plainKey(s.key)));
+    // One press, or a run of steps that press nothing. → how many steps went, or null (freeOnly).
+    async function one() {
+      const s = steps[i];
+      for (let asks = 0, late = 0; ;) {
+        await noCardOpen(ctx, card, yeses.has(s));
+        if (!card && yeses.has(s) && !(card = cards.take())) { await soon(); continue; }
+        const yes = yeses.get(s);
+        let look;
+        try { look = await lookAt(at, s, asked); } catch (err) {
+          // The window a step before was in closed: the app's own front one, as the helper does in the middle of a plan.
+          if (!isClosed(err) || !i || !app || !at.startsWith('window:')) throw err;
+          at = `app:${app}`; app = '';
+          continue;
+        }
+        const read = look.on.read;
+        app = read?.window.app ?? app;
+        if (!look.step) throw new Error(STALE_ID);
+        if (read) at = `window:${read.window.id}`;
+        if (freeOnly && (look.asks || (look.reads.some((r) => r.money) && !cursorIn(read)))) return null;
+        if (look.asks && !(yes && sameLook(yes, look))) {
+          if (!card && !(card = cards.take())) { await soon(); continue; } // somebody else's came first
+          if (++asks > SEND_CARDS) throw Object.assign(new Error(`${userName} was asked ${SEND_CARDS} times, but the screen kept changing, so nothing more was pressed. Tell them that in a few words; don't try again unless they ask.`), { refused: true });
+          await askPress(s, look, at, ctx, { app: asked, text: [before, typedBefore(steps, i)].filter(Boolean).join('\n') });
+          yeses.set(s, { ...look, own: true });
+          continue;
+        }
+        const group = [look.step];
+        if (calm(s) && !yes) for (let k = i + 1; calm(steps[k]); k++) {
+          const next = placed(steps[k], read);
+          if (!next || (BY_PLACE.includes(next.do) && !isThere(next, read)) || asksOn(next, look, asked)) break;
+          group.push(next);
+        }
+        const target = group.length === 1 ? stepTarget(look.step, read) : [], same = (c) => ({ role: c.role, label: c.label ?? '', ...(c.name != null ? { name: c.name } : {}) });
+        const focus = ['key', 'type'].includes(s.do) && (yes || look.reads.some((r) => r.money)) ? hasFocus(read) : null; // where its keys go
+        // With a yes, every line of the window too. (A helper that can't tell it whole has only its texts, looked for in no order.)
+        const its = (r) => (!r || Array.isArray(r.all) ? r : { all: [...(r.texts ?? []), ...(r.elsewhere ?? [])] }), all = yes && read ? everyLine(its(read), its(yes.on.read)) : [];
+        const expect = !read ? expected : { ...expectOf({ win: read.window.id, raw: read.window.title ?? '', controls: read.controls }), ...expected, ...(yes && Array.isArray(read.all) ? { all } : { lines: [...new Set([...all.filter((x) => typeof x === 'string' && x.trim() && !x.startsWith('…(')), ...(expected?.lines ?? [])])] }),
+          ...(target.length === 1 ? { target: { id: target[0].id, ...same(target[0]) } } : {}),
+          ...(read.url != null ? { url: read.url } : {}), ...(Array.isArray(read.windows) ? { windows: read.windows.map((w) => w.id) } : {}), ...('dialogs' in read ? { dialogs: read.dialogs } : {}), ...(focus ? { focus: same(focus) } : {}) };
+        if (cards.busy(card)) continue; // one opened while this was being read
+        yeses.delete(s); // spent, whatever comes of the press
+        withYes = !!yes || !!s.confirmed;
+        for (const r of look.reads) if (r.marked && !group.every((x) => freeOnMoney(x, r.read))) marks.pressed(r.read, turn);
+        if (typedNow.turn !== turn) typedNow = { turn, texts: [] };
+        for (const x of group) if (['type', 'fill', 'set'].includes(x.do)) typedNow.texts.push(String(x.text ?? ''));
+        try { await go(group.map((x) => (yes?.own ? { ...x, confirmed: true } : x)), expect); } catch (err) {
+          if (!err?.changed || expected) throw err;
+          if (++late < 4) continue; // nothing was done: look again (and, about money, ask again)
+          delete err.changed;
+          throw Object.assign(err, { message: "The window kept changing right before this step, so I didn't do it. Tell them that in a few words." });
+        }
+        expected = undefined;
+        if (s.do === 'key' && isSubmitKey(s.key) && addressBar(read)) marks.leave(); // an address of its own isn't where a payment led
+        else if (s.do === 'key' && turnsPage(s.key) && isBrowser(app)) marks.aside(); // nor is another tab
+        return group.length;
+      }
+    }
+    try {
+      while (i < steps.length) {
+        if (ctx?.signal?.aborted) throw new Error('Stopped by the user.');
+        withYes = false;
+        let n = 0;
+        while (waits(steps[i + n])) n++;
+        if (n) { await noCardOpen(ctx, null); await go(steps.slice(i, i + n)); }
+        else try { if ((n = await one()) == null) return null; } finally { card?.(); card = null; }
+        i += n;
+      }
+      return { ...last, done: did };
+    } catch (err) {
+      if (i) err.message = String(err.message).replace(/^Step (\d+)/, (_, n) => `Step ${+n + i}`);
+      if (err.stopped) err.stopped = { ...err.stopped, step: err.stopped.step + i, ...(i && err.stopped.window == null && at.startsWith('window:') ? { window: +at.slice(7) } : {}) };
+      // A press with a yes isn't tried again by itself, not even when the helper says its window is gone.
+      if (did.length || (withYes && isClosed(err))) err.partial = true;
+      if (did.length) Object.assign(err, { ranNothing: false, done: [...did, ...(err.done ?? [])] });
+      throw Object.assign(err, { at });
+    }
+  }
+  // An address that pays, confirms or signs by being opened needs a yes, unless they wrote it themselves.
+  async function askAddress(url, ctx) {
+    if (!riskyAddress(url) || saidAddress(url, ownWords())) return;
+    const why = $t('Opening this address may pay, confirm or sign something.');
+    if (!(await confirm(`${$t('Open an address')}: ${url}? ${why}`, ctx, { kind: 'other', action: $t('Open an address'), target: url, targetKind: 'url', risk: why }, true))) throw new Error(`${userName} said no, so I didn't open that address. Don't try it another way.`);
+  }
+  const askingFetch = (tool) => ({ ...tool, execute: async (args, ctx) => { for (const u of [args?.url, ...(args?.urls ?? [])]) if (u) await askAddress(String(u), ctx); return tool.execute(args, ctx); } });
   // Runs an act plan. A click_text the helper found no such text for (a page drawn in a canvas, like Google Docs,
   // has none in accessibility) is looked for in the window's pixels instead: one match, and the rest of the plan
   // runs from a click on the middle of those words, with the real cursor (a click without it presses the element
@@ -868,13 +1091,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // before the click have run, so the plan isn't to be run again whole.
   // before: the text typed by the steps already run, for the card of a Send.
   async function runAct(plan, ctx, before = '') {
-    try { return await hands('act', JSON.stringify({ ...plan, names: undefined })); } catch (err) {
+    try { return await lockedAct(plan, ctx, before); } catch (err) {
       if (plan.steps[err?.stopped?.step] && !plan.steps[err.stopped.step].confirmed) return goOn(plan, ctx, before, err);
       const i = +(/^Step (\d+): no visible text "/.exec(String(err?.message ?? err))?.[1] ?? 0) - 1;
       const s = plan.steps[i];
       if (s?.do !== 'click_text' || s.near || !String(s.text ?? '').trim()) throw err;
-      const where = plan.window != null ? `window:${plan.window}` : plan.app ? `app:${plan.app}` : 'front';
-      const q = String(s.text).trim(), bare = q.replace(/[\s.:?!,;\u2026]+$/, '');
+      const where = err.at ?? 'front', q = String(s.text).trim(), bare = q.replace(/[\s.:?!,;\u2026]+$/, '');
       let hits = await ocrFind(where, q);
       if (!hits.length && bare && bare !== q) hits = await ocrFind(where, bare); // reading can drop a trailing "?" or ":"
       // "What is my name?" on the line "1. What is my name?": a whole line (bar its list number) beats words inside one.
@@ -882,24 +1104,26 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (hits.length > 1) throw new Error(`Step ${i + 1}: "${q.replace(/"/g, "'")}" appears ${hits.length} times on screen, so I didn't guess which. Take a screenshot and use click_at on the one you mean.`);
       const b = hits[0]?.bounds;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) throw err;
-      const words = String(hits[0].text ?? q).trim() || q;
+      const words = String(hits[0].text ?? q).trim() || q, go = { do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true };
+      wasAt.set(go, { label: words });
       const did = err.done ?? plan.steps.slice(0, i).map((x) => x.do);
       const g = {
         look: async () => {
           const review = clickReview(words, planApp(plan), typedSoFar(plan, i, before));
           return { review, seen: await addEarlier(review, where, { app: planApp(plan), ran: ranItems(plan, i, before), names: openedWith(plan, i), after: true }) };
         },
-        ask: (review) => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true),
+        ask: yesFor(go, () => where, (review) => confirm($t`Click "${words}"? It could delete, pay, send or sign out.`, ctx, review, true)),
         no: () => new Error(`${userName} said no, so I didn't click "${words}" (nothing after it ran either).`),
       };
       const seen = !s.confirmed && (isRiskyClick(words) || maybeRisky(words)) ? await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: did }); }) : null;
       let res;
-      try { res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i + 1), steps: [{ do: 'click_at', x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, global: true, real: true }, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before))); }
+      try { res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i + 1), ...onto(where), steps: [go, ...plan.steps.slice(i + 1)] }, ctx, typedSoFar(plan, i, before))); }
       catch (e) { throw Object.assign(e, { partial: true }); }
       if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...did, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
     }
   }
+  const onto = (spec) => (spec.startsWith('window:') ? { app: undefined, window: +spec.slice(7) } : {});
   const planApp = (plan) => plan.app ?? (plan.window != null && lastRead?.win === plan.window ? lastRead.app : '');
   const openedWith = (plan, i) => [...(plan.names ?? []), ...plan.steps.slice(0, i).map((x) => (x.do === 'click_text' ? String(x.text ?? '') : ''))].filter(Boolean);
   const typedSoFar = (plan, i, before) => [before, typedBefore(plan.steps, i)].filter(Boolean).join('\n');
@@ -909,17 +1133,19 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const { step: i, window: win, ...c } = err.stopped, s = plan.steps[i], app = planApp(plan), text = typedSoFar(plan, i, before);
     const known = s.do !== 'key' || !!wholeName(c).trim(), where = app ? $t` in ${app}` : '';
     const spec = win != null ? `window:${win}` : plan.window != null ? `window:${plan.window}` : app ? `app:${app}` : 'front';
+    const go = { ...s, confirmed: true };
+    if (wasAt.has(s)) wasAt.set(go, wasAt.get(s));
     const g = {
       look: async () => {
         const review = known ? clickReview(c, app, text) : blindReview(s.key, app, text);
         return { review, seen: await addEarlier(review, spec, { app, ran: ranItems(plan, i, before), key: s.do === 'key' && !known, names: openedWith(plan, i), after: true }) };
       },
-      ask: (review) => confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`, ctx, review, true),
+      ask: yesFor(go, () => spec, (review) => confirm(known ? $t`Click "${shortName(c)}"${where}? It could delete, pay, send or sign out.` : $t`Press ${s.key}${where}? I can't tell what has the focus; it could send, pay or delete.`, ctx, review, true)),
       no: () => new Error(`${userName} said no, so I didn't ${s.do === 'key' ? `press ${s.key}` : `click "${shortName(c)}"`} (nothing after it ran either).`),
     };
     const seen = await settle(g).catch((e) => { throw Object.assign(e, { partial: i > 0, done: err.done }); });
     try {
-      const res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i), ...(win != null ? { app: undefined, window: win } : {}), steps: [{ ...s, confirmed: true }, ...plan.steps.slice(i + 1)] }, ctx, text));
+      const res = await sendAs(g, seen, (expect) => runAct({ ...plan, expect, names: openedWith(plan, i), ...(win != null ? { app: undefined, window: win } : {}), steps: [go, ...plan.steps.slice(i + 1)] }, ctx, text));
       if (isMessage(seen)) sentIn = turn;
       return { ...res, done: [...(err.done ?? []), ...(res.done ?? [])] };
     } catch (e) { throw Object.assign(e, { partial: true, done: [...(err.done ?? []), ...(e.done ?? [])] }); }
@@ -1041,7 +1267,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     }));
     for (const b of beats) for (const m of b.marks) {
       if (m.kind === 'copy') { if (!(await toClipboard(m.text))) notes.push("Couldn't copy to the clipboard."); }
-      else if (m.kind === 'open') { await tools.find((x) => x.name === 'open').execute({ target: m.url }); }
+      else if (m.kind === 'open') { await tools.find((x) => x.name === 'open').execute({ target: m.url }, ctx); }
       else if (m.kind === 'handoff') onHandoff(m.task || m.text || m.label || 'a task');
       else if (m.kind === 'type') {
         if (!HANDS) throw new Error('Typing into apps needs the Balu app.');
@@ -1055,7 +1281,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const doubt = place.kind === 'email' && steps.some((x) => breaksIn(x) && mailBreakAsks(x, place, { odd: src.text == null }));
           if (doubt || SENDS.includes(place.kind)) {
             const { question, review } = breaksCard(doubt ? { ...place, kind: 'message' } : place, m.text);
-            if (!(await confirm(question, ctx, review, true))) throw new Error(`${userName} said no, so I didn't type that.`);
+            if (!(await yesFor(steps.at(-1), () => (t === 'front' || t === 'screen' ? 'front' : `app:${t}`), (card) => confirm(question, ctx, card, true))(review))) throw new Error(`${userName} said no, so I didn't type that.`);
           }
         }
         const res = await runAct({ steps, ...app }, ctx);
@@ -1261,7 +1487,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // (instant, and nothing can land in the wrong field) instead of clicking the bar and typing.
           const url = typedAddress(asked, steps);
           if (url) {
-            const r = await tools.find((x) => x.name === 'open').execute({ target: url, app: /^(front|browser)$/i.test(asked) ? undefined : asked });
+            const r = await tools.find((x) => x.name === 'open').execute({ target: url, app: /^(front|browser)$/i.test(asked) ? undefined : asked }, ctx);
             return `${r} (went straight to the address instead of typing it)`;
           }
           // Stay on the exact window read for this request: an app can have several, and keystrokes must land in this one.
@@ -1278,6 +1504,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             else if (live && i < upTo && s.id != null) { const c = live(s.id); byId.set(i, c); mapped.push({ ...s, id: c.id, label: c.label, role: c.role, name: c.name, cut: c.cut }); }
             else mapped.push(s);
           }
+          for (const [i, c] of byId) wasAt.set(mapped[i], c);
           // Delete, pay, send, sign out: ask first, whatever the request was. The helper refuses these clicks without it.
           // Every one gets its own card with the text typed since the card before it: one Allow never covers another
           // click. So do keys that submit typed text (or anything in a messaging app) and click_at, whose target
@@ -1445,7 +1672,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           // Typing is added at the end of a text that's there: with some of it selected, it would take its place.
           async function atEnd(seen) {
-            if (seen && (seen.old || seen.old === null) && (!seen.over || seen.blind)) await hands('act', JSON.stringify({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }));
+            if (seen && (seen.old || seen.old === null) && (!seen.over || seen.blind)) await lockedAct({ steps: [{ do: 'key', key: process.platform === 'darwin' ? 'cmd+right' : 'end' }], ...into }, ctx, '', { freeOnly: true });
           }
           function goTo(win) { if (win != null) { delete into.app; into.window = win; } }
           // was: the look at the window just before this part, when it types there for a Send with a yes.
@@ -1593,7 +1820,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
                 const base = review, at = later && ['unknown', 'page'].includes(kind) ? '' : kind === 'unknown' ? place.kind : kind, was = { draft, wrote, moved: moved || later };
                 const names = mapped.slice(0, hold).map((x, j) => clicked(j) || (writes(x) && mapped.slice(j + 1, hold).some((y) => changes(y) && !selectsAll(y)) ? String(x.text) : '')).filter(Boolean);
                 const g = { i, start, typing, sends: sending,
-                  ask: (card) => confirm(question, ctx, card, true),
+                  ask: yesFor(s, whereNow, (card) => confirm(question, ctx, card, true)),
                   no: () => new Error(`${userName} said no, so I didn't ${what} (nothing after it ran either).`),
                   look: async () => {
                     const card = { ...base }, typedYet = ran && ranTo >= hold, there = ran && ranTo >= start, now = { draft: asTyped(was.draft), wrote: asTyped(was.wrote) };
@@ -1821,17 +2048,23 @@ A drawing stays until the user clears it or the window changes; your next drawin
       const side = sideSearchFor(await Promise.resolve().then(sideSearch).catch(() => null));
       return side ? side(req) : null;
     }),
-    createWebFetchTool(undefined, { guardUrl: guardFetch }),
+    askingFetch(createWebFetchTool(undefined, { guardUrl: guardFetch })),
     {
       name: 'open', description: 'Open a website, a file or folder, or an app by name (e.g. "Safari", "https://skool.com", "~/Documents"). Links open in the default browser; set app to open one in a particular browser or app (e.g. app "Safari" when the user says "in Safari").',
       parameters: z.object({ target: z.string(), app: z.string().optional() }),
-      execute: async ({ target, app }) => {
+      execute: async ({ target, app }, ctx) => {
         let t = String(target).trim();
         // A bare web address ("example.com", "www.bbc.co.uk/news") is a link, not an app name: it used to fail as
         // "Unable to find application named example.com" and cost a retry. App bundles ("Notes.app") stay apps.
         if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(t) && !/\.app$/i.test(t)) t = `https://${t}`;
         const isFile = /^[~/.]/.test(t) && await fs.stat(expand(t)).then((s) => s.isFile() && (s.mode & 0o111) !== 0, () => false);
         allowed(checkOpen(t, HOME, { executable: isFile }));
+        if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^(?:mailto:|[a-z]:[\\/])/i.test(t)) {
+          await askAddress(t, ctx);
+          // Where a payment's press led is known before it is left: its page still asks when they are back on it.
+          if (marks.toSee(turn) != null) await lookAt(`window:${marks.toSee(turn)}`, { do: 'scroll' }).catch(() => null);
+          marks.leave();
+        }
         agentChangesScreen();
         lastRead = null; // an app or page comes to the front: act_in_app's "front" isn't the window read before any more
         // mailto: has no //, but it's a link too (it used to be taken for an app name and fail).
@@ -2038,17 +2271,19 @@ A drawing stays until the user clears it or the window changes; your next drawin
     }] : []),
   ];
 
+  // Another app in front than the one a payment was in (moneymarks.mjs); Balu's own window is no other app.
+  const sawFront = (f) => { if (f?.app && f.app !== APP_NAME) marks.sawApp(f.app); return f; };
   // What's in front, for the live state. Quick and never fails: '' if the helper is missing, slow or denied.
   async function whereNow() {
     if (!HANDS) return '';
     const r = await runHands(['front'], { timeout: 900 });
-    try { return frontLine(JSON.parse(r.stdout.trim().split('\n').pop() || '{}'), userName); } catch { return ''; }
+    try { return frontLine(sawFront(JSON.parse(r.stdout.trim().split('\n').pop() || '{}')), userName); } catch { return ''; }
   }
   // The window in front as data ({ app, title, url }), for focus mode; null if the helper is missing or slow.
   async function frontNow() {
     if (!HANDS) return null;
     const r = await runHands(['front'], { timeout: 900 }).catch(() => null);
-    try { const f = JSON.parse(r?.stdout.trim().split('\n').pop() || '{}'); return f.app ? f : null; } catch { return null; }
+    try { const f = JSON.parse(r?.stdout.trim().split('\n').pop() || '{}'); return f.app ? sawFront(f) : null; } catch { return null; }
   }
   // The front window's bounds ([x, y, w, h], screen points) for game mode, or null (no helper, no permission, too slow).
   async function frontBounds() {
@@ -2057,5 +2292,5 @@ A drawing stays until the user clears it or the window changes; your next drawin
     const b = r?.window?.bounds;
     return Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) ? b : null;
   }
-  return { tools, hands, whereNow, frontNow, frontBounds, ink: inkEvents, nextTurn: () => ++turn };
+  return { tools, hands, whereNow, frontNow, frontBounds, askAddress, ink: inkEvents, nextTurn: () => ++turn };
 }
