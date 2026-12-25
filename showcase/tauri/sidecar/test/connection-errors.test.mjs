@@ -48,7 +48,7 @@ await Promise.all(['pt', 'en'].map(async (lang, L) => {
   const said = (name) => page.locator(`#lbl-mcp-${name} small`).innerText();
   await page.waitForFunction(() => { const l = [...document.querySelectorAll('[id^="lbl-mcp-"] small')]; return l.length && l.every((x) => x.classList.contains('late')); }, null, { timeout: 30000 });
   if (process.env.BALU_SHOTS) { await settle(300); await page.screenshot({ path: path.join(process.env.BALU_SHOTS, `conexoes-${lang}.png`) }); }
-  const seen = new Set();
+  const seen = new Set(); let back = 0;
   for (;;) { // the rows, a page at a time
     for (const name of Object.keys(SAYS)) {
       if (seen.has(name) || !await page.locator(`#lbl-mcp-${name}`).count()) continue;
@@ -67,7 +67,13 @@ await Promise.all(['pt', 'en'].map(async (lang, L) => {
       await page.waitForFunction(() => /^(Detalhes do erro copiados|Copied the error details)/.test(document.getElementById('note').textContent), null, { timeout: 5000 });
     }
     const more = page.locator('[data-k="connections:next"]');
-    if (seen.size === Object.keys(SAYS).length || !await more.count() || await more.isDisabled()) break;
+    if (seen.size === Object.keys(SAYS).length) break;
+    // While one is still trying, how many rows fit can change and move one to the page before: like a person, go back and look once more.
+    if (!await more.count() || await more.isDisabled()) {
+      if (back++) break;
+      for (const prev = page.locator('[data-k="connections:prev"]'); await prev.count() && await prev.isEnabled();) { await prev.click(); await settle(150); }
+      continue;
+    }
     await more.click(); await settle(150);
   }
   assert.deepEqual([...seen].sort(), Object.keys(SAYS).sort(), 'every one was looked at');
