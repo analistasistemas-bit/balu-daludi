@@ -421,6 +421,9 @@ const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkil
     [{ paused: true }, 'mac', 'escuta-pausar', ['It is on', 'Está ligada'], /Good for meetings|Serve para reuniões/, ['is the meeting over?', 'a reunião acabou?']],
     [{}, 'mac', 'escuta-pausar-sozinho', ['it stays on until you turn it off', 'ela fica ligada até você desligar']],
     [{ ...PC, on: false }, 'windows', 'escuta-pausar-sozinho', ['only works with Voice control on', 'Só funciona com o Controle por voz ligado'], NOT_MAC],
+    // Silence pauses nothing with the Wake word on, whatever the computer or the mode; with it off, the step says so too.
+    ...[[{}, 'mac'], [{}, 'mac', LIVE], [PC, 'windows']].map(([v, os, more]) => [v, os, 'escuta-pausar-sozinho', ['only counts with the Wake word off', 'Só vale com a Palavra de ativação desligada'], /it is on now|está ligada agora/, null, more]),
+    ...[[{}, 'mac'], [{}, 'mac', LIVE], [PC, 'windows'], [{ ...PC, on: false }, 'windows']].map(([v, os, more]) => [{ ...v, wakeWord: true }, os, 'escuta-pausar-sozinho', ['it is on now: silence does not pause me', 'ela está ligada agora: o silêncio não me pausa'], null, null, more]),
     [PC, 'windows', 'escuta-microfone', ['the computer’s default microphone', 'o microfone padrão do computador'], NOT_MAC],
     [{}, 'mac', 'escuta-silenciar', ['through the same headset, they keep playing', 'pelo mesmo fone, eles continuam'], NO_LIVE],
     [{}, 'mac', 'escuta-silenciar', ['It is for Classic mode', 'Vale para o modo Clássico'], null, null, LIVE],

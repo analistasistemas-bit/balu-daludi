@@ -1055,7 +1055,8 @@
         toggle($t('Pause listening'), v.paused ? $t('Not listening: no wake word, talk keys or auto-listen.') : v.pauseKeys ? $t`Press ${v.pauseKeys} to pause or resume` : $t('Stops the wake word, talk keys and auto-listen'), v.paused, () => act('micpause'), 'micpause'),
         v.autoPauseChoices ? el('p', { className: 'sub', textContent: $t('Pause by itself after a quiet while') }) : null,
         v.autoPauseChoices ? picks($t('Pause by itself after a quiet while'), v.autoPauseChoices.map((m) => [String(m), m ? $t`${m} min` : $t('Never§pause')]), String(v.autoPause), (x) => act(`autopause:${x}`), 'autopause',
-          Object.fromEntries(v.autoPauseChoices.map((m) => [String(m), m ? $t`With voice on and nothing heard for ${m} minutes, I pause listening.` : $t('I keep listening until you pause it.')]))) : null,
+          Object.fromEntries(v.autoPauseChoices.map((m) => [String(m), !m ? $t('I keep listening until you pause it.') : v.wake ? $t`With voice on, the wake word off and nothing heard for ${m} minutes, I pause listening.` : $t`With voice on and nothing heard for ${m} minutes, I pause listening.`]))) : null,
+        v.autoPauseChoices && v.wake ? el('p', { className: 'why wrap apart', textContent: v.wakeWord ? $t('Only counts with the wake word off. It’s on now, so silence doesn’t pause me.') : $t('Only counts with the wake word off.') }) : null,
         micPicker(v),
         v.mac ? toggle($t('Mute Mac while talking'), $t('Other sounds go quiet while you talk'), v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
@@ -1066,7 +1067,7 @@
           el('p', { className: 'sub', textContent: $t('Mic waits for you') }),
           picks($t('Mic waits for you'), v.listenChoices.map((s) => [String(s), `${s} s`]), String(v.listenSecs), (x) => act(`listensecs:${x}`), 'listensecs')) : null,
         toggle($t('Listen after reminders'), needs($t('Mic opens after a reminder, so you can say “snooze 10 minutes”.')), v.snoozeListen, () => act('snoozelisten'), 'snoozelisten'),
-        v.wake ? toggle($t('Wake word'), needs($t`Say “Hey ${v.wakeName || 'Balu'}” to talk. Mic stays on.`), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
+        v.wake ? toggle($t('Wake word'), v.on ? $t`Say “Hey ${v.wakeName || 'Balu'}” to talk. The mic stays open while this is on.` : $t('Needs Voice control on. The mic stays open while this is on.'), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
         v.wake ? el('div', { className: 'setting' }, el('span', {}, $t('Wake word name'), el('small', { textContent: $t`Hey ${v.wakeName || 'Balu'}` })),
           link($t('Change'), () => act('wakename'), { k: 'wakename', aria: $t('Change the wake word name') })) : null))];
   }

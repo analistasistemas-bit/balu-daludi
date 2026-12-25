@@ -196,7 +196,7 @@ const DEFAULTS = {
   elevenVoices: {}, // look → the ElevenLabs voice (its id) picked for it; any: the account's first one, until one is picked
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
   micPaused: false, // listening paused (the pause shortcut, the panel, or by itself after a quiet while): no wake word, talk keys or auto-listen
-  autoPauseMins: 10, // with voice on and nothing heard for this long, listening pauses by itself; 0 = never
+  autoPauseMins: 10, // with voice on, the wake word off and nothing heard for this long, listening pauses by itself; 0 = never
   personality: '', // how I talk, in the user's own words (the dashboard's Assistant page, up to 2000 characters); '' = the look's own way
   greeting: true, // the wave when the app opens
   composioOff: [], // Composio apps switched off on the dashboard's Connections page: their tools are hidden and refused (composio.mjs)
@@ -2811,18 +2811,20 @@ function setMicPaused(on, why) {
   heard();
   menu();
 }
-// Whether that pause takes the wake word with it. true: silence pauses all listening, "Ei Balu" too, until Resume.
-// false: with the wake word on, silence pauses nothing, so "Ei Balu" is always heard (Pause by hand still stops it).
-const QUIET_PAUSES_WAKE = true;
+// Whether that pause takes the wake word with it. false: with the wake word on, silence pauses nothing, so "Ei Balu" (or
+// the name they chose) is always heard; Pause by hand still stops it. true: silence pauses all listening, until Resume.
+const QUIET_PAUSES_WAKE = false;
+const wakeStays = () => !QUIET_PAUSES_WAKE && WAKE_OK && !!config.wakeWord;
 // Pausing by itself: with voice on and nothing heard for autoPauseMins. Anything heard (or asked) starts the wait again.
 function heard() {
   clearTimeout(autoPauseTimer); autoPauseTimer = null;
   const ms = autoPauseMs();
-  if (!ms || config.micPaused || !voiceOn() || (!QUIET_PAUSES_WAKE && WAKE_OK && config.wakeWord)) return;
+  if (!ms || config.micPaused || !voiceOn() || wakeStays()) return;
   autoPauseTimer = setTimeout(() => {
     autoPauseTimer = null;
     // Something going on (a reply, a call, the mic open, the Mac being worked, a question waiting): wait again.
-    if (busy || queued || controlling || voiceBusy || liveCall.open || pending.size) return heard();
+    // The wake word on by now: heard() waits for nothing.
+    if (wakeStays() || busy || queued || controlling || voiceBusy || liveCall.open || pending.size) return heard();
     setMicPaused(true, 'silence');
   }, ms);
   autoPauseTimer.unref?.();

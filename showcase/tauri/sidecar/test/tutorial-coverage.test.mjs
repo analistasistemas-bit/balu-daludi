@@ -610,7 +610,7 @@ broken((t) => { t.steps[3].n = 4; }, /a step has a name, not a number/, 'a numbe
 broken((t) => { t.steps[at(t, 'geral-modo-jogo')].id = 'geral-onde-apareco'; }, /^duplicate or empty step id geral-onde-apareco$/, 'two steps with one name');
 broken((t) => { t.menus.push({ ...geral(t), id: 'other' }); stepOf(t, 'geral-modo-jogo').menu = 'other'; }, /the steps of menu geral aren't together/, "a menu's steps apart");
 broken((t) => { t.steps.splice(at(t, 'geral-ajuda-copiar-erro'), 1); }, /^menu geral: option copy-problem has 0 steps$/, 'a missing step');
-broken((t) => { item(t, 'hybrid').rev = t.REV + 1; }, /item hybrid: rev 4 > REV 3/, 'rev above REV');
+broken((t) => { item(t, 'hybrid').rev = t.REV + 1; }, /item hybrid: rev 5 > REV 4/, 'rev above REV');
 broken((t) => { t.items = t.items.filter((i) => i.id !== 'mic-silent'); }, /^pending item mic-silent is missing$/, 'a missing pending item');
 broken((t) => { item(t, 'reminders').text.en = 'Press {key:nope}.'; }, /unknown key placeholder \{key:nope\}/, 'an unknown key');
 broken((t) => { item(t, 'focus').when = ['tuesday']; }, /item focus: unknown condition tuesday/, 'an unknown condition');

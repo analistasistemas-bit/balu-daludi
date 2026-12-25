@@ -216,11 +216,12 @@
       synonyms: { en: ['quota', 'credit', 'limit', 'gemini', 'stopped'], pt: ['cota', 'crédito', 'limite', 'gemini', 'parou'] },
     }),
     item({
-      id: 'wake-word', theme: 'talk', rev: 3, step: 'escuta-palavra', when: ['wake'],
+      id: 'wake-word', theme: 'talk', rev: 4, step: 'escuta-palavra', when: ['wake'],
       title: T('Wake word', 'Palavra de ativação'),
-      text: T('Say “Hey Balu” and then your request, without touching the keyboard.', 'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado.'),
-      variants: [{ when: ['mac'], text: T('Say “Hey Balu” and then your request, without touching the keyboard. In Live mode, the call opens right away.', // Live is only there
-        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado. No modo Ao vivo, a conversa abre na hora.') }],
+      text: T('Say “Hey Balu” and then your request, without touching the keyboard. The microphone stays open while it is on, even after a long silence.',
+        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.'),
+      variants: [{ when: ['mac'], text: T('Say “Hey Balu” and then your request, without touching the keyboard; in Live mode, the call opens right away. The microphone stays open while it is on, even after a long silence.', // Live is only there
+        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado; no modo Ao vivo, a conversa abre na hora. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.') }],
       at: 'panel|listening|tab-handsfree|wakeword',
       say: T('Hey Balu, what time is it in Lisbon?', 'Ei Balu, que horas são em Lisboa?'),
       synonyms: { en: ['listening', 'voice', 'name', 'hey', 'hands-free', 'wake'], pt: ['escuta', 'voz', 'nome', 'ei', 'mãos livres', 'ativação'] },
@@ -292,8 +293,8 @@
     item({
       id: 'mic-silent', theme: 'talk', rev: 2, step: 'escuta-microfone', platforms: ['mac'],
       title: T('No sound from the microphone notice', 'Aviso de microfone sem som'),
-      text: T('When no microphone sends sound, I tell you once. Pick another one in Listening > Microphone.',
-        'Quando nenhum microfone manda som, eu aviso uma vez. Escolha outro em Escuta > Microfone.'),
+      text: T('When no microphone sends sound, I tell you once. Pick another one in Listening > Talking > Microphone.',
+        'Quando nenhum microfone manda som, eu aviso uma vez. Escolha outro em Escuta > Falar > Microfone.'),
       at: 'panel|listening|tab-talking|mic',
       synonyms: { en: ['listening', 'voice', 'silent', 'no sound', 'microphone', 'not hearing'], pt: ['escuta', 'voz', 'mudo', 'sem som', 'microfone', 'não ouve'] },
     }),
@@ -670,12 +671,12 @@
       synonyms: { en: ['approve', 'confirm', 'card', 'safety'], pt: ['aprovar', 'confirmar', 'cartão', 'segurança'] },
     }),
     item({
-      id: 'pause-listening', theme: 'safety', rev: 3, step: 'escuta-pausar',
+      id: 'pause-listening', theme: 'safety', rev: 4, step: 'escuta-pausar',
       title: T('Pause listening', 'Pausar a escuta'),
-      text: T('{key:pause} or Pause listening in the big window stops me from hearing you. I also pause by myself after a quiet while (Never, 5, 10 or 30 minutes).',
-        '{key:pause} ou Pausar a escuta na janela grande faz eu parar de ouvir. Eu também pauso sozinho depois de um tempo em silêncio (Nunca, 5, 10 ou 30 minutos).'),
-      variants: [{ when: ['live', 'mac'], text: T('{key:pause} or Pause listening in the big window stops me from hearing you. When you come back, the Live call opens again if it was open. I also pause by myself after a quiet while (Never, 5, 10 or 30 minutes).',
-        '{key:pause} ou Pausar a escuta na janela grande faz eu parar de ouvir. Ao voltar, a conversa Ao vivo abre de novo se estava aberta. Eu também pauso sozinho depois de um tempo em silêncio (Nunca, 5, 10 ou 30 minutos).') }],
+      text: T('{key:pause} or Pause listening in the big window stops me from hearing you. With the Wake word off, I also pause by myself after a quiet while (Never, 5, 10 or 30 minutes).',
+        '{key:pause} ou Pausar a escuta na janela grande faz eu parar de ouvir. Com a Palavra de ativação desligada, eu também pauso sozinho depois de um tempo em silêncio (Nunca, 5, 10 ou 30 minutos).'),
+      variants: [{ when: ['live', 'mac'], text: T('{key:pause} or Pause listening in the big window stops me from hearing you. When you come back, the Live call opens again if it was open. With the Wake word off, I also pause by myself after a quiet while (Never, 5, 10 or 30 minutes).',
+        '{key:pause} ou Pausar a escuta na janela grande faz eu parar de ouvir. Ao voltar, a conversa Ao vivo abre de novo se estava aberta. Com a Palavra de ativação desligada, eu também pauso sozinho depois de um tempo em silêncio (Nunca, 5, 10 ou 30 minutos).') }],
       at: ['dash|side||mic-pause', 'panel|listening|tab-talking|micpause'],
       synonyms: { en: ['microphone', 'voice', 'pause', 'mute', 'privacy', 'stop listening'], pt: ['escuta', 'microfone', 'voz', 'pausar', 'mudo', 'privacidade', 'parar de ouvir'] },
     }),
@@ -1755,16 +1756,18 @@
       items: ['pause-listening'],
     }),
     step({
-      id: 'escuta-pausar-sozinho', menu: 'escuta', rev: 3, page: 'listening:talking', target: '[data-k="autopause:0"]',
+      id: 'escuta-pausar-sozinho', menu: 'escuta', rev: 4, page: 'listening:talking', target: '[data-k="autopause:0"]',
       title: T('Pause by itself after a quiet while', 'Pausar sozinho depois de um tempo em silêncio'),
-      text: T('If nobody talks to me for this long, I turn on Pause listening by myself, and it stays on until you turn it off. It comes set to 10 min. On Never, I only stop when you tell me.',
-        'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho, e ela fica ligada até você desligar. Vem em 10 min. Em Nunca, eu só paro quando você mandar.'),
+      text: T('If nobody talks to me for this long, I turn on Pause listening by myself, and it stays on until you turn it off. It only counts with the Wake word off. It comes set to 10 min. On Never, I only stop when you tell me.',
+        'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho, e ela fica ligada até você desligar. Só vale com a Palavra de ativação desligada. Vem em 10 min. Em Nunca, eu só paro quando você mandar.'),
       example: T('Example: 5 min is good if you share the room.', 'Exemplo: 5 min é bom para quem divide a sala com outras pessoas.'),
       variants: [
-        { when: ['live', 'mac'], text: T('If nobody talks to me for this long, I turn on Pause listening by myself, but never in the middle of a Live call. It stays on until you turn it off. It comes set to 10 min. On Never, I only stop when you tell me.',
-            'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho, mas nunca no meio de uma chamada Ao vivo. Ela fica ligada até você desligar. Vem em 10 min. Em Nunca, eu só paro quando você mandar.') },
-        { when: ['!voiceOn'], text: T('If nobody talks to me for this long, I turn on Pause listening by myself. It only works with Voice control on, and that is off now. It comes set to 10 min. On Never, I only stop when you tell me.',
-            'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho. Só funciona com o Controle por voz ligado, e ele está desligado agora. Vem em 10 min. Em Nunca, eu só paro quando você mandar.') },
+        { when: ['wakeOn'], text: T('This time only counts with the Wake word off, and it is on now: silence does not pause me. With it off, if nobody talks to me for this long, I turn on Pause listening by myself. It comes set to 10 min.',
+            'Este tempo só vale com a Palavra de ativação desligada, e ela está ligada agora: o silêncio não me pausa. Com ela desligada, se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho. Vem em 10 min.') },
+        { when: ['live', 'mac'], text: T('If nobody talks to me for this long, I turn on Pause listening by myself, but never in the middle of a Live call. It stays on until you turn it off. It only counts with the Wake word off. It comes set to 10 min. On Never, I only stop when you tell me.',
+            'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho, mas nunca no meio de uma chamada Ao vivo. Ela fica ligada até você desligar. Só vale com a Palavra de ativação desligada. Vem em 10 min. Em Nunca, eu só paro quando você mandar.') },
+        { when: ['!voiceOn'], text: T('If nobody talks to me for this long, I turn on Pause listening by myself. It only works with Voice control on, which is off now, and with the Wake word off. It comes set to 10 min. On Never, I only stop when you tell me.',
+            'Se ninguém falar comigo por esse tempo, eu ligo Pausar a escuta sozinho. Só funciona com o Controle por voz ligado, que está desligado agora, e com a Palavra de ativação desligada. Vem em 10 min. Em Nunca, eu só paro quando você mandar.') },
       ],
       items: ['pause-listening'],
     }),
@@ -3089,5 +3092,5 @@
     'showsOff', 'waiting', 'logged', 'nowHidden', 'logHidden'];
   const keys = ['talk', 'write', 'snap', 'list', 'pause', 'highlight', 'summon'];
 
-  globalThis.BALU_TUTORIAL = { REV: 3, conditions, keys, themes, items, said, menus, steps, exceptions, ui };
+  globalThis.BALU_TUTORIAL = { REV: 4, conditions, keys, themes, items, said, menus, steps, exceptions, ui };
 })();

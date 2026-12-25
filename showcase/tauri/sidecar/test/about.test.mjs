@@ -11,6 +11,7 @@ const updating = aboutJarvis({ ...base, updates: true });
 assert.match(mac, /lives in the menu bar at the top of the screen/);
 assert.match(mac, /Look: Balu, GlayOS or Sarah/);
 assert.match(mac, /they say "Hey Balu", or "Ei Balu" in Portuguese/);
+assert.match(mac, /the mic stays open while it is on[^\n]*pause by itself after a quiet while, but only with the wake word off\./, 'silence takes the wake word from nobody');
 assert.match(win, /bottom right of the taskbar/);
 assert.ok(!/wake word|talk keys|arrow pointer/i.test(win), 'features this copy lacks are left out');
 assert.match(linux, /AppIndicator extension/);

@@ -214,9 +214,9 @@ try {
   }
 
   // ---------- Only what's new from the update offer, the panel's engine against the sidecar ----------
-  // Set up before, no tour in the settings (coming from 1.1.0), rev 1 seen, or rev 2 (1.2.0's tour). Only what's new opens the first
+  // Set up before, no tour in the settings (coming from 1.1.0), rev 1 seen, rev 2 (1.2.0's tour) or 3 (1.3.0's). Only what's new opens the first
   // new step, or the first with a new item (from rev 1 all of them are, so the offer has no button for it), the sidecar keeps that step, and only the end of the run counts as seen.
-  for (const seenRev of [null, 1, 2]) {
+  for (const seenRev of [null, 1, 2, 3]) {
     const s = await sidecar({ settings: { onboarded: true, seenVersion: '1.1.0', ...(seenRev ? { tour: { seenRev } } : {}) }, env: UPDATED, prefix: 'jarvis-tour-' });
     s.send({ type: 'ui_ready' });
     await until(() => offered(s) === 1, 'the update offer');
@@ -226,7 +226,7 @@ try {
     const want = expectedNewSteps(st, expectedNew(st));
     assert.ok(want.length > 0, `steps with something new (${want})`);
     if (seenRev === 2) { // coming from 1.2.0: this version's own, in both windows
-      assert.ok(want.length < shownHere(st).length && want.every((id) => step(id).rev === 3 || step(id).items.some((i) => T.items.find((x) => x.id === i).rev === 3)), `only what is new since then: ${want}`);
+      assert.ok(want.length < shownHere(st).length && want.every((id) => step(id).rev > seenRev || step(id).items.some((i) => T.items.find((x) => x.id === i).rev > seenRev)), `only what is new since then: ${want}`);
       for (const id of ['inicio-ensina', 'memoria-guardar', 'grande-numeros', 'grande-mensagens', 'grande-buscar', 'grande-fluxo-descrever', 'grande-arquivo-aviso', 'grande-chave', 'grande-idioma', 'grande-estado', 'grande-recolher']) assert.ok(want.includes(id), `${id} is in it: ${want}`);
     }
     const fresh = expectedNew(st).map((id) => T.items.find((i) => i.id === id));

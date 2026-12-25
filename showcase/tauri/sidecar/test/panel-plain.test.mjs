@@ -169,6 +169,21 @@ await check('beside the status, the one button that brings the voice back; it ne
   assert.equal((await head())[1], 'VER POR QUÊ'); assert.deepEqual(await acts(), [], 'only shows why: nothing is switched on');
   assert.ok(await on('#pane-listening:not([hidden])'));
 });
+await check('the pause for silence says it only counts with the wake word off; the wake word, that the mic stays open', async () => {
+  const show = async (voice, sub) => { await page.click('#nav-home'); await state({ tab: 'listening', sub, voice: { ...v, autoPause: 5, wake: true, wakeWord: false, wakeName: 'Assistente', ...voice } }); };
+  const COUNTS = 'Só vale com a palavra de ativação desligada.', NOW = `${COUNTS} Ela está ligada agora, então o silêncio não me pausa.`;
+  const pane = page.locator('#pane-listening'), says = (t) => pane.getByText(t, { exact: true }).count();
+  for (const [voice, want] of [[{}, [1, 0]], [{ wakeWord: true }, [0, 1]], [{ wake: false }, [0, 0]]]) {
+    await show(voice, 'talking');
+    assert.deepEqual([await says(COUNTS), await says(NOW)], want, JSON.stringify(voice));
+    assert.equal(await pane.locator('[data-k^="autopause:"]').count(), v.autoPauseChoices.length, 'the choices stay');
+    assert.equal(await pane.locator('[data-k="autopause:5"]').getAttribute('data-tip'), voice.wake === false ? 'Com a voz ligada e nada ouvido por 5 minutos, eu pauso a escuta.' : 'Com a voz ligada, a palavra de ativação desligada e nada ouvido por 5 minutos, eu pauso a escuta.');
+  }
+  for (const [voice, want] of [[{}, 'Diga “Ei Assistente”.'], [{ wakeWord: true }, 'Diga “Ei Assistente”.'], [{ on: false }, 'Precisa do Controle por voz ligado.']]) {
+    await show(voice, 'handsfree');
+    assert.equal(await pane.locator('#lbl-wakeword small').innerText(), `${want} O microfone fica aberto enquanto esta opção estiver ligada.`);
+  }
+});
 await check('at the usage limit: one button to another AI, before a permission; none when a backup takes over', async () => {
   await page.click('#nav-home');
   const at = { atLimit: 'O limite acabou.', permsMissing: ['screen'] };
