@@ -20,7 +20,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const html = read('dashboard/index.html'), js = read('dashboard/dashboard.js');
 const guard = read('tauri/src-tauri/src/guard.rs'), main = read('tauri/src-tauri/src/main.rs'), voice = read('tauri/src-tauri/src/voice.rs');
 const box = {}; box.globalThis = box;
-vm.runInNewContext(read('i18n/tutorial.js'), box);
+vm.runInNewContext(`${read('i18n/app-map.js')}\n${read('i18n/tutorial.js')}`, box); // the map first: the places come from it
 const CAT = box.BALU_TUTORIAL;
 const REAL = CAT.steps.filter((s) => s.window === 'dashboard');
 assert.ok(REAL.length > 0 && CAT.steps.some((s) => s.window === 'panel'), 'the real tutorial.js loads, with steps of both windows');
@@ -71,7 +71,7 @@ function open(search, made = true) { // tour=<step's name> in it: the tour is on
   page.window = page; page.self = page; page.globalThis = page;
   page.addEventListener = () => {}; page.removeEventListener = () => {};
   const c = vm.createContext(page);
-  vm.runInContext(read('i18n/tutorial.js'), c, { filename: 'i18n/tutorial.js' });
+  for (const f of ['i18n/app-map.js', 'i18n/tutorial.js']) vm.runInContext(read(f), c, { filename: f });
   if (made) { page.BALU_TUTORIAL.menus.push(MENU); page.BALU_TUTORIAL.steps.push(...MINE); }
   for (const f of ['jarvis/markdown.js', 'jarvis/live-status.js', 'jarvis/review-card.js', 'panel/tour.js', 'dashboard/dashboard.js']) vm.runInContext(read(f), c, { filename: f });
   // The step of the tour in the last state the preview sent, once the page has drawn it.

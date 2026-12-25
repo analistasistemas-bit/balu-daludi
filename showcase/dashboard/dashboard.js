@@ -215,7 +215,7 @@
   }
   const fix = (what, id) => send({ type: 'fix', what, ...(id ? { id } : {}), via: 'click' });
   const noticeBar = (n) => [icon(ICONS.alert), el('p', { className: 'notice-text', textContent: n.text }),
-    el('button', { className: 'btn primary notice-go', type: 'button', textContent: n.go, on: { click: () => fix(n.what, n.id) } })];
+    el('button', { className: 'btn primary notice-go', 'data-k': 'notice-go', type: 'button', textContent: n.go, on: { click: () => fix(n.what, n.id) } })];
   const noticeBox = (id) => el('div', { className: 'notice-bar', id, role: 'status', hidden: true });
   // Two things to ask, for a page with nothing in it: a click puts the words in Conversation's field, and never sends them.
   const START = {
@@ -223,7 +223,7 @@
     chat: [$k('Type or speak. I answer here.'), $k('Sum up what is open on my screen.'), $k('Write an email asking for more time.')],
   };
   const startBox = (id) => el('div', { className: 'start', id: `${id}-start` }, el('p', { className: 'start-line', textContent: $t(START[id][0]) }),
-    el('div', { className: 'start-asks' }, START[id].slice(1).map((x) => el('button', { className: 'start-ask', type: 'button', textContent: $t(x), on: { click: () => putAsk($t(x)) } }))));
+    el('div', { className: 'start-asks' }, START[id].slice(1).map((x) => el('button', { className: 'start-ask', 'data-k': 'start-ask', type: 'button', textContent: $t(x), on: { click: () => putAsk($t(x)) } }))));
   function putAsk(text) {
     const known = Object.values(START).flatMap((l) => l.slice(1)).some((x) => $t(x) === draft.trim());
     draft = draft.trim() && !known ? `${draft.trimEnd()}\n${text}` : text; // what you were writing stays
@@ -425,7 +425,7 @@
       on: { input: () => { histQuery = search.value; keepScope(); clearTimeout(histTimer); histTimer = setTimeout(askHistory, 250); }, keydown: (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; histQuery = ''; keepScope(); askHistory(); } } } });
     const keep = el('fieldset', { className: 'keep', id: 'hist-keep' }, el('legend', { textContent: $t('Keep conversations for') }),
       el('div', { className: 'keep-opts' }, KEEP.map(([days, label]) => el('label', { className: 'keep-opt' },
-        el('input', { type: 'radio', name: 'keep', value: String(days), checked: days === retention, on: { change: () => pickKeep(days), click: () => { if (days === retention && keepWant != null) pickKeep(days); } } }),
+        el('input', { type: 'radio', name: 'keep', 'data-k': `keep:${days}`, value: String(days), checked: days === retention, on: { change: () => pickKeep(days), click: () => { if (days === retention && keepWant != null) pickKeep(days); } } }),
         el('span', { textContent: $t(label) })))));
     sec.append(
       el('div', { className: 'hist-tools' }, el('div', { className: 'search-box' }, icon(ICONS.search), search), keep),
@@ -505,18 +505,18 @@
         return el('li', { className: 'hist-row is-confirm', 'data-id': h.id, role: 'group', 'aria-labelledby': `hc-${h.id}`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
           el('p', { className: 'hist-ask', id: `hc-${h.id}` }, el('strong', { textContent: $t('Delete "{0}"?', title) }), ' ', el('span', { textContent: $t('It is removed from this computer and cannot be undone.') })),
           el('div', { className: 'hist-ask-buttons' },
-            el('button', { className: 'btn ghost hist-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
-            el('button', { className: 'btn danger hist-confirm', type: 'button', on: { click: () => removeConversation(h.id) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+            el('button', { className: 'btn ghost hist-cancel', 'data-k': 'hist-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+            el('button', { className: 'btn danger hist-confirm', 'data-k': 'hist-confirm', type: 'button', on: { click: () => removeConversation(h.id) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
       }
       const current = chat.id != null && h.id === chat.id;
       return el('li', { className: `hist-row${current ? ' is-current' : ''}`, 'data-id': h.id },
-        el('button', { className: 'hist-open', type: 'button', 'aria-label': $t('Open "{0}"', title), on: { click: () => send({ type: 'history_open', id: h.id }) } },
+        el('button', { className: 'hist-open', 'data-k': 'hist-open', type: 'button', 'aria-label': $t('Open "{0}"', title), on: { click: () => send({ type: 'history_open', id: h.id }) } },
           el('span', { className: 'hist-title', textContent: title }),
           el('span', { className: 'hist-sub' },
             el('time', { textContent: when(h.updatedAt ?? h.startedAt), dateTime: iso(h.updatedAt ?? h.startedAt) }),
             Number.isFinite(h.count) ? el('span', { textContent: $n(h.count, '{0} message', '{0} messages') }) : null,
             current ? el('span', { className: 'badge is-current', textContent: $t('Open now') }) : null)),
-        el('button', { className: 'hist-del', type: 'button', title: $t('Delete§history'), 'aria-label': $t('Delete "{0}"', title), on: { click: () => { confirmId = h.id; drawHistoryList(); $('hist-list').querySelector('.hist-cancel')?.focus(); } } }, icon(ICONS.trash)));
+        el('button', { className: 'hist-del', 'data-k': 'hist-del', type: 'button', title: $t('Delete§history'), 'aria-label': $t('Delete "{0}"', title), on: { click: () => { confirmId = h.id; drawHistoryList(); $('hist-list').querySelector('.hist-cancel')?.focus(); } } }, icon(ICONS.trash)));
     }));
   }
   function removeConversation(id) {
@@ -783,7 +783,7 @@
         st === 'error' && a.error ? el('span', { className: 'app-error', textContent: String(a.error) }) : null),
       el('span', { className: `chip is-${st}`, textContent: $t(APP_STATES[st]) }),
       el('div', { className: 'app-go' }, go ? el('button', { className: `btn ${st === 'error' ? 'warn' : 'ghost'} app-connect`, id: `connect-${a.id}`, type: 'button', disabled: !hasKey, 'aria-label': goName, on: { click: () => connectApp(a) } }, icon(ICONS.open), el('span', { textContent: go }))
-        : toggle({ className: 'app-switch', 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on)),
+        : toggle({ className: 'app-switch', 'data-k': 'app-switch', 'aria-label': $t('Use {0}', name), on: { click: () => toggleApp(a) } }, !!a.on)),
       connSay(a.id));
   }
   function connectApp(a) {
@@ -992,7 +992,7 @@
           voices.length ? null : el('p', { className: 'card-hint', textContent: $t('No voices to pick from right now.') })),
         el('fieldset', { className: 'keep field', id: 'as-lang' }, el('legend', { className: 'field-label', textContent: $t('Language Balu speaks') }),
           el('div', { className: 'keep-opts' }, SPEAK.map(([id, label]) => el('label', { className: 'keep-opt' },
-            el('input', { type: 'radio', name: 'as-lang', value: id, checked: form.lang === id, on: { change: () => { form.lang = id; syncAssistant(); } } }),
+            el('input', { type: 'radio', name: 'as-lang', 'data-k': `as-lang:${id}`, value: id, checked: form.lang === id, on: { change: () => { form.lang = id; syncAssistant(); } } }),
             el('span', { textContent: $t(label) }))))),
         el('div', { className: 'field' },
           el('label', { className: 'field-label', for: 'as-personality', textContent: $t('Personality') }),
@@ -1217,11 +1217,11 @@
     if (st === 'draft') {
       const key = arm(`approve:${f.id}:${sig}`);
       // Never reached with Tab (as the review card's Approve), so Enter or Space can't press it.
-      b.push(el('button', { className: 'btn primary flow-approve', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(key, () => approveFlow(f)) }, icon(ICONS.check), el('span', { textContent: $t('Approve and turn on') })));
+      b.push(el('button', { className: 'btn primary flow-approve', 'data-k': 'flow-approve', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(key, () => approveFlow(f)) }, icon(ICONS.check), el('span', { textContent: $t('Approve and turn on') })));
     } else {
       b.push(el('button', { className: 'btn primary flow-run', id: `fb-run-${f.id}`, type: 'button', disabled: running, on: { click: () => { flowAsk = { id: f.id, kind: 'run' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') })));
       if (st === 'active') b.push(el('button', { className: 'btn ghost flow-pause', id: `fb-pause-${f.id}`, type: 'button', on: { click: () => flowSave(f, { type: 'flow_pause', id: f.id }, $k('Flow paused. It runs again only after you resume it.'), (g) => g?.state === 'paused') } }, icon(ICONS.pause), el('span', { textContent: $t('Pause') })));
-      else b.push(el('button', { className: 'btn ghost flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => flowSave(f, { type: 'flow_resume', id: f.id, via: 'click' }, $k('Flow resumed.'), (g) => g?.state === 'active')) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
+      else b.push(el('button', { className: 'btn ghost flow-resume', 'data-k': 'flow-resume', type: 'button', tabIndex: -1, 'aria-describedby': `fh-${f.id}`, on: clickOnly(arm(`resume:${f.id}:${sig}`), () => flowSave(f, { type: 'flow_resume', id: f.id, via: 'click' }, $k('Flow resumed.'), (g) => g?.state === 'active')) }, icon(ICONS.resume), el('span', { textContent: $t('Resume') })));
     }
     b.push(el('button', { className: 'btn ghost flow-edit', id: `fb-edit-${f.id}`, type: 'button', on: { click: () => startEdit(f) } }, icon(ICONS.edit), el('span', { textContent: $t('Edit') })),
       el('button', { className: 'btn ghost flow-del', id: `fb-del-${f.id}`, type: 'button', on: { click: () => { flowAsk = { id: f.id, kind: 'delete' }; flowTell(f.id); redraw('flows'); focusIn(f.id, '.flow-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') })));
@@ -1240,13 +1240,13 @@
         el('p', { className: 'hist-ask', id: `fa-${f.id}` }, el('strong', { textContent: $t('Run "{0}" now?', title) }), ' ', el('span', { textContent: $t('Steps that change something still ask for your approval.') })),
         estimateNode(f, `fr-est-${f.id}`),
         el('div', { className: 'hist-ask-buttons' }, cancelB,
-          el('button', { className: 'btn primary flow-run-yes', type: 'button', tabIndex: -1, on: clickOnly(key, () => runFlow(f)) }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') }))),
+          el('button', { className: 'btn primary flow-run-yes', 'data-k': 'flow-run-yes', type: 'button', tabIndex: -1, on: clickOnly(key, () => runFlow(f)) }, icon(ICONS.resume), el('span', { textContent: $t('Run now§flow') }))),
         el('p', { className: 'card-hint', textContent: $t('Click Run now with the mouse to start it.') }));
     }
     return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `fa-${f.id}`, on: keys },
       el('p', { className: 'hist-ask', id: `fa-${f.id}` }, el('strong', { textContent: $t('Delete "{0}"?', title) }), ' ', el('span', { textContent: $t('The flow is removed from this computer and cannot be undone.') })),
       el('div', { className: 'hist-ask-buttons' }, cancelB,
-        el('button', { className: 'btn danger flow-del-yes', type: 'button', on: { click: () => deleteFlow(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+        el('button', { className: 'btn danger flow-del-yes', 'data-k': 'flow-del-yes', type: 'button', on: { click: () => deleteFlow(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
   }
   const focusIn = (id, sel) => $('flow-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
   function approveFlow(f) {
@@ -1279,7 +1279,7 @@
     const steps = E.steps.map((s, i) => {
       const t = el('input', { className: 'key-input', id: `fe-step-${i}`, type: 'text', value: s.text, autocomplete: 'off', 'aria-label': $t('Step {0}', i + 1), on: { input: () => { s.text = t.value; } } });
       return el('li', { className: 'fe-step' }, t,
-        el('button', { className: 'hist-del fe-remove', type: 'button', disabled: E.steps.length <= 1, title: $t('Remove step {0}', i + 1), 'aria-label': $t('Remove step {0}', i + 1),
+        el('button', { className: 'hist-del fe-remove', 'data-k': 'fe-remove', type: 'button', disabled: E.steps.length <= 1, title: $t('Remove step {0}', i + 1), 'aria-label': $t('Remove step {0}', i + 1),
           on: { click: () => { E.steps.splice(i, 1); redraw('flows'); $(`fe-step-${Math.min(i, E.steps.length - 1)}`)?.focus(); } } }, icon(ICONS.trash)));
     });
     return el('form', { className: 'flow-editor', id: 'flow-edit', autocomplete: 'off', 'aria-label': $t('Edit "{0}"', String(f.title ?? '')),
@@ -1525,8 +1525,8 @@
     if (fileAsk?.id === f.id) row.append(askForm(f, name));
     else if (fileDel === f.id) row.append(delNode(f, name));
     else row.append(el('div', { className: 'flow-buttons file-buttons' },
-      el('button', { className: 'btn primary file-ask', type: 'button', disabled: filesBusy != null, 'aria-label': $t('Ask about "{0}"', name), on: { click: () => openAsk(f) } }, icon(ICONS.chat), el('span', { textContent: $t('Ask') })),
-      el('button', { className: 'btn ghost file-del', type: 'button', disabled: busy, 'aria-label': $t('Delete "{0}"', name), on: { click: () => { fileDel = f.id; fileAsk = null; fileNote = null; redraw('files'); fileFocus(f.id, '.file-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+      el('button', { className: 'btn primary file-ask', 'data-k': 'file-ask', type: 'button', disabled: filesBusy != null, 'aria-label': $t('Ask about "{0}"', name), on: { click: () => openAsk(f) } }, icon(ICONS.chat), el('span', { textContent: $t('Ask') })),
+      el('button', { className: 'btn ghost file-del', 'data-k': 'file-del', type: 'button', disabled: busy, 'aria-label': $t('Delete "{0}"', name), on: { click: () => { fileDel = f.id; fileAsk = null; fileNote = null; redraw('files'); fileFocus(f.id, '.file-cancel'); } } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
     return row;
   }
   const fileFocus = (id, sel) => $('file-list')?.querySelector(`[data-id="${CSS.escape(String(id))}"] ${sel}`)?.focus();
@@ -1564,8 +1564,8 @@
     return el('div', { className: 'flow-ask is-delete', role: 'group', 'aria-labelledby': `fd-${f.id}`, on: { keydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } } } },
       el('p', { className: 'hist-ask', id: `fd-${f.id}` }, el('strong', { textContent: $t('Delete "{0}"?', name) }), ' ', el('span', { textContent: $t('The file is removed from this computer and cannot be undone.') })),
       el('div', { className: 'hist-ask-buttons' },
-        el('button', { className: 'btn ghost file-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
-        el('button', { className: 'btn danger file-del-yes', type: 'button', on: { click: () => deleteFile(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
+        el('button', { className: 'btn ghost file-cancel', 'data-k': 'file-cancel', type: 'button', textContent: $t('Cancel'), on: { click: cancel } }),
+        el('button', { className: 'btn danger file-del-yes', 'data-k': 'file-del-yes', type: 'button', on: { click: () => deleteFile(f) } }, icon(ICONS.trash), el('span', { textContent: $t('Delete§history') }))));
   }
   function deleteFile(f) {
     send({ type: 'file_delete', id: f.id });

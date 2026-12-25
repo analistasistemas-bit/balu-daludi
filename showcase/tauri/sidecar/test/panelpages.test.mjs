@@ -35,7 +35,7 @@ assert.equal(checkLink('https://github.com/analistasistemas-bit/balu-daludi').le
 const { aboutJarvis } = await import('../about.mjs');
 const man = aboutJarvis({ name: 'R', looks: ['A', 'B'], mac: true, linux: false, snap: true, pointer: true, voice: true, hotkeys: true, wake: true });
 assert.ok(!/and About \(|in About/.test(man), 'the manual has no About page');
-assert.match(man, /Second brain \(/);
+assert.match(man, /second brain is a folder of their own notes/);
 
 // A request for a page that's gone (an old 'about') falls back to Home instead of throwing: run show()'s guard.
 const guard = js.match(/if \(!PANES\[name\]\) name = [^;]+;/)[0];

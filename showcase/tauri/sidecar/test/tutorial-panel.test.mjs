@@ -18,7 +18,7 @@ import { talkChords, writeChords } from '../platform.mjs';
 const PANEL = new URL('../../../panel/', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, PANEL), 'utf8');
 const tourJs = read('tour.js'), panelJs = read('panel.js'), html = read('index.html');
-const tutorialJs = fs.readFileSync(new URL('../../../i18n/tutorial.js', import.meta.url), 'utf8');
+const tutorialJs = ['app-map.js', 'tutorial.js'].map((f) => fs.readFileSync(new URL(`../../../i18n/${f}`, import.meta.url), 'utf8')).join('\n'); // the map first: the places come from it
 const realBox = {}; realBox.globalThis = realBox;
 vm.runInNewContext(tutorialJs, realBox);
 const REAL = realBox.BALU_TUTORIAL;
@@ -513,7 +513,7 @@ const GENERAL = { ...PAIRS, voice: HEAR, notch: 'off', gameMode: true, learnSkil
     for (const lang of ['pt', 'en']) { const c = real({ ...x, voice: HEAR }, { platform, lang }), w = B.itemText(REAL.items.find((i) => i.id === 'wake-word'), c).text; assert.equal(/Live mode|modo Ao vivo/.test(w), mac, `real: "Hey Balu" opens the Live call only where there is one (${platform}, ${lang}): ${w}`); }
     if (!mac) for (const lang of ['pt', 'en']) for (const [s] of [...VOICES, ...[...HEARS, ...PRESSED].filter(([, , , o]) => o.platform !== 'mac')]) {
       const c = real({ ...s, voiceMode: 'classic' }, { platform, lang }), said = JSON.stringify([...B.visibleSteps(REAL, c).map((st) => [B.stepText(st, c), B.menuOpen(REAL, st, c)]), ...B.visibleItems(REAL, c).map((it) => B.itemText(it, c))]);
-      assert.doesNotMatch(said.replace(/Live column|[Cc]oluna Ao vivo/g, ''), /\bLive\b|Ao vivo/, `real: nothing of Live (${platform}, ${lang})`);
+      assert.doesNotMatch(said.replace(/Live column|[Cc]oluna Ao vivo|right column > Live|coluna da direita > Ao vivo/g, ''), /\bLive\b|Ao vivo/, `real: nothing of Live (${platform}, ${lang})`);
     }
   }
   assert.ok(!ids(items()).includes('bridge') && ids(items({}, { bridge: true })).includes('bridge'), 'real: the bridge item only with the bridge');

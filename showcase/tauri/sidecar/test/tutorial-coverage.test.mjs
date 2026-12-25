@@ -16,6 +16,7 @@ const read = (rel) => fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
 
 await import('../../../i18n/pt-BR.js');
 await import('../../../i18n/i18n.js');
+await import('../../../i18n/app-map.js'); // the places tutorial.js names
 await import('../../../i18n/tutorial.js');
 const T = globalThis.BALU_TUTORIAL;
 // The tour's own word list (panel/tour.js reads only these ui keys): each must be in ui, in both languages.
@@ -31,6 +32,9 @@ const PENDING = { pages: [], dash: [], tray: [], tools: [] };
 const TRY_OK = ['talk-hold', 'reminders', 'explain-draw', 'teach-me'];
 // The five features shipped before the tutorial existed (Shared/balu-tools/tutorial-pendente.md); each needs an item.
 const PENDING_ITEMS = ['update-click', 'mic-auto', 'mic-silent', 'gemini-quota', 'paused-notice'];
+// About a whole page, so that is their place: the messages have a name only for a screen reader, and "In use" only shows
+// once a folder is picked.
+const WHOLE_PAGE = ['dash-chat', 'second-brain'];
 const KINDS = ['pages', 'dash', 'tray', 'tools'];
 const WINDOWS = ['panel', 'dashboard'];
 const PLATFORMS = ['mac', 'windows', 'linux'];
@@ -463,12 +467,13 @@ function check(T, src) {
 
   // Options, pages and buttons are called by their exact names on the screen, in both languages; an item about an option
   // of the tour has its name in the title or in where it is.
-  const names = [...src.names, ...src.looks.map((x) => [x, x]), ...['tourTitle', 'catalogTitle', 'next'].map((k) => [T.ui?.[k]?.en, T.ui?.[k]?.pt])].filter((n) => n[0] && n[1]);
+  const menuNames = globalThis.BALU_APP_MAP.places.filter((p) => p.key.startsWith('menu|')).map((p) => [p.en, p.pt].map((x) => x.split(' > ').at(-1)));
+  const names = [...src.names, ...menuNames, ...src.looks.map((x) => [x, x]), ...['tourTitle', 'catalogTitle', 'next'].map((k) => [T.ui?.[k]?.en, T.ui?.[k]?.pt])].filter((n) => n[0] && n[1]);
   const named = (o, w, how) => { if (o?.en && o.pt) for (const p of badNames(o, names, how)) bad(`${w}, ${p}`); };
   for (const it of itemById.values()) {
     const w = `item ${it.id}`, opts = (T.steps ?? []).filter((s) => s.items?.includes(it.id));
     named(it.title, `${w} title`); for (const [how, o] of [['text', it.text], ...(it.variants ?? []).map((v, i) => [`variant ${i}`, v.text])]) named(o, `${w} ${how}`, { verbs: true }); named(it.where, `${w} where`, { path: it.where?.en?.includes(' > ') }); named(it.off?.where, `${w} off.where`, { path: true });
-    for (const lang of ['en', 'pt']) if (opts.length && !opts.some((s) => [s, ...(s.variants ?? [])].some((v) => v.title?.[lang] && (v.title[lang] === '{name}' || `${it.title?.[lang]} ${it.where?.[lang]} ${it.text?.[lang]}`.includes(option(v.title[lang])))))) bad(`${w}: doesn't name its option in ${lang} (${opts.map((s) => s.title?.[lang]).join(', ')})`);
+    for (const lang of ['en', 'pt']) if (opts.length && !WHOLE_PAGE.includes(it.id) && !opts.some((s) => [s, ...(s.variants ?? [])].some((v) => v.title?.[lang] && (v.title[lang] === '{name}' || `${it.title?.[lang]} ${it.where?.[lang]} ${it.text?.[lang]}`.includes(option(v.title[lang])))))) bad(`${w}: doesn't name its option in ${lang} (${opts.map((s) => s.title?.[lang]).join(', ')})`);
   }
   for (const st of stepById.values()) {
     const w = `step ${st.id}`;
@@ -610,7 +615,7 @@ broken((t) => { t.items = t.items.filter((i) => i.id !== 'mic-silent'); }, /^pen
 broken((t) => { item(t, 'reminders').text.en = 'Press {key:nope}.'; }, /unknown key placeholder \{key:nope\}/, 'an unknown key');
 broken((t) => { item(t, 'focus').when = ['tuesday']; }, /item focus: unknown condition tuesday/, 'an unknown condition');
 broken((t) => { item(t, 'hybrid').off.flag = 'noSuchSwitch'; }, /item hybrid: off\.flag noSuchSwitch/, 'an unknown switch');
-broken((t) => { item(t, 'skip-allow').title.en = 'Skip permission asks'; }, /^item skip-allow: doesn't name its option in en \(Skip Allow prompts\)$/, 'an option called something else');
+broken((t) => { const i = item(t, 'skip-allow'); i.title.en = 'Skip permission asks'; i.where.en = 'General'; }, /^item skip-allow: doesn't name its option in en \(Skip Allow prompts\)$/, 'an option called something else');
 broken((t) => { item(t, 'mascot').text.en = 'Size can be Standard, Small or Cursor.'; }, /^item mascot text, en: "Standard, Small or Cursor\." is not a name/, 'a choice that is not on the screen');
 broken((t) => { item(t, 'pause-listening').text.pt = 'Clique em Pausar para eu parar de ouvir.'; }, /^item pause-listening text, en: "Pause listening" is called something else/, 'another button in Portuguese');
 broken((t) => { item(t, 'game-mode').where.pt = 'Ajustes > Modo jogo'; }, /^item game-mode where, pt: "Ajustes" is called something else/, 'the wrong page');
