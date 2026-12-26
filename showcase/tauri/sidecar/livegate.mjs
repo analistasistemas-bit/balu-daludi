@@ -15,12 +15,13 @@ export const CANT_SEE = $k("I couldn't see your screen.");
 const LOOKS = new Set(['take_screenshot', 'read_window', 'list_windows']); // her own looks at the screen (livebrain.mjs LOOKING)
 
 /**
- * emit(event): the call's own handler. screenAsk(text), appAsk(text) → a place found or null, claims(text): the detectors
- * (screenask.mjs, appask.mjs). look(words, signal) → { text, image, app, layer } or null: Balu's own look. placed(hit): a
- * place was used. brain(): what pushes into the call (pushImage, pushNote). → { event, shown, stop }: event takes the
- * brain's events; shown(): a picture they chose went in; stop(): the call is over.
+ * emit(event): the call's own handler. screenAsk(text), appAsk(text) → a place found or null: the detectors (screenask.mjs,
+ * appask.mjs), on their words only: nothing she says ever holds her voice or takes a picture. look(words, signal) →
+ * { text, image, app, layer } or null: Balu's own look. placed(hit): a place was used. brain(): what pushes into the call
+ * (pushImage, pushNote). → { event, shown, stop }: event takes the brain's events; shown(): a picture they chose went in;
+ * stop(): the call is over.
  */
-export function createGate({ emit, screenAsk = () => false, appAsk = () => null, claims = () => false, look = async () => null, placed = () => {}, brain, now = Date.now, timers = { set: setTimeout, clear: clearTimeout }, log = () => {}, on = LIVE_GATE }) {
+export function createGate({ emit, screenAsk = () => false, appAsk = () => null, look = async () => null, placed = () => {}, brain, now = Date.now, timers = { set: setTimeout, clear: clearTimeout }, log = () => {}, on = LIVE_GATE }) {
   if (!on) return { event: emit, shown() {}, stop() {} };
   let text = '', from = 0, cutAt = 0; // their words this turn; where this request's begin; where they last cut in
   let r = null; // the request: { words, screen, app, ended, held, noted, over, photo, got, in, early, t0, timer, … }
@@ -165,8 +166,6 @@ export function createGate({ emit, screenAsk = () => false, appAsk = () => null,
           return;
         }
         if (!reply) begin();
-        // The second net: she says what's on their screen, and nothing was looked at.
-        if (!reply.drop && r && !r.over && !r.crop && !r.in && !did.any && r.words && claims(e.text)) { r.screen = true; photo(); hold(); }
         if (reply.drop) { skip = e.done ? '' : e.text; return; }
         reply.out = true; reply.said = e.text;
         if (skip && e.text.startsWith(skip)) { const rest = e.text.slice(skip.length).trimStart(); if (rest || e.done) pass({ ...e, text: rest }); } else pass(e);
@@ -179,7 +178,7 @@ export function createGate({ emit, screenAsk = () => false, appAsk = () => null,
       case 'toolEnd': {
         const name = running.get(e.id) ?? e.name;
         running.delete(e.id);
-        if (e.ok) { did.any = true; if (LOOKS.has(name)) did.screen = true; if (name === 'find_in_app') did.app = true; }
+        if (e.ok) { if (LOOKS.has(name)) did.screen = true; if (name === 'find_in_app') did.app = true; }
         pass(e);
         if (e.ok && reply?.drop && (LOOKS.has(name) || name === 'find_in_app') && (!r || r.over || consulted())) reply.drop = false; // what follows is from what she looked up
         if (!r || r.over || !asked()) return;

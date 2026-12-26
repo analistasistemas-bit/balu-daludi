@@ -79,7 +79,7 @@ import { COMPOSIO, COMPOSIO_URL, FEATURED, KEY_HEADER, composioApp, createConnec
 import { APPS_TOOL, APP_CONTENT_TOOLS, CONNECTION_TOOLS, KEPT_OFF, createLiveBrain, geminiTools, isGoogleModel, langLine, scrubPrivate } from './livebrain.mjs';
 import { APPS_GUIDANCE, CLAUDE_GUIDANCE, DEFAULT_LIVE_CLAUDE_MODEL, createAppsClaude, createLiveClaude } from './liveclaude.mjs';
 import { guardTools } from './loopguard.mjs';
-import { asksScreen, claimsScreen, createAutoLook } from './screenask.mjs';
+import { asksScreen, createAutoLook } from './screenask.mjs';
 import { createTeach, isTeachStart, isTeachStop, mentionsScreen, teachNote } from './teach.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, LOCATIONS as BRAIN_PLACES, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
@@ -1800,7 +1800,7 @@ const liveCall = createLiveCall({
   trouble: (reason, message, how) => liveTrouble(reason, message, how),
   // A question about the screen, or where something is in Balu, is never answered by guessing (livegate.mjs). Me ensina looks in its own way.
   gate: {
-    screenAsk: (words) => !teach.on && asksScreen(words), claims: (words) => !teach.on && claimsScreen(words),
+    screenAsk: (words) => !teach.on && asksScreen(words),
     appAsk: (words) => (teach.on ? null : appPlace(words)), placed: (hit) => logPlace(hit, 'live'),
     look: (words, signal) => autoLook(words, { live: true, asked: true, signal }),
   },

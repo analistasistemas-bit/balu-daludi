@@ -9,7 +9,7 @@ import { I18N } from '../i18n.mjs';
 import { createLiveBrain } from '../livebrain.mjs';
 import { createLiveCall } from '../livecall.mjs';
 import { CANT_SEE, createGate, GATE_LOOK_MS, GATE_MAX_MS, LIVE_GATE } from '../livegate.mjs';
-import { asksScreen, claimsScreen } from '../screenask.mjs';
+import { asksScreen } from '../screenask.mjs';
 import { liveApp, until } from './liveapp.mjs';
 
 const failed = [];
@@ -43,7 +43,7 @@ async function open({ photo = 300, gate = {}, tools = [] } = {}) {
   const clock = fakeClock(), uis = [], logs = [], said = [], ended = [], looks = [], placed = [], app = createAppAsk({ now: () => clock.t });
   let s = null;
   const rules = {
-    screenAsk: asksScreen, claims: claimsScreen, appAsk: (w) => app.check(w), placed: (h) => placed.push(h), timers: clock.timers,
+    screenAsk: asksScreen, appAsk: (w) => app.check(w), placed: (h) => placed.push(h), timers: clock.timers,
     look: (words, signal) => { const l = { words, signal, at: clock.t }; looks.push(l); return photo === 'stuck' ? new Promise(() => {}) : photo === null ? Promise.resolve(null) : new Promise((r) => clock.timers.set(() => r(PIC), photo)); },
     ...gate,
   };
@@ -160,16 +160,7 @@ await check('looking takes longer than the gate waits: no line that says she cou
   end('ok'); await c.go(10); c.voice('after'); c.words(TRUE); c.done(); assert.deepEqual(c.played(), ['after']); assert.equal(c.shown(), TRUE);
 });
 
-// ---------- the second net ----------
-await check('she says what is on the screen though nobody asked in words we know: stopped, and asked again', async () => {
-  const c = await open({ photo: 200 }), q = 'Fala aí, onde é que eu me meti?';
-  assert.ok(!asksScreen(q));
-  c.hear(q); c.voice('one'); c.words('Olha, '); const at = c.uis.length; c.words('você está usando o Google Chrome.'); c.voice('two'); c.done(); await c.go(500);
-  assert.deepEqual(c.uis[at], { kind: 'speech', stop: true }, 'the voice stops at once'); assert.deepEqual(c.played(), ['one']);
-  assert.ok(!c.shown().includes('Chrome') && !c.said.some(([, t]) => t.includes('Chrome')));
-  assert.equal(c.notes().length, 1); assert.ok(c.notes()[0].includes(q)); c.answer('truth', TRUE); assert.deepEqual(c.played(), ['one', 'truth']); assert.deepEqual(how(c), ['redone']);
-  assert.deepEqual(c.said, [['user', q], ['jarvis', 'Olha,'], ['jarvis', TRUE]]);
-});
+// ---------- she's already talking ----------
 await check('their words come late, with her already talking: the same', async () => {
   const c = await open({ photo: 200 });
   c.voice('one'); c.hear(SCREEN[1]); c.voice('two'); c.words(LIE); c.done(); await c.go(500);
@@ -275,7 +266,7 @@ await check('any other talk: every event goes through as it came, in the same st
   for (const [lang, all] of [['pt-BR', PT], ['en', EN]]) for (const n of [1, 3]) {
     I18N.set(lang);
     const app = createAppAsk({ lang }), out = [], seen = [], timers = { set: () => { seen.push('timer'); }, clear() {} };
-    const g = createGate({ emit: (e) => out.push(e), screenAsk: asksScreen, claims: claimsScreen, appAsk: (w) => app.check(w), look: async () => { seen.push('look'); return null; }, brain: () => ({ pushImage: () => seen.push('image'), pushNote: () => seen.push('note') }), timers, log: (k) => seen.push(k) });
+    const g = createGate({ emit: (e) => out.push(e), screenAsk: asksScreen, appAsk: (w) => app.check(w), look: async () => { seen.push('look'); return null; }, brain: () => ({ pushImage: () => seen.push('image'), pushNote: () => seen.push('note') }), timers, log: (k) => seen.push(k) });
     for (const [i, q] of all.entries()) {
       for (const e of exchange(q, i, n)) {
         const t0 = performance.now(); g.event(e); cost.push(performance.now() - t0); events++;
@@ -307,6 +298,34 @@ await check('switched off, it is the call itself: the same function, and the gue
   const emit = () => {}; assert.equal(createGate({ emit, on: false }).event, emit); assert.equal(LIVE_GATE, true);
   const run = async (gate) => { const c = await open({ gate }); for (const q of [...SCREEN, ...APP]) { c.hear(q); c.answer('guess', LIE); await c.go(6000); } return [c.uis, c.logs, c.said, c.order()]; };
   const off = await run({ on: false }); assert.deepEqual(off, await run(false)); assert.ok(off[0].some((m) => m.pcm));
+});
+
+// ---------- what she says never sets the gate off ----------
+// [their words, hers]: the talks she cut herself off in, and things she may say that sound like, or are, about the screen.
+const TALKS = {
+  'pt-BR': [['Hoje foi um dia daqueles, não parei um minuto.', 'Nossa, vejo que você está cansado. Quer que eu toque uma música calma?'], ['Fechei um contrato grande hoje!', 'Parabéns! Vejo que você está animado, e com razão.']],
+  en: [['What a day, I did not stop for a minute.', 'Wow, I see that you have a lot going on. Want some calm music?'], ['I closed a big deal today!', "Congratulations! I see you're on a good website for that, and on the right page."]],
+};
+const HERS = {
+  'pt-BR': list(`Vejo que você está cansado. | Vejo que você está animado hoje! | Vejo que você está de bom humor. | Que bom, vejo que você está progredindo. | Vejo que você está em Lisboa, que legal!
+    Você está em casa hoje? | Você está em dúvida entre dois empregos. | Você está no caminho certo. | Você está de parabéns. | Você está com fome? | Você está no trabalho? | Você está com a agenda cheia hoje.
+    Você está com a mesa cheia de trabalho. | Entendo, você está com um site novo no ar. | Você está fazendo um site, que legal! | Essa é a página mais bonita do livro. | Esse é o app que eu recomendo.
+    Esse é o site oficial da prefeitura. | Você está no Word agora. | Estou vendo que você está com pressa. | Estou lendo a página da Wikipedia sobre café. | Consigo ver sim, você está no Chrome.
+    A janela da frente é a melhor pra ventilar. | A tela agora está com um risco?`),
+  en: list(`I see you are tired today. | I see that you have a meeting. | You are on the right page. | You are in the right app for that. | You are on a good website for that. | I see the page is long.
+    You have a lot of tabs open? | I see a window of opportunity.`),
+};
+const talks = (lang) => [...TALKS[lang], ...HERS[lang].map((h, i) => [(lang === 'en' ? EN : PT)[i], h])];
+await check('whatever she says after ordinary talk: no picture, no note, nothing held, every piece heard', async () => {
+  const wrong = []; let n = 0;
+  for (const lang of ['pt-BR', 'en']) for (const [q, a] of [...talks('pt-BR'), ...talks('en')]) {
+    I18N.set(lang); const c = await open({ photo: 100 }), w = pieces(a, 1), tags = w.map((_, i) => `p${i}`); n++;
+    c.hear(q); for (const [i, p] of w.entries()) { c.voice(tags[i]); c.words(p); } const now = c.played().length; c.done(); await c.go(9000);
+    const got = { now, heard: c.played().length, stops: c.uis.filter((m) => m.kind === 'speech' && m.stop).length, looks: c.looks.length, sent: c.order().length, gates: c.gates().length, shown: c.shown() };
+    try { assert.deepEqual(got, { now: w.length, heard: w.length, stops: 0, looks: 0, sent: 0, gates: 0, shown: a }); } catch { wrong.push(`${a} ${JSON.stringify(got)}`); }
+    c.call.hangUp();
+  }
+  I18N.set('pt-BR'); console.log(`     what she says, ${n} talks: ${wrong.length} cut`); assert.deepEqual(wrong, []);
 });
 
 // ---------- how long it takes (simulated) ----------
@@ -360,6 +379,21 @@ await check('the real sidecar: its detectors and its look are the ones in the ga
     at = a.mark(); a.hear('Que horas são?'); say('São três.'); await a.next(heard, 'ordinary talk', at);
   }
   let kept; await until(() => (kept = a.logs().split('\n').filter((l) => l.includes('live_gate'))).length === 2, 'both in the log'); assert.ok(!kept.some((l) => /tela|ativa|Escuta/i.test(l)), kept.join('\n'));
+});
+
+await check('the real sidecar, whatever she says after ordinary talk: her voice is never cut', async () => {
+  const wrong = [];
+  for (const lang of ['pt-BR', 'en']) {
+    const a = await liveApp({ settings: { language: lang } }); await a.tap();
+    for (const [q, text] of talks(lang)) {
+      const at = a.mark(), out = () => a.s.out.slice(at).filter((m) => m.type === 'ui' && m.msg?.kind === 'speech');
+      a.hear(q); a.voice(0.1); a.voice(0.1); a.answer(text); a.voice(0.1); a.answer('Ok.');
+      await until(() => a.s.out.slice(at).some((m) => m.type === 'ui' && m.msg?.kind === 'agent' && m.msg.e?.type === 'text' && m.msg.e.text.includes('Ok.')), text);
+      if (out().filter((m) => m.msg.pcm).length !== 3 || out().some((m) => m.msg.stop)) wrong.push(text);
+    }
+    assert.ok(!a.logs().includes('live_gate'));
+  }
+  assert.deepEqual(wrong, []);
 });
 
 if (failed.length) { console.error(`livegate: ${failed.length} failed`); process.exit(1); }

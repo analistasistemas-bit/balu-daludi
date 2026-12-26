@@ -1,5 +1,5 @@
-// Questions about the screen, in what they say (pt-BR and English): does this ask what's on it, does Balu's own reply
-// claim something about it, and did they name the app a look wants. All pure and quick: they run on every piece of a
+// Questions about the screen, in what they say (pt-BR and English): does this ask what's on it, and did they name the app
+// a look wants. All pure and quick: they run on every piece of a
 // Live call's transcript. And the look Balu takes by itself for such a question (createAutoLook), with everything that stops it.
 import { isBrowserApp } from './safety.mjs';
 
@@ -67,37 +67,6 @@ const CANT = /\bnao (?:consegu\w+|da pra|ta|esta) (?:ver|vendo|enxerg\w+|olhar|l
 /** Do these words (a request, or a piece of a transcript still coming) ask about what's on their screen? */
 export function asksScreen(text) {
   return clauses(fold(text)).some((c) => ASKS.test(c) && !NOT_ASKED.test(c.replace(CANT, ' ')));
-}
-
-// ---------- does Balu's reply claim something about it? ----------
-const SITES = 'google|youtube|gmail|instagram|facebook|linkedin|twitter|whatsapp(?: web)?|github|reddit|netflix|amazon|wikipedia|chatgpt|notion|figma|canva|trello';
-const APPS = `${SITES}|(?:google |microsoft )?(?:chrome|edge|word|excel|powerpoint|outlook|teams)|safari|firefox|arc|brave|opera|finder|terminal|slack|telegram|discord|zoom|spotify|photoshop|illustrator|vs ?code|visual studio code|xcode|cursor|preview|pre-visualizacao|calculadora|notas|obsidian|todoist|tailscale|handy|ajustes(?: do sistema)?|system settings|openbot|claude`;
-const PLACE = `(?:(?:janela|tela|pagina|aba|site|app|aplicativo|programa|navegador|area de trabalho|mesa)\\b|(?:${APPS})\\b)`;
-const PLACE_EN = `(?:(?:\\w+ ){0,2}(?:window|page|tab|site|website|app|browser|desktop|homepage)\\b|(?:${APPS})\\b)`;
-const VOCE = '(?:voce|vc)';
-const CLAIMS = any([
-  new RegExp(String.raw`\b${VOCE} (?:agora |ainda |ja )?(?:ta|esta|continua|segue|parece estar|abriu|voltou)(?: (?:agora|mesmo|aqui|ai|ainda|usando|vendo|olhando|lendo|mexendo|navegando|com|em|de volta|pra|para|dentro|no|na|num|numa|o|a|um|uma|do|da|seu|sua|aberto|aberta)){1,6} ${PLACE}`),
-  new RegExp(String.raw`(?<!nao )\b(?:to|estou|consigo) (?:aqui |agora |sim )?(?:vendo|ver|enxergando|de olho|olhando|lendo)(?: (?:sim|aqui|agora|que|n?[ao]|em|toda|tudo))* (?:sua tela|${PLACE}|${VOCE} (?:ta|esta))`),
-  new RegExp(String.raw`(?<!nao )\bvejo (?:aqui |agora |que |n?[ao]s? )*(?:sua tela|${PLACE}|${VOCE} (?:ta|esta))`),
-  new RegExp(String.raw`(?<!sei )(?<!sei o que )(?:^|[ ,])(?:na|em) sua tela(?: agora| aqui)?,? (?:tem|ta|esta|aparece|ha|vejo|estou|to|mostra|voce|vc|eu vejo|e )\b`),
-  new RegExp(String.raw`\b(?:tem|ta|esta|aparece|aberto|aberta)\b (?!alguma|algo)(?:\S+ ){0,5}?na sua tela\b(?!\?)`),
-  new RegExp(String.raw`\b(?:sua|a) (?:tela|janela)(?: que (?:ta|esta) (?:aberta|na frente|em foco)| (?:agora|atual|da frente|aberta))*(?: agora)? (?:mostra|e (?:a |o )?(?:d[eoa] )?(?:${APPS}|pagina|janela)|ta (?:no|na|com)|esta (?:no|na|com))\b`),
-  new RegExp(String.raw`\b(?:ess[ae]|est[ae]) (?:e|eh) [ao] (?:pagina|site|janela|tela|app|aplicativo)\b`),
-  // English.
-  new RegExp(String.raw`\byou(?:'re| are)(?: (?:now|currently|still|back|also))* (?:on|in|using|looking at|viewing|reading|browsing)(?: (?:the|a|an|your|my))? ${PLACE_EN}`),
-  new RegExp(String.raw`(?<!can't )(?<!cannot )(?<!don't )\b(?:i|i can|i do) see (?:that )?(?:you(?:'re| are) (?:on|in|using|looking)|you have|your (?:screen|desktop|browser)|(?:the|a|an) ${PLACE_EN})`),
-  new RegExp(String.raw`\bi(?:'m| am) (?:looking at|seeing|reading) (?:your (?:screen|desktop|browser)|the ${PLACE_EN})`),
-  new RegExp(String.raw`\bon your screen(?: right now| now)?,? (?:there(?:'s| is| are)|i|you|is|it|we)\b|\bthere(?:'s| is| are) (?:\S+ ){1,6}on your screen\b|\byour screen (?:shows|is showing|has|displays|is on)\b`),
-  new RegExp(String.raw`\byou(?:'ve got| have) (?:the |a |an |your )?${PLACE_EN} (?:\S+ ){0,2}?open\b`),
-]);
-// Offers, doubts, conditions and orders aren't claims: "posso olhar a sua tela?", "se você estiver no Chrome", "when you're in Chrome".
-const NO_CLAIM = any([
-  /\b(?:nao (?:consigo|sei|vejo|to vendo|estou vendo|da pra)|se (?:voce|vc)|quando (?:voce|vc)|caso|posso (?:olhar|ver)|quer que|preciso (?:olhar|ver)|deixa eu|vou (?:olhar|ver)|atualizad[ao])\b/,
-  /\b(?:can't see|cannot see|don't (?:know|see)|not sure|if you|when you|whenever|once you|while you|let me|i can (?:look|check|take)|want me to|should i|need to (?:look|see))\b/,
-]);
-/** Does this piece of Balu's own reply say something about what's on their screen? */
-export function claimsScreen(text) {
-  return clauses(fold(text)).some((c) => CLAIMS.test(c) && !NO_CLAIM.test(c));
 }
 
 // ---------- did they name the app a look wants? ----------

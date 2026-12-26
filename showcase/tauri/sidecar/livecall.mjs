@@ -84,7 +84,7 @@ const frameLevel = (data) => {
  * notice(signal): awaited before a call opens (liveScreenNotice); false: the call doesn't open. trouble(reason,
  * message, how): a call that failed, before its card; true: told another way (sidekick.mjs liveTrouble). how: what
  * toggle was given, while they haven't said a word in that call. gate: what the voice's gate goes by (livegate.mjs
- * createGate: screenAsk, appAsk, claims, look, placed); without it there's none.
+ * createGate: screenAsk, appAsk, look, placed); without it there's none.
  */
 export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, onSaid = () => {}, onHeard = () => {}, notice = null, paused = () => false, onPaused = () => {}, trouble = () => false, gate = { on: false }, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, idleMs = LIVE_IDLE_MS, now = Date.now }) {
   let guard = null; // the open call's gate
