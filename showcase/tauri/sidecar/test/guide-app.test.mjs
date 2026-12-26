@@ -108,6 +108,14 @@ await check('a step is kept by name, or by an older guide\'s number; anything el
     assert.equal((await s.next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'the state', from)).msg.step, want);
   }
 });
+await check('opened again by who gave me another name: the guide is told it', { settings: { wakeName: 'Assistente' } }, async ({ s }) => {
+  const from = s.out.length; s.send({ type: 'ob_hello', from: 'onboarding' });
+  assert.equal((await s.next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'the state', from)).msg.wakeName, 'Assistente');
+});
+await check('no name given: mine', {}, async ({ s }) => {
+  const from = s.out.length; s.send({ type: 'ob_hello', from: 'onboarding' });
+  assert.equal((await s.next((m) => m.type === 'onboard' && m.msg?.kind === 'state', 'the state', from)).msg.wakeName, 'Balu');
+});
 assert.deepEqual(failed, []);
 console.log('guide-app.test.mjs passed');
 process.exit(0);

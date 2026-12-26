@@ -93,7 +93,7 @@
 // variants: [{ when, text }], the first whose conditions hold replaces the text, and the title when it has its own (an
 // option whose name follows what is picked), and the example when it has its own (one that suits that state); noTry: true, with
 // no Try it (it can't be used now). A key it can't fill in (or no global keys) reads ui.keys and adds ui.noHotkeysKeys. A step whose option isn't on this computer needs the same `when` as it.
-// An item's variants change only its text. Without global keys the runtime adds ui.noHotkeysKeys.
+// An item's variants change only its text; its words take {name}, {wake} and {size} too. Without global keys the runtime adds ui.noHotkeysKeys.
 // tryIt is true only on the four safe items: a question, a reminder, an explanation with a drawing, and Teach me.
 (function () {
   const T = (en, pt) => ({ en, pt });
@@ -218,12 +218,12 @@
     item({
       id: 'wake-word', theme: 'talk', rev: 4, step: 'escuta-palavra', when: ['wake'],
       title: T('Wake word', 'Palavra de ativação'),
-      text: T('Say “Hey Balu” and then your request, without touching the keyboard. The microphone stays open while it is on, even after a long silence.',
-        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.'),
-      variants: [{ when: ['mac'], text: T('Say “Hey Balu” and then your request, without touching the keyboard; in Live mode, the call opens right away. The microphone stays open while it is on, even after a long silence.', // Live is only there
-        'Diga “Ei Balu” e depois o seu pedido, sem tocar no teclado; no modo Ao vivo, a conversa abre na hora. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.') }],
+      text: T('Say “Hey {wake}” and then your request, without touching the keyboard. The microphone stays open while it is on, even after a long silence.',
+        'Diga “Ei {wake}” e depois o seu pedido, sem tocar no teclado. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.'),
+      variants: [{ when: ['mac'], text: T('Say “Hey {wake}” and then your request, without touching the keyboard; in Live mode, the call opens right away. The microphone stays open while it is on, even after a long silence.', // Live is only there
+        'Diga “Ei {wake}” e depois o seu pedido, sem tocar no teclado; no modo Ao vivo, a conversa abre na hora. O microfone fica aberto enquanto ela estiver ligada, mesmo depois de muito silêncio.') }],
       at: 'panel|listening|tab-handsfree|wakeword',
-      say: T('Hey Balu, what time is it in Lisbon?', 'Ei Balu, que horas são em Lisboa?'),
+      say: T('Hey {wake}, what time is it in Lisbon?', 'Ei {wake}, que horas são em Lisboa?'),
       synonyms: { en: ['listening', 'voice', 'name', 'hey', 'hands-free', 'wake'], pt: ['escuta', 'voz', 'nome', 'ei', 'mãos livres', 'ativação'] },
       off: { flag: 'wakeWord', at: 'panel|listening|tab-handsfree|' },
     }),

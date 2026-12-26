@@ -54,6 +54,8 @@ const PANEL = [
   ['empty', 'empty=1', ['while the list is empty', 'com a lista ainda vazia']],
   ['many', 'many=1', ['with a long list', 'com uma lista longa']],
   ['busy', 'busy=1', ['while I work on a request', 'enquanto faço um pedido']],
+  // No words: walked only for what goes missing (they make no place).
+  ...['textonly', 'briefoff', 'nomics', 'chatgpt', 'geminiout', 'hybridoff', 'helpersoff', 'backupsoff', 'noeffort', 'noslots', 'connok', 'connin', 'connon'].map((x) => [x, '', , x]),
 ];
 const DASH = [
   ['base'],
@@ -75,7 +77,85 @@ const DASH = [
   ['controlling', 'controlling=1', ['while I act in an app', 'enquanto mexo em um app']],
   ['teaching', 'teaching=1', ['during a lesson', 'durante uma aula']],
   ['empty', 'empty=1', ['while the list is empty', 'com a lista ainda vazia']],
+  ...['keylater', 'nomore', 'noneon', 'allon', 'drafts', 'nodrafts', 'noresults'].map((x) => [x, '', , x]),
 ];
+// Each situation as the app knows it, for the search (appmap.mjs) to compare with the person's own.
+//   if: the tutorial's conditions (tourConds in sidekick.mjs, more in placeConds there), all of them; '$' is what the control's
+//     key ends in; a name the app doesn't give is a thing it doesn't know, and the answer says the condition
+//   need: finishes "it only shows …" (greyed out: "it only works …") for what this situation takes away; `on` names a switch, as above
+//   at: where that is done, a place there is in this situation; to: where what shows only in this situation is turned on
+//   instead: true: "at" serves the same end itself, now, and doesn't bring this place
+//   says: words for one of those places that asks for more than the situation; key: only for the places it matches; how: only gone or off
+const TTS = 'panel|speaking||tts', ACCOUNTS = 'panel|model|tab-accounts|', KEY = 'dash|connections||key-input', ASK = 'panel|abilities|tab-connections|askconnect', NEW_FLOW = 'dash|flows||flow-text';
+const FISH = { need: ['with Fish Audio as the voice', 'com o Fish Audio como voz'], at: TTS }, SERVER = ['while that model is not connected', 'enquanto esse modelo não está conectado'];
+const AN_AI = { need: ['with an AI connected', 'com uma IA conectada'], at: ACCOUNTS }, THIS_AI = { if: ['!on:$'], need: ['with that account connected', 'com essa conta conectada'], at: ACCOUNTS };
+const REVIEW = ['while a change waits for your click', 'enquanto uma mudança espera seu clique'], FREE = ['when I finish the request', 'quando eu terminar o pedido'];
+const extra = (cond, sw) => ({ if: [cond], need: { on: sw }, at: sw });
+const [HYBRID, HELPERS, BACKUPS] = [['!hybridOn', 'hybrid'], ['!helpersOn', 'subagents'], ['!backupsOn', 'backups']].map(([c, id]) => extra(c, `panel|model|tab-advanced|${id}`));
+const GEMINI = [{ key: 'geminikey-remove$', if: ['gemini', 'voiceKey', '!voiceShared'], says: ['with Gemini as the voice and its own key saved', 'com o Gemini como voz e a chave dele salva'], to: TTS },
+  { key: 'gemini(voice|model)$', if: ['gemini', 'voiceKey'], says: ['with Gemini as the voice and its key saved', 'com o Gemini como voz e a chave dele salva'], to: TTS }, { if: ['gemini'], ...FISH, to: TTS }];
+const ELEVEN = [{ key: 'elevenvoice$', if: ['eleven', 'elevenVoices'], says: ['with ElevenLabs as the voice and its key saved', 'com o ElevenLabs como voz e a chave dele salva'], to: TTS },
+  { key: 'elevenlabskey-remove$', if: ['eleven', 'voiceKey'], says: ['with ElevenLabs as the voice and its key saved', 'com o ElevenLabs como voz e a chave dele salva'], to: TTS },
+  { if: ['eleven'], ...FISH, to: TTS }];
+const STUDIO = [{ key: 'studiovoice$', if: ['studio', 'studioOk'], says: ['with VoiceStudio as the voice and open', 'com o VoiceStudio como voz e aberto'], to: TTS }, { if: ['studio'], ...FISH, to: TTS }];
+// An app other than the main ones is listed only once used there, key or no key; what connects any app is asked for elsewhere.
+const OTHER_APPS = [{ key: 'more-sum$', how: 'gone', if: ['!on:$'], need: ['when other apps were already used here, besides the ones above', 'quando há outros apps já usados aqui, além dos de cima'], at: ASK, instead: true },
+  { key: 'app:', how: 'gone', if: ['!on:$'], need: ['in the list after you use that app here', 'na lista depois de usar esse app aqui'], at: ASK, instead: true }];
+const TELLS = {
+  panel: {
+    base: { if: ['!typed'], need: ['after you write something', 'depois de escrever algo'], at: 'panel|memory|tab-facts|remember' },
+    allow: { if: ['actions'] }, allowed: { if: ['actions'] }, perms: [{ key: 'home-strip-fix$', if: ['strip'] }, { if: ['noMic'] }],
+    noai: [{ key: 'login:', if: ['!on:$'] }, { key: 'signout:', ...THIS_AI }, { key: 'helpers|crew|delegate|sub(agents|_)', if: ['!account', '!codex'], ...AN_AI }, { if: ['!account'], ...AN_AI }],
+    signedout: [{ key: 'login:', if: ['!on:$'] }, { key: 'signout:', ...THIS_AI }, { if: ['signedOut'] }],
+    limit: { if: ['limit'], need: { on: 'panel|model|tab-advanced|backups' }, at: 'panel|model|tab-advanced|backups' },
+    updates: [{ key: 'update$', if: ['updateIdle'] }, { if: ['updater'] }], update: { if: ['updater', '!updateIdle'] },
+    gemini: GEMINI, shared: GEMINI, eleven: ELEVEN, elevennokey: ELEVEN, studio: STUDIO, studiooff: STUDIO,
+    nofish: { if: ['fish', '!voiceKey'], need: ['after a Fish Audio key is saved', 'depois de salvar uma chave do Fish Audio'], at: 'panel|speaking||addkey:fish' },
+    local: [{ key: 'connect:ollama$', if: ['on:$'], need: SERVER, at: `${ACCOUNTS}local:remove:ollama` }, { key: 'connect:', if: ['on:$'], need: SERVER, at: `${ACCOUNTS}local:remove:lmstudio` },
+      { key: 'ollama$', if: ['on:$'], to: `${ACCOUNTS}local:connect:ollama` }, { if: ['on:$'], to: `${ACCOUNTS}local:connect:lmstudio` }],
+    problem: { if: ['problem'] }, paused: { if: ['statusPaused'] }, gone: { if: ['statusOff'] }, listen: { if: ['listenOn'] }, voicedl: { if: ['voiceDownload'] },
+    voiceoff: [{ key: 'head-fix$', if: ['statusOff'] }, extra('!voiceOn', 'panel|listening|tab-talking|voice')],
+    extrasoff: [{ key: 'hybrid|heavy|ai-per-task|effort_computer', ...HYBRID }, { key: 'crew|helpers|delegate|_sub_', ...HELPERS }, { key: 'backup|fallback', ...BACKUPS }, { if: ['!hybridOn', '!helpersOn', '!backupsOn'], need: ['with these extras on', 'com esses extras ligados'], at: 'panel|model|tab-advanced|' }],
+    lite: { if: ['!notLite'], need: ['with Lite mode off', 'com o Modo leve desligado'], at: 'panel|model|tab-default|lite' },
+    teach: { if: ['teachPerm'], need: ['once I have the permission that is missing', 'depois de me dar a permissão que falta'], at: 'panel|home||teach-fix' },
+    noclaude: { if: ['!claude'], need: ['with a Claude account connected', 'com uma conta Claude conectada'], at: ACCOUNTS },
+    crew: { if: ['helpersOn', 'on:$'], to: 'panel|model|tab-advanced|subagents' },
+    folder: [{ key: 'sbauto:', if: ['on:$'], says: ['with a folder picked on that line', 'com uma pasta escolhida nessa linha'], to: 'panel|secondbrain||' }, { if: ['brainSaved'], to: 'panel|secondbrain||sbpick:root' }],
+    sync: { if: ['syncOn'], need: ['until the memory sync is set up', 'até configurar a sincronização da memória'], at: 'panel|general||syncstop' },
+    focus: { if: ['focusOn'], need: ['with no focus block running', 'sem um bloco de foco em andamento'], at: 'panel|abilities|tab-routines|focusstop' },
+    empty: [{ key: 'tab-facts', if: ['!facts'], need: ['after I remember something', 'depois que eu guardar alguma memória'], at: 'panel|memory|tab-facts|remember' },
+      { key: 'tab-commits', if: ['!commits'], need: ['while you have a commitment open', 'enquanto você tem um compromisso aberto'] }, { key: 'tab-skills', if: ['!skills'], need: ['after I learn a skill', 'depois que eu aprender uma habilidade'] },
+      { key: 'tab-connections', if: ['!connections'], need: ['after you connect an app', 'depois de conectar um app'], at: 'panel|abilities|tab-connections|askconnect' },
+      { key: 'job:', if: ['!jobs'], need: ['after you schedule a task', 'depois de agendar uma tarefa'] }],
+    many: { if: ['manyFacts'] }, busy: { if: ['busy'], need: FREE, at: 'panel|home||stop' }, nokeys: { if: ['!hotkeys'] },
+    textonly: { if: ['!speaks'], need: ['when I answer out loud', 'quando eu respondo em voz'], at: 'panel|speaking||replies' },
+    briefoff: extra('!briefTodo', 'panel|abilities|tab-routines|morningbrief'),
+    nomics: { if: ['!mics'], need: ['when I find a microphone', 'quando eu encontro um microfone'] },
+    chatgpt: { if: ['on:$'], need: ['while that account is not connected', 'enquanto essa conta não está conectada'], at: ACCOUNTS }, geminiout: THIS_AI,
+    hybridoff: HYBRID, helpersoff: HELPERS, backupsoff: BACKUPS,
+    noeffort: { if: ['!effort'], need: ['with an AI that lets you pick it', 'com uma IA que deixa escolher isso'], at: 'panel|model|tab-default|model' },
+    noslots: { if: ['noSlot'], need: ['with an AI picked on that line', 'com uma IA escolhida nessa linha'], at: 'panel|model|tab-advanced|' },
+    connok: { if: ['!connError'], need: ['when a connection fails', 'quando uma conexão falha'] }, connin: { if: ['!connLogin'], need: ['when an app asks you to sign in', 'quando um app pede para entrar'] },
+    connon: { if: ['!connStuck'], need: ['while a connection is on and not working', 'com uma conexão ligada e sem funcionar'] },
+  },
+  dash: {
+    base: [{ key: 'as-', if: ['!edited'], need: ['after you change something there', 'depois de mudar algo ali'] }, { if: [], need: ['with it always on, in this version', 'sempre ligado, nesta versão'] }],
+    nobrain: { if: ['strip'] }, signedout: { if: ['signedOut'] }, limit: { if: ['aiLimit'] }, bridge: { if: ['bridge'], need: ['with the address and the key saved', 'com o endereço e a chave salvos'] },
+    nokey: [...OTHER_APPS, { if: ['!composioKey'], need: ['after a Composio key is saved', 'depois de salvar uma chave do Composio'], at: KEY }],
+    keylater: { if: ['!composioKey'], need: ['after a Composio key is saved', 'depois de salvar uma chave do Composio'], at: KEY },
+    nomore: OTHER_APPS,
+    noneon: { if: ['!appOn'], need: ['on an app already connected', 'num app já conectado'], at: 'dash|connections||connect-*' }, allon: { if: ['!appOff'], need: ['on an app not connected yet', 'num app ainda não conectado'] },
+    flowpaused: [{ key: 'flow-resume$', if: ['flowStopped'] }, { if: ['!flowRuns'], need: ['with a flow running', 'com um fluxo ligado'], at: 'dash|flows||flow-resume' }],
+    reviews: { if: ['waiting', 'roomForNow'] }, noreviews: { if: ['!waiting'], need: REVIEW }, voiceoff: { if: ['showsOff'], need: ['while I can listen', 'enquanto eu posso ouvir'], at: 'dash|side||voice-fix' },
+    empty: [{ key: 'side', if: ['!waiting'], need: REVIEW }, { key: 'home', if: ['!homeNumbers'], need: ['after you use me a little', 'depois de me usar um pouco'] }, { key: 'history', if: ['!history'], need: ['after a conversation is saved', 'depois de uma conversa guardada'] },
+      { key: 'flows', if: ['!flows'], need: ['after you create a flow', 'depois de criar um fluxo'], at: NEW_FLOW }, { key: 'files', if: ['!files'], need: ['after you add a file', 'depois de adicionar um arquivo'], at: 'dash|files||file-choose' }],
+    drafts: { if: ['!flowOn'], need: ['after you approve a flow', 'depois de aprovar um fluxo'], at: 'dash|flows||flow-approve' }, nodrafts: { if: ['!flowDraft'], need: ['with a flow waiting for your approval', 'com um fluxo esperando a sua aprovação'], at: NEW_FLOW },
+    noresults: { if: ['!flowResult'], need: ['after a flow has run', 'depois que um fluxo rodar'] },
+  },
+  menu: { update: { if: ['updater', '!updateIdle'] } },
+};
+/** What TELLS says of a situation, for that place. */
+export const tellOf = (tells, sit, key, how) => [tells[key.split('|')[0]]?.[sit] ?? []].flat().find((x) => (!x.key || new RegExp(x.key).test(key)) && (!x.how || x.how === how));
 const SYSTEMS = ['mac', 'win', 'linux'];
 const WAYLAND = ['nokeys', '', ['on Linux with Wayland, where the shortcuts are set by the system', 'no Linux com Wayland, onde os atalhos são do sistema']];
 // On Windows and Linux only which places exist is asked (the situations are the Mac's): several situations at once.
@@ -124,6 +204,19 @@ function setup() {
     sync: (s) => { s.sync = { dir: '/Users/you/Sync', at: NOW, error: null, paused: false, ask: { key: 'k', reminders: 2, memories: 3 } }; },
     focus: (s) => { s.focus.until = NOW + 6e5; s.focus.task = 'x'; },
   };
+  Object.assign(PATCH, {
+    textonly: (s) => { s.replies = 'text'; }, briefoff: (s) => { s.brief.on = false; }, nomics: (s) => { s.voice.mics = []; }, noeffort: (s) => { for (const p of s.providers) for (const m of p.models ?? []) m.levels = []; },
+    chatgpt: (s) => { const p = s.providers.find((x) => x.id === 'openai'); Object.assign(p, { on: true, signedIn: true, models: p.models ?? [] }); }, geminiout: (s) => { const p = s.providers.find((x) => x.id === 'gemini'); Object.assign(p, { on: false, keySaved: false }); },
+    hybridoff: (s) => { s.hybrid.on = false; }, helpersoff: (s) => { s.subagents.on = false; }, backupsoff: (s) => { s.fallbacks.on = false; },
+    noslots: (s) => { for (const x of [...s.hybrid.jobs, ...s.subagents.crew]) x.value = ''; s.fallbacks.slots = ['', '']; },
+    connok: (s) => { s.connections = s.connections.filter((x) => x.state !== 'error'); }, connin: (s) => { s.connections = s.connections.filter((x) => x.state !== 'needs-login'); }, connon: (s) => { s.connections = s.connections.filter((x) => ['connected', 'off'].includes(x.state)); },
+  });
+  const apps = (f) => (m) => { if (m.kind === 'connections') f(m); }, flows = (f) => (m) => { if (m.type === 'flows') f(m); };
+  const BIG = {
+    keylater: apps((m) => { m.key = { set: false, masked: null }; for (const a of m.apps) a.state = 'not_connected'; }), nomore: apps((m) => { m.apps = m.apps.filter((a) => a.featured); }),
+    noneon: apps((m) => { for (const a of m.apps) a.state = 'not_connected'; }), allon: apps((m) => { for (const a of m.apps) a.state = 'connected'; }),
+    drafts: flows((m) => { m.flows = m.flows.filter((f) => f.state === 'draft'); }), nodrafts: flows((m) => { m.flows = m.flows.filter((f) => f.state !== 'draft'); }), noresults: flows((m) => { for (const f of m.flows) { f.lastResult = null; delete f.lastRun; f.runs = []; } }),
+  };
   const tidy = (s) => {
     s.os = os;
     if (os !== 'mac') { // platform.mjs: what each system has
@@ -136,13 +229,15 @@ function setup() {
     for (const p of patch?.split(',') ?? []) if (s.focus || p !== 'focus') PATCH[p](s);
     return s;
   };
+  const said = window.__said = {}; // the last of each kind of message the page got: what the app would know then
   let real; // the panel's inbox: each state it gets is made this system's and this situation's
-  Object.defineProperty(window, '__panel', { configurable: true, get: () => real && ((m) => real(m?.kind === 'state' ? { ...m, state: tidy(structuredClone(m.state)) } : m)), set: (f) => { real = f; } });
+  Object.defineProperty(window, '__panel', { configurable: true, get: () => real && ((m) => { if (m?.kind === 'state') m = said.state = { ...m, state: tidy(structuredClone(m.state)) }; real(m); }), set: (f) => { real = f; } });
+  Object.defineProperty(window, '__dashboard', { configurable: true, get: () => real && ((m) => { const x = structuredClone(m); BIG[patch]?.(x); said[x.kind ?? x.type] = x; real(x); }), set: (f) => { real = f; } });
 }
 
 /** Walks one window in one situation. steps: [id, target selector, page]; openers: the source of OPENERS, or null;
- * had: the screens the ordinary situation already gave (their marks), not read again. */
-async function walk({ win, steps, openers, had }) {
+ * look: what else to open at the end, only to see what is there (`extra`: it makes no place); quiet: all of it only for that; had: the screens the ordinary situation already gave (their marks), not read again. */
+async function walk({ win, steps, openers, look, quiet, had }) {
   const vis = (e) => !!e && !e.closest('[hidden]') && !e.closest('.sr-only') && e.getClientRects().length > 0;
   const own = (e) => {
     if (!e) return '';
@@ -172,6 +267,8 @@ async function walk({ win, steps, openers, had }) {
     if (e.matches('summary')) return [own(e)];
     return [e.getAttribute('aria-label') || document.getElementById(e.getAttribute('aria-labelledby'))?.textContent.trim() || e.placeholder || e.title || '', e.matches('input,textarea') ? 'field' : e.matches('button') ? 'icon' : 'label'];
   };
+  // Greyed out: no click does anything there. A row or a group is when everything in it is.
+  const dead = (e) => { const all = e.matches('.app-row,[role=radiogroup],fieldset') ? [...e.querySelectorAll('button,input,select')].filter(vis) : [e]; return all.length > 0 && all.every((x) => x.disabled || x.getAttribute('aria-disabled') === 'true'); };
   const here = () => (win === 'panel' ? document.querySelector('.navi[aria-current=page]') : document.querySelector('.menu [aria-current=page]'));
   const views = [], seen = new Set();
   function collect() {
@@ -200,17 +297,17 @@ async function walk({ win, steps, openers, had }) {
       const line = e.matches('button:not(.switch)') && e.closest('.setting') ? own(e.closest('.setting').querySelector(':scope > span')) : '';
       const k = head ? `h:${e.id || ''}` : row ? `app:${e.dataset.app}` : nav ? '' : tabb ? e.id : (rg ? null : e.dataset.k) ?? (!rg && e.id || (rg ? (e.querySelector('[data-k]')?.dataset.k ?? '').replace(/:[^:]*$/, '') : (e.className.match(/balu-review-\w+/) ?? [''])[0]));
       rows.push({ zone, page: nav ? e.id.replace('nav-', '') : zone === 'page' ? page : '', pageName: nav ? own(e) : zone === 'page' ? own(at) : '', tab: tab?.id ?? '', tabName: own(tab), heads, name, unseen, k, line: li && !row ? '*' : line,
-        aria: e.getAttribute('aria-label') ?? '', steps: nav || head ? [] : stepsOf(e),
+        aria: e.getAttribute('aria-label') ?? '', dead: dead(e), steps: nav || head ? [] : stepsOf(e),
         kind: head ? 'section' : row ? 'app' : nav ? 'page' : tabb ? 'tab' : rg ? 'choice' : e.matches('[role=switch],[type=checkbox]') ? 'switch' : e.matches('select') ? 'list' : e.matches('[type=range]') ? 'slider' : e.matches('input,textarea') ? 'field' : 'button',
         values: rg ? [...e.querySelectorAll('[role=radio],button,[type=radio]')].map((x) => [x.dataset.k ?? '', own(x.labels?.[0] ?? x) || x.getAttribute('aria-label')]) : e.matches('select') ? [...e.options].map((o) => [o.value, o.textContent.trim()]) : undefined });
     }
     return rows;
   }
-  const drawn = new Set(had);
+  const drawn = new Set(had), met = new Set(), extra = []; let into = quiet ? extra : views, known = quiet ? new Set() : drawn;
   const grab = () => {
     let a = 5381, b = 52711; for (const c of `${document.documentElement.className} ${document.body.className} ${document.body.innerHTML}`) { const n = c.charCodeAt(0); a = (a * 33) ^ n; b = (b * 31) ^ n; }
-    const mark = `${a >>> 0}.${b >>> 0}`; if (drawn.has(mark)) return;
-    drawn.add(mark); views.push(collect());
+    const mark = `${a >>> 0}.${b >>> 0}`; met.add(mark); if (drawn.has(mark) || known.has(mark)) return;
+    known.add(mark); into.push(collect());
   };
   const click = async (e) => { e.click(); await settle(); };
   const pages = async () => { // the page now, and the rest of its long lists
@@ -219,11 +316,19 @@ async function walk({ win, steps, openers, had }) {
   };
   const keyOf = (e) => e.dataset.k ?? e.id ?? '';
   const navs = [...document.querySelectorAll(win === 'panel' ? '.navi' : '.menu .navi')].map((e) => e.id);
-  const re = openers && new RegExp(openers), opened = new Set();
+  const re = openers && new RegExp(openers), too = look && new RegExp(look), opened = new Set(), later = [];
   const go = async (n, t) => { // to that page and tab, when it isn't there yet
     const nav = document.getElementById(n), tab = () => t && document.getElementById(t);
     if (nav.getAttribute('aria-current') !== 'page') await click(nav);
     if (tab() && tab().getAttribute('aria-selected') !== 'true') await click(tab());
+  };
+  const openOne = async (n, t, k) => {
+    const sort = k.replace(/^(fb-\w+|see|skill:view).*/, '$1'); if (opened.has(sort)) return; opened.add(sort);
+    await go(n, t);
+    const b = [...document.querySelectorAll('[data-k],[id]')].find((e) => vis(e) && keyOf(e) === k); if (!b) return;
+    await click(b); await pages();
+    const back = [...document.querySelectorAll('[data-k=back],.hist-cancel,.file-cancel,[id^=fe-cancel],[id^=fb-cancel]')].find(vis); if (back) await click(back);
+    const shut = [...document.querySelectorAll(`[data-k="${CSS.escape(k)}"][aria-pressed=true],#pane-catalog:not([hidden]) [data-k="${CSS.escape(k)}"]`)].find(vis); if (shut) await click(shut);
   };
   await settle();
   for (const n of navs) {
@@ -232,18 +337,14 @@ async function walk({ win, steps, openers, had }) {
     for (const t of tabs.length ? tabs : [null]) {
       if (t) await go(n, t);
       await pages();
-      const more = [...document.querySelectorAll('[data-k],[id]')].filter((e) => vis(e) && (re ? re.test(keyOf(e)) : keyOf(e).startsWith('adjust:'))).map(keyOf);
-      for (const k of more) {
-        const sort = k.replace(/^(fb-\w+|see|skill:view).*/, '$1'); if (opened.has(sort)) continue; opened.add(sort);
-        await go(n, t);
-        const b = [...document.querySelectorAll('[data-k],[id]')].find((e) => vis(e) && keyOf(e) === k); if (!b) continue;
-        await click(b); await pages();
-        const back = [...document.querySelectorAll('[data-k=back],.hist-cancel,.file-cancel,[id^=fe-cancel],[id^=fb-cancel]')].find(vis); if (back) await click(back);
-        const shut = [...document.querySelectorAll(`[data-k="${CSS.escape(k)}"][aria-pressed=true],#pane-catalog:not([hidden]) [data-k="${CSS.escape(k)}"]`)].find(vis); if (shut) await click(shut);
-      }
+      const keys = [...document.querySelectorAll('[data-k],[id]')].filter(vis).map(keyOf), mine = (k) => (re ? re.test(k) : k.startsWith('adjust:'));
+      for (const k of keys.filter(mine)) await openOne(n, t, k);
+      if (too) later.push(...keys.filter((k) => !mine(k) && too.test(k)).map((k) => [n, t, k]));
     }
   }
-  return { views, seen: [...seen], drawn: [...drawn] };
+  const saw = quiet ? [] : [...seen]; into = extra; known = new Set();
+  for (const x of later) await openOne(...x);
+  return { views, extra, seen: saw, drawn: [...drawn], met: [...met], said: window.__said };
 }
 
 // ---------- the walk ----------
@@ -254,11 +355,15 @@ async function data(root) {
 }
 const stepRows = (T, win) => T.steps.filter((s) => typeof s.target === 'string' && (/dash|big/.test(s.window ?? '') ? 'dash' : 'panel') === win).map((s) => [s.id, s.target, (s.page ?? '').split(':')[0]]);
 
-/** Reads the app off the screen. light: only the ordinary situation, on the Mac. launch: opens a Chrome. */
-export async function build(root = ROOT, { launch, light = false, workers = 2, log = () => {} } = {}) {
+/** Reads the app off the screen. light: only the ordinary situation, on the Mac. launch: opens a Chrome. only: just these
+ * situations ({ win, sit, params, patch }), on the Mac and in English → for each one, on: the places there are (true: greyed
+ * out) and said: the messages its page was drawn from. */
+export async function build(root = ROOT, { launch, light = false, workers = 2, only, log = () => {} } = {}) {
   const { pt, T } = await data(root), first = [], elsewhere = [];
-  const job = (win, os, lang) => ([sit, params, , patch]) => ({ win, os, lang, sit, params, patch, openers: light ? null : sit === 'base' ? OPENERS[win].source : { nofish: '^addkey:', allowed: '^skipallow$', folder: '^sbmode:create', flowpaused: '^fb-(see|run)-', nokey: '^more-sum', w2: '^skipallow$' }[sit] ?? null });
-  for (const [win, sits] of [['panel', PANEL], ['dash', DASH]]) {
+  const job = (win, os, lang) => ([sit, params, words, patch]) => ({ win, os, lang, sit, params, patch, quiet: sit !== 'base' && !words && os === 'mac', openers: light ? null : sit === 'base' ? OPENERS[win].source : { nofish: '^addkey:', allowed: '^skipallow$', folder: '^sbmode:create', flowpaused: '^fb-(see|run)-', nokey: '^more-sum', w2: '^skipallow$' }[sit] ?? null,
+    look: !light && os === 'mac' && lang === 'en' && sit !== 'base' ? OPENERS[win].source : null });
+  if (only) first.push(...only.map(({ win, sit, params, patch }) => ({ ...job(win, 'mac', 'en')([sit, params, , patch]), quiet: true })));
+  else for (const [win, sits] of [['panel', PANEL], ['dash', DASH]]) {
     first.push(...(light ? sits.slice(0, 1) : sits).map(job(win, 'mac', 'en')));
     if (!light) for (const os of ['win', 'linux']) elsewhere.push(...ELSEWHERE[win].filter(([, p]) => os === 'linux' || !/nokeys/.test(p ?? '')).map(job(win, os, 'en')));
   }
@@ -293,19 +398,31 @@ export async function build(root = ROOT, { launch, light = false, workers = 2, l
         const url = pathToFileURL(path.join(root, j.win === 'panel' ? 'panel' : 'dashboard', 'index.html')).href;
         await pg.goto(`${url}?lang=${j.lang}&os=${j.os === 'win' ? 'windows' : j.os}${j.params ? `&${j.params}` : ''}${j.patch ? `&patch=${j.patch}` : ''}`, { waitUntil: 'domcontentloaded' });
         await pg.waitForSelector(j.win === 'panel' ? '#nav-general' : '#nav-history', { timeout: 60000 });
-        done[j.n] = { ...j, ...(await pg.evaluate(walk, { win: j.win, steps: stepRows(T, j.win), openers: j.openers, had: ordinary.get(j.win + j.os + j.lang) })) };
+        done[j.n] = { ...j, ...(await pg.evaluate(walk, { win: j.win, steps: stepRows(T, j.win), openers: j.openers, look: j.look, quiet: j.quiet, had: ordinary.get(j.win + j.os + j.lang) })) };
         if (j.sit === 'base') ordinary.set(j.win + j.os + j.lang, done[j.n].drawn);
-        if (!--left) { const more = inPortuguese(done.slice()); for (const { views, seen, drawn, ...p } of more) queue.push(jobs[jobs.push({ ...p, lang: 'pt-BR', n: jobs.length }) - 1]); english = null; open1(); }
+        if (!--left) { const more = only ? [] : inPortuguese(done.slice()); for (const { views, extra, seen, drawn, met, look, ...p } of more) queue.push(jobs[jobs.push({ ...p, lang: 'pt-BR', n: jobs.length }) - 1]); english = null; open1(); }
         log(`${j.win} ${j.os} ${j.lang} ${j.sit}: ${done[j.n].views.length} views, ${Date.now() - t0} ms`);
       }
     } finally { await b.close(); }
   }));
   if (errors.length) throw new Error(`the page failed while it was read: ${[...new Set(errors)].join(' | ')}`);
+  if (only) return done.map((j) => { const on = new Map(); for (const r of j.extra.flat()) { const id = idOf(r, j); if (id) on.set(id, (on.get(id) ?? true) && r.dead); } return { win: j.win, sit: j.sit, on, said: j.said }; });
   return assemble({ root, pt, T, done, light });
 }
 
 // ---------- putting it together ----------
 const slug = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** The key of the place a control is, or undefined when it is none. */
+function idOf(r, j, v = 0, odd) {
+  if (NOT_PLACES.test(r.k)) return undefined;
+  let k = r.k; r.own = false;
+  if (r.kind !== 'section' && ROWS.test(k)) { r.own = true; k = k.replace(ROWS, '$1*'); } else if (r.page === 'model' && PROVIDER.test(k)) { r.own = true; k = k.replace(PROVIDER, '$1*'); }
+  if (r.own && r.line) r.line = /^mcp:/.test(k) ? '*' : '';
+  if (r.kind === 'section') { if (!r.name) return undefined; k = `h:${r.k.slice(2).replace(/^h-/, '') || slug(r.name)}`; if (j.lang !== 'en' && !r.k.slice(2)) k = `h?${v}:${r.name}`; if (/[-:](f\d|c\d|fl_)/.test(k)) return undefined; }
+  if (r.kind === 'page' && !r.page) return undefined;
+  if (!k && r.kind !== 'page') { odd?.add(`${j.win} ${r.page || r.zone}: ${r.name}`); return undefined; }
+  return [j.win, r.zone === 'page' ? r.page : r.zone, r.kind === 'tab' ? k : r.tab, r.kind === 'tab' ? '' : k].join('|');
+}
 function assemble({ root, pt, T, done, light }) {
   const words = new Set([...Object.keys(pt).map((k) => k.replace(/§.*/, '')), ...Object.values(T.ui ?? {}).map((x) => x?.en ?? x).flat().filter((x) => typeof x === 'string')]);
   const holes = [...words].filter((k) => /\{\d\}/.test(k) && k.replace(/\{\d\}/g, '').trim().length > 2).map((k) => [k, new RegExp(`^${k.split(/\{\d\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`)]);
@@ -316,15 +433,8 @@ function assemble({ root, pt, T, done, light }) {
   for (const j of done) {
     j.seen.forEach((x) => seen.add(x));
     // Section titles are named by their English text: a Portuguese walk meets them at the same place in the same view.
-    for (const [v, rows] of j.views.entries()) for (const r of rows) {
-      if (NOT_PLACES.test(r.k)) continue;
-      let k = r.k, own = false;
-      if (r.kind !== 'section' && ROWS.test(k)) { own = true; k = k.replace(ROWS, '$1*'); } else if (r.page === 'model' && PROVIDER.test(k)) { own = true; k = k.replace(PROVIDER, '$1*'); }
-      if (own && r.line) r.line = /^mcp:/.test(k) ? '*' : '';
-      if (r.kind === 'section') { if (!r.name) continue; k = `h:${r.k.slice(2).replace(/^h-/, '') || slug(r.name)}`; if (j.lang !== 'en' && !r.k.slice(2)) k = `h?${v}:${r.name}`; if (/[-:](f\d|c\d|fl_)/.test(k)) continue; }
-      if (r.kind === 'page' && !r.page) continue;
-      if (!k && r.kind !== 'page') { odd.add(`${j.win} ${r.page || r.zone}: ${r.name}`); continue; }
-      const id = [j.win, r.zone === 'page' ? r.page : r.zone, r.kind === 'tab' ? k : r.tab, r.kind === 'tab' ? '' : k].join('|');
+    for (const [v, rows] of [...j.views, ...j.extra].entries()) for (const r of rows) {
+      const id = r.id = idOf(r, j, v, odd), own = r.own; if (!id || v >= j.views.length) continue; // the extra ones: only asked whether it is there
       const m = M.get(id) ?? { id, kind: r.kind, os: new Set(), sits: new Set(), base: new Set(), steps: new Set(), alts: new Set(), values: new Map() };
       M.set(id, m);
       const L = j.lang === 'en' ? 'en' : 'pt';
@@ -369,7 +479,35 @@ function assemble({ root, pt, T, done, light }) {
     out.push(e);
   }
   out.push(...iconMenu(root, pt));
+  if (!light) compare(out, done, M);
   return { places: out, seen: T.steps.map((s) => s.id).filter((x) => seen.has(x)), odd: [...odd].sort(), pages: done.reduce((n, j) => n + j.views.length, 0) };
+}
+
+/** What each of the Mac's situations takes away from the ordinary one (`gone`) or leaves greyed out (`off`), put in the places. */
+function compare(places, done, M) {
+  const jobs = done.filter((j) => j.os === 'mac' && j.lang === 'en'), wrong = [];
+  for (const win of ['panel', 'dash']) {
+    const base = jobs.find((j) => j.win === win && j.sit === 'base'), read = new Map(base.drawn.map((x, i) => [x, base.views[i]]));
+    const rowsOf = (j) => { // id → no way to click it there; a screen the ordinary situation had already given is read from it
+      const on = new Map(), skipped = j === base ? [] : j.met.map((x) => read.get(x)).filter(Boolean);
+      for (const r of [...j.views, ...j.extra, ...skipped].flat()) if (r.id) on.set(r.id, (on.get(r.id) ?? true) && r.dead);
+      return on;
+    };
+    const usual = rowsOf(base), there = new Map(jobs.filter((j) => j.win === win).map((j) => [j.sit, rowsOf(j)]));
+    for (const p of places.filter((x) => x.key.startsWith(`${win}|`))) {
+      const add = (f, sit) => { (p[f] ??= []).push(sit); const st = tellOf(TELLS, sit, p.key, f); if (!st?.if || !st.need) wrong.push(`${win} ${sit} ${f}: ${p.key}`); };
+      for (const [sit, on] of there) {
+        if (usual.has(p.key) && !on.has(p.key)) add('gone', sit);
+        else if (on.get(p.key) && (sit === 'base' || !usual.get(p.key))) add('off', sit);
+      }
+      for (const sit of p.when ?? []) if (!tellOf(TELLS, sit, p.key)?.if) wrong.push(`${win} ${sit} when: ${p.key}`);
+    }
+    for (const [sit, st] of Object.entries(TELLS[win])) for (const x of [st].flat().filter(() => there.has(sit))) {
+      const at = x.at; if (at?.startsWith(`${win}|`) && (!there.get(sit)?.has(at) || there.get(sit).get(at))) wrong.push(`${win} ${sit}: the way out ${at} is not there`);
+      for (const k of [x.at, x.to, x.need?.on]) if (k && !M.has(k)) wrong.push(`${win} ${sit}: no place ${k}`);
+    }
+  }
+  if (wrong.length) throw new Error(`a situation hides, dims or shows something and TELLS (app-map.mjs) does not say when it is (if), what brings it back (need) or a place that is there:\n  ${wrong.join('\n  ')}`);
 }
 
 // The icon's menu: menu() in sidekick.mjs, by its source (nothing runs).
@@ -411,13 +549,17 @@ export function text(map, from) {
 // (showcase/tauri/scripts/app-map.mjs says how it is read). It loads before tutorial.js, which takes its places from it.
 // key: window|page|tab|control. en, pt: the path as the person reads it. unseen: the control shows only a drawing (icon),
 // a grey hint (field) or no title of its own (label), so the path stops where it is and \`name\` is what it does. os: only on these systems (all when
-// absent). when: it shows only in these situations (always when absent). steps: the guided tour's steps that point at it.
+// absent). when: it shows only in these situations (always when absent). gone, off: situations that take it away or leave it
+// greyed out (\`tells\`: when each one is, and what brings it back; TELLS in app-map.mjs says how to read it). steps: the guided tour's steps that point at it.
 globalThis.BALU_APP_MAP = {
 "sources": {
 ${Object.entries(from).map(([k, v]) => `${oneLine(k)}: ${oneLine(v)}`).join(',\n')}
 },
 "when": {
 ${Object.entries(when).flatMap(([w, s]) => [`${oneLine(w)}: {\n${Object.entries(s).map(([k, v]) => `${oneLine(k)}: ${oneLine(v)}`).join(',\n')}\n}`]).join(',\n')}
+},
+"tells": {
+${Object.entries(TELLS).map(([w, s]) => `${oneLine(w)}: {\n${Object.entries(s).map(([k, v]) => `${oneLine(k)}: ${oneLine(v)}`).join(',\n')}\n}`).join(',\n')}
 },
 "seen": ${oneLine(map.seen)},
 "places": [

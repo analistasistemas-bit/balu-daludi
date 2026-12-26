@@ -21,9 +21,15 @@ const DAILY = /^(?:arquivos?|files?|pastas?|folders?|documentos?|documents?|foto
 // The subject goes on, with nothing new in it.
 const GO_ON = /(?:^|\b)(?:e agora|e depois|e ai|vou (?:a|para |pra )?onde|(?:para|pra) onde (?:eu )?vou|onde (?:eu )?(?:clico|aperto|toco|vou)|nao (?:achei|acho|encontrei|encontro|apareceu|aparece|estou vendo|to vendo|vi)|cade|(?:ja )?(?:entrei|abri|cheguei)$|(?:ja )?(?:estou|to|abri|entrei|cheguei) (?:na|no|em|nela|nele|ai|la|aqui)|qual (?:aba|pagina|botao)|now what|what now|what next|whats next|then what|and then|where (?:do i (?:go|click|tap)|now|to)|(?:i )?(?:cant|dont|didnt) (?:find|see)|not there|its not (?:there|here)|im (?:on|in|at) (?:the|it)|im there|which (?:tab|page|button))\b/;
 
-export function createAppAsk({ now = Date.now, lang = 'pt-BR', os, state } = {}) {
-  let open = null; // { question, results, until }
+export function createAppAsk({ now = Date.now, lang = 'pt-BR', os, state, conds } = {}) {
+  let open = null, last = null; // { question, results, until }; the conditions read for the words being heard
   const opts = () => ({ lang: typeof lang === 'function' ? lang() : lang, os: typeof os === 'function' ? os() : os, state: typeof state === 'function' ? state() : state });
+  // What is on their screen at this moment, read only for a question about a place, and once while it is still being said.
+  const find = (question, t) => {
+    if (!last || !t.startsWith(last.t) || now() - last.at > 5000) last = { t, at: now(), conds: typeof conds === 'function' ? conds() : conds };
+    last.t = t;
+    return findInApp(question, { ...opts(), conds: last.conds });
+  };
 
   // The question itself: a form, and a place of the app that answers it well.
   function asks(t) {
@@ -47,12 +53,12 @@ export function createAppAsk({ now = Date.now, lang = 'pt-BR', os, state } = {})
       const kind = asks(t); if (kind) {
         // "Which tab?" and the like, with only a page of the app named, go on with the subject ("I'm on Listening, where now?" alone asks nothing).
         const goesOn = GO_ON.test(t) && !fresh(t) && (open || /\b(?:estou|to|entrei|abri|cheguei|im) (?:na|no|em|on|in|at)\b/.test(t));
-        if (!goesOn) { const results = findInApp(t, opts()); open = { question: String(text).trim(), results, until: now() + OPEN_MS }; return { ask: open.question, results, followUp: false, sure: kind === 'sure' }; }
+        if (!goesOn) { const results = find(t, t); open = { question: String(text).trim(), results, until: now() + OPEN_MS }; return { ask: open.question, results, followUp: false, sure: kind === 'sure' }; }
       }
       if (!open) return null;
       if (OTHER.test(t)) { open = null; return null; }
       if (GO_ON.test(t) && t.split(' ').length <= 14 && !strange(t).length) {
-        open.until = now() + OPEN_MS;
+        open.until = now() + OPEN_MS; open.results = find(open.question, t); // they may have turned it on since
         return { ask: open.question, results: open.results, followUp: true, sure: true, ...(pageNamed(t)[0] ? { page: pageNamed(t)[0] } : {}) };
       }
       const q = readQuestion(t), odd = q.unknown.length; if ((odd || q.must.length) && (WHERE.test(t) || HOW.test(t)) || odd > 1 && t.split(' ').length > 4) open = null; // the talk went elsewhere

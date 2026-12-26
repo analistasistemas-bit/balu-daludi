@@ -1107,7 +1107,6 @@ globalThis.JARVIS_PT_BR = {
   "Saving {0}": "Salvando {0}",
   "saving§tag": "salvando",
   "Say “focus for 30 minutes”. I watch for: {0}{1}": "Diga “foco por 30 minutos”. Fico de olho em: {0}{1}",
-  "Say “Hey Balu” to talk. The mic stays open while this is on.": "Diga “Ei Balu”. O microfone fica aberto enquanto esta opção estiver ligada.",
   "Say “Hey {0}” to talk. The mic stays open while this is on.": "Diga “Ei {0}”. O microfone fica aberto enquanto esta opção estiver ligada.",
   "Scheduled jobs": "Tarefas agendadas",
   "Scheduled {0}": "Agendei {0}",

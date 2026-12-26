@@ -75,6 +75,23 @@ assert.match(mute.condition, /não existe no Windows/);
 assert.match(findInApp('mute mac while talking', { os: 'linux' }).places[0].condition, /doesn't exist on Linux/);
 for (const [q] of FORTY) { const x = findInApp(q); assert.ok(x.places.length <= 3); for (const p of x.places) { assert.equal(p.path, pathOf(p.key)); assert.ok(p.kind); } }
 
+// ---------- on this person's screen or not (conds) ----------
+const NONE = { composioKey: false, moreApps: false, on: [] }, KEY = 'Janela grande > Conexões > Sua chave do Composio', at0 = (q, conds, lang = 'pt-BR') => findInApp(q, { lang, os: 'mac', conds }).places[0];
+// Any app but the main ones: the key doesn't bring it, so it is asked for where any app is; with the key or without.
+const ASK = 'Recursos > Conexões > Conectar um app';
+for (const p of globalThis.BALU_APP_MAP.places.filter((x) => /app:/.test(x.key) && x.gone)) for (const composioKey of [false, true]) {
+  const app = p.pt.split(' > ').at(-1), r = findInApp(`onde fica o ${app}`, { lang: 'pt-BR', os: 'mac', conds: { ...NONE, composioKey } }), [m] = r.places;
+  assert.deepEqual([m.path, m.missing], [ASK, { key: p.key, name: app, condition: 'só aparece na lista depois de usar esse app aqui', instead: true }]);
+  for (const x of r.places) assert.doesNotMatch(x.path, /Mais apps/);
+  assert.match(at0(`onde fica o ${app}`).condition, /^só aparece na lista depois de usar esse app aqui/, 'not known: the path, never without what it asks for');
+}
+for (const composioKey of [false, true]) { const m = at0('onde fica Mais apps', { ...NONE, composioKey }); assert.deepEqual([m.path, m.missing.name, m.missing.condition], [ASK, 'Mais apps', 'só aparece quando há outros apps já usados aqui, além dos de cima']); }
+assert.equal(at0('onde conecto o Notion', NONE).path, ASK); assert.equal(at0('onde conecto o Notion', NONE).missing, undefined, 'it is what does it: nothing more to say');
+const on = at0('onde conecto o Trello', { ...NONE, composioKey: true, moreApps: true, on: ['trello', 'more-sum'] }); assert.match(on.path, /> Mais apps > Trello$/); assert.equal(on.missing, undefined);
+const grey = at0('onde conecto o Gmail', NONE); assert.match(grey.path, /> Gmail$/); assert.match(grey.condition, /^só funciona depois de salvar uma chave do Composio$/); assert.equal(grey.fix, KEY);
+const fish = at0('where do I remove the Fish Audio key', { ...NONE, gemini: true, voiceKey: true, voiceShared: false, eleven: false, studio: false, fish: false }, 'en');
+assert.deepEqual([fish.path, fish.missing.name, fish.missing.condition], ['Speaking > Spoken replies > Voice provider', 'Remove (Fish Audio key)', 'it only shows with Fish Audio as the voice']);
+
 // ---------- a key that left the map is an error, never an old path ----------
 assert.throws(() => pathOf('panel|general||darkmode', 'pt-BR'), /no place panel\|general\|\|darkmode/);
 assert.throws(() => placeOf('panel|gone||', {}), /no place/);

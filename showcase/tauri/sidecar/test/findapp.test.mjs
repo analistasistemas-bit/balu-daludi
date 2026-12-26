@@ -68,5 +68,20 @@ const Q = 'onde que fica a opção palavra de ativação?', PAGE = 'Estou na pá
   await assert.rejects(out.tools.find((t) => t.name === 'ask_claude').execute({ question: Q }, {}), /in the panel, at Modelo > Contas/);
 }
 
+{ // The wake word's name in what a place does is the one in use; text that waits for anything else is still left out.
+  I18N.set('pt-BR'); const it = globalThis.BALU_TUTORIAL.items.find((i) => i.title?.pt === 'Palavra de ativação'), own = it.text.pt;
+  it.text.pt = 'Diga “Ei {tecla}” e fale. Mais.'; assert.doesNotMatch(await find('palavra de ativação'), /what it does/);
+  it.text.pt = 'Diga “Ei {wake}” e fale. Mais.'; assert.match(await find('palavra de ativação'), /what it does: Diga “Ei Balu” e fale\./);
+  appHere.wake = () => "A$&$'"; assert.match(await find('palavra de ativação'), /“Ei A\$&\$'”/, 'a name is never read as a pattern');
+  appHere.wake = () => 'Neide'; assert.match(await find('palavra de ativação'), /what it does: Diga “Ei Neide” e fale\./); it.text.pt = own; appHere.wake = () => 'Balu';
+}
+{ // What isn't on their screen: the note and the tool say what it asks for and where; a button that is off, too.
+  appHere.conds = () => ({ composioKey: false, moreApps: false, on: [] });
+  const [r, n] = [await find('Trello'), placeNote(createAppAsk(appHere).check('onde conecto o Trello no Balu?'))];
+  for (const x of [r, n]) { assert.match(x, /Recursos > Conexões > Conectar um app \([^)]*“Trello”, is not on their screen now: só aparece na lista depois de usar esse app aqui; this path is itself where to ask/); assert.doesNotMatch(x, /Mais apps >|Composio|do that first/); }
+  assert.doesNotMatch(n, /say what it asks for too/); assert.match(placeNote(createAppAsk(appHere).check('onde conecto o Gmail no Balu?')), /say what it asks for too/); assert.match(await find('Gmail'), /só funciona depois de salvar uma chave do Composio; that is done in Janela grande > Conexões > Sua chave do Composio/);
+  appHere.conds = () => undefined;
+}
+
 console.log('findapp: all passed');
 process.exit(0);

@@ -154,18 +154,20 @@
   }
   // The line that opens a menu, written on its first step: it goes on the first one that shows, whichever that is.
   const menuOpen = (cat, step, { lang, conds, keys }) => fillKeys(pick(cat.steps.find((s) => s.menu === step.menu && s.open)?.open, lang), conds.hotkeys ? keys : {}, lang);
-  // The step's words, or those of its first variant whose conditions hold. {name} is mine, {wake} the name you call me by and
-  // {size} what the voice model takes to download, each as the page writes it.
-  function stepText(step, ctx) {
-    const { lang, conds, state } = ctx, keys = conds.hotkeys ? ctx.keys : {};
+  // {name} is mine, {wake} the name you call me by and {size} what the voice model takes to download, each as the page writes it.
+  const ownWords = ({ lang, state }) => {
     const mine = { name: state?.name || 'Balu', wake: state?.voice?.wakeName || 'Balu', size: state?.voice?.download?.size || '' };
-    const own = (v) => pick(v, lang)?.replace(/\{(name|wake|size)\}/g, (all, k) => mine[k]), say = (v) => fillKeys(own(v), keys, lang);
+    return (v) => pick(v, lang)?.replace(/\{(name|wake|size)\}/g, (all, k) => mine[k]);
+  };
+  // The step's words, or those of its first variant whose conditions hold.
+  function stepText(step, ctx) {
+    const { lang, conds } = ctx, keys = conds.hotkeys ? ctx.keys : {}, own = ownWords(ctx), say = (v) => fillKeys(own(v), keys, lang);
     const v = (step.variants ?? []).find((x) => whenOk(x.when, conds)), text = v?.text ?? step.text;
     return { title: say(v?.title ?? step.title), text: fillText(own(text), keys, lang), example: say(v?.example ?? step.example), ...(v?.noTry ? { noTry: true } : {}) };
   }
   function itemText(item, ctx) {
-    const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {}, v = (item.variants ?? []).find((x) => whenOk(x.when, conds)); // its text on this computer, as a step's
-    return { title: fillKeys(pick(item.title, lang), k, lang), text: fillText(pick(v?.text ?? item.text, lang), k, lang), where: pick(item.where, lang), say: item.say ? fillKeys(pick(item.say, lang), k, lang) || null : null };
+    const { lang, conds, keys } = ctx, k = conds.hotkeys ? keys : {}, own = ownWords(ctx), v = (item.variants ?? []).find((x) => whenOk(x.when, conds)); // its text on this computer, as a step's
+    return { title: fillKeys(own(item.title), k, lang), text: fillText(own(v?.text ?? item.text), k, lang), where: pick(item.where, lang), say: item.say ? fillKeys(own(item.say), k, lang) || null : null };
   }
   const quoted = (s) => (/^["“'«]/.test(s) ? s : `“${s}”`);
 

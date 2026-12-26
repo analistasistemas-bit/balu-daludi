@@ -4,7 +4,7 @@
       "version": "1.3.1",
       "date": "2026-12-25",
       "items": [
-        { "kind": "fixed", "title": "Ei Balu, toda vez", "text": "Me chame várias vezes seguidas: eu abro sempre que você disser \"Ei Balu\"." },
+        { "kind": "fixed", "title": "Ei {wake}, toda vez", "text": "Me chame várias vezes seguidas: eu abro sempre que você disser \"Ei {wake}\"." },
         { "kind": "fixed", "title": "A janela que você usa", "text": "No Mac, pergunte sobre a tela: olho a janela que você usa, no monitor onde ela está." },
         { "kind": "improved", "title": "Onde fica cada ajuste", "text": "Pergunte onde fica algo neste app, e eu mostro a você o caminho exato até lá." },
         { "kind": "improved", "title": "O silêncio não me pausa", "text": "Com a Palavra de ativação ligada, sigo ouvindo mesmo depois de muito silêncio seu." }
@@ -120,7 +120,7 @@
         { "kind": "improved", "title": "Com o seu nome", "text": "Um segundo cérebro novo leva o seu nome, com OS no fim, como EricTech OS." },
         { "kind": "improved", "title": "Segundo cérebro novo mais rápido", "text": "Criar uma nova agora já começa na sua Mesa, com esse nome." },
         { "kind": "fixed", "title": "Suas pastas continuam lá", "text": "Refazer a configuração no mesmo segundo cérebro mantém as pastas que você escolheu." },
-        { "mac": true, "kind": "new", "title": "Ei Balu no Ao vivo", "text": "Com a palavra de ativação ligada, Ei Balu abre a chamada no Ao vivo, como as teclas." },
+        { "mac": true, "kind": "new", "title": "Ei {wake} no Ao vivo", "text": "Com a palavra de ativação ligada, Ei {wake} abre a chamada no Ao vivo, como as teclas." },
         { "kind": "fixed", "title": "Sem pensamentos soltos", "text": "As notas de planejamento do Gemini não aparecem nem são lidas antes da minha resposta." },
         { "kind": "fixed", "title": "Construtor Codex cria arquivos", "text": "Um Construtor do Codex agora pode criar arquivos, só na própria pasta." },
         { "kind": "fixed", "title": "Modelos Codex que funcionam", "text": "Os modelos Codex oferecidos são os que a sua conta pode usar." },

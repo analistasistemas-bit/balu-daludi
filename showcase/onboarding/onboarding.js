@@ -690,9 +690,10 @@
       $('fish-change').setAttribute('aria-expanded', String(replies.changing));
       $('fish-save').disabled = replies.saving;
       $('fish-save').textContent = replies.saving ? $t('Checking…') : $t('Save');
-      // Talking hands-free (needs voice): open the mic for an answer, and wake on "Hey Jarvis" where there's a wake word.
+      // Talking hands-free (needs voice): open the mic for an answer, and wake on my name where there's a wake word.
       $('talk-rows').hidden = !state?.voice;
       $('wake-row').hidden = !(state?.wakeOk ?? isMac());
+      $('wake-line').textContent = $t`Say “Hey ${state?.wakeName || 'Balu'}” to talk. The mic stays open while this is on.`;
       $('autolisten-switch').setAttribute('aria-checked', String(!!state?.autoListen));
       $('wake-switch').setAttribute('aria-checked', String(!!state?.wakeWord));
       nav();

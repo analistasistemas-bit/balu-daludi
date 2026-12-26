@@ -919,6 +919,8 @@ const autoLook = createAutoLook({
 // Questions about where something is in Balu itself. appAsk: one for the whole conversation, whatever it's asked in
 // (typed, Classic, a call), so "I'm on that page, now what?" goes on with it. appPlace(words): what it says of them (the
 // same words again: the same answer), kept for the request being answered; placeNote (findapp.mjs) makes the note of it.
+appHere.conds = () => { try { return placeConds(); } catch (e) { logLine('app_place_error', { error: e?.name }); } }; // not known: the answer says each condition
+appHere.wake = () => wakeName(config);
 const appAsk = createAppAsk(appHere);
 let placeSeen = { no: -1, hit: null };
 const appPlace = (words) => { const hit = appAsk.check(words); placeSeen = { no: requestNo, hit }; return hit; };
@@ -934,7 +936,7 @@ tools.push({
   name: 'about_jarvis',
   description: 'How Balu (this app) works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app, except where something is: that is find_in_app.',
   parameters: z.object({}),
-  execute: async () => aboutJarvis({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, updates: UPDATES_ON }),
+  execute: async () => aboutJarvis({ name: lookName(), wakeName: wakeName(config), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK, updates: UPDATES_ON }),
 }, findInAppTool);
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
@@ -3793,6 +3795,18 @@ function tourConds() {
     brainOn: !!brain(), brainSaved: !!sb, brainAuto: Object.entries(sb ?? {}).some(([k, at]) => k !== 'root' && !!at),
   };
 }
+// What the search for a place goes by (appmap.mjs), only when they ask for one: the same conditions, and the ones only the
+// map uses (TELLS in app-map.mjs). on: the accounts, apps and lines that are on, by what their controls are called there.
+function placeConds() {
+  const c = tourConds(), apps = mcp.status(), fl = flows.list(), sb = config.secondBrain ?? {};
+  return {
+    ...c, codex: codexState.ok, noMic: permsMissing.some((id) => id === 'mic' || id === 'speech'),
+    connLogin: apps.some((x) => x.state === 'needs-login'), connStuck: apps.some((x) => x.enabled && !['connected', 'off', 'idle'].includes(x.state)),
+    flowStopped: fl.some((f) => f.state === 'paused'), flowRuns: fl.some((f) => f.state === 'active'),
+    on: [...MENU_PROVIDERS.filter(accountOn), ...servers().map((x) => x.id).filter((id) => storedKeys.has(`local:${id}`)), ...(config.composioMore ?? []), ...(config.composioOff ?? []), ...(c.moreApps ? ['more-sum'] : []),
+      ...['raw', 'context', 'research', 'projects', 'agents'].filter((k) => sb[k]), ...SUBAGENTS.map((x) => `crew_${x.id}`)],
+  };
+}
 // The {key:…} placeholders as people on this computer say them; none without global keys, null where one is off.
 function tourKeys() {
   if (!HOTKEYS_OK) return {};
@@ -4638,7 +4652,7 @@ function obState() {
     voice: VOICE_OK && config.voice,
     autoListen: !!config.autoListen,
     lite: !!config.lite,
-    wakeWord: WAKE_OK && !!config.wakeWord, wakeOk: WAKE_OK,
+    wakeWord: WAKE_OK && !!config.wakeWord, wakeOk: WAKE_OK, wakeName: wakeName(config),
     voiceModel: NEEDS_MODEL ? { status: voiceModel.status, done: voiceModel.done, total: voiceModel.total, error: voiceModel.error, size: sizeLabel() } : null,
     filesAsked: config.filesAsked,
     look: config.look ?? DEFAULT_LOOK,

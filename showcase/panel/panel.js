@@ -1363,6 +1363,7 @@
   // ---------------------------------------------------------------- What's new
   // One change per row, from whatsnew.json (written with each commit): this update's first, lit, then the rest.
   // This update: everything since the version they updated from (whatsNewFrom), else this version's own.
+  // {wake} in one is the name that wakes me, as in the tour's words.
   let news = null;
   fetch(JARVIS_I18N.lang === 'en' ? 'whatsnew.json' : `whatsnew.${JARVIS_I18N.lang}.json`).then((r) => (r.ok ? r : fetch('whatsnew.json'))).then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
     .catch(() => { news = []; }).finally(() => { if (state && tab === 'whatsnew') render(); });
@@ -1374,6 +1375,7 @@
   };
   function whatsNewPage() {
     if (!news) return [];
+    const said = (t) => t.replaceAll('{wake}', () => state.voice?.wakeName || 'Balu');
     const from = state.whatsNewFrom, now = state.version;
     const fresh = (u) => u.version == null || (from ? later(u.version, from) && !later(u.version, now) : u.version === now);
     const all = news.filter((u) => u.version == null || !later('1.0.0', u.version)).flatMap((u) => (u.items ?? []).filter((it) => !it.mac || state.os === 'mac').map((it) => ({ ...it, version: u.version, date: u.date, fresh: fresh(u) })));
@@ -1382,10 +1384,10 @@
     const day = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(JARVIS_I18N.locale, { day: 'numeric', month: 'short', year: 'numeric' });
     const { box, nav } = paged('whatsnew', all, (r) => el('li', { className: `item wn${r.fresh ? ' fresh' : ''}` },
         el('div', { className: 'wn-top' },
-          el('span', { className: 'wn-title', textContent: r.title }),
+          el('span', { className: 'wn-title', textContent: said(r.title) }),
           el('span', { className: `wn-kind k-${r.kind}`, textContent: KIND[r.kind] ?? r.kind })),
         el('span', { className: 'wn-date', textContent: `${day(r.date)} · ${r.version ? `v${r.version}` : $t('Not out yet')}` }),
-        el('p', { className: 'wn-text', textContent: r.text }),
+        el('p', { className: 'wn-text', textContent: said(r.text) }),
         r.fresh ? el('span', { className: 'sr-only', textContent: $t('In this update.') }) : null),
     { label: $t("What's new"), empty: $t('Nothing here yet.') });
     return [

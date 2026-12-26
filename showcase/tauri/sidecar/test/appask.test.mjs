@@ -68,6 +68,15 @@ for (const s of ['abre o Chrome', 'e agora no Excel, onde eu clico?', 'ontem com
 ask(); a.close(); assert.equal(a.check('e agora?'), null, 'closed');
 assert.equal(createAppAsk({ lang: () => 'en' }).check('where is the wake word').results.places[0].path, 'Listening > Hands-free > Wake word');
 
+// ---------- what is on their screen: read for a question about a place only, once while it is said, again at a follow-up ----------
+let reads = 0, key = false; t = 0;
+const own = createAppAsk({ lang: 'pt-BR', os: 'mac', now: () => t, conds: () => (reads++, { composioKey: key, moreApps: key, on: key ? ['trello', 'more-sum'] : [] }) });
+for (const s of TALK) own.check(s);
+assert.equal(reads, 0, 'ordinary talk asks nothing of the app');
+own.close(); for (const s of ['onde conecto o Trello', 'onde conecto o Trello no', 'onde conecto o Trello no Balu?']) { t += 200; assert.equal(own.check(s).results.places[0].missing.name, 'Trello'); }
+assert.equal(reads, 1); key = true; t += 20_000;
+const again = own.check('e agora?'); assert.equal(again.followUp, true); assert.equal(reads, 2); assert.match(again.results.places[0].path, /> Mais apps > Trello$/, 'turned on in between');
+
 // ---------- fast enough for every bit heard ----------
 const all = [...APP, ...TALK], d = createAppAsk(), from = performance.now(); for (let i = 0; i < 3000; i++) d.check(all[i % all.length]);
 const ms = (performance.now() - from) / 3000; assert.ok(ms < 2, `${ms.toFixed(2)} ms each`);

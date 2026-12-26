@@ -84,7 +84,10 @@ export function readQuestion(q) {
 }
 
 /** The places that answer it, best first, with their score; named: asked by its very name, of `size` words. */
-export function rank(q, { os } = {}) {
+export const rank = (q, opts) => single(ranked(q, opts));
+// A tab and the only thing in it can read the same: once, the first.
+const single = (hits) => { const said = new Set(); return hits.filter((x) => !said.has(x.p.en) && said.add(x.p.en)); };
+function ranked(q, { os } = {}) {
   const { must, help, unknown } = readQuestion(q);
   const lead = must.length ? must : help.includes('~talk') ? ['~talk'] : help; // "how do I turn it off" alone names nothing
   if (unknown.length || (!must.length && lead === help && help.length < 2)) return [];
@@ -104,8 +107,7 @@ export function rank(q, { os } = {}) {
     s *= { page: 1.1, tab: 1.08, section: 0.97 }[d.p.kind] ?? 1; // the page before what is in it
     out.push({ p: d.p, s: s - d.p.en.length / 1000, all: hit === lead.length, named: named > 1, size: Math.max(0, ...full.map((n) => n.size)) });
   }
-  const said = new Set(); // a tab and the only thing in it can read the same
-  return out.sort((a, b) => b.s - a.s).filter((x) => !said.has(x.p.en) && said.add(x.p.en));
+  return out.sort((a, b) => b.s - a.s);
 }
 
 // ---------- what it says ----------
@@ -113,33 +115,84 @@ const SYSTEM = { mac: ['the Mac', 'Mac'], win: ['Windows', 'Windows'], linux: ['
 const KIND = { page: ['page', 'página'], tab: ['tab', 'aba'], section: ['group', 'grupo'], app: ['app in the list', 'app da lista'], button: ['button', 'botão'], switch: ['on/off switch', 'chave de ligar e desligar'],
   choice: ['choice', 'escolha'], list: ['list to pick from', 'lista para escolher'], slider: ['slider', 'régua'], field: ['field to write in', 'campo para escrever'] };
 const nameOf = (p, i) => p.name?.[i] ?? [p.en, p.pt][i].split(' > ').at(-1);
-function condition(p, lang, { os, state }) {
-  const i = at(lang), out = [], or = [' or ', ' ou '][i], and = [' and ', ' e '][i];
+// What the map says of a situation for that place (TELLS in app-map.mjs, which reads it the same way).
+const tellOf = (p, sit, how) => [MAP.tells?.[p.key.split('|')[0]]?.[sit] ?? []].flat().find((x) => (!x.key || new RegExp(x.key).test(p.key)) && (!x.how || x.how === how)) ?? {};
+// Do these conditions hold? undefined: one of them isn't known. conds.on lists the accounts, apps and lines that are on.
+function holds(list, p, conds) {
+  let all = true;
+  for (const c of list ?? ['?']) {
+    const not = c[0] === '!', n = c.slice(not ? 1 : 0).replace('$', p.key.split('|').at(-1).split(':').at(-1)), v = n.startsWith('on:') ? conds?.on?.includes(n.slice(3)) : conds?.[n];
+    if (v == null) all = undefined; else if (!!v === not) return false;
+  }
+  return all;
+}
+/** Is it on this person's screen? is: 'on', 'off' (there, greyed out), 'missing' or 'unknown'; why: what it asks for; fix: the
+ * key of where that is done; instead: that place doesn't bring this one, it serves the same end itself. conds: the app's own conditions at this moment (sidekick.mjs placeConds). */
+function presence(p, lang, { conds, state } = {}) {
+  const i = at(lang), or = [' or ', ' ou '][i], and = [' and ', ' e '][i];
+  const words = (w) => (w.on ? [`with “${nameOf(BY.get(w.on), 0)}” on`, `com “${nameOf(BY.get(w.on), 1)}” ligado`][i] : w[i]);
+  const shows = (say) => [`it only shows ${say}`, `só aparece ${say}`][i], works = (say) => [`it only works ${say}`, `só funciona ${say}`][i];
+  // Two situations can ask for the same thing: the one that says less is left out.
+  const asks = (list) => [...new Set(list.filter((x) => !list.some((y) => y !== x && y.t.if?.length > (x.t.if?.length ?? 0) && x.t.if?.every((c) => y.t.if.includes(c)))).map((x) => words(x.t.need)))].join(and);
+  const read = (how) => (p[how] ?? []).map((sit) => { const t = tellOf(p, sit, how); return { t, is: holds(t.if, p, conds) }; }).filter((x) => x.t.need && x.is !== false);
+  const gone = read('gone'), hides = gone.find((x) => x.is);
+  if (hides) return { is: 'missing', why: shows(words(hides.t.need)), fix: hides.t.at, instead: hides.t.instead };
+  const maybe = gone.length ? [asks(gone)] : [];
+  const when = (p.when ?? []).map((sit) => { const t = tellOf(p, sit), w = MAP.when[p.key.split('|')[0]]?.[sit]; return { w: t.says ?? w, fix: t.to ?? w?.on, is: state?.[w?.on] === true || holds(t.if, p, conds) }; }).filter((x) => x.w);
+  if (when.length && !when.some((x) => x.is)) {
+    const known = when.filter((x) => x.is === undefined), say = [...new Set((known.length ? known : when).map((x) => words(x.w)))].join(or);
+    if (!known.length) return { is: 'missing', why: shows(say), fix: when.find((x) => x.fix)?.fix };
+    maybe.unshift(say);
+  }
+  const off = read('off'), dims = off.find((x) => x.is);
+  if (dims) return { is: 'off', why: works(words(dims.t.need)), fix: dims.t.at };
+  const say = maybe.join(and), dim = asks(off); // greyed out for the same thing it needs to be there: said once
+  const why = [say && shows(say), dim && !say.includes(dim) && works(dim)].filter(Boolean).join('; ');
+  return why ? { is: 'unknown', why } : { is: 'on' };
+}
+function condition(p, lang, { os, ...now }, seen = presence(p, lang, now)) {
+  const i = at(lang), out = [], and = [' and ', ' e '][i];
   if (p.os && os && !p.os.includes(os)) out.push([`it doesn't exist on ${SYSTEM[os][0]}`, `não existe no ${SYSTEM[os][1]}`][i]);
   else if (p.os && !os) out.push([`only on ${p.os.map((x) => SYSTEM[x][0]).join(and)}`, `só no ${p.os.map((x) => SYSTEM[x][1]).join(and)}`][i]);
-  const why = [...new Set((p.when ?? []).map((id) => MAP.when[p.key.split('|')[0]]?.[id]).filter(Boolean))];
-  if (why.length && !why.some((w) => w.on && state?.[w.on] === true)) {
-    const say = [...new Set(why.map((w) => (w.on ? [`with “${nameOf(BY.get(w.on), 0)}” on`, `com “${nameOf(BY.get(w.on), 1)}” ligado`][i] : w[i])))];
-    out.push([`it only shows ${say.join(or)}`, `só aparece ${say.join(or)}`][i]);
-  }
+  if (seen.why) out.push(seen.why);
   return out.join('; ') || undefined;
 }
-const card = (p, { lang, os, state }) => {
+// Where to do first what a place asks for, when that is on the screen itself.
+const fixOf = ({ fix }, { os, ...now }) => { const p = BY.get(fix); return p && (!p.os || !os || p.os.includes(os)) && presence(p, 'en', now).is === 'on' ? p : null; };
+// A place this person doesn't have: never its path. What it asks for, and the path where that is done (or, when nothing here
+// does it, the page it would be in: page true).
+function missing(p, seen, { lang, ...now }) {
+  const i = at(lang), [win, page, tab] = p.key.split('|'), fix = fixOf(seen, now), near = fix ?? BY.get(`${win}|${page}|${tab}|`);
+  return { ...(near ? card(near, { lang, ...now }) : { key: p.key, path: p[L(lang)].split(' > ').slice(0, -1).join(' > '), kind: KIND.section[i] }), missing: { key: p.key, name: nameOf(p, i), condition: condition(p, lang, now, seen), ...(!fix ? { page: true } : seen.instead ? { instead: true } : {}) } };
+}
+const card = (p, { lang, os, state, conds }) => {
   const i = at(lang), v = state?.[p.key], out = { key: p.key, path: p[L(lang)], kind: KIND[p.kind][i] };
   if (p.unseen) out.name = p.name[i]; // no title on the screen: what it does, said after the path
   if (v !== undefined) out.state = v === true ? ['on', 'ligado'][i] : v === false ? ['off', 'desligado'][i] : p.values?.find((x) => x[0] === v || x[0].endsWith(`:${v}`))?.[i + 1] ?? String(v);
-  const c = condition(p, lang, { os, state }); if (c) out.condition = c;
+  const now = { os, state, conds }, seen = presence(p, lang, now), c = condition(p, lang, now, seen); if (c) out.condition = c;
+  const fix = seen.is === 'off' && fixOf(seen, now); if (fix) out.fix = fix[L(lang)];
   return out;
 };
 const NOT_FOUND = 'NOT FOUND in Balu\'s app. Say plainly that you did not find it in the app, and do not suggest a page, a tab or a button.';
-const FOUND = 'Read off the app\'s own screens. Say the path exactly as written, from the first name on, and its condition when there is one. Never add a step that is not here.';
+const FOUND = 'Read off the app\'s own screens. Say the path exactly as written, from the first name on, and its condition when there is one. When what they asked for is not on their screen, say why and what the path here is for, as its line says, never that it is already there. Never add a step that is not here.';
 
 /** Up to 3 places for a question, as it was spoken or typed. lang: the app's language ('pt-BR' or 'en'); os: 'mac', 'win' or
- * 'linux'; state: { [place key]: true | false | the value in use }, for the ones the caller knows. */
-export function findInApp(question, { lang = 'en', os, state, max = 3 } = {}) {
-  const hits = rank(question, { os }), top = hits[0]?.s ?? 0;
-  const places = hits.filter((h) => h.s >= top * 0.45).slice(0, max).map((h) => card(h.p, { lang, os, state }));
-  return places.length ? { found: true, places, say: FOUND } : { found: false, places: [], say: NOT_FOUND };
+ * 'linux'; state: { [place key]: true | false | the value in use }, for the ones the caller knows; conds: the app's conditions
+ * at this moment. With them, what isn't on this person's screen never comes out as a path; without, it comes with its condition. */
+export function findInApp(question, { lang = 'en', os, state, conds, max = 3 } = {}) {
+  const now = { lang, os, state, conds }, hits = ranked(question, { os }), top = hits[0]?.s ?? 0;
+  const near = hits.filter((h) => h.s >= top * 0.45).map((h) => ({ ...h, seen: presence(h.p, lang, now) })), there = single(near.filter((h) => h.seen.is !== 'missing'));
+  // The words of the question a place says itself: what tells the thing they named from one that only does the same.
+  const asked = new Set(plain(question).split(' ')), said = (...of) => new Set(of.flatMap((x) => plain(x).split(' ')).filter((w) => w.length > 2 && asked.has(w)));
+  const wordsOf = (p) => said(p.en, p.pt, ...(p.name ?? []), ...(p.values ?? []).flatMap((x) => x.slice(1))), covers = (p, q) => { const has = wordsOf(p); return [...wordsOf(q)].every((w) => has.has(w)); };
+  // Its name alone (“Remove”) can leave out what they named: with the group it is in.
+  const missed = (h) => { const out = missing(h.p, h.seen, now), over = h.p[L(lang)].split(' > ').at(-2) ?? '', { name } = out.missing; if ([...said(over)].some((w) => !said(name).has(w))) out.missing.name = `${name} (${over})`; return out; };
+  let first = near[0];
+  if (first?.seen.is === 'missing' && !first.seen.instead) first = there.find((h) => h.all && covers(h.p, first.p)) ?? first; // another place says all that it does
+  else if (first?.seen.is !== 'missing') first = near.find((h) => h.seen.is === 'missing' && !h.seen.instead && h.seen.fix === first.p.key && h.all && h.s >= top * 0.6 && !covers(first.p, h.p)) ?? first; // the way to it, and what it is the way to
+  const head = first && (first.seen.is === 'missing' ? missed(first) : card(first.p, now));
+  const cards = head ? [head, ...there.filter((h) => h.p[L(lang)] !== head.path).map((h) => card(h.p, now))].slice(0, max) : [];
+  return cards.length ? { found: true, places: cards, say: FOUND } : { found: false, places: [], say: NOT_FOUND };
 }
 
 /** The path of one place, as the person reads it. A key that left the map is an error, never an old path. */
