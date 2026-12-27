@@ -24,7 +24,7 @@ fs.appendFileSync(${JSON.stringify(handsLog)}, JSON.stringify(a) + '\\n');
 const win = { id: 7, app: 'TextEdit', title: 'notes.txt', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window: win };
-if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'text area', label: 'Note', focused: true }], texts: ['Dear Ana'] }; // (an empty window asks before each press)
 const wholeRead = ${wholeRead};
 console.log(JSON.stringify(wholeRead(a, o)));
 `);

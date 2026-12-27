@@ -1,8 +1,9 @@
 // The map of the app against the app itself: opens every screen again in a real Chrome, in every situation, and it must
 // read exactly what i18n/app-map.js says. Takes a minute or more; app-map.test.mjs is the quick one, with no Chrome.
 import assert from 'node:assert/strict';
-import { build, COMMAND, diff, saved } from '../../scripts/app-map.mjs';
+import { COMMAND, diff, saved } from '../../scripts/app-map.mjs';
 import { chrome } from './chromewindow.mjs';
+import { build } from './mapwalk.mjs';
 
 const b = await chrome(); if (!b) process.exit(0); await b.close(); // no Chrome here: chrome() said so
 const t = Date.now(), real = await build(undefined, { launch: chrome }), was = saved();

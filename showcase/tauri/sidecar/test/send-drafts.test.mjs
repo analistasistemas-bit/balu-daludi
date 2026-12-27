@@ -1,7 +1,7 @@
 // A text they left in the field is only replaced after a yes, with it on the card, and is whole after a no (tools.mjs touches,
 // leaves, settle): the ways a review found to lose it. The others: send-attacks.test.mjs. Run: node test/send-drafts.test.mjs
 import assert from 'node:assert/strict';
-import { NEW, app, chats, check, click, key, mails, run, type } from './rereadapp.mjs';
+import { ALL, CUT, NEW, app, chats, check, click, key, mails, run, type } from './rereadapp.mjs';
 
 const BOX = 'Digite uma mensagem', D = 'Rascunho da pessoa', send = [type(NEW), click('Enviar')];
 const fill = (text = NEW, field = BOX) => ({ do: 'fill', field, text }), mine = (text) => ({ ...chats(), chats: { Ana: { text } } });
@@ -13,12 +13,12 @@ async function drafts(lang, skip) {
   for (const [what, scene, plan, name, text = NEW] of [
     ['24 a fill in a chat the plan opens', () => chats(D), [click('Bia'), fill(), click('Enviar')], 'Bia'],
     ['the same, with Return', () => chats(D), [click('Bia'), fill(), key('return')], 'Bia'],
-    ['27 select all in a chat the plan opens', () => chats(D), [click('Bia'), key('ctrl+a'), type(NEW), click('Enviar')], 'Bia'],
+    ['27 select all in a chat the plan opens', () => chats(D), [click('Bia'), ALL, type(NEW), click('Enviar')], 'Bia'],
     ['selected with shift', () => chats(D), [click('Bia'), key('shift+home'), type(NEW), click('Enviar')], 'Bia', null],
-    ['cut first', () => chats(D), [click('Bia'), key('ctrl+a'), key('ctrl+x'), type(NEW), click('Enviar')], 'Bia', null],
+    ['cut first', () => chats(D), [click('Bia'), ALL, CUT, type(NEW), click('Enviar')], 'Bia', null],
     ['25 a fill in the chat that is open', () => mine(D), [fill(), click('Enviar')], 'Ana'],
     ['a text set in the chat that is open', () => mine(D), [{ do: 'set', label: BOX, text: NEW }, click('Enviar')], 'Ana', null],
-    ['26 select all in the chat that is open', () => mine(D), [key('ctrl+a'), type(NEW), click('Enviar')], 'Ana'],
+    ['26 select all in the chat that is open', () => mine(D), [ALL, type(NEW), click('Enviar')], 'Ana'],
     ['a fill in the text of an e-mail the plan opens', () => mails(D), [click('Bia'), mail, click('Enviar')], 'Bia', to + NEW],
   ]) await is(what, async () => {
     const who = name === 'Ana' ? 'Ana' : 'Bia', where = `${what.includes('e-mail') ? 'Microsoft Outlook' : 'WhatsApp'} — ${name}`;
@@ -35,7 +35,7 @@ async function drafts(lang, skip) {
     assert.deepEqual([changed.cards.map((c) => c.draft), changed.sent, changed.left[who]], [[D, 'Outro rascunho.'], [], 'Outro rascunho.'], changed.result);
   });
   await is('a fill that sends nothing asks before it takes the place of a text', async () => {
-    for (const [scene, plan, who] of [[mine(D), [fill()], 'Ana'], [chats(D), [click('Bia'), fill()], 'Bia'], [chats(D), [click('Bia'), fill(), click('Caio')], 'Bia'], [mails(D, { open: 'Bia' }), [mail], 'Bia'], [mails(D, { open: 'Bia' }), [key('ctrl+a'), type(NEW)], 'Bia']]) {
+    for (const [scene, plan, who] of [[mine(D), [fill()], 'Ana'], [chats(D), [click('Bia'), fill()], 'Bia'], [chats(D), [click('Bia'), fill(), click('Caio')], 'Bia'], [mails(D, { open: 'Bia' }), [mail], 'Bia'], [mails(D, { open: 'Bia' }), [ALL, type(NEW)], 'Bia']]) {
       const no = await request(structuredClone(scene), plan, ['no']);
       assert.deepEqual([no.cards.map((c) => c.draft), no.left[who], no.sent, no.said], [[D], D, [], [w.none]], no.result);
       const yes = await request(structuredClone(scene), plan, ['yes']);
@@ -46,7 +46,7 @@ async function drafts(lang, skip) {
     }
   });
   await is('keys that only take the text away ask, with the text on the card', async () => {
-    for (const plan of [[key('ctrl+a'), key('backspace')], [key('ctrl+a'), key('ctrl+x')]]) {
+    for (const plan of [[ALL, key('backspace')], [ALL, CUT]]) {
       const no = await request(mine(D), plan, ['no']);
       assert.deepEqual([no.cards.map((c) => c.draft), no.left.Ana, no.sent], [[D], D, []], no.result);
     }

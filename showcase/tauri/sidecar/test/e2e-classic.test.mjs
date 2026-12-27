@@ -19,7 +19,8 @@ process.env.FAKE_LOG = path.join(tmp, 'fake-agent.log');
 process.env.JARVIS_BG = '1';
 const HANDS_OK = ['darwin', 'win32'].includes(process.platform);
 
-// The fake hands helper (a .mjs runs on this Node): logs every call, and answers like the real one for one window.
+// The fake hands helper (a .mjs runs on this Node): logs every call, and answers like the real one for one window
+// that says nothing of money ("Cards" would), so only what a step does by itself asks.
 // texts.json: the window's text lines (a doc to fill in). canvas.json: a page drawn in a canvas (Google Docs): its
 // lines are only in the pixels, so accessibility (find-text, act's click_text) finds none of them and only ocr-find
 // reads them; with canvas.json.noocr beside it, the pixels can't be read either (v0.2.8 had no ocr-find at all).
@@ -27,8 +28,8 @@ const handsLog = path.join(tmp, 'hands.jsonl'), handsFake = path.join(tmp, 'hand
 const textsFile = path.join(tmp, 'texts.json'), canvasFile = path.join(tmp, 'canvas.json');
 fs.writeFileSync(handsFake, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(handsLog)}, JSON.stringify(a) + '\\n');
-const win = { id: 7, app: 'Chrome', title: 'Cards', bounds: [0, 0, 800, 600] };
-const texts = fs.existsSync(${JSON.stringify(textsFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(textsFile)}, 'utf8')) : ['Info cards'];
+const win = { id: 7, app: 'Chrome', title: 'Videos', bounds: [0, 0, 800, 600] };
+const texts = fs.existsSync(${JSON.stringify(textsFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(textsFile)}, 'utf8')) : ['Info'];
 const canvas = fs.existsSync(${JSON.stringify(canvasFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(canvasFile)}, 'utf8')) : null;
 let o = { ok: true, window: win };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => (s.do === 'type' && fs.existsSync(${JSON.stringify(canvasFile)} + '.unconfirmed') ? fs.readFileSync(${JSON.stringify(canvasFile)} + '.unconfirmed', 'utf8') : s.do)), window: win, controls: [{ id: 1, role: 'button', label: 'Video +' }], texts };
@@ -36,7 +37,7 @@ if (a[0] === 'act' && canvas) { const p = JSON.parse(a[1]), k = p.steps.findInde
 if (a[0] === 'act' && fs.existsSync(${JSON.stringify(canvasFile)} + '.actfail')) { o = { ok: false, error: fs.readFileSync(${JSON.stringify(canvasFile)} + '.actfail', 'utf8'), done: [] }; fs.rmSync(${JSON.stringify(canvasFile)} + '.actfail'); }
 if (a[0] === 'ocr-find') o = { ok: true, matches: fs.existsSync(${JSON.stringify(canvasFile)} + '.noocr') ? [] : (canvas ?? []).map((line, i) => ({ text: line, role: 'text', bounds: [100, 150 + 20 * i, 200, 18] })).filter((m) => m.text.toLowerCase().includes(a[2].toLowerCase())) };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'button', label: 'Video +', bounds: [10, 10, 80, 24] }, { id: 2, role: 'link', label: 'Upload', bounds: [10, 50, 80, 24] }], texts };
-if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Chrome', title: 'Cards', frontApp: true }, { id: 9, app: 'Notes', title: '' }] };
+if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Chrome', title: 'Videos', frontApp: true }, { id: 9, app: 'Notes', title: '' }] };
 if (a[0] === 'find-text') o = { ok: true, matches: canvas ? [] : [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
 if (a[0] === 'locate') o = { ok: true, window: win };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
@@ -72,8 +73,9 @@ const noop = async () => {};
 const asked = [];
 const shown = [], committed = [];
 const made = createTools({
-  // The click_at and submitting-key cards (security review F4) are approved; any other ask gets true (not a yes).
-  allowActions: () => true, ask: async (o) => { asked.push(o); return /^(Click a spot|Press )/.test(o?.placeholder ?? '') ? 'Allow' : true; }, openUrl: noop, onCommitments: (c) => committed.push(c), showList: () => shown.push(1), fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
+  // The click_at and submitting-key cards (security review F4) and the Reply button's (it publishes) are approved; any
+  // other ask gets true (not a yes).
+  allowActions: () => true, ask: async (o) => { asked.push(o); return /^(Click a spot|Press |Click "Reply")/.test(o?.placeholder ?? '') ? 'Allow' : true; }, openUrl: noop, onCommitments: (c) => committed.push(c), showList: () => shown.push(1), fmtWhen: String, commitmentsText: () => '', userName: 'Eric',
   ui: (m) => { ui.push(m); if (m.e?.type === 'draw') setImmediate(() => made.ink.started(m.e.id, m.e.seg)); },
   workdir: tmp, fileDir: () => brain, readOnly: () => [path.join(brain, '_raw')],
 });
@@ -148,6 +150,9 @@ if (HANDS_OK) await cp('CP-5b unconfirmed typing: act_in_app says to check the s
   try {
     const [r] = await play([['act_in_app', { target: 'front', steps: [{ do: 'type', text: 'Thank you for watching' }, { do: 'click_text', text: 'Reply' }] }]]);
     assert.ok(r.ok, text(r.result));
+    const cards = asked.map((o) => o.review).filter((x) => x?.target === 'Reply');
+    assert.deepEqual(cards.map((x) => [x.kind, x.text]), [['send', 'Thank you for watching'], ['send', undefined]], 'Reply publishes: it asks first, and again when the box has no value to read back');
+    assert.match(cards[1].risk, /couldn't read the text/);
     assert.match(r.result, /Not confirmed: /, 'the result flags the unconfirmed typing');
     assert.match(r.result, /take_screenshot/, 'and says to look');
     assert.match(r.result, /before (?:telling|saying)[^\n]*(?:done|sent|replied)/, 'before claiming it went through');
@@ -169,7 +174,7 @@ if (HANDS_OK) await cp('CP-5/CP-6 screen: list_windows, read_window, act_in_app 
     ['take_screenshot', { target: 'front' }],
   ]);
   for (const x of r) assert.ok(x.ok, `${x.name}: ${text(x.result)}`);
-  assert.match(r[0].result, /window:7 {2}Chrome — Cards {2}\(frontmost app\)/);
+  assert.match(r[0].result, /window:7 {2}Chrome — Videos {2}\(frontmost app\)/);
   assert.match(r[1].result, /Video \+/, 'read_window lists the controls');
   assert.match(r[2].result, /^In Chrome: click\./);
   assert.match(r[3].result, /^In Chrome: scroll\./);
@@ -218,6 +223,8 @@ const freshTools = ({ actions = true, goals = false } = {}) => {
   };
 };
 const actsNow = () => handsCalls().filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]));
+// The app sends a plan a press at a time: every step that reached the helper, in order, and in a few words.
+const stepsNow = () => actsNow().flatMap((x) => x.steps), told = (s) => (s.do === 'key' ? s.key : s.do === 'click_at' ? s.do : s.text);
 if (HANDS_OK) {
   fs.writeFileSync(path.join(brain, '_context', 'index.md'), '# Index\nJarvis ships v0.2.6 with the loop guard.\n- [[youtube]]: _context/youtube.md, Eric and his channel\n');
   fs.writeFileSync(path.join(brain, '_context', 'youtube.md'), '# YouTube\nOwner: Eric Tech\nChannel name: Eric Tech | AI Builder\nChannel: https://www.youtube.com/@EricTech\n');
@@ -237,10 +244,9 @@ if (HANDS_OK) await cp('CP-11 fill-in from the second brain: read_window, the in
   const r = await play(QUESTIONS.map((q, i) => ['act_in_app', { target: 'front', steps: [{ do: 'click_text', text: q.replace(/^\d+\. /, '') }, { do: 'key', key: 'down' }, { do: 'key', key: 'end' }, { do: 'type', text: ` ${answers[i]}` }] }]));
   for (const x of r) assert.ok(x.ok, text(x.result));
   for (const x of r) assert.match(x.result, /^In Chrome: click_text, key, key, type\./);
-  const a = actsNow();
-  assert.deepEqual(a.map((x) => x.steps.find((st) => st.do === 'type').text), [' Eric Tech', ' Eric Tech | AI Builder', ` ${TODAY}`], 'each value typed');
-  assert.deepEqual(a.map((x) => x.steps[0].text), ['What is my name?', 'What is my YouTube Channel Name?', "What's today's date?"], 'each at its own question');
-  assert.ok(a.every((x) => x.steps[1].key === 'down' && x.steps[2].key === 'end'), 'on the "-" line under it');
+  assert.deepEqual(stepsNow().map(told), [
+    'What is my name?', 'down', 'end', ' Eric Tech', 'What is my YouTube Channel Name?', 'down', 'end', ' Eric Tech | AI Builder', "What's today's date?", 'down', 'end', ` ${TODAY}`,
+  ], 'each value typed at its own question, on the "-" line under it');
   fs.rmSync(textsFile);
 });
 
@@ -251,15 +257,15 @@ if (HANDS_OK) await cp('CP-11b fill-in on a canvas doc: click_text finds nothing
   assert.ok(found.ok, text(found.result));
   assert.match(found.result, /^In Chrome: clicked "What is my name\?" \(read off the screen\), key, key, type\./);
   assert.ok(handsCalls().some((c) => c[0] === 'ocr-find' && c[2] === 'What is my name?'), 'the window is read for the words');
-  const a = actsNow();
-  assert.deepEqual(a.map((x) => x.steps.map((st) => st.do)), [['click_text', 'key', 'key', 'type'], ['click_at', 'key', 'key', 'type']], 'the plan, then its rest from a click on the words');
-  assert.deepEqual([a[1].steps[0].x, a[1].steps[0].y, a[1].steps[0].global, a[1].steps[0].real], [200, 159, true, true], 'the middle of the words, in screen points, with the real cursor');
-  assert.deepEqual([a[1].steps[1].key, a[1].steps[2].key, a[1].steps[3].text], ['down', 'end', ' Eric Tech']);
+  const a = stepsNow();
+  assert.deepEqual(a.map((s) => s.do), ['click_text', 'click_at', 'key', 'key', 'type'], 'the words, then a click on them and the rest of the plan');
+  assert.deepEqual([a[1].x, a[1].y, a[1].global, a[1].real], [200, 159, true, true], 'the middle of the words, in screen points, with the real cursor');
+  assert.deepEqual([a[2].key, a[3].key, a[4].text], ['down', 'end', ' Eric Tech']);
   // "What is my name?" is inside no other line, but "date" would be: the whole question line wins.
   fs.writeFileSync(handsLog, '');
   const [d] = await play([['act_in_app', { target: 'browser', steps: [{ do: 'click_text', text: "What's today's date?" }, { do: 'key', key: 'down' }, { do: 'type', text: ` ${TODAY}` }] }]]);
   assert.ok(d.ok, text(d.result));
-  assert.deepEqual([actsNow()[1].steps[0].y, actsNow()[1].steps[2].text], [150 + 20 * 4 + 9, ` ${TODAY}`], 'clicked the third question, typed the date');
+  assert.deepEqual([stepsNow()[1].y, stepsNow()[3].text], [150 + 20 * 4 + 9, ` ${TODAY}`], 'clicked the third question, typed the date');
   fs.rmSync(canvasFile);
 });
 
@@ -276,7 +282,7 @@ if (HANDS_OK) await cp('CP-11c permissions: with Allow File Edits off the brain 
   assert.equal(actsNow().length, 0, 'nothing reached the hands helper');
   const on = await freshTools({ actions: true })([fill]);
   assert.ok(on[0].ok, text(on[0].result));
-  assert.deepEqual(actsNow().map((x) => x.steps.at(-1).text), [' Eric Tech'], 'with it on, it types');
+  assert.deepEqual(stepsNow().map(told), ['What is my name?', 'down', ' Eric Tech'], 'with it on, it types');
   fs.rmSync(textsFile);
 });
 
@@ -291,7 +297,7 @@ if (HANDS_OK) await cp('CP-11d v0.2.8 replay: click_text no_visible_text x3 then
   assert.deepEqual(now.map((x) => x.ok), [true, true, true, true, true], JSON.stringify(now.map((x) => text(x.result).slice(0, 100))));
   for (const x of now.slice(0, 3)) assert.match(x.result, /\(read off the screen\)/);
   assert.ok(!now.some((x) => [LOOP_MESSAGE, STUCK_MESSAGE].includes(text(x.result))), 'never stuck');
-  assert.deepEqual(actsNow().filter((x) => x.steps[0].do === 'click_at').map((x) => x.steps.at(-1).text), [' Eric Tech', ' Eric Tech', ' Eric Tech', ' Eric Tech'], 'every plan typed its answer');
+  assert.deepEqual(stepsNow().map(told), [...tries.flatMap((t) => [t[1].steps[0].text, 'click_at', 'down', ' Eric Tech']), 'click_at', 'end', ' Eric Tech'], 'every plan typed its answer');
   // Even when the screen can't be read either (no OCR, as in v0.2.8): the 3 failures stop click_text, not click_at.
   fs.writeFileSync(canvasFile + '.noocr', ''); fs.writeFileSync(handsLog, '');
   const blind = await freshTools({ goals: true })([...tries, ['take_screenshot', { target: 'browser' }], pixels, tries[0]]);
@@ -310,7 +316,7 @@ if (HANDS_OK) await cp('CP-11e v0.2.9 replay: a click_at on a used-up screenshot
   const err = await tool('act_in_app').execute(at, { toolCallId: 'pre1' }).then(() => null, (e) => e);
   assert.match(err?.message ?? '', /Take a new screenshot/);
   assert.equal(err.ranNothing, true, 'nothing ran: marked for the loop guard');
-  assert.equal(actsNow().length, 1, 'only the first plan reached the hands helper');
+  assert.deepEqual(stepsNow().map(told), ['click_at', 'hello'], 'only the first plan reached the hands helper');
   made.nextTurn?.();
   const old = await tool('act_in_app').execute(at, { toolCallId: 'pre2' }).then(() => null, (e) => e);
   assert.match(old?.message ?? '', /Look again first/);

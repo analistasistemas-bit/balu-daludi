@@ -241,8 +241,9 @@ assert.match(opened, /no app called "NoSuchAppJarvisTest"/, 'treated as a link o
   await t.find((x) => x.name === 'act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'key', key: 'return' }] }, ctx);
   assert.deepEqual(seen, [{ on: true, acted: false }, { on: false, acted: true }], 'click-through on before acting, off after');
   seen.length = 0;
-  fs.writeFileSync(path.join(dir, 'front.json'), JSON.stringify({ id: 13, app: 'TextEdit', title: 'x', bounds: [0, 0, 800, 600], gone: true })); // closed right before the press
-  await assert.rejects(t.find((x) => x.name === 'act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'key', key: 'return' }] }, ctx));
+  fs.writeFileSync(path.join(dir, 'front.json'), JSON.stringify({ id: 13, app: 'GoneAppJarvisTest', title: 'x', bounds: [0, 0, 800, 600], gone: true })); // closed right before the press
+  // (An app nobody has: one with no window is really opened, and TextEdit stayed open on the Mac that ran this.)
+  await assert.rejects(t.find((x) => x.name === 'act_in_app').execute({ target: 'GoneAppJarvisTest', steps: [{ do: 'key', key: 'return' }] }, ctx));
   fs.rmSync(path.join(dir, 'front.json'));
   assert.equal(seen.at(-1)?.on, false, 'click-through released after a failed act');
 }

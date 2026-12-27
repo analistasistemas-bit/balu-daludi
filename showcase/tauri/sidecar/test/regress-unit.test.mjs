@@ -12,14 +12,15 @@ const HANDS_OS = ['darwin', 'win32'].includes(process.platform);
 // Inside HOME (npm test gives each file a temp HOME): write_file only writes under the home folder.
 const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), 'jarvis-regress-unit-')));
 const log = path.join(dir, 'calls.jsonl'), fake = path.join(dir, 'hands.mjs');
-// The fake hands helper: records every call, answers act/ui/capture/windows like the real helpers do.
+// The fake hands helper: records every call, answers act/ui/capture/windows like the real helpers do. Its window says
+// nothing of money ("Cards" would), so no press in it asks.
 fs.writeFileSync(fake, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
-const win = { id: 7, app: 'Chrome', title: 'Cards', bounds: [0, 0, 800, 600] };
+const win = { id: 7, app: 'Chrome', title: 'Videos', bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') { const p = JSON.parse(a[1]); o = { ok: true, done: p.steps.map((s) => s.do), window: win, controls: [{ id: 1, role: 'button', label: 'Video +' }] }; }
-if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'button', label: 'Video +' }], texts: ['Now showing: Cards'] };
-if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Chrome', title: 'Cards', frontApp: true }] };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: [{ id: 1, role: 'button', label: 'Video +' }], texts: ['Now showing: Videos'] };
+if (a[0] === 'windows') o = { ok: true, windows: [{ id: 7, app: 'Chrome', title: 'Videos', frontApp: true }] };
 if (a[0] === 'front') o = { ok: true, app: win.app, title: win.title };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 const wholeRead = ${wholeRead};
@@ -129,13 +130,13 @@ else {
   fs.writeFileSync(log, '');
   const rw = textOf(await tool('read_window').execute({ target: 'front' }, ctx));
   assert.match(rw, /Video \+/, 'CP-5 read_window lists the controls');
-  assert.match(rw, /Now showing: Cards/, 'CP-5 read_window has the text');
+  assert.match(rw, /Now showing: Videos/, 'CP-5 read_window has the text');
   assert.ok(calls().some((c) => c[0] === 'ui'), 'CP-5 read_window asked the helper for the ui');
   // CP-5 take_screenshot returns an image block, with actions off.
   const shot = await tool('take_screenshot').execute({ target: 'front' }, ctx);
   assert.ok(shot.content.some((c) => c.type === 'image' && c.data), 'CP-5 take_screenshot returns an image block');
   assert.ok(calls().some((c) => c[0] === 'capture'), 'CP-5 take_screenshot asked the helper to capture');
-  assert.match(await tool('list_windows').execute({}, ctx), /window:7 {2}Chrome — Cards {2}\(frontmost app\)/, 'CP-5 list_windows');
+  assert.match(await tool('list_windows').execute({}, ctx), /window:7 {2}Chrome — Videos {2}\(frontmost app\)/, 'CP-5 list_windows');
 
   // CP-6 with actions off, act_in_app is refused with the Allow message and the helper never acts.
   fs.writeFileSync(log, '');
@@ -148,14 +149,13 @@ else {
   actions = true;
   fs.writeFileSync(log, '');
   const r = await tool('act_in_app').execute({ target: 'Chrome', steps: [{ do: 'click_text', text: 'Video +' }, { do: 'scroll', direction: 'down', amount: 3 }] }, ctx);
-  const act = calls().find((c) => c[0] === 'act');
-  assert.ok(act, 'CP-6 act reached the helper');
-  const p = JSON.parse(act[1]);
+  const sent = calls().filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1])), steps = sent.flatMap((p) => p.steps);
+  assert.ok(sent.length, 'CP-6 act reached the helper');
   // Chrome's window 7 was just read this turn, so the plan stays on that exact window.
-  assert.ok(p.window === 7 || p.app === 'Chrome', `CP-6 the target app (got ${act[1]})`);
-  assert.deepEqual(p.steps.map((s) => s.do), ['click_text', 'scroll']);
-  assert.equal(p.steps[0].text, 'Video +');
-  assert.equal(p.steps[1].direction, 'down');
+  for (const p of sent) assert.ok(p.window === 7 || p.app === 'Chrome', `CP-6 the target app (got ${JSON.stringify(p)})`);
+  assert.deepEqual(sent.map((p) => p.steps.map((s) => s.do)), [['click_text'], ['scroll']], 'CP-6 one press at a time');
+  assert.equal(steps[0].text, 'Video +');
+  assert.equal(steps[1].direction, 'down');
   assert.ok(textOf(r).length > 0, 'CP-6 the result comes back');
 
   // CP-7 the loop guard over the real act_in_app: three identical no-change scrolls run, the fourth is refused.

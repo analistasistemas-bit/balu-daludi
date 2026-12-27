@@ -43,7 +43,8 @@ registerHooks({ load(url, context, next) { // looks at the permissions as on a M
 // What someone had picked before the update: its new names and places change none of it.
 const KEPT = { hybrid: true, subagents: true, backups: true, heavy: { code: 'openai:gpt-5.5' }, lite: false };
 const model = await scriptedModel();
-const s = await sidecar({ prefix: 'balu-plain-home-', settings: { appLang: 'pt-BR', ...KEPT }, env: { JARVIS_LANG: 'pt-BR', PATH: `${bin}${path.delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${hook}` } });
+// filesAsked: a new home on a real Mac was never asked for its folders, and that is a permission missing too.
+const s = await sidecar({ prefix: 'balu-plain-home-', settings: { appLang: 'pt-BR', filesAsked: true, ...KEPT }, env: { JARVIS_LANG: 'pt-BR', PATH: `${bin}${path.delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${hook}` } });
 homes.push(s.home);
 const saved = () => JSON.parse(fs.readFileSync(path.join(s.home, 'data', fs.readdirSync(path.join(s.home, 'data'))[0], 'Data', 'settings.json'), 'utf8'));
 const perms = { mic: 'granted', screen: 'denied', accessibility: 'granted' };
@@ -115,6 +116,8 @@ await check('an example goes to the field, for them to send or not: nothing is a
 });
 
 // ---------- the page, told what the sidecar tells it ----------
+// From here only the test tells it: a real state coming in between would undo the one being looked at.
+w.hold(); await settle(200);
 const base = last();
 const state = (x) => page.evaluate((v) => window.__panel({ kind: 'state', state: v }), { ...base, ...x });
 const tabs = () => page.locator('#pane-model .tab').evaluateAll((l) => l.map((n) => [n.innerText, n.getAttribute('aria-selected')]));

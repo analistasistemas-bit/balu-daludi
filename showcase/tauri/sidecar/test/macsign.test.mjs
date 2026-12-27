@@ -193,6 +193,10 @@ echo "designated => identifier \\"br.daludi.balu.$b\\" and certificate leaf = H\
   const home = path.join(tmp, 'home'), state = path.join(tmp, 'state');
   fs.mkdirSync(home); fs.mkdirSync(state);
   stub('uname', 'echo Darwin');
+  // No dialog and no unlock helper here, on a Mac either: the real osascript would wait for somebody to answer it, for ever,
+  // and the real xcrun would leave a compiled helper in ~/.config/daludi-balu. (Both are used in macsign-saved.test.mjs.)
+  stub('osascript', 'echo "execution error: No user interaction allowed. (-1713)" >&2; exit 1');
+  stub('xcrun', 'echo "xcrun: error: invalid active developer path" >&2; exit 1');
   // STUB_NOISE: find-identity -v and find-certificate -Z print many other lines around the match (as a keychain full of
   // certificates does): a reader that stops at the match (grep -q) makes the rest of the writes die of SIGPIPE.
   stub('security', `

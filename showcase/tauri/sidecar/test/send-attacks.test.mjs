@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LEFT, NEW, OTHER, app, chats, check, click, key, mails, run, swap, two, type } from './rereadapp.mjs';
+import { ALL, LEFT, NEW, OTHER, app, chats, check, click, key, mails, run, swap, two, type } from './rereadapp.mjs';
 
 const BOX = 'Digite uma mensagem', fill = (text = NEW, field = BOX) => ({ do: 'fill', field, text });
 const send = [type(NEW), click('Enviar')], ret = [type(NEW), key('return')], swapped = [swap, 'yes'];
@@ -80,7 +80,7 @@ async function whose() {
     assert.deepEqual(r.acts, []);
   });
   await check('no name and a text that would be replaced: nothing is typed', async () => {
-    for (const plan of [[fill(), click('Enviar')], [key('ctrl+a'), type(NEW), key('return')], [fill()]]) {
+    for (const plan of [[fill(), click('Enviar')], [ALL, type(NEW), key('return')], [fill()]]) {
       const r = await request(two({ name: 'Ana', text: D }, { name: 'Bia' }, NOWHERE), plan, ['yes']);
       nameless(r, w, { A: D, B: '' });
       assert.deepEqual([r.acts, /Nothing was written\.$/.test(r.result)], [[], true], r.result);

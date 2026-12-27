@@ -78,7 +78,8 @@ for (const old of [false, true]) for (const what of ['removed', 'Gemini picked']
     f[where] = null; f.go(); await a.next((m) => m.msg?.kind === 'note', 'how it went', from); await settle(300);
     assert.equal(await vault(root), old && !gone ? KEY : null, `${where}: the store`); const s = a.settings();
     assert.deepEqual([!!s.elevenlabsKeySaved, s.tts, s.replies], [old && !gone, gone ? 'elevenlabs' : 'gemini', old && !gone ? 'voice' : 'text']);
-    assert.deepEqual([state(a).tts, state(a).elevenlabsKey, state(a).geminiKey, state(a).eleven], [s.tts, old && !gone, false, null]); await a.next(notes(LET_GO), 'let go', from); await a.next(says(LET_GO), 'said', from);
+    assert.deepEqual([state(a).tts, state(a).elevenlabsKey, state(a).geminiKey, state(a).eleven], [s.tts, old && !gone, !LINUX, null]); // (liveapp keeps a made-up Gemini key: only Linux waits for settings to say so before it looks)
+    await a.next(notes(LET_GO), 'let go', from); await a.next(says(LET_GO), 'said', from);
     if (old && !gone) { f.spoken = []; f.more = []; a.s.send({ type: 'menu', id: 'tts:elevenlabs' }); await until(() => state(a).eleven?.voices.length === 2 && f.spoken.length, 'back: the old key speaks'); }
     clean(a); assert.ok(!JSON.stringify(a.s.out).includes(NEW));
   }

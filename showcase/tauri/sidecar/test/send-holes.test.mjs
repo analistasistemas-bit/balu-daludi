@@ -3,7 +3,7 @@
 // open, the same name twice in the list, a selection made before, and what they are told. The windows are rereadapp.mjs's.
 // Run: node test/send-holes.test.mjs
 import assert from 'node:assert/strict';
-import { NEW, OTHER, app, chats, check, click, key, mails, run, two, type } from './rereadapp.mjs';
+import { ALL, CUT, NEW, OTHER, app, chats, check, click, key, mails, run, two, type } from './rereadapp.mjs';
 
 const D = 'Rascunho da pessoa', EDITED = 'Outro texto da pessoa', BOX = 'Digite uma mensagem';
 const fill = (text = NEW, field = BOX) => ({ do: 'fill', field, text }), send = [type(NEW), click('Enviar')];
@@ -66,9 +66,9 @@ async function whose(lang) {
   // E: a text that is selected.
   const all = click(pt ? 'Selecionar tudo' : 'Select All'), cut = click(pt ? 'Recortar' : 'Cut');
   for (const [what, scene, steps] of [
-    ['selected by the act before', mine(D), [[key('ctrl+a')], [type(NEW)]]], ['selected with the menu', mine(D), [all, type(NEW)]], ['selected and cut with the menu', mine(D), [all, cut]],
-    ['cut by the next act', mine(D), [[key('ctrl+a')], [key('ctrl+x')]]], ['selected and filled', mine(D), [[key('ctrl+a')], [fill()]]], ['selected in part', mine(D), [[key('shift+home')], [type(NEW)]]],
-    ['an e-mail, selected by the act before', mail(D), [[key('ctrl+a')], [type(NEW)]]],
+    ['selected by the act before', mine(D), [[ALL], [type(NEW)]]], ['selected with the menu', mine(D), [all, type(NEW)]], ['selected and cut with the menu', mine(D), [all, cut]],
+    ['cut by the next act', mine(D), [[ALL], [CUT]]], ['selected and filled', mine(D), [[ALL], [fill()]]], ['selected in part', mine(D), [[key('shift+home')], [type(NEW)]]],
+    ['an e-mail, selected by the act before', mail(D), [[ALL], [type(NEW)]]],
   ]) await check(`E ${lang} ${what}`, async () => {
     const r = await request(scene, steps, ['no', 'no']), who = scene.mail ? 'Bia' : 'Ana';
     assert.equal(r.left[who], D, r.result);

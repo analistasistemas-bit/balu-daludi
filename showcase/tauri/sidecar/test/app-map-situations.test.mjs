@@ -4,11 +4,12 @@
 // that isn't there either; and what is on the screen must still be found. Run: node test/app-map-situations.test.mjs
 import assert from 'node:assert/strict';
 import '../../../panel/tour.js';
-import { build, saved } from '../../scripts/app-map.mjs';
+import { saved } from '../../scripts/app-map.mjs';
 import { findInApp, rank } from '../appmap.mjs';
 import { createAppAsk } from '../appask.mjs';
 import { placeNote } from '../findapp.mjs';
 import { chrome } from './chromewindow.mjs';
+import { build } from './mapwalk.mjs';
 
 const c0 = await chrome(); if (!c0) process.exit(0); await c0.close(); // no Chrome here: chrome() said so
 const t0 = Date.now(), MAP = saved(), BY = new Map(MAP.places.map((p) => [p.key, p]));

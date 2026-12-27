@@ -2,7 +2,7 @@
 // by the menu, a notice in the window's title, LINE and KakaoTalk, a change after the yes, an app that doesn't say what its
 // field has, a long e-mail, a text cut with the card up, and names that look alike. A stand-in helper; everything is made up.
 import assert from 'node:assert/strict';
-import { LEFT, NEW, app, chats, check, click, key, mails, run, two, type } from './rereadapp.mjs';
+import { ALL, LEFT, NEW, app, chats, check, click, key, mails, run, two, type } from './rereadapp.mjs';
 
 const D = 'Rascunho que era meu', LONG = `Prezados, segue a proposta. ${'Texto comprido da proposta com muitos detalhes. '.repeat(60)}Fim da proposta.`;
 const SENDS = [click('Enviar')], RET = [key('return')];
@@ -13,7 +13,7 @@ const one = (r) => r.cards.map((c) => c.app);
 async function part(lang, skipAllow) {
   const { s, request, w } = await app(lang, skipAllow);
   const it = (what, fn) => check(`${lang}: ${what}`, fn);
-  const all = [key('ctrl+a')];
+  const all = [ALL];
   // Nobody can tell whose chat it is: no card at all, nothing sent, the text stays, and they're told.
   const unsent = (r, left = NEW, note = '') => {
     assert.deepEqual([r.cards, r.sent, r.left.Ana ?? r.left.A], [[], [], left], `${note} ${r.result}`);

@@ -9,13 +9,15 @@ import path from 'node:path';
 
 const FAKE = `import fs from 'node:fs'; import path from 'node:path';
 const dir = process.env.BALU_FAKE_LIVE, inn = path.join(dir, 'in.jsonl'), out = path.join(dir, 'out.jsonl');
+// Whole lines only: a long one still being written has no line end yet, and waits for the next look.
+const lines = () => (fs.existsSync(inn) ? fs.readFileSync(inn, 'utf8').split('\\n').slice(0, -1).filter(Boolean) : []);
 const note = (o) => fs.appendFileSync(out, JSON.stringify(o) + '\\n');
 export class GoogleGenAI { live = { connect: async ({ config, callbacks }) => {
   const no = path.join(dir, 'refuse.txt');
   if (fs.existsSync(no)) { note({ refused: true }); throw new Error(fs.readFileSync(no, 'utf8')); }
-  let at = fs.existsSync(inn) ? fs.readFileSync(inn, 'utf8').split('\\n').filter(Boolean).length : 0;
+  let at = lines().length;
   note({ open: true, tools: (config.tools ?? []).flatMap((t) => (t.functionDeclarations ?? []).map((f) => f.name)) });
-  const timer = setInterval(() => { const l = fs.existsSync(inn) ? fs.readFileSync(inn, 'utf8').split('\\n').filter(Boolean) : []; for (; at < l.length; at++) { const m = JSON.parse(l[at]); if (m.$close) { clearInterval(timer); callbacks.onclose(m.$close); } else callbacks.onmessage(m); } }, 10);
+  const timer = setInterval(() => { const l = lines(); for (; at < l.length; at++) { const m = JSON.parse(l[at]); if (m.$close) { clearInterval(timer); callbacks.onclose(m.$close); } else callbacks.onmessage(m); } }, 10);
   return { sendRealtimeInput() {}, sendClientContent() {}, sendToolResponse: (r) => note(r), close: () => clearInterval(timer) };
 } }; }`;
 registerHooks({

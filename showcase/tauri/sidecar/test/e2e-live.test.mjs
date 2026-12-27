@@ -22,21 +22,22 @@ process.env.FAKE_LOG = path.join(tmp, 'fake.log');
 const HANDS = ['darwin', 'win32'].includes(process.platform);
 
 // A fake hands helper (same shape as test/hands.test.mjs): logs every call; the window's title comes from title.txt
-// when it exists, so a test can make the screen "change".
+// when it exists, so a test can make the screen "change". It says nothing of money ("Cards" would): only what a step
+// does by itself asks.
 const callLog = path.join(tmp, 'calls.jsonl'), handsFake = path.join(tmp, 'hands.mjs'), titleFile = path.join(tmp, 'title.txt'), textsFile = path.join(tmp, 'texts.json');
 // canvas.json: a page drawn in a canvas (Google Docs): its lines are only in the pixels, so accessibility (find-text,
 // act's click_text) finds none of them and only ocr-find reads them; with canvas.json.noocr, not even that (v0.2.8).
 const canvasFile = path.join(tmp, 'canvas.json');
 fs.writeFileSync(handsFake, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(a) + '\\n');
-const title = fs.existsSync(${JSON.stringify(titleFile)}) ? fs.readFileSync(${JSON.stringify(titleFile)}, 'utf8') : 'Cards';
-const texts = fs.existsSync(${JSON.stringify(textsFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(textsFile)}, 'utf8')) : ['Hello cards'];
+const title = fs.existsSync(${JSON.stringify(titleFile)}) ? fs.readFileSync(${JSON.stringify(titleFile)}, 'utf8') : 'Videos';
+const texts = fs.existsSync(${JSON.stringify(textsFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(textsFile)}, 'utf8')) : ['Hello'];
 const win = { id: 7, app: 'Chrome', title, bounds: [0, 0, 800, 600] };
 let o = { ok: true, window: win };
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window: win, controls: [{ role: 'button', label: 'Video +' }], texts: fs.existsSync(${JSON.stringify(textsFile)}) ? texts : [] };
 const canvas = fs.existsSync(${JSON.stringify(canvasFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(canvasFile)}, 'utf8')) : null;
 if (a[0] === 'act' && canvas) { const p = JSON.parse(a[1]), k = p.steps.findIndex((s) => s.do === 'click_text'); if (k >= 0) o = { ok: false, error: 'Step ' + (k + 1) + ': no visible text "' + p.steps[k].text + '" in Chrome. Check the exact words with a screenshot or read_window.', done: p.steps.slice(0, k).map((s) => 'pressed ' + s.key) };
-  else if (fs.existsSync(${JSON.stringify(canvasFile)} + '.gone')) o = { ok: false, error: 'No matching window is open.' }; }
+  else if (p.steps[0].do === 'click_at' && fs.existsSync(${JSON.stringify(canvasFile)} + '.gone')) o = { ok: false, error: 'No matching window is open.' }; }
 if (a[0] === 'ocr-find') o = { ok: true, matches: fs.existsSync(${JSON.stringify(canvasFile)} + '.noocr') ? [] : (canvas ?? []).map((line, i) => ({ text: line, role: 'text', bounds: [100, 150 + 20 * i, 200, 18] })).filter((m) => m.text.toLowerCase().includes(a[2].toLowerCase())) };
 if (a[0] === 'find-text' && canvas) o = { ok: true, matches: [] };
 else if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
@@ -121,7 +122,8 @@ liveCall = createLiveCall({
   ui: (m) => callUi.push(m), send: (m) => sends.push(m), ask: async () => null, toClassic: () => switched.push('classic'),
   inkStarted: (id, seg) => made.ink.started(id, seg),
 });
-const until = async (fn, ms = 5000) => {
+// (Long: each press reads the window again, a run of the helper each time, and a busy computer is slow at that.)
+const until = async (fn, ms = 20_000) => {
   const t0 = Date.now();
   while (!fn()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 5)); }
 };
@@ -140,6 +142,8 @@ const call = async (name, args, ms, sess = s()) => {
 };
 const handsCalls = () => fs.readFileSync(callLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const acts = () => handsCalls().filter((c) => c[0] === 'act').map((c) => JSON.parse(c[1]));
+// The app sends a plan a press at a time: every step that reached the helper, in order, and in a few words.
+const steps = () => acts().flatMap((x) => x.steps), told = (st) => (st.do === 'key' ? st.key : st.do === 'click_at' ? st.do : st.text);
 const audio = (data = 'AAAA') => ({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data } }] } } });
 // A named critical path: a failure says which one broke.
 const cp = async (name, fn) => {
@@ -270,16 +274,15 @@ if (HANDS) {
     const sc = await call('act_in_app', { target: 'front', steps: [{ do: 'scroll', direction: 'down', amount: 3 }] });
     assert.equal(sc.error, undefined, sc.error);
     const a = acts();
-    assert.deepEqual(a.map((x) => x.steps.map((st) => st.do)), [['click_text'], ['key', 'type', 'key'], ['scroll']]);
-    assert.equal(a[0].steps[0].text, 'Video +');
-    assert.equal(a[1].steps[1].text, 'https://example.com');
-    assert.equal(a[2].steps[0].direction, 'down');
+    assert.deepEqual(a.map((x) => x.steps.map((st) => st.do)), [['click_text'], ['key'], ['type'], ['key'], ['scroll']], 'a press at a time');
+    assert.deepEqual(steps().slice(0, 4).map(told), ['Video +', 'cmd+t', 'https://example.com', 'enter']);
+    assert.equal(a[4].steps[0].direction, 'down');
     // Allow File Edits & Commands off: the same call is refused and never reaches the helper.
     actionsOn = false;
     const off = await call('act_in_app', { target: 'front', steps: [{ do: 'click_text', text: 'Video +' }] });
     actionsOn = true;
     assert.match(off.error ?? '', /Allow File Edits & Commands/);
-    assert.equal(acts().length, 3, 'nothing ran while actions were off');
+    assert.equal(acts().length, 5, 'nothing ran while actions were off');
   });
 
   await cp('CP-7 loop guard: 3 identical no-change scrolls run, the 4th is refused; a look or a change resets it', async () => {
@@ -297,7 +300,7 @@ if (HANDS) {
     assert.equal((await call('act_in_app', scroll)).error, undefined, 'after a look the scroll runs again');
     assert.equal((await call('act_in_app', scroll)).error, undefined);
     // The page changes under the third: the count restarts, so the next one runs too.
-    fs.writeFileSync(titleFile, 'Cards (scrolled)');
+    fs.writeFileSync(titleFile, 'Videos (scrolled)');
     assert.equal((await call('act_in_app', scroll)).error, undefined);
     assert.equal((await call('act_in_app', scroll)).error, undefined, 'a changed result resets the count');
     fs.rmSync(titleFile);
@@ -318,9 +321,7 @@ if (HANDS) {
       assert.equal(r.error, undefined, r.error);
       assert.match(r.output, /Name:/, 'the window after the step comes back to check');
     }
-    const typed = acts().map((x) => x.steps.find((st) => st.do === 'type')?.text);
-    assert.deepEqual(typed, [' Eric Tech', ' https://www.youtube.com/@EricTech'], 'each value typed into its line');
-    assert.deepEqual(acts().map((x) => x.steps[0].text), ['Name:', 'Channel URL:']);
+    assert.deepEqual(steps().map(told), ['Name:', 'end', ' Eric Tech', 'Channel URL:', 'end', ' https://www.youtube.com/@EricTech'], 'each value typed into its line');
     fs.rmSync(textsFile);
   });
 
@@ -333,19 +334,19 @@ if (HANDS) {
     const r = await call('act_in_app', { target: 'browser', steps: [{ do: 'click_text', text: 'What is my name?' }, { do: 'key', key: 'down' }, { do: 'key', key: 'end' }, { do: 'type', text: 'Eric Tech' }] });
     assert.equal(r.error, undefined, r.error);
     assert.ok(handsCalls().some((c) => c[0] === 'ocr-find' && c[2] === 'What is my name?'), 'the window is read for the words');
-    const last = acts().at(-1);
-    assert.deepEqual(last.steps.map((st) => st.do), ['click_at', 'key', 'key', 'type'], 'the rest of the plan runs from a click on the words');
-    assert.deepEqual([last.steps[0].x, last.steps[0].y, last.steps[0].global], [200, 159, true], 'the middle of the words, in screen points');
-    assert.equal(last.steps[0].real, true, 'with the real cursor: a click without it presses an element, not that spot on the canvas');
+    const ran = steps();
+    assert.deepEqual(ran.map(told), ['What is my name?', 'click_at', 'down', 'end', 'Eric Tech'], 'the rest of the plan runs from a click on the words');
+    assert.deepEqual([ran[1].x, ran[1].y, ran[1].global], [200, 159, true], 'the middle of the words, in screen points');
+    assert.equal(ran[1].real, true, 'with the real cursor: a click without it presses an element, not that spot on the canvas');
     // Steps before it ran once, in the helper's own words.
     fs.writeFileSync(callLog, '');
     const esc = await call('act_in_app', { target: 'browser', steps: [{ do: 'key', key: 'escape' }, { do: 'click_text', text: 'What is my name?' }, { do: 'type', text: 'x' }] });
-    assert.match(esc.output, /^In Chrome: pressed escape, clicked "What is my name\?" \(read off the screen\), type\./);
-    assert.deepEqual(acts().map((x) => x.steps.map((st) => st.do)), [['key', 'click_text', 'type'], ['click_at', 'type']]);
+    assert.match(esc.output, /^In Chrome: key, clicked "What is my name\?" \(read off the screen\), type\./);
+    assert.deepEqual(steps().map(told), ['escape', 'What is my name?', 'click_at', 'x']);
     // The window closing under the rerun doesn't run the steps before it again.
     fs.writeFileSync(callLog, ''); fs.writeFileSync(canvasFile + '.gone', '');
     assert.match((await call('act_in_app', { target: 'browser', steps: [{ do: 'key', key: 'escape' }, { do: 'click_text', text: 'What is my name?' }] })).error ?? '', /No matching window/);
-    assert.equal(acts().length, 2, 'the plan, then its rest; never the plan again');
+    assert.deepEqual(steps().map(told), ['escape', 'What is my name?', 'click_at'], 'the plan, then its rest; never the plan again');
     fs.rmSync(canvasFile + '.gone');
     // Words read off the screen that could delete, pay, send or sign out ask first, as the helper does for a click_text.
     fs.writeFileSync(canvasFile, JSON.stringify(['Delete draft', 'Keep editing']));
@@ -384,7 +385,7 @@ if (HANDS) {
     } finally { actionsOn = true; }
     const on = await call('act_in_app', fill);
     assert.equal(on.error, undefined, on.error);
-    assert.deepEqual(acts().map((x) => x.steps.at(-1).text), [' Eric Tech'], 'with it on, it types');
+    assert.deepEqual(steps().map(told), ['What is my name?', 'down', ' Eric Tech'], 'with it on, it types');
     fs.rmSync(textsFile);
   });
 
@@ -416,7 +417,7 @@ if (HANDS) {
     const now = await run(a.sess, [...tries.map((p) => ['act_in_app', p]), ['take_screenshot', { target: 'browser' }], ['act_in_app', pixels]]);
     assert.deepEqual(now.map((r) => r.error), [undefined, undefined, undefined, undefined, undefined], JSON.stringify(now));
     for (const r of now.slice(0, 3)) assert.match(r.output, /\(read off the screen\)/);
-    assert.deepEqual(acts().filter((x) => x.steps[0].do === 'click_at').map((x) => x.steps.at(-1).text), [' Eric Tech', ' Eric Tech', ' Eric Tech', ' Eric Tech'], 'every plan typed its answer');
+    assert.deepEqual(steps().map(told), [...tries.flatMap((t) => [t.steps[0].text, 'click_at', 'down', ' Eric Tech']), 'click_at', 'end', ' Eric Tech'], 'every plan typed its answer');
     a.lc.hangUp('esc');
     // Even when the screen can't be read either (no OCR, as in v0.2.8): the 3 failures stop click_text, not click_at.
     fs.writeFileSync(canvasFile + '.noocr', ''); fs.writeFileSync(callLog, '');

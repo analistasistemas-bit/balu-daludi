@@ -74,6 +74,10 @@ try {
   const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
   stub('uname', 'echo Darwin');
   stub('pbcopy', 'cat > "$STUB_STATE/clipboard"');
+  // No dialog and no unlock helper here, on a Mac either (as in macsign.test.mjs): the real osascript would wait for
+  // somebody to answer it, for ever, and the real xcrun would compile the helper.
+  stub('osascript', 'echo "execution error: No user interaction allowed. (-1713)" >&2; exit 1');
+  stub('xcrun', 'echo "xcrun: error: invalid active developer path" >&2; exit 1');
   stub('security', `
 S="$STUB_STATE"; printf '%s ' "$@" >> "$S/calls"; echo >> "$S/calls"
 cmd="$1"; shift

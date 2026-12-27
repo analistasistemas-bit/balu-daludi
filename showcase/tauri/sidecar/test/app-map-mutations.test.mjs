@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { build, diff, ROOT, sources } from '../../scripts/app-map.mjs';
+import { diff, ROOT, sources } from '../../scripts/app-map.mjs';
 import { chrome } from './chromewindow.mjs';
+import { build } from './mapwalk.mjs';
 
 const swap = (a, b) => (s) => s.replace(a, () => b);
 const M = [

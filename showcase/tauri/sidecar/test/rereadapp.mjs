@@ -93,6 +93,9 @@ console.log(JSON.stringify(wholeRead(a, o)));
 `);
 
 export const type = (text) => ({ do: 'type', text }), key = (k) => ({ do: 'key', key: k }), click = (text) => ({ do: 'click_text', text });
+// Select all and cut, by the keys of the system the test runs on: on a Mac, Ctrl+A is the start of the line and Ctrl+X nothing.
+const CMD = process.platform === 'darwin' ? 'cmd' : 'ctrl';
+export const ALL = key(`${CMD}+a`), CUT = key(`${CMD}+x`);
 export const LEFT = 'Rascunho guardado. ', NEW = 'Segue o resumo de hoje.', OTHER = 'Texto de outra conversa.';
 const WORDS = {
   en: { unread: "I couldn't read the text. Check it in the window before approving.", left: 'The text stayed there as a draft, not sent.', field: "I couldn't read the field.", none: 'Nothing was written.', lost: "I didn't send it. Check whether the text is still in the window.", first: "The message before this one was sent. This one wasn't.", noName: "I couldn't tell whose chat this is", three: "I asked 3 times and couldn't confirm the chat and the text, so I didn't send it.", changed: "The chat or the text changed right before sending, so I didn't send it." },

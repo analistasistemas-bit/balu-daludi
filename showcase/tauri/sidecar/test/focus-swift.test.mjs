@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const main = fs.readFileSync(process.env.HANDS_MAIN || new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8');
+const main = fs.readFileSync(process.env.HANDS_MAIN || new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const slice = (start) => {
   const i = main.indexOf(start), one = main.indexOf('\n', i), j = main.slice(i, one).endsWith('}') ? one + 1 : main.indexOf('\n}\n', i) + 3;
   assert.ok(i >= 0 && j > i, `found ${start}`);
@@ -19,7 +19,11 @@ assert.ok(main.includes('\ncase "focus":') && cmd.length > 200, 'the helper has 
 for (const s of [cmd, slice('func focusPick('), slice('func panes(')]) assert.doesNotMatch(s, /\b(?:resolve|resolveWin|userWindow|windows|axWindow|bringToFront)\(|activate\(|AXUIElementPerformAction|AXUIElementSetAttributeValue/, 'focus only looks');
 assert.match(main, /lineCases\(\) \+ focusCases\(\)/, 'its cases are in the self-test');
 
-const code = `import Foundation
+// (As main.swift does: on a Mac, Foundation alone doesn't give CGRect its members; on Linux it does, and there is no CoreGraphics.)
+const code = `#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+import Foundation
 ${slice('struct Win {')}${slice('func mainWindow(')}${slice('struct Pane {')}${slice('struct Monitor {')}${slice('struct FocusPick {')}${slice('func focusPick(')}${slice('func focusCases(')}
 for (name, ok) in focusCases() { print(ok ? "ok" : "FAIL", name) }
 `;

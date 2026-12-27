@@ -12,6 +12,8 @@ import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from '.
 import { wholeRead } from './wholeread.mjs';
 
 const AFTER = 700; // JARVIS_PAUSED_AFTER_MS
+const ARM_MS = Number(/const ARM_MS = (\d+);/.exec(fs.readFileSync(new URL('../../../jarvis/review-card.js', import.meta.url), 'utf8'))?.[1]);
+assert.ok(ARM_MS > 0, 'how long a new card takes no Approve');
 const model = await scriptedModel(), failed = [];
 const isCard = (m) => isAsk(m) && !!m.msg.review, isNotice = (m) => isAsk(m) && !m.msg.review && m.msg.choices?.[0] === 'Resume';
 const isPause = (on) => (m) => m.type === 'mic_pause' && m.on === on;
@@ -228,6 +230,9 @@ if (browser) {
     console.log(`     card seen in ${Date.now() - t} ms`);
     for (const k of ['y', 's', 'Enter']) await o.page.keyboard.press(k);
     await settle(300); assert.ok(file.there(), 'keys never approve');
+    // A card just drawn takes no Approve yet (ARM_MS), and on a fast machine the click got there before: it waits, on the
+    // page's own clock, until the card seen above is older than that.
+    await o.page.waitForFunction(([t0, ms]) => performance.now() - t0 > ms, [await o.page.evaluate(() => performance.now()), ARM_MS]);
     await o.page.click('#balu-review-card [data-answer="yes"]'); await s.next(isDone, 'done', from);
     assert.ok(!file.there()); assert.ok(!s.out.slice(from).some(isPause(false)), 'still paused');
     await o.close();
