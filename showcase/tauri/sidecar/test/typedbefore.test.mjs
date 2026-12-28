@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mustLog, now, since } from './applog.mjs';
 import { settle } from './scriptedmodel.mjs';
 import { ALL, CHIPS, DOC, EDITED, FIRST, LONG, MAIL, MORE, NONE, PHRASE, START, TEXT, TO, WA, all, app, check, click, fill, finish, key, mail, toAna, type } from './typedbeforeapp.mjs';
 
@@ -59,9 +60,11 @@ const CASES = [
 async function rest() {
   const { s, request, calls } = await app('en', true);
   await check('the text read stays on the card', async () => {
+    const t = now();
     await request(WA(TEXT), 'WhatsApp', [type(TEXT)], 'yes');
     const { result } = await request(WA('Texto que só a pessoa escreveu'), 'WhatsApp', [click('Enviar')], 'no');
     assert.ok(!result.includes('Texto que só'), 'the model gets nothing of it');
+    await mustLog(s.data, 'request_done', 2, since(t));
     // A file is written aside and renamed (settings.json.tmp): when one goes while the folder is read, read it again.
     const readAll = () => fs.readdirSync(s.home, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
       .filter((f) => fs.statSync(f).size < 5e6).map((f) => [f, fs.readFileSync(f, 'utf8')]);

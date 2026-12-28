@@ -15,6 +15,7 @@ import { reasonFor } from '../live.mjs';
 import { createLiveBrain } from '../livebrain.mjs';
 import { createLiveCall, liveErrorText } from '../livecall.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { logLines, logWith, rows } from './applog.mjs';
 import { standInModel } from './standinmodel.mjs';
 
 const PT = (await import('../../../i18n/pt-BR.js'), globalThis.JARVIS_PT_BR);
@@ -32,7 +33,7 @@ const PT_PLAIN = 'Não estou recebendo som do microfone. Escolha outro em Escuta
 const EN_QUOTA = 'Gemini reached its usage limit or ran out of credit and the Live call stopped. You can go on in writing or in Classic mode.';
 
 const procs = [];
-/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send) and its log lines (logs). */
+/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send) and its Data folder (data). */
 async function sidecar(lang = 'en') {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-micsilent-')));
   const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), JARVIS_LANG: lang };
@@ -66,11 +67,7 @@ async function sidecar(lang = 'en') {
     });
   };
   const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
-  const logs = () => {
-    const ld = path.join(dir, 'logs');
-    return fs.existsSync(ld) ? fs.readdirSync(ld).map((f) => fs.readFileSync(path.join(ld, f), 'utf8')).join('').split('\n').filter(Boolean) : [];
-  };
-  return { out, next, send, logs, child, stderr: () => err };
+  return { out, next, send, data: dir, child, stderr: () => err };
 }
 const isSay = (text) => (m) => m.type === 'ui' && m.msg?.kind === 'say' && m.msg.text === text;
 const says = (s, text) => s.out.filter(isSay(text)).length;
@@ -97,12 +94,13 @@ try {
     // Live mode with no call open: the same notice (once for that mic), and nothing breaks.
     s.send(silent('USB Mic', 'live'));
     await s.next(isSay("I'm not getting any sound from the microphone USB Mic. Pick another in Listening > Microphone."), 'live mode notice');
-    await settle(300);
-    const lines = s.logs().filter((l) => / mic_silent /.test(l));
-    assert.equal(lines.length, 4, 'every mic_silent is logged');
-    assert.deepEqual(JSON.parse(lines[0].replace(/^\S+ mic_silent /, '')), { mode: 'classic', mic: 'AirPods Pro', tried: ['AirPods Pro', 'MacBook Pro Microphone'] });
-    assert.equal(JSON.parse(lines[3].replace(/^\S+ mic_silent /, '')).mode, 'live');
-    assert.ok(!s.logs().some((l) => / problem /.test(l) && /mic_silent/.test(l)), 'not the generic hearing problem');
+    // These four in the log, whole, in whatever order they were written.
+    const lines = await logWith(s.data, (l) => rows(l, 'mic_silent').length >= 4), sorted = (all) => all.map((r) => JSON.stringify(r)).sort();
+    const airpods = { mode: 'classic', mic: 'AirPods Pro', tried: ['AirPods Pro', 'MacBook Pro Microphone'] };
+    const want = sorted([airpods, airpods, { mode: 'classic', mic: '', tried: [] }, { mode: 'live', mic: 'USB Mic', tried: ['USB Mic', 'MacBook Pro Microphone'] }]);
+    const logged = sorted(rows(lines, 'mic_silent'));
+    assert.deepEqual(logged, want, `every mic_silent is logged, whole, and nothing more; the log has ${logged.length}:\n${logged.join('\n')}`);
+    assert.ok(!lines.some((l) => / problem /.test(l) && /mic_silent/.test(l)), 'not the generic hearing problem');
     // Words heard again: the mic works, so a later silence is said again.
     s.send({ type: 'voice', text: 'hello there' });
     await settle(200);
@@ -136,14 +134,16 @@ try {
     s.send(silent('AirPods Pro')); // writes a bubble to the closed stdout
     s.send(silent(''));
     await settle(500);
+    // (Waited for now: what isn't written yet when it exits never will be.)
+    await logWith(s.data, (l) => rows(l, 'stdout_error').length);
     assert.equal(s.child.exitCode, null, 'still running after writing to a closed stdout');
     const code = new Promise((r) => s.child.once('exit', (c) => r(c)));
     s.child.stdin.end(); // the app quit: the sidecar saves and exits on its own
     assert.equal(await code, 0, `exits cleanly, not through the uncaught exception handler\n${s.stderr().slice(-1500)}`);
     assert.doesNotMatch(s.stderr(), /uncaught exception|EPIPE/, 'no uncaught EPIPE');
-    const errs = s.logs().filter((l) => / stdout_error /.test(l));
+    const errs = rows(logLines(s.data), 'stdout_error');
     assert.equal(errs.length, 1, 'the closed stdout is logged once');
-    assert.match(errs[0], /EPIPE/);
+    assert.match(JSON.stringify(errs[0]), /EPIPE/);
   }
 
   // ---------- a Live call that stops for quota or credit ----------

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_FOLDER } from '../identity.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { logWith, rows } from './applog.mjs';
 import { standInModel } from './standinmodel.mjs';
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
@@ -25,7 +26,7 @@ const PT_NOKEY = 'A escuta está pausada. Clique em Retomar para ligar de novo.'
 
 const PRESS_MS = 300;
 const procs = [];
-/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send), settings and log lines. */
+/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send), settings and Data folder. */
 async function sidecar({ lang = 'en', settings = {}, env: more = {} } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pausednotice-')));
   // JARVIS_SESSION x11: global shortcuts on Linux too (no Wayland), so the pause shortcut can be named.
@@ -61,12 +62,8 @@ async function sidecar({ lang = 'en', settings = {}, env: more = {} } = {}) {
     });
   };
   const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
-  const logs = () => {
-    const ld = path.join(dir, 'logs');
-    return fs.existsSync(ld) ? fs.readdirSync(ld).map((f) => fs.readFileSync(path.join(ld, f), 'utf8')).join('').split('\n').filter(Boolean) : [];
-  };
   const saved = () => JSON.parse(fs.readFileSync(config, 'utf8'));
-  return { out, next, send, logs, saved, child };
+  return { out, next, send, data: dir, saved, child };
 }
 const isAsk = (text) => (m) => m.type === 'ui' && m.msg?.kind === 'ask' && (text === undefined || m.msg.placeholder === text);
 const asks = (s, from = 0) => s.out.slice(from).filter(isAsk());
@@ -104,10 +101,10 @@ try {
     await settle(400);
     assert.equal(asks(s, from).length, 1, 'Not now: not said again in this pause');
     assert.equal(s.saved().micPaused, true);
-    const lines = s.logs();
-    assert.ok(lines.filter((l) => / voice_paused /.test(l)).length >= 4, 'every drop is still logged');
-    assert.ok(lines.filter((l) => / live_paused /.test(l)).length >= 2, 'the Live drops too');
-    assert.equal(lines.filter((l) => / paused_notice /.test(l)).length, 1, 'one notice');
+    const lines = await logWith(s.data, (l) => rows(l, 'voice_paused').length >= 4 && rows(l, 'live_paused').length >= 2 && rows(l, 'paused_notice').length);
+    assert.ok(rows(lines, 'voice_paused').length >= 4, 'every drop is still logged');
+    assert.ok(rows(lines, 'live_paused').length >= 2, 'the Live drops too');
+    assert.equal(rows(lines, 'paused_notice').length, 1, 'one notice');
     assert.ok(!s.out.slice(from).some((m) => m.type === 'esc_guard' && m.on), 'what is dropped still starts nothing');
 
     // Resumed with the shortcut, paused again: a new pause, told again (here by the wake word).
@@ -161,7 +158,9 @@ try {
     await s.next(isType('mic_pause', false), 'resumed by the shortcut', from);
     await settle(PRESS_MS * 3);
     assert.equal(asks(s, from).length, 0, 'no bubble when the press was the shortcut resuming');
-    assert.ok(!s.logs().some((l) => / paused_notice /.test(l)), 'and no notice');
+    const lines = await logWith(s.data, (l) => rows(l, 'voice_paused').length);
+    assert.equal(rows(lines, 'voice_paused').length, 1, 'the press is in the log');
+    assert.equal(rows(lines, 'paused_notice').length, 0, 'and no notice');
     // Paused again, a press with no resume: the notice comes after the wait, once.
     s.send({ type: 'mic_pause_toggle', via: 'hotkey' });
     await s.next(isType('mic_pause', true), 'paused again', from);

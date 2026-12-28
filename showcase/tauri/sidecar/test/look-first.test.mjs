@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
+import { logWith, rows } from './applog.mjs';
 import { between } from './lockscene.mjs';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'balu-look-'))), homes = [TMP];
@@ -54,10 +55,9 @@ await check('listening paused: no look, for a typed question too', async () => {
 });
 await check('Lite: no look', async () => { set(); s.send({ type: 'ob_lite', on: true }); await settle(300); same(await say('O que aparece na minha tela?')); s.send({ type: 'ob_lite', on: false }); await settle(300); });
 await check('the log has a line for the look, with no title', async () => {
-  await settle(300);
-  const files = fs.readdirSync(s.home, { recursive: true }).filter((f) => /\d{4}-\d\d-\d\d\.log$/.test(f)).map((f) => fs.readFileSync(path.join(s.home, f), 'utf8'));
-  const looks = files.join('').split('\n').filter((l) => / look \{/.test(l)).map((l) => JSON.parse(l.slice(l.indexOf('{'))));
-  assert(looks.length >= 2); assert.equal(looks[0].tool, 'auto'); assert.equal(looks[0].app, 'Tailscale'); assert.equal(looks[0].display, 2); assert(Number.isFinite(looks[0].turn));
+  const looks = rows(await logWith(s.data, (l) => rows(l, 'look').length >= 2), 'look');
+  assert(looks.length >= 2, `${looks.length} looks in the log`);
+  for (const l of looks) { assert.equal(l.tool, 'auto'); assert.equal(l.app, 'Tailscale'); assert.equal(l.display, 2); assert(Number.isFinite(l.turn)); }
   assert.doesNotMatch(JSON.stringify(looks), /segredo/);
 });
 await check('an older helper: as before', async () => { set({ old: true }); same(await say('O que tem na minha tela agora?')); });

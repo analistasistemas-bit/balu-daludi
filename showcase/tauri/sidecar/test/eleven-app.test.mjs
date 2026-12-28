@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { APP_FOLDER } from '../identity.mjs';
+import { logWith } from './applog.mjs';
 import { check, finish, liveApp, until } from './liveapp.mjs';
 import { settle } from './scriptedmodel.mjs';
 import { VOICES } from './elevenfake.mjs';
@@ -70,7 +71,7 @@ await check('the app opened again: the saved key speaks; taken out, it is gone',
 });
 await check('the problem report has the key nowhere, even where a log had it', async () => {
   const root = home('balu-eleven-report-');
-  const a = await ready({ app: { ai: true, root } }), dir = path.join(a.s.home, 'Downloads'); fs.mkdirSync(dir, { recursive: true }); await reply(a);
+  const a = await ready({ app: { ai: true, root } }), dir = path.join(a.s.home, 'Downloads'); fs.mkdirSync(dir, { recursive: true }); await reply(a); await logWith(a.s.data, (l) => l.length);
   const log = fs.readdirSync(root, { recursive: true }).map(String).find((x) => /[\\/]logs[\\/].*\.log$/.test(x)); fs.appendFileSync(path.join(root, log), `${JSON.stringify({ at: new Date().toISOString(), kind: 'speech_error', message: `made-up-leak ${KEY}` })}\n`);
   let file; a.s.send({ type: 'menu', id: 'diagnostics' }); await until(() => (file = fs.readdirSync(dir).map((x) => path.join(dir, x)).find((x) => /diagnostics/.test(x) && fs.statSync(x).size)), 'the report', 20000);
   const text = fs.readFileSync(file, 'utf8'); assert.match(text, /made-up-leak/, 'the log is in it'); assert.doesNotMatch(text, new RegExp(KEY)); assert.match(text, /elevenlabsKeySaved/, 'only that there is one');

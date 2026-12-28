@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { MAX_CHARS, PER_HOUR, checkUrl, createBridge, secretName, sign } from '../bridge.mjs';
 import { buildReport, redact, redactKeys } from '../diagnostics.mjs';
 import { flushWrites } from '../store.mjs';
+import { logWith, mustLog, rows } from './applog.mjs';
 
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 // Obviously fake keys, made for this test.
@@ -331,7 +332,8 @@ else {
       const data = dataOf(s);
       assert.ok(!fs.existsSync(path.join(data, 'bridge.json')), 'no bridge.json');
       assert.equal(fs.readdirSync(store).length, 0, 'no key saved');
-      assert.match(grepAll(path.join(data, 'logs')), /bridge_ignored/);
+      const ignored = rows(await logWith(data, (l) => rows(l, 'bridge_ignored').length >= 3), 'bridge_ignored').map((r) => r.type).sort();
+      assert.deepEqual(ignored, ['bridge_get', 'bridge_save', 'bridge_toggle'], 'each one ignored and logged');
       assert.equal(hooks.length, 0);
       s.child.kill();
     }
@@ -385,8 +387,9 @@ else {
       assert.equal(hooks.length, 1);
 
       // The key: nowhere in stdout, the logs, bridge.json or a diagnostics report of those logs.
-      await settle(300);
-      const data = dataOf(s), logs = grepAll(path.join(data, 'logs'));
+      const data = dataOf(s);
+      await mustLog(data, 'bridge_save'); await mustLog(data, 'bridge_send'); await mustLog(data, 'bridge_refused', 2);
+      const logs = grepAll(path.join(data, 'logs'));
       const report = buildReport({ sections: [['logs', logs], ['settings', fs.readFileSync(path.join(data, 'settings.json'), 'utf8')]] });
       const stdout = JSON.stringify(s.out);
       for (const where of [stdout, logs, fs.readFileSync(path.join(data, 'bridge.json'), 'utf8'), fs.readFileSync(path.join(data, 'settings.json'), 'utf8'), report]) {

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { logWith, rows } from './applog.mjs';
 import { isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 import { between } from './lockscene.mjs';
 
@@ -70,13 +71,14 @@ await check('the note is the model\'s alone: not in what they see, the History, 
   const pass = bodies(was).filter((b) => b.messages.some((m) => /pick out what to remember about/.test(words(m))));
   assert(pass.length, 'the memory pass ran'); assert(!JSON.stringify(pass).includes(NOTE)); assert(JSON.stringify(pass).includes(Q1), 'it reads their own words');
   assert(!JSON.stringify(s.out).includes(NOTE), 'nothing on the screen');
+  await logWith(s.data, (l) => rows(l, 'tool').some((r) => r.args?.question === '[34 chars]') && rows(l, 'app_place').length > 10);
   const files = fs.readdirSync(s.home, { recursive: true }).map((f) => path.join(s.home, f)).filter((f) => fs.statSync(f).isFile() && fs.statSync(f).size < 5e6).map((f) => [f, fs.readFileSync(f, 'utf8')]);
   // The model's own copy of the conversation (sessions/) has it, as it has the live state; nothing else on disk does.
   assert.deepEqual(files.filter(([f, t]) => t.includes(NOTE) && path.basename(path.dirname(f)) !== 'sessions').map(([f]) => path.relative(s.home, f)), [], 'nor on disk');
   const logs = files.filter(([f]) => /\d{4}-\d\d-\d\d\.log$/.test(f)).map(([, t]) => t).join('');
   assert.match(logs, /tool \{[^\n]*"find_in_app","args":\{"question":"\[34 chars\]"/); assert.deepEqual(logs.split('\n').filter((l) => /como eu ligo|que fica a opção/.test(l)), []);
-  const rows = logs.split('\n').filter((l) => / app_place \{/.test(l)).map((l) => JSON.parse(l.slice(l.indexOf('{'))));
-  assert(rows.length > 10); for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ['places', 'turn', 'via', 'why']);
+  const places = rows(logs.split('\n'), 'app_place');
+  assert(places.length > 10); for (const r of places) assert.deepEqual(Object.keys(r).sort(), ['places', 'turn', 'via', 'why']);
 });
 
 mid.close(); model.close();

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mustLog, now, since } from './applog.mjs';
 import { KINDS, LEFT, NEW, OTHER, app, chats, check, click, key, name, run, type } from './rereadapp.mjs';
 
 /** The chat or message is open already, with a text left in it: typed there first too, and only then asked. */
@@ -94,7 +95,7 @@ async function rest() {
     assert.deepEqual([r.cards.map((c) => [c.unread, c.text]), r.sent, r.left.Bia], [[[false, undefined]], [], LEFT], r.result);
   });
   await check('what was read there goes to no file', async () => {
-    await request(chats(LEFT), plan, ['no']);
+    const t = now(); await request(chats(LEFT), plan, ['no']); await mustLog(s.data, 'request_done', 1, since(t));
     let seen = 0;
     for (const f of fs.readdirSync(s.home, { recursive: true, withFileTypes: true }).filter((x) => x.isFile())) {
       const at = path.join(f.parentPath, f.name);

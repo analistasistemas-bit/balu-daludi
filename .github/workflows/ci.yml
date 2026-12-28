@@ -54,8 +54,7 @@ jobs:
           gitleaks git --config "$RUNNER_TEMP/gitleaks.toml" --redact --verbose --exit-code 1 .
 
   # The sidecar's tests, split across machines because one machine per system takes too long: test/run.mjs decides which
-  # files each part runs. The free plan runs 20 jobs at once, 5 of them Macs; this workflow has 17, 6 of them Macs, so
-  # one Mac job waits in line.
+  # files each part runs. The free plan runs 20 jobs at once, 5 of them Macs; this workflow has 17, 6 of them Macs.
   sidecar:
     name: sidecar (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
@@ -66,22 +65,17 @@ jobs:
           - { os: ubuntu-latest, part: 2/4 }
           - { os: ubuntu-latest, part: 3/4 }
           - { os: ubuntu-latest, part: 4/4 }
-          - { os: macos-latest, part: 1/5 }
-          - { os: macos-latest, part: 2/5 }
-          - { os: macos-latest, part: 3/5 }
-          - { os: macos-latest, part: 4/5 }
-          - { os: macos-latest, part: 5/5 }
           - { os: windows-latest, part: 1/4 }
           - { os: windows-latest, part: 2/4 }
           - { os: windows-latest, part: 3/4 }
           - { os: windows-latest, part: 4/4 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    defaults:
+    defaults: &sidecar_defaults
       run:
         shell: bash
         working-directory: showcase/tauri/sidecar
-    steps:
+    steps: &sidecar_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -95,6 +89,21 @@ jobs:
 
       - name: Test sidecar
         run: npm test -- --shard=${{ matrix.part }}
+
+  # The same steps on a Mac, two parts at a time: GitHub cancels a Mac job that waits too long for a machine (after 15 to
+  # 45 minutes, so far), and asking for all of them at once lost 2 of 6 and then 4 of 6. The five take about 70 minutes.
+  sidecar-mac:
+    name: sidecar (${{ matrix.os }}, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [macos-latest]
+        part: [1/5, 2/5, 3/5, 4/5, 5/5]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: *sidecar_defaults
+    steps: *sidecar_steps
 
   build:
     # Linux for the shared code and the Linux beta (voice helper, overlay), macOS for the Swift helpers, Windows for

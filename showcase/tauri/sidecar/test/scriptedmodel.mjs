@@ -121,7 +121,7 @@ console.log(JSON.stringify(wholeRead(a, o)));
 const procs = [];
 export const killAll = () => { for (const p of procs) { try { p.kill(); } catch {} } };
 
-/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send), and its home folder. */
+/** The real sidecar, in a fresh home: its messages (out), a waiter (next), stdin (send), its home folder and its Data folder (data). */
 export async function sidecar({ settings = {}, env: more = {}, prefix = 'jarvis-review-' } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: path.join(home, 'data'), JARVIS_LANG: 'en', JARVIS_TYPED_MS: '15000' }; // a loaded machine doesn't change what a card says
@@ -156,7 +156,7 @@ export async function sidecar({ settings = {}, env: more = {}, prefix = 'jarvis-
     });
   };
   const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
-  return { out, next, send, child, home };
+  return { out, next, send, child, home, data: dir };
 }
 
 /** Starts the sidecar, picks the scripted model (a local server), and waits until it's ready for a request. */

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { APP_FOLDER } from '../identity.mjs';
 import { createSecrets } from '../secrets.mjs';
+import { mustLog } from './applog.mjs';
 import { bigWindow, chrome, panelWindow } from './chromewindow.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 
@@ -116,7 +117,7 @@ await check('Passwords and codes, asked for: refused typed, said and in the fiel
   const a = await app();
   for (const t of SECRETS) for (const how of ['type', 'voice']) { const from = a.s.out.length; await a[how](`${/^My/.test(t) ? 'remember that' : 'guarda que'} ${t}`); await until(() => JSON.stringify(a.s.out.slice(from)).includes('I do not keep passwords, cards or codes.'), `${how}: ${t}`, 5000); }
   for (const t of SECRETS) { const from = a.s.out.length; a.field(t); await until(() => a.s.out.slice(from).some((m) => m.msg?.state?.remember?.what === 'secret'), `field: ${t}`, 5000); }
-  await settle(500); assert.deepEqual(a.facts(), []);
+  await settle(500); assert.deepEqual(a.facts(), []); await mustLog(a.data, 'memory_now', 9, (r) => r.what === 'secret');
   for (const [f, text] of a.written()) assert.ok(!/girafa77/i.test(text), f);
   assert.ok(!model.heard.some((x) => /girafa77/.test(x)));
   a.s.child.kill();
@@ -168,7 +169,7 @@ await check('The Memory page: the field saves with Enter or the button, keeps th
   assert.deepEqual(m.errors, []); await m.close(); a.s.child.kill();
 });
 await check('No log has the words of a memory', async () => {
-  const a = await app(); await a.type('guarda que o papagaio se chama Zulmira'); await a.voice('guarda que a vizinha se chama Zulmira'); a.field('Zulmira canta bem'); await until(() => a.facts().length === 3, 'saved'); await settle(300);
+  const a = await app(); await a.type('guarda que o papagaio se chama Zulmira'); await a.voice('guarda que a vizinha se chama Zulmira'); a.field('Zulmira canta bem'); await until(() => a.facts().length === 3, 'saved'); await mustLog(a.data, 'memory_now', 3, (r) => r.what === 'saved');
   const logs = a.written().filter(([f]) => /\.log$/.test(f)); assert.ok(logs.length); for (const [f, t] of logs) assert.ok(!/Zulmira/.test(t), f);
   a.s.child.kill();
 });
@@ -182,7 +183,7 @@ await check('A Live call: saved while they talk, once; the AI is told what was d
   const id = a.notes().items.find((x) => x.text === 'Eu tenho um gato').id; a.s.send({ type: 'forget_undo', id, from: 'overlay' }); await until(() => a.facts().length === 1, 'undone');
   a.hear('Você lembra que dia é a festa?'); assert.match(await a.tool('t2'), /Nothing was saved/); a.answer('Não sei.'); await settle(200);
   a.hear('Guarda que minha senha é girafa77'); assert.match(await a.tool('t3'), /Not saved now.*I do not keep passwords/); a.answer('Não guardo.'); await settle(300);
-  assert.equal(a.notes().note.text, 'I do not keep passwords, cards or codes.');
+  assert.equal(a.notes().note.text, 'I do not keep passwords, cards or codes.'); await mustLog(a.data, 'memory_now', 1, (r) => r.what === 'secret');
   for (const [f, t] of a.written()) assert.ok(!/girafa77/.test(t), f);
   const n = a.passes(); model.learns([{ text: MEETING }, { text: 'Eu tenho um gato' }, { text: 'Minha senha é girafa77' }, { text: 'Vai a uma festa' }]);
   a.s.send({ type: 'live_hangup', from: 'overlay' }); await until(() => a.passes() > n, 'the pass'); await settle(200);

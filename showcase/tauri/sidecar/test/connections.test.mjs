@@ -18,6 +18,7 @@ process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 const { COMPOSIO, FEATURED, MANAGE, cleanKey, createConnections, manageArgs, maskKey, offHit, readConnections } = await import('../composio.mjs');
 const { createMcp, createMcpTools } = await import('../mcp.mjs');
 const { checkMcpCall, isYes } = await import('../safety.mjs');
+const { mustLog } = await import('./applog.mjs');
 const { killAll, settle, sidecar } = await import('./scriptedmodel.mjs');
 
 const FAKE_KEY = 'fake-composio-key-not-real-7Qz9';
@@ -253,7 +254,7 @@ try {
     from = s.out.length;
     s.send({ type: 'connection_connect', app: 'googledrive' });
     await s.next(isConn((x) => !x.busy), 'connected', from, 30000);
-    for (let i = 0; i < 40 && !fs.existsSync(openLog); i++) await settle(50);
+    for (let i = 0; i < 40 && !(fs.existsSync(openLog) && fs.readFileSync(openLog, 'utf8').includes('/link/googledrive')); i++) await settle(50); // the file is there before the link is
     assert.match(fs.readFileSync(openLog, 'utf8'), /https:\/\/connect\.example\.test\/link\/googledrive/, 'the sign-in link opened');
 
     from = s.out.length;
@@ -268,6 +269,7 @@ try {
     assert.equal(Object.values(JSON.parse(fs.readFileSync(keyring, 'utf8'))).includes(FAKE_KEY), false, 'gone from the keyring');
     const settings = JSON.parse(fs.readFileSync(path.join(s.home, 'data', (await import('../identity.mjs')).APP_FOLDER, 'Data', 'settings.json'), 'utf8'));
     assert.deepEqual(settings.composioOff, ['youtube'], 'switched-off apps kept');
+    await mustLog(s.data, 'composio_key', 2); // set, then removed
   }
 
   // The fake key: in no file the app wrote (mcp.json, settings, logs, history…) and in no message it sent.

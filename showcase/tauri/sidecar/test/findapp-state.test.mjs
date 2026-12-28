@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { APP_FOLDER } from '../identity.mjs';
+import { logWith, rows } from './applog.mjs';
 import { between } from './lockscene.mjs';
 import { isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 
@@ -30,7 +31,7 @@ async function open(settings, servers) {
     return (words(body.messages.at(-1)).split('\n').find((l) => l.includes(NOTE)) ?? '').replace(/^[^]*?(?=Exact place)/, '');
   };
   const act = async (m) => { s.send(m); await settle(400); }, logs = () => fs.readdirSync(dir, { recursive: true }).filter((f) => /\d{4}-\d\d-\d\d\.log$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
-  return { say, act, logs, model, sent: () => mid.sent.join('\n'), close: () => { mid.close(); model.close(); } };
+  return { say, act, logs, data: s.data, model, sent: () => mid.sent.join('\n'), close: () => { mid.close(); model.close(); } };
 }
 
 const SECRET = 'ck_never_sent_4417', FOLDER = '/tmp/balu-private-folder-9921';
@@ -58,10 +59,11 @@ await check('with the key and the app in use here, the path to it; one not used 
   const r = await b.say('Onde fica o Notion no Balu?'); assert.match(r, /^Exact place in Balu: Janela grande > Conexões > Apps > (?:Mais apps > )?Notion \(app da lista\)/);
   const t = await b.say('Onde fica o Trello no Balu?'); assert.match(t, /^Exact place in Balu: Recursos > Conexões > Conectar um app \(.*“Trello”, is not on their screen now: só aparece na lista depois de usar esse app aqui/); assert(!/> Trello/.test(t));
 });
-await check('nothing it is worked out from goes to the model, nor to the log', () => {
+await check('nothing it is worked out from goes to the model, nor to the log', async () => {
   for (const x of [a, b]) {
+    const lines = await logWith(x.data, (l) => rows(l, 'app_place').length + rows(l, 'app_place_error').length > 1);
     assert(!x.sent().includes(SECRET), 'the key'); assert(!x.logs().includes(SECRET)); assert(!x.sent().includes('composioKey') && !x.sent().includes('flowRuns'), 'the conditions themselves');
-    const rows = x.logs().split('\n').filter((l) => / app_place(_error)? \{/.test(l)); assert(rows.length > 1); for (const r of rows) assert.deepEqual(Object.keys(JSON.parse(r.slice(r.indexOf('{')))).sort(), ['places', 'turn', 'via', 'why']);
+    const places = [...rows(lines, 'app_place'), ...rows(lines, 'app_place_error')]; assert(places.length > 1); for (const r of places) assert.deepEqual(Object.keys(r).sort(), ['places', 'turn', 'via', 'why']);
   }
   for (const n of a.sent().match(/Exact place in Balu: [^"]*/g)) assert(!n.includes(FOLDER), 'a folder of theirs');
 });

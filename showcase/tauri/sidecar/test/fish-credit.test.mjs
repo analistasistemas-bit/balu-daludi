@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { mustLog } from './applog.mjs';
 import { chrome, panelWindow } from './chromewindow.mjs';
 import { APP_FOLDER } from '../identity.mjs';
 import { createSecrets } from '../secrets.mjs';
@@ -56,6 +57,7 @@ async function start(lang, answer, settings = {}) {
   const end = async () => {
     assert.deepEqual(w.errors, []);
     assert.doesNotMatch(err + JSON.stringify(s.out), new RegExp(KEY), 'the key is not in what it says');
+    await mustLog(s.data, 'fish_account');
     const files = fs.readdirSync(data, { recursive: true }).map((f) => path.join(data, f)).filter((f) => fs.statSync(f).isFile() && fs.statSync(f).size < 5e6);
     const has = files.filter((f) => fs.readFileSync(f, 'utf8').includes(KEY)).map((f) => path.basename(f));
     assert.deepEqual(has.filter((f) => f !== 'test-secrets.json'), [], 'nor in the logs');

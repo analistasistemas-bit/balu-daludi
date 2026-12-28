@@ -13,6 +13,7 @@ import { cleanReview } from '../agents.mjs';
 import { createMcpTools } from '../mcp.mjs';
 import * as composio from '../composio.mjs';
 import { makeReview } from '../safety.mjs';
+import { logWith, rows } from './applog.mjs';
 import { bigWindow, chrome } from './chromewindow.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 import { I18N } from '../i18n.mjs';
@@ -167,7 +168,8 @@ if (browser) {
       const src = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
       assert.equal(src.match(/const yes = .*=== 'click' && .*=== 'yes' && reviewWhole\(review\);/g)?.length, 2);
     });
-    await check('the logs', () => {
+    await check('the logs', async () => {
+      await logWith(s.data, (l) => rows(l, 'review').length >= 3); // one for each card answered above
       const dir = fs.readdirSync(path.join(s.home, 'data'), { recursive: true }).map(String).filter((f) => f.endsWith('.log'));
       assert.ok(dir.length, 'there is a log');
       const lines = dir.flatMap((f) => fs.readFileSync(path.join(s.home, 'data', f), 'utf8').split('\n'));

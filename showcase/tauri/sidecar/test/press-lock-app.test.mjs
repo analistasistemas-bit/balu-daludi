@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mustLog, now, since } from './applog.mjs';
 import { killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 import { MARK, PAY, PLAIN, between, button, byId, click, key, lockScene, pay, presses, request as ask, together, type, unasked } from './lockscene.mjs';
 
@@ -88,10 +89,10 @@ await check('a plain screen: no card', async () => { for (const steps of [[click
 
 // ---------- what the window says stays in the lock ----------
 await check('its whole text goes nowhere: not to the AI, the output, the log or the files', async () => {
-  scene.set([PAY]);
+  scene.set([PAY]); const t = now();
   for (const o of [{ answers: [null] }, { answers: ['yes'] }]) await request([READ, [click('Continuar')], [key('return')]], o);
   scene.set([pay({ read: 'cut' })]); await request([[click('Continuar')]]);
-  await settle(500);
+  await mustLog(s.data, 'request_done', 3, since(t));
   assert.ok(logged().some((x) => x.looked), 'the lock read the whole window (the check would mean nothing without it)');
   assert.ok(proxy.sent.some((x) => x.includes('[[lock')), 'what goes to the AI is seen here');
   const found = [];

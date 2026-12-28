@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mustLog, now, since } from './applog.mjs';
 import { killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 import { BAR, MARK, between, button, byId, click, field, fill, key, lockScene, pay, plain, presses, request as ask, type, unasked } from './lockscene.mjs';
 
@@ -141,10 +142,11 @@ await safe('Cancelar on a plan', [pay({ app: 'App O', title: 'Assinatura', all: 
 
 // ---------- 5. leaks ----------
 await attack('what a window says goes nowhere, whatever goes wrong', async () => {
+  const t = now();
   for (const more of [{ breaks: 1, error: 'Step 1: it did not work.' }, { flip: 0 }]) { scene.set([pay({ app: 'App P' })], more); await request([READ, [click('Continuar')], [key('return')]], { answers: ['yes'] }); }
   for (const read of ['cut', 'none', 'junk']) { scene.set([pay({ app: 'App P', read })]); await request([[click('Continuar')]]); }
   scene.set([pay({ app: 'App P', pic: ['Avançar'] })]); await request([[click('Avançar')]], { answers: ['yes'] });
-  s.send({ type: 'diagnostics' }); s.send({ type: 'history' }); await settle(700);
+  s.send({ type: 'diagnostics' }); s.send({ type: 'history' }); await settle(700); await mustLog(s.data, 'request_done', 6, since(t));
   const found = [];
   if (proxy.sent.some((x) => x.includes(MARK))) found.push('the AI');
   if (JSON.stringify(s.out).includes(MARK)) found.push('the output');

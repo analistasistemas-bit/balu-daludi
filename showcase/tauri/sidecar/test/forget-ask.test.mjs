@@ -11,6 +11,7 @@ import path from 'node:path';
 import { APP_FOLDER } from '../identity.mjs';
 import { createSecrets } from '../secrets.mjs';
 import { merge, prepareFolder, readRemotes, writeOwn } from '../sync.mjs';
+import { mustLog } from './applog.mjs';
 import { bigWindow, chrome, panelWindow } from './chromewindow.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
 
@@ -151,6 +152,7 @@ const cardText = () => p.$eval('.wait-first', (e) => e.innerText.replace(/\s+/g,
   // Read all of it again when one goes meanwhile: the app writes a .tmp and renames it, and its text is in the other name.
   const readAll = () => fs.readdirSync(a.data, { recursive: true }).map(String).filter((f) => !/memory\.json/.test(f)).map((f) => [f, path.join(a.data, f)])
     .filter(([, p]) => { const st = fs.statSync(p); return st.isFile() && st.size < 5e6; }).map(([f, p]) => [f, fs.readFileSync(p, 'utf8')]);
+  await mustLog(a.data, 'tool', 1, (r) => r.name === 'forget_skill'); // the last thing asked for above
   let files = null;
   for (let n = 1; !files; n++) try { files = readAll(); } catch (e) { if (e.code !== 'ENOENT' || n === 50) throw e; await new Promise((r) => setTimeout(r, 20)); }
   assert.ok(files.some(([f]) => /\.log$/.test(f)));

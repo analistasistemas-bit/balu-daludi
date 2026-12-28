@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { logWith, rows } from './applog.mjs';
 import { ALL, LEFT, NEW, OTHER, app, chats, check, click, key, mails, run, swap, two, type } from './rereadapp.mjs';
 
 const BOX = 'Digite uma mensagem', fill = (text = NEW, field = BOX) => ({ do: 'fill', field, text });
@@ -96,6 +97,7 @@ async function whose() {
     }
   });
   await check('the log says why, never the name or the text', async () => {
+    await logWith(s.data, (l) => rows(l, 'send_stopped').length > 10);
     const logs = fs.readdirSync(s.home, { recursive: true }).filter((f) => /\d{4}-\d\d-\d\d\.log$/.test(f)).flatMap((f) => fs.readFileSync(path.join(s.home, f), 'utf8').split('\n'));
     const why = logs.filter((l) => / send_stopped /.test(l)).map((l) => l.split(' send_stopped ')[1]);
     assert.ok(why.length > 10 && why.every((x) => x === '{"why":"chat_name_not_read"}'), String([...new Set(why)]));
