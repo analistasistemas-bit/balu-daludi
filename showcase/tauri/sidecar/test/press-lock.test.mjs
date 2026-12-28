@@ -231,7 +231,7 @@ check('a code is never only writing', () => {
     });
     check('one card at a time: a second waits, one left behind holds nobody', () => {
       const file = path.join(dir, 'card.json'), a = createCard({ file: () => file }), b = createCard({ file: () => file }), done = a.take();
-      assert.equal(typeof done, 'function'); assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.equal(typeof done, 'function'); if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600); // (no Unix modes on Windows)
       assert.deepEqual([a.busy(done), b.busy(), b.take()], [false, true, null]); done();
       assert.deepEqual([b.busy(), fs.existsSync(file)], [false, false]);
       fs.writeFileSync(file, `${process.ppid} other`); assert.deepEqual([b.busy(), b.take()], [true, null]); // another process, alive

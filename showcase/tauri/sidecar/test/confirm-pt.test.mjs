@@ -19,7 +19,7 @@ for (const y of YES) for (const t of cases(y)) assert.ok(isYes(t), `"${t}" is a 
 for (const n of NO) for (const t of n == null ? [n] : cases(n)) assert.ok(!isYes(t), `"${t}" is not a yes`);
 
 // The question's buttons: the overlay (host.js) answers 'yes' for the first one and null for any other.
-const host = fs.readFileSync(new URL('../../../jarvis/host.js', import.meta.url), 'utf8');
+const host = fs.readFileSync(new URL('../../../jarvis/host.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 assert.equal(host.split("finishAsk(i === 0 ? 'yes' : null)").length, 3, 'the bubble and the notch answer yes or null');
 const lang = I18N.lang;
 for (const [l, allow, dont] of [['en', 'Approve', 'Decline'], ['pt-BR', 'Aprovar', 'Recusar']]) {
@@ -61,7 +61,7 @@ for (const set of [['Cancelar assinatura', 'Cancelar pedido', 'Cancelar plano', 
 }
 
 // ---------- the macOS helper's copy ----------
-const swift = fs.readFileSync(new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8');
+const swift = fs.readFileSync(new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const pattern = /let RISKY = try! NSRegularExpression\(pattern: #"(.*)"#, options: \.caseInsensitive\)/.exec(swift)?.[1];
 assert.equal(pattern, RISKY_CLICK.source, 'RISKY in hands/main.swift is RISKY_CLICK, word for word');
 const mac = new RegExp(pattern, 'iu');
@@ -330,7 +330,7 @@ for (const [x, end] of [['move ', ''], ['move to ', ''], ['mover para o ', ''], 
   }
   assert.ok(!isRiskyClick('a'.repeat(NAME_MAX)) && isRiskyClick('a'.repeat(NAME_MAX + 1)), 'a name too long to read asks');
   // The same files test the Windows helper (logic.rs) and hold for the macOS one (its --self-test has a few of them).
-  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const [key, kind] of read('./dialog-keys.txt').trimEnd().split('\n').slice(1).map((l) => l.split('\t'))) assert.equal(dialogKey(key), kind, JSON.stringify(key));
   for (const [key, d, want] of JSON.parse(read('./dialog-cases.json'))) { const v = dialogAsks(key, d); assert.equal(v.label ?? v, want, `${key} in ${JSON.stringify(d)}`); }
 }

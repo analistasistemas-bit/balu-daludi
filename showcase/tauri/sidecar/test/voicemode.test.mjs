@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_VOICE_MODE, DEFAULT_LIVE_MODEL, DEFAULT_SPEECH_LANG, voiceModeOf, setVoiceMode, assistantVoice, liveVoiceOf, setLiveVoice } from '../voicemode.mjs';
 import { GEMINI_VOICES } from '../gemini.mjs';
 
-const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
+const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 
 // A fresh config, an old config with no field, or a hand-edited bad value is Classic.
 assert.equal(DEFAULT_VOICE_MODE, 'classic');

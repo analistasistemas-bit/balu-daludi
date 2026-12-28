@@ -15,6 +15,7 @@ import { reasonFor } from '../live.mjs';
 import { createLiveBrain } from '../livebrain.mjs';
 import { createLiveCall, liveErrorText } from '../livecall.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { standInModel } from './standinmodel.mjs';
 
 const PT = (await import('../../../i18n/pt-BR.js'), globalThis.JARVIS_PT_BR);
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
@@ -40,10 +41,7 @@ async function sidecar(lang = 'en') {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ onboarded: true, setupVersion: 99, introDone: true, appLang: lang }));
   // Windows and Linux hear through an on-device model: a stand-in that looks downloaded (sizes only), so voice is on.
-  const mdir = path.join(dir, 'models', MODEL.id);
-  fs.mkdirSync(mdir, { recursive: true });
-  for (const f of MODEL.files) { const fd = fs.openSync(path.join(mdir, f.name), 'w'); fs.ftruncateSync(fd, f.size); fs.closeSync(fd); }
-  fs.writeFileSync(path.join(mdir, 'ready.json'), JSON.stringify({ id: MODEL.id }));
+  standInModel(path.join(dir, 'models', MODEL.id));
   const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   procs.push(child);
   const out = [], waiters = [];

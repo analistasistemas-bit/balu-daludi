@@ -19,7 +19,7 @@ async function scenario(name, lang, f) {
       window.JARVIS_LANG = l; window.__TAURI__ = { core: { invoke: async () => null } };
       // Where the tag's words land on the screen: the tag is drawn, not an element.
       const draw = CanvasRenderingContext2D.prototype.fillText;
-      CanvasRenderingContext2D.prototype.fillText = function (t, x, y) { if (/WhatsApp/.test(t)) { const m = this.getTransform(), c = this.canvas, r = c.getBoundingClientRect(); window.__tagY = r.top + (m.f + m.d * y) * (r.height / c.height); } return draw.apply(this, arguments); };
+      CanvasRenderingContext2D.prototype.fillText = function (t, x, y) { if (/WhatsApp/.test(t)) { const m = this.getTransform(), c = this.canvas, r = c.getBoundingClientRect(); window.__tagWas = window.__tagY; window.__tagY = r.top + (m.f + m.d * y) * (r.height / c.height); } return draw.apply(this, arguments); };
     }, lang);
     await page.goto(PAGE); await page.waitForFunction(() => window.__jarvisHost);
     const host = (m) => page.evaluate((x) => window.__jarvisHost(x), m);
@@ -31,15 +31,21 @@ async function scenario(name, lang, f) {
   } catch (e) { failed.push(name); console.error(`FAIL ${lang}: ${name}\n     ${e.message.split('\n').slice(0, 6).join('\n     ')}`); } finally { await page.close(); }
 }
 
+// The mascot and its tag come in frame by frame (core.js frame: never more than 1/30 s of movement in each), so a slow
+// browser takes longer: the tag is read once it's drawn whole, twice in a row in the same place.
+const tagUp = async (page) => {
+  await page.evaluate(() => { window.__tagWas = window.__tagY = undefined; });
+  await page.waitForFunction(() => Math.abs(window.__tagY - window.__tagWas) < 1, null, { timeout: 15000 }).catch(() => { throw new Error('the tag is not drawn, or never still, in 15 s'); });
+};
 const working = async (page, host, t, y, state) => {
   await page.evaluate((py) => window.__jarvisPtr(500, py), y); await page.waitForTimeout(400);
   await host({ kind: 'status', status: { state: 'paused', since: 1 } });
   await host({ kind: 'agent', e: { type: 'start' } });
   await host({ kind: 'agent', e: { type: 'tool', id: 't1', anim: { tool: 'write', variant: 'edit', label: t.verb, detail: 'WhatsApp' } } });
-  await page.waitForTimeout(1500);
+  await tagUp(page);
   const spots = () => page.evaluate(() => { const c = document.getElementById('balu-live-chip'), r = c.getBoundingClientRect(); return { chip: c.hidden ? null : [r.top, r.bottom], tag: window.__tagY }; });
   await host({ kind: 'status', status: { state, since: 2 } });
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(900); await tagUp(page);
   const { chip, tag } = await spots();
   assert.ok(chip, 'the chip shows'); assert.ok(Number.isFinite(tag), 'and so does the tag');
   const gap = Math.max(tag - TAG_H / 2 - chip[1], chip[0] - (tag + TAG_H / 2));

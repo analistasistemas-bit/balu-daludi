@@ -9,7 +9,7 @@ import { DEFAULT_VOICE } from '../fish.mjs';
 import { APP_FOLDER } from '../identity.mjs';
 
 // The pickers offer the eight mascots (Balu first, the default); the older looks still work for whoever saved one.
-const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
+const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding.js'), panelSrc = src('../../../panel/panel.js');
 const list = (name) => [...side.slice(side.indexOf(`const ${name} = [`), side.indexOf('];', side.indexOf(`const ${name} = [`))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
 const looks = list('LOOKS'), old = list('OLD_LOOKS');

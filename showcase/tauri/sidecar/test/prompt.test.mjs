@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 
 // The system prompt is template literals in sidekick.mjs: an expression wrapped in a string (${"${x}"}) would reach
 // the model as raw code instead of its value.
-const side = readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8');
+const side = readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const quoted = side.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /\$\{\s*["'`][^"'`]*\$\{/.test(l));
 assert.deepEqual(quoted.map(([n]) => n), [], 'a ${…} inside a quoted string in a template literal is sent as text');
 // Pointing is the draw tool now: the prompt never names the old tool.
 assert.ok(!/point_at/.test(side), 'no point_at left in the prompt');
 assert.match(side, /with draw/, 'the prompt says when to draw');
 // Saving a reminder shows the reminders card by itself: the prompt says not to draw it again, once.
-const tools = readFileSync(fileURLToPath(new URL('../tools.mjs', import.meta.url)), 'utf8');
+const tools = readFileSync(fileURLToPath(new URL('../tools.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(side, /remember_commitment[^\n]*shows their reminders list on screen by itself, so don't also draw a list or note/, 'the memory line says saved items show by themselves');
 assert.ok(!/already show on their reminders list by themselves/.test(tools), 'the draw tool does not say it again');
 // Regression: every web search opened the card, because web answers always came as points plus sources. A quick fact
@@ -33,7 +33,7 @@ assert.match(side, /name: 'about_jarvis',[^]*?execute: async \(\) => aboutJarvis
 assert.ok(!side.includes('it saves one .log file in Downloads'), 'the manual is no longer in the system prompt');
 // One home per rule: how act_in_app pages and forms work is in its description, not repeated in the prompt.
 assert.ok(!/Long pages, feeds and lists:/.test(side) && !/a field that opens a calendar is clicked/.test(side), 'act_in_app details live in act_in_app');
-const host = readFileSync(fileURLToPath(new URL('../../../jarvis/host.js', import.meta.url)), 'utf8');
+const host = readFileSync(fileURLToPath(new URL('../../../jarvis/host.js', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const webCase = host.slice(host.indexOf("if (e.anim.tool === 'web')"), host.indexOf('jobs.push', host.indexOf("if (e.anim.tool === 'web')")));
 assert.ok(webCase && !/panel\(\)\?\.open/.test(webCase), 'a web lookup does not open the card by itself');
 // Regression: "how are you? draw something" drew first and said "I'm doing great" only after it, and the drawing's
@@ -116,7 +116,7 @@ assert.match(side, /Skills: when a request matches one in the Skills part of the
 assert.match(tools, /when \$\{userName\} says "remember how to do this"/, 'save_skill says when to save one');
 // Connections: add_connection's description says how to find and add a server and that keys come through the chat
 // input; the live state lists them.
-const mcpSrc = readFileSync(fileURLToPath(new URL('../mcp.mjs', import.meta.url)), 'utf8');
+const mcpSrc = readFileSync(fileURLToPath(new URL('../mcp.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(mcpSrc, /search the web for "<service> MCP server", prefer the service's own remote https address[^`]*Never ask for a key in your reply/, 'add_connection says how to connect something');
 assert.ok(!/^Connections: /m.test(side), 'no second copy of it in the prompt');
 assert.match(side, /- Connections \(\$\{viaClaude \? 'ask_claude_apps hands anything in them to Claude' : "connection_tools shows a server's tools, use_connection calls one"\}\)/, 'the live state lists the connections (through Claude when Gemini is the model: P9)');
@@ -141,7 +141,7 @@ assert.match(liveLine, /send_agent with type operator/, 'Live hands a long app t
 assert.match(liveLine, /one click, one scroll or opening a link[^\n]*yourself/, 'one-shot actions stay in Live');
 assert.match(liveLine, /send_agent with type operator[^\n]*only once it has started[^\n]*say[^\n]*didn't start and why/, 'Live says it handed off only after the launch worked');
 assert.ok(!/hand that to my operator", I'll tell you when it's done"\), then call send_agent/.test(liveLine), 'no promise said before the launch');
-const agentsSrc = readFileSync(fileURLToPath(new URL('../agents.mjs', import.meta.url)), 'utf8');
+const agentsSrc = readFileSync(fileURLToPath(new URL('../agents.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(agentsSrc, /operator \(works other apps on the screen/, 'send_agent names the operator');
 console.log('prompt (live handoff) tests: passed');
 // Regression (a real run with the second brain set to a folder holding the app's own source): asked to work an app,

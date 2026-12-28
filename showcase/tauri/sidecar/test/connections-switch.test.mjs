@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createConnections } from '../composio.mjs';
 import { I18N } from '../i18n.mjs';
-import { chrome } from './chromewindow.mjs';
+import { chrome, previewed } from './chromewindow.mjs';
 
 I18N.set('en');
 {
@@ -70,7 +70,8 @@ for (const lang of ['en', 'pt']) {
   const t = T[lang], errors = [];
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' });
   page.on('pageerror', (e) => errors.push(e.message));
-  const go = async (query = '') => { await page.goto(`${new URL('../../../dashboard/index.html', import.meta.url).href}?lang=${lang === 'pt' ? 'pt-BR' : 'en'}&page=connections&reviews=0${query}`); await page.waitForSelector('.app-row'); await page.evaluate(() => document.fonts.ready); };
+  const answered = await previewed(page, 'connections');
+  const go = async (query = '') => { await page.goto(`${new URL('../../../dashboard/index.html', import.meta.url).href}?lang=${lang === 'pt' ? 'pt-BR' : 'en'}&page=connections&reviews=0${query}`); await answered(); await page.waitForSelector('.app-row'); await page.evaluate(() => document.fonts.ready); };
   // Every app: its state's words, its button and its switch, as shown.
   const rows = () => page.evaluate(() => [...document.querySelectorAll('.app-row')].map((r) => {
     const s = r.querySelector('.app-switch'), b = r.querySelector('.app-connect'), on = (e) => (e && e.getClientRects().length ? e : null), box = r.getBoundingClientRect(), last = (on(s) ?? on(b))?.getBoundingClientRect();

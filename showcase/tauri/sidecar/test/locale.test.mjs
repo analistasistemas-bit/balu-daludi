@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chrome } from './chromewindow.mjs';
+import { chrome, previewed } from './chromewindow.mjs';
 import { APP_FOLDER } from '../identity.mjs';
 import { killAll, sidecar } from './scriptedmodel.mjs';
 
@@ -48,13 +48,13 @@ if (browser) {
     pt: { fish: /US\$ 50 por milhão de caracteres: cerca de US\$ 1,00 a cada 100 respostas \(US\$ 0,20 até 30 de nov\.\)\./, pro: /US\$ 15 por milhão de caracteres: cerca de US\$ 0,30 a cada 100 respostas\./, gemini: [/Cerca de US\$ 0,18 a cada 100 respostas/, /Cerca de US\$ 0,27 a cada 100 respostas/] },
   };
   for (const [lang, locale] of [['en', 'pt-BR'], ['pt', 'en-US']]) {
-    const ctx = await browser.newContext({ locale, viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' }), page = await ctx.newPage();
+    const ctx = await browser.newContext({ locale, viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' }), page = await ctx.newPage(), answered = await previewed(page, 'home');
     page.on('pageerror', (e) => wrong.push(`${lang}: ${e.message}`));
     await page.clock.setFixedTime(new Date(2026, 10, 10, 15, 30)); // Tuesday, while Fish's offer is on
     const shot = async (name) => { if (process.env.BALU_SHOTS) await page.screenshot({ path: path.join(process.env.BALU_SHOTS, `${name}-${lang}.png`) }); };
     // Home: the chart's days, its table, the thousands and the date it counts since.
     await page.goto(`${url('dashboard/index.html')}?lang=${lang}&page=home`);
-    await page.waitForSelector('.stat');
+    await answered(); await page.waitForSelector('.stat');
     await page.evaluate(() => window.__dashboard({ type: 'home', name: 'Ana', totals: { conversations: 1234, messages: 5678, approved: 9 }, days: [{ date: '2026-11-10', voice: 1, text: 2 }], since: new Date(2026, 9, 5, 15, 30).getTime() }));
     await page.waitForFunction(() => /1.?234/.test(document.querySelector('.stat-n').textContent), null, { timeout: 30000 });
     const said = (sel) => page.locator(sel).first().textContent();

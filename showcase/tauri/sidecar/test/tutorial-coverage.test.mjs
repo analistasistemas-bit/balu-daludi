@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SIDECAR = path.resolve(here, '..');
 const SHOWCASE = path.resolve(SIDECAR, '../..');
-const read = (rel) => fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
+const read = (rel) => fs.readFileSync(path.join(SHOWCASE, rel), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 
 await import('../../../i18n/pt-BR.js');
 await import('../../../i18n/i18n.js');
@@ -68,7 +68,7 @@ function sources() {
 
   // Tools: every `name: 'x'` (or `name: CONST` with export const CONST = 'x') followed by description/parameters in the
   // sidecar's own modules, plus the web tools ggcoder makes for tools.mjs (createWebSearchTool -> dist/tools/web-search.js).
-  const mods = fs.readdirSync(SIDECAR).filter((f) => f.endsWith('.mjs')).map((f) => fs.readFileSync(path.join(SIDECAR, f), 'utf8'));
+  const mods = fs.readdirSync(SIDECAR).filter((f) => f.endsWith('.mjs')).map((f) => fs.readFileSync(path.join(SIDECAR, f), 'utf8').replace(/\r\n/g, '\n'));
   const consts = {};
   for (const src of mods) for (const m of src.matchAll(/export const ([A-Z][A-Z_]*) = '([a-z][a-z_]*)'/g)) consts[m[1]] = m[2];
   const tools = new Set();

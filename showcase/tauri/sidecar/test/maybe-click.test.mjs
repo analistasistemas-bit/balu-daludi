@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as safety from '../safety.mjs';
 import { changes } from '../flows.mjs';
 import { isAsk, isDone, killAll, ready, scriptedModel, settle, sidecar } from './scriptedmodel.mjs';
@@ -54,6 +55,18 @@ console.log(JSON.stringify(o)); process.exit(o.ok ? 0 : 1);
 const bin = path.join(TMP, 'bin'), opened = path.join(TMP, 'opened');
 fs.mkdirSync(bin); fs.writeFileSync(opened, '');
 for (const x of ['open', 'xdg-open']) fs.writeFileSync(path.join(bin, x), `#!/bin/sh\necho "$@" >> '${opened}'\n`, { mode: 0o755 });
+// Windows opens through PowerShell's Start-Process (tools.mjs winOpen), which no script on PATH can stand in for: there the
+// sidecar's own call is caught, and the address handed to it written down.
+const opener = path.join(TMP, 'opener.mjs'), catchOpener = process.platform === 'win32' ? { NODE_OPTIONS: `--import=${pathToFileURL(opener).href}` } : {};
+fs.writeFileSync(opener, `import cp from 'node:child_process'; import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const { execFile } = cp;
+cp.execFile = (cmd, args, opts, done) => {
+  if (cmd !== 'powershell' || !opts?.env?.JARVIS_OPEN || !/Start-Process -FilePath \\$env:JARVIS_OPEN /.test(args.at(-1))) return execFile(cmd, args, opts, done);
+  fs.appendFileSync(${JSON.stringify(opened)}, opts.env.JARVIS_OPEN + '\\n');
+  return execFile(process.execPath, ['-e', ''], {}, done);
+};
+syncBuiltinESMExports(); delete process.env.NODE_OPTIONS;
+`);
 
 const model = await scriptedModel();
 let n = 0;
@@ -63,7 +76,7 @@ async function part(where, app, keys = false) {
   const web = where !== 'app';
   const scene = path.join(TMP, `${where}${keys}.json`), log = `${scene}l`;
   fs.writeFileSync(scene, '{}'); fs.writeFileSync(log, '');
-  const s = await sidecar({ settings: { appLang: 'pt-BR', allowActions: true, skipAllow: where === 'app' }, prefix: 'jarvis-maybe-home-', env: { JARVIS_HANDS: file, SCENE: scene, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  const s = await sidecar({ settings: { appLang: 'pt-BR', allowActions: true, skipAllow: where === 'app' }, prefix: 'jarvis-maybe-home-', env: { JARVIS_HANDS: file, SCENE: scene, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...catchOpener } });
   await ready(s, model.baseUrl);
   const acts = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter((l) => l.startsWith('["act"')).flatMap((l) => JSON.parse(JSON.parse(l)[1]).steps);
   // One request: the plan's calls, one after the other; gives the cards and what ran. before: a plan that ran first.

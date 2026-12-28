@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const main = fs.readFileSync(process.env.VOICE_MAIN || new URL('../../src-tauri/voice/main.swift', import.meta.url), 'utf8');
+const main = fs.readFileSync(process.env.VOICE_MAIN || new URL('../../src-tauri/voice/main.swift', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const slice = (start, end) => {
   const i = main.indexOf(start);
   assert.ok(i >= 0, `found ${start}`);

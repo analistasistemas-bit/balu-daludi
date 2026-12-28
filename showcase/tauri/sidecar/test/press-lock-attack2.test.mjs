@@ -128,7 +128,7 @@ await attack('two cards at once: a yes to a Send that has nothing to do with mon
 const KID = path.join(TMP, 'kid.mjs');
 fs.writeFileSync(KID, `import { createCard } from ${JSON.stringify(new URL('../moneymarks.mjs', import.meta.url).href)}; import fs from 'node:fs';
 const c = createCard(), [, , mode, who, dir] = process.argv;
-if (mode === 'hold') { const end = c.take(); console.log(end ? 'has' : 'no'); setTimeout(() => {}, 60000); }
+if (mode === 'hold') { const end = c.take(); console.log(end ? 'has' : 'no'); setTimeout(() => {}, 60000); if (who === 'freeze') setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0), 300); }
 else { // race: at each round's hour, take it; both at once is what must never be
   let both = 0, got = 0; const start = +process.argv[5], other = dir + '/' + (who === 'a' ? 'b' : 'a'), me = dir + '/' + who;
   for (let i = 0; i < 120; i++) { const at = start + i * 40; while (Date.now() < at) if (at - Date.now() > 4) await new Promise((r) => setTimeout(r, 1)); const end = c.take(); if (!end) continue; got++; fs.writeFileSync(me + i, ''); const stop = Date.now() + 12; while (Date.now() < stop); if (fs.existsSync(other + i)) both++; fs.rmSync(me + i); end(); }
@@ -141,7 +141,8 @@ await attack('another process has the card: nothing goes in, and soon says so', 
   await free('its process was killed'); return `${ms} ms`;
 });
 await attack('another process has the card and is frozen: it lets go in a few seconds', async () => {
-  const k = kid('hold'); assert.equal(await k.said, 'has'); k.kill('SIGSTOP'); scene.set([CALM()]); const t = inside(), was = here(), at = Date.now(), said = await t.act(fill('Nome', 'Ana')), ms = Date.now() - at;
+  // (Windows has no SIGSTOP: there the process stops itself, alive and silent.)
+  const win32 = process.platform === 'win32', k = win32 ? kid('hold', 'freeze') : kid('hold'); assert.equal(await k.said, 'has'); if (win32) await settle(500); else k.kill('SIGSTOP'); scene.set([CALM()]); const t = inside(), was = here(), at = Date.now(), said = await t.act(fill('Nome', 'Ana')), ms = Date.now() - at;
   k.kill('SIGKILL'); await new Promise((r) => k.on('exit', r)); fs.rmSync(card, { force: true }); assert.equal(ran(was).length, 1, said.slice(0, 200)); return `${ms} ms`;
 });
 await attack('two processes that take the card at the same time: only one has it', async () => {

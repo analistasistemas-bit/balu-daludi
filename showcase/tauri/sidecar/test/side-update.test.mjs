@@ -93,26 +93,29 @@ console.log('ok   whole at 560 x 560 on the 11 pages, in both languages and ever
   await page.addInitScript(() => { let f; Object.defineProperty(window, '__panel', { get: () => f && ((m) => { if (m.kind === 'state') window.__state = m.state; return f(m); }), set: (v) => { f = v; } }); });
   await page.goto(`${PANEL}?updates=on&lang=pt`);
   await page.waitForFunction(() => window.__state);
-  /** Over 2.4 s: how near the top the bubble gets (px), and how many frames had it. */
+  /** From when the bubble comes until it's gone (none for 5 frames; 30 s at most): how near the top it gets (px), and how many
+   *  frames had it. Not over a fixed time: it moves frame by frame (panel.js loop: never more than 1/30 s in each), so in a slow
+   *  browser it comes later and stays longer. */
   const watch = () => page.evaluate(async () => {
     const c = document.getElementById('avatar'), k = c.width / c.getBoundingClientRect().width, g = c.getContext('2d');
-    let near = 99, seen = 0;
-    for (const end = performance.now() + 2400; performance.now() < end; await new Promise(requestAnimationFrame)) {
+    let near = 99, seen = 0, none = 0;
+    for (const end = performance.now() + 30000; performance.now() < end && !(seen && none >= 5); await new Promise(requestAnimationFrame)) {
       const d = g.getImageData(0, 0, c.width, Math.round(25 * k)).data; const rows = new Map();
       for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 200) { const y = Math.floor(i / 4 / c.width / k); rows.set(y, (rows.get(y) ?? 0) + 1 / k); }
       const top = [...rows].find(([, n]) => n > 6)?.[0]; // the bubble's edge, not a stray spark
-      if (top != null) { seen++; near = Math.min(near, top); }
+      if (top != null) { seen++; none = 0; near = Math.min(near, top); } else none++;
     }
-    return { near, inWindow: c.getBoundingClientRect().top >= 0, seen };
+    return { near, inWindow: c.getBoundingClientRect().top >= 0, seen, gone: none >= 5 };
   });
-  await settle(700); // it comes in as dots first, all over
+  // It comes in as dots first, all over: under 0.75 s, in 26 frames at the most.
+  await Promise.all([settle(700), page.evaluate(async () => { for (let i = 0; i < 26; i++) await new Promise(requestAnimationFrame); })]);
   const heart = await watch();
-  await settle(2500);
   const bolt = watch();
   await page.evaluate(() => window.__panel({ kind: 'state', state: { ...window.__state, update: { ...window.__state.update, available: '9.9.9' } } }));
   for (const [what, r] of [['heart', heart], ['bolt', await bolt]]) {
     assert.ok(r.seen > 5, `the ${what} shows: ${JSON.stringify(r)}`);
     assert.ok(r.inWindow && r.near >= 1, `the ${what}'s bubble is whole, not cut at the top: ${JSON.stringify(r)}`);
+    assert.ok(r.gone, `the ${what} goes, within 30 s: ${JSON.stringify(r)}`);
   }
   await page.close();
   console.log('ok   the bubble over its head is whole');

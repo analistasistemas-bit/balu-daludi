@@ -22,6 +22,14 @@ export async function chrome() {
   return (pw.chromium ?? pw.default.chromium).launch({ executablePath: file, headless: true, timeout: 120000, args: ['--allow-file-access-from-files'] });
 }
 
+/** The big window's page on its own, with no sidecar: its preview says what is on the page twice, answering the opening and
+ *  then the page itself. Call it before the page is opened: what comes back resolves once both came, each time it is
+ *  opened, so what a test tells the page from there on is the last word. kind: 'assistant', 'connections' or 'home'. */
+export async function previewed(page, kind) {
+  await page.addInitScript((k) => { let f; window.__answers = 0; Object.defineProperty(window, '__dashboard', { configurable: true, get: () => f, set: (g) => { f = (m) => { g(m); if ((m?.kind ?? m?.type) === k) window.__answers++; }; } }); }, kind);
+  return () => page.waitForFunction(() => window.__answers >= 2);
+}
+
 /** The big window on that sidecar: { page, sent, hold(), release(), collapsed }. hold keeps the sidecar's messages back
  *  (a slow sidecar); release lets them through. */
 export const bigWindow = (browser, s, o = {}) => open(browser, s, { ...o, url: PAGE, to: '__dashboard', from: 'dashboard', size: { width: 1200, height: 760 }, ready: '#nav-history' });

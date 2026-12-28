@@ -213,7 +213,7 @@ if (!ONLY) {
   };
   await attack('the background agent, on the page after a payment of the app', () => goesOn(inside({ answer: yes }), inside()));
   await attack("… and the app, on the page after the background agent's", () => { const app = inside(); return goesOn(inside({ answer: yes }), app); });
-  await attack('… the file has no address, title nor word of the screen, and is 600', () => { const x = fs.readFileSync(file, 'utf8'); assert.ok(!/example|Continuar|Ana|R\$|FRASE|Aviso|Revisar/.test(x), x.slice(0, 300)); assert.equal(fs.statSync(file).mode & 0o777, 0o600); });
+  await attack('… the file has no address, title nor word of the screen, and is 600', () => { const x = fs.readFileSync(file, 'utf8'); assert.ok(!/example|Continuar|Ana|R\$|FRASE|Aviso|Revisar/.test(x), x.slice(0, 300)); if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600); });
   for (const [what, spoil] of [['gone', () => fs.rmSync(file)], ['broken', () => fs.writeFileSync(file, '[{"win":')], ['not a list', () => fs.writeFileSync(file, '{"a":1}')], ['huge', () => fs.writeFileSync(file, `[${' '.repeat(5 << 20)}]`)], ['a link', () => { const y = path.join(home, 'y.json'); fs.writeFileSync(y, '[]'); fs.rmSync(file); fs.symlinkSync(y, file); }], ['a folder', () => { fs.rmSync(file, { force: true }); fs.mkdirSync(file); }]]) {
     const one = inside({ answer: (k) => (k === 1 ? 'yes' : null) });
     await attack(`the marks' file ${what}: the process that saw the payment still asks`, async () => { const x = h(); scene.set([pay({ ...x }), pay({ ...x, ...SURE })]); await one.act(click('Continuar')); spoil(); one.next(); const was = here(); await one.act(click('Seguir')); assert.deepEqual([one.asked.length, ran(was).length], [2, 0]); });

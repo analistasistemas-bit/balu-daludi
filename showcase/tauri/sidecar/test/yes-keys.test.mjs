@@ -94,7 +94,10 @@ if (browser) {
     },
     'a press on Continue let go elsewhere, then Enter or Space (the capsule)': async (o) => {
       if (!o.capsule) return;
-      await o.ask(); await o.seen(); const b = await o.page.getByRole('button', { name: 'Continue' }).boundingBox();
+      await o.ask(); await o.seen();
+      // The capsule grows in real time, whatever the page's clock says: the button is where it stays once that is over.
+      await o.page.waitForFunction(() => ['.nc', '.nc-body'].every((n) => !document.querySelector(n).getAnimations().length));
+      const b = await o.page.getByRole('button', { name: 'Continue' }).boundingBox();
       await o.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await o.page.mouse.down(); await o.page.mouse.move(400, 400); await o.page.mouse.up();
       await o.press('Enter', 'Space'); await o.settle(AFTER); open(o, 'Enter, Space');
       await o.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await o.settle(50); assert.deepEqual(o.answers(), [[o.id, 'yes']], 'a click is one, at once');

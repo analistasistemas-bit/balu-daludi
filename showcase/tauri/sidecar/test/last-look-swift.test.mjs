@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expectOf, sumOf } from '../typedbefore.mjs';
 
-const main = fs.readFileSync(process.env.HANDS_MAIN || new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8');
+const main = fs.readFileSync(process.env.HANDS_MAIN || new URL('../../src-tauri/hands/main.swift', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const slice = (start) => {
   const i = main.indexOf(start), one = main.indexOf('\n', i), j = main.slice(i, one).endsWith('}') ? one + 1 : main.indexOf('\n}\n', i) + 3;
   assert.ok(i >= 0 && j > i, `found ${start}`);

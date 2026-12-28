@@ -18,6 +18,7 @@ import { openAuth } from '../providers.mjs';
 import { createAgents } from '../agents.mjs';
 import { checkLink, checkOpen, checkRead, checkWrite } from '../safety.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { standInModel } from './standinmodel.mjs';
 import { isDone, killAll, ready } from './scriptedmodel.mjs';
 
 const UNIX = process.platform !== 'win32';
@@ -159,10 +160,7 @@ try {
   const r2 = path.join(home, 'data', APP_FOLDER), data2 = path.join(r2, 'Data');
   fs.mkdirSync(data2, { recursive: true });
   fs.writeFileSync(path.join(data2, 'settings.json'), JSON.stringify({ onboarded: true, setupVersion: 99, introDone: true, appLang: 'en' }));
-  const mdir = path.join(data2, 'models', MODEL.id);
-  fs.mkdirSync(mdir, { recursive: true });
-  for (const f of MODEL.files) { const fd = fs.openSync(path.join(mdir, f.name), 'w'); fs.ftruncateSync(fd, f.size); fs.closeSync(fd); }
-  fs.writeFileSync(path.join(mdir, 'ready.json'), JSON.stringify({ id: MODEL.id }));
+  standInModel(path.join(data2, 'models', MODEL.id));
   fs.cpSync(histDir, path.join(data2, 'history'), { recursive: true });
   fs.mkdirSync(path.join(r2, 'Agents'), { recursive: true });
   fs.mkdirSync(path.join(home, '.balu-daludi'), { recursive: true });

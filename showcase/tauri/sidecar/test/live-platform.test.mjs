@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bigWindow, chrome, panelWindow } from './chromewindow.mjs';
+import { bigWindow, chrome, panelWindow, previewed } from './chromewindow.mjs';
 import { APP_FOLDER } from '../identity.mjs';
 import { GEMINI_VOICES } from '../gemini.mjs';
 import { assistantVoice } from '../voicemode.mjs';
@@ -126,9 +126,9 @@ if (browser) await Promise.all(LANGS.map(async (lang) => {
   }
   await ctx.close();
   // The big window's Assistant page, with what each system's sidecar sends it.
-  const big = await browser.newContext({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' }), d = await big.newPage();
+  const big = await browser.newContext({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' }), d = await big.newPage(), answered = await previewed(d, 'assistant');
   for (const here of ['darwin', 'win32', 'linux']) {
-    await d.goto(`${new URL('dashboard/index.html', UI).href}?lang=${lang}&page=assistant&reviews=0`); await d.waitForSelector('#as-voice'); // the preview's own voices
+    await d.goto(`${new URL('dashboard/index.html', UI).href}?lang=${lang}&page=assistant&reviews=0`); await answered(); await d.waitForSelector('#as-voice'); // the preview's own voices
     await d.evaluate((m) => window.__dashboard(m), { type: 'assistant', lang: 'en', personality: '', greeting: true, maxPersonality: 2000, ...assistantVoice({ liveVoice: 'Puck' }, 'Kore', GEMINI_VOICES.map((v) => ({ id: v.id, label: v.id, note: 'x' })), here) });
     await assistantPage(d, here === 'darwin', lang, `Assistant on ${here} (${lang})`);
   }

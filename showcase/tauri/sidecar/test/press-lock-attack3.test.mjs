@@ -8,7 +8,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { settle } from './scriptedmodel.mjs';
 import { button, click, field, fill, lockScene, pay, plain, presses, type } from './lockscene.mjs';
 
@@ -139,7 +138,7 @@ for (const [where, more, timer = 'Pix'] of [['in three pieces', {}, 'Expira em |
 // ---------- d. the card ----------
 
 const KID = path.join(TMP, 'kid.mjs');
-fs.writeFileSync(KID, `import { createCard } from ${JSON.stringify(fileURLToPath(new URL('../moneymarks.mjs', import.meta.url)))}; import fs from 'node:fs';
+fs.writeFileSync(KID, `import { createCard } from ${JSON.stringify(new URL('../moneymarks.mjs', import.meta.url).href)}; import fs from 'node:fs';
 const c = createCard(), [, , mode, who, dir, at] = process.argv, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 if (mode === 'hold') { const end = c.take(); console.log(end ? 'has' : 'no'); setTimeout(() => { end?.(); setTimeout(() => {}, 60000); }, +(who ?? 60000)); }
 else if (mode === 'churn') { console.log('on'); for (;;) { const end = c.take(); if (end) { for (const t = Date.now(); Date.now() - t < 1;); end(); } else await wait(1); } }

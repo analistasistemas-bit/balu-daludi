@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_FOLDER } from '../identity.mjs';
 import { MODEL } from '../voicemodel.mjs';
+import { standInModel } from './standinmodel.mjs';
 import { wholeRead } from './wholeread.mjs';
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
@@ -130,10 +131,7 @@ export async function sidecar({ settings = {}, env: more = {}, prefix = 'jarvis-
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(config, JSON.stringify({ onboarded: true, setupVersion: 99, introDone: true, appLang: 'en', ...settings }));
   // Voice on (Windows and Linux hear through an on-device model): a stand-in that looks downloaded.
-  const mdir = path.join(dir, 'models', MODEL.id);
-  fs.mkdirSync(mdir, { recursive: true });
-  for (const f of MODEL.files) { const fd = fs.openSync(path.join(mdir, f.name), 'w'); fs.ftruncateSync(fd, f.size); fs.closeSync(fd); }
-  fs.writeFileSync(path.join(mdir, 'ready.json'), JSON.stringify({ id: MODEL.id }));
+  standInModel(path.join(dir, 'models', MODEL.id));
   const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   procs.push(child);
   const out = [], waiters = [];

@@ -33,7 +33,10 @@ for (const lang of ['pt', 'en']) for (const [width, height] of [[960, 620], [120
   }, lang);
   await page.goto(`${new URL('../../../dashboard/index.html', import.meta.url).href}?page=home`);
   await page.waitForFunction(() => window.__dashboard && document.querySelector('#box-wait h3'));
-  const feed = async (items) => { await page.evaluate((i) => window.__dashboard({ kind: 'reviews', items: i }), items); await page.waitForTimeout(60); };
+  // Measured only once a frame at this size was drawn whole: "See all" is there until the frame's ResizeObserver hides it
+  // (review-card.js fit), before anything is painted, and a browser just opened can take a while to draw its first one.
+  const drawn = (w = width, h = height) => page.waitForFunction(([x, y]) => innerWidth === x && innerHeight === y && new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok(true))); }), [w, h]);
+  const feed = async (items) => { await page.evaluate((i) => window.__dashboard({ kind: 'reviews', items: i }), items); await drawn(); };
   const look = () => page.evaluate(() => {
     const place = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(); };
     const c = document.querySelector('.wait-first'), more = document.querySelector('.wait-more'), rest = document.querySelector('.wait-rest');
@@ -56,7 +59,7 @@ for (const lang of ['pt', 'en']) for (const [width, height] of [[960, 620], [120
   await feed([a]);
   if (all) await page.click('.balu-review-all');
   await page.evaluate(() => { const c = window.kept = document.querySelector('.wait-first'); c.querySelector('.balu-review-rows').scrollTop = 90; c.focus(); });
-  await page.waitForTimeout(60);
+  await drawn();
   const one = await look();
   is([one.count, one.label, one.said], ['1', say.count(1), say.said(1)], 'the number with one request');
   // Its state is really what the rest compares with.
@@ -80,9 +83,9 @@ for (const lang of ['pt', 'en']) for (const [width, height] of [[960, 620], [120
 
   // Another window size, with the card open: laid out again, whole.
   if (!all) {
-    await page.setViewportSize({ width: 960, height: 600 }); await page.waitForTimeout(60);
+    await page.setViewportSize({ width: 960, height: 600 }); await drawn(960, 600);
     is((await look()).card.whole, true, 'the buttons, whole in a smaller window');
-    await page.setViewportSize({ width, height }); await page.waitForTimeout(60);
+    await page.setViewportSize({ width, height }); await drawn();
     is((await look()).card.whole, true, 'the buttons, whole back in this size');
   }
 

@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isAsk, isDone, settle } from './scriptedmodel.mjs';
 
 const READER = new URL('./readlines.mjs', import.meta.url).href;
@@ -136,7 +138,20 @@ console.log(JSON.stringify(o)); process.exit(o.ok ? 0 : 1);
   const bin = path.join(dir, 'bin'), opened = path.join(dir, 'opened');
   fs.mkdirSync(bin); fs.writeFileSync(opened, '');
   for (const x of ['open', 'xdg-open', 'gio']) fs.writeFileSync(path.join(bin, x), `#!/bin/sh\necho "$@" >> '${opened}'\n[ -f '${scene}.open' ] && cp '${scene}.open' '${scene}.at'\nexit 0\n`, { mode: 0o755 });
-  return { file, set, log, goTo: (k) => at({ at: k }), where: () => read().at, opened: () => fs.readFileSync(opened, 'utf8').trim().split('\n').filter(Boolean), env: { JARVIS_HANDS: file, SCENE: scene, PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
+  // Windows opens through PowerShell's Start-Process (tools.mjs winOpen), which no script on PATH can stand in for: there the
+  // call itself is caught, in the app's process and in this one (before it imports tools.mjs), and does the same.
+  const catcher = path.join(dir, 'opener.cjs'), win = process.platform === 'win32';
+  fs.writeFileSync(catcher, `const cp = require('node:child_process'), fs = require('node:fs'), { syncBuiltinESMExports } = require('node:module');
+const { execFile } = cp, open = ${JSON.stringify(`${scene}.open`)};
+cp.execFile = (cmd, args, opts, done) => {
+  if (cmd !== 'powershell' || !opts?.env?.JARVIS_OPEN || !/Start-Process -FilePath \\$env:JARVIS_OPEN /.test(args.at(-1))) return execFile(cmd, args, opts, done);
+  fs.appendFileSync(${JSON.stringify(opened)}, opts.env.JARVIS_OPEN + '\\n'); if (fs.existsSync(open)) fs.copyFileSync(open, ${JSON.stringify(`${scene}.at`)});
+  return execFile(process.execPath, ['-e', ''], {}, done);
+};
+syncBuiltinESMExports(); delete process.env.NODE_OPTIONS;
+`);
+  if (win) createRequire(import.meta.url)(catcher);
+  return { file, set, log, goTo: (k) => at({ at: k }), where: () => read().at, opened: () => fs.readFileSync(opened, 'utf8').trim().split('\n').filter(Boolean), env: { JARVIS_HANDS: file, SCENE: scene, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...(win && { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(catcher).href}`.trim() }) } };
 }
 
 /** What the app sends to the AI goes through here, on to the scripted model, and is kept in `sent`. */

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const read = (p) => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
+const read = (p) => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const exists = (p) => fs.existsSync(fileURLToPath(new URL(p, import.meta.url)));
 const main = read('../../src-tauri/src/main.rs'), rs = read('../../src-tauri/src/dashboard.rs');
 const build = read('../../build.sh'), buildRs = read('../../src-tauri/build.rs');

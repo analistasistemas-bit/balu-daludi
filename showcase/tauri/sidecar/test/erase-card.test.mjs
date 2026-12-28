@@ -30,13 +30,16 @@ async function card(command, skip = false) {
 
 // ---------- red, with what goes ----------
 const D = 'Delete files', T = 'Move files to the Trash', O = 'Overwrite a file';
+// A command is written for the shell it runs in: sh escapes a space and a ; with \, but in Windows' cmd \ is a character like
+// any other (it parts folders), so the space goes in quotes and the ; stands alone.
+const WIN = process.platform === 'win32', SPACED = WIN ? '~/Desktop/"Teste Balu"' : '~/Desktop/Teste\\ Balu', END = WIN ? ';' : '\\;';
 const red = [ // command, action, the card's target, a folder?
   ['rm x.txt', D, '~/x.txt'], ['rm -f ~/Desktop/a.txt ~/Desktop/b.txt', D, '~/Desktop/a.txt\n~/Desktop/b.txt'],
   ['rm -- -x.txt', D, '~/-x.txt'], ['/bin/rm x.txt', D, '~/x.txt'], ['\\rm x.txt', D, '~/x.txt'], ['r""m x.txt', D, '~/x.txt'],
   ['rmdir "~/Desktop/Teste Balu"', D, '~/Desktop/Teste Balu'], ['unlink ~/Desktop/a.txt', D, '~/Desktop/a.txt'],
   ['trash ~/Desktop/a.txt', T, '~/Desktop/a.txt'],
-  ['mv ~/Desktop/Teste\\ Balu/teste1.txt ~/.Trash/ && ls ~/Desktop/Teste\\ Balu/ && ls ~/.Trash/ | grep teste1', T, '~/Desktop/Teste Balu/teste1.txt'],
-  ["find ~/Desktop -name '*.txt' -delete", D, '~/Desktop', true], ["find ~/Desktop -name '*.txt' -exec rm {} \\;", D, '~/Desktop', true],
+  [`mv ${SPACED}/teste1.txt ~/.Trash/ && ls ${SPACED}/ && ls ~/.Trash/ | grep teste1`, T, '~/Desktop/Teste Balu/teste1.txt'],
+  ["find ~/Desktop -name '*.txt' -delete", D, '~/Desktop', true], [`find ~/Desktop -name '*.txt' -exec rm {} ${END}`, D, '~/Desktop', true],
   ["find ~/Desktop -name '*.txt' -print0 | xargs -0 rm -f", D, '~/Desktop', true],
   ['find ~/Desktop -name "*.txt" | xargs -I{} mv {} ~/.Trash/', T, '~/Desktop', true],
   ['git clean -fd', D, '~', true], ['git -C ~/Desktop clean -fdx', D, '~/Desktop', true], ['git rm a.txt', D, '~/a.txt'],

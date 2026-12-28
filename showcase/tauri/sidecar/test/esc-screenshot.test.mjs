@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const src = fs.readFileSync(process.env.VOICE_RS || new URL('../../src-tauri/src/voice.rs', import.meta.url), 'utf8');
+const src = fs.readFileSync(process.env.VOICE_RS || new URL('../../src-tauri/src/voice.rs', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
 const slice = (start, end) => {
   const i = src.indexOf(start);
   assert.ok(i >= 0, `found ${start}`);
@@ -43,9 +43,10 @@ if (rustc) {
       ...['double_esc', 'esc_press', 'esc_is_shots', 'is_shot'].map((f) => slice(`pub(crate) fn ${f}(`, '\n}\n')),
       ...['a_second_esc_within_700_ms_stops_everything', 'the_esc_of_a_screenshot_is_left_to_it', 'only_a_screenshot_being_taken_counts'].map(test),
     ].join('\n'));
-    const built = spawnSync(rustc, ['--edition', '2021', '--test', '-o', path.join(dir, 't'), path.join(dir, 't.rs')], { encoding: 'utf8' });
+    const bin = path.join(dir, process.platform === 'win32' ? 't.exe' : 't'); // Windows only runs it with .exe
+    const built = spawnSync(rustc, ['--edition', '2021', '--test', '-o', bin, path.join(dir, 't.rs')], { encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
-    const ran = spawnSync(path.join(dir, 't'), { encoding: 'utf8' });
+    const ran = spawnSync(bin, { encoding: 'utf8' });
     assert.equal(ran.status, 0, ran.stdout);
     assert.match(ran.stdout, /3 passed/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

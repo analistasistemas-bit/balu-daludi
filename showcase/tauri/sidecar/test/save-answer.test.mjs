@@ -46,7 +46,7 @@ if (browser) {
     const w = {
       page, errors,
       give: (m) => page.evaluate((x) => window.__dashboard(x), m),
-      click: async (sel) => { await page.clock.runFor(1000); await page.locator(sel).click(); }, // the guard after a card shows
+      click: async (sel) => { await page.clock.runFor(1000); await page.locator(sel).click(); await page.clock.runFor(1); }, // the guard after a card shows; then the button let go, which the connections' news waits for
       sent: () => page.evaluate((t) => window.__sent.filter((m) => m.type === t).length, c.type),
       says: () => page.evaluate(() => [...document.querySelectorAll('#conn-note, #conn-error, #flow-note, #flow-error')].map((n) => `${n.id.split('-')[1]}: ${n.textContent}`).join(' | ')),
       saving: () => page.evaluate((card) => (document.querySelector(card)?.textContent ?? '').includes('Saving…'), c.card),

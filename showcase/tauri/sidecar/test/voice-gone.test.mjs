@@ -66,7 +66,7 @@ await check('no page can say it', async () => {
   await settle(500); assert.deepEqual(a.strips(from), []); a.none((m) => a.isLive(m, 'closed'), 'the call goes on', from); assert.equal(state(a), 'listening');
 });
 await check('the shell: it tells when it gives up, and a helper that only just started does not clear the count', async () => {
-  const src = (f) => fs.readFileSync(new URL(`../../src-tauri/src/${f}.rs`, import.meta.url), 'utf8');
+  const src = (f) => fs.readFileSync(new URL(`../../src-tauri/src/${f}.rs`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
   const voice = src('voice'), slice = (a, b) => { const i = voice.indexOf(a), j = voice.indexOf(b, i); assert.ok(i >= 0 && j > i, `found ${a}`); return voice.slice(i, j + b.length); };
   assert.match(slice('fn voice_gone(', '\n}\n'), /to_sidecar\(app, &json!\(\{ "type": "voice_gone" \}\)\)/);
   const start = slice('pub(crate) fn start_voice(', '\n}\n');
@@ -78,8 +78,9 @@ await check('the shell: it tells when it gives up, and a helper that only just s
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voicegone-'));
   try {
     fs.writeFileSync(path.join(dir, 't.rs'), ['use std::time::Duration;', slice('const VOICE_TRIES', ';\n'), slice('const VOICE_STEADY', ';\n'), slice('pub(crate) fn voice_falls(', '\n}\n'), `#[test]\n${slice('    fn a_voice_helper_that_keeps_dying_is_given_up() {', '\n    }\n')}`].join('\n'));
-    const built = spawnSync(rustc, ['--edition', '2021', '--test', '-o', path.join(dir, 't'), path.join(dir, 't.rs')], { encoding: 'utf8' }); assert.equal(built.status, 0, built.stderr);
-    const ran = spawnSync(path.join(dir, 't'), { encoding: 'utf8' }); assert.equal(ran.status, 0, ran.stdout); assert.match(ran.stdout, /1 passed/);
+    const bin = path.join(dir, process.platform === 'win32' ? 't.exe' : 't'); // Windows only runs it with .exe
+    const built = spawnSync(rustc, ['--edition', '2021', '--test', '-o', bin, path.join(dir, 't.rs')], { encoding: 'utf8' }); assert.equal(built.status, 0, built.stderr);
+    const ran = spawnSync(bin, { encoding: 'utf8' }); assert.equal(ran.status, 0, ran.stdout); assert.match(ran.stdout, /1 passed/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 await finish('voice-gone');

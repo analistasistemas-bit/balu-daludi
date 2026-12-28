@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const main = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/main.rs', import.meta.url)), 'utf8');
-const sidecar = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/sidecar.rs', import.meta.url)), 'utf8');
+const main = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/main.rs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // LF lines, also from a Windows checkout
+const sidecar = fs.readFileSync(fileURLToPath(new URL('../../src-tauri/src/sidecar.rs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const body = (name) => {
   const i = main.indexOf(`fn ${name}(`);
   assert.ok(i >= 0, `main.rs has fn ${name}`);
