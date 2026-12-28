@@ -15,7 +15,7 @@ globalThis.BALU_APP_MAP = {
 "i18n/pt-BR.js": "451c558193e6ef25",
 "i18n/i18n.js": "7959b54e86b81e1f",
 "jarvis/live-status.js": "f4b2d822a4f38bf0",
-"panel/tour.js": "67ff736bdf7a7bcf",
+"panel/tour.js": "50b274c1be70ae62",
 "panel/panel.js": "b617d14c30c12ef1",
 "dashboard/dashboard.css": "0bae76a3bdcd3947",
 "jarvis/review-card.js": "ddad211792a75799",

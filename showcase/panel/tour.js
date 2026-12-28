@@ -217,6 +217,7 @@
     let drawn = false; // a step was drawn in this window since the run started here or was taken up from the sidecar
     let intro = null;  // the step whose card says that nothing changes here: the first one shown in this run
     let noted = false; // the lit place was pressed on this step: its card says so in its .bt-line
+    let closing = 0;   // closed here: until when a state that still says the tour is open is an old one (see update)
     let quiet = 0;     // until when a mouse press is swallowed: the second one of a double click that handed the tour over
     const through = new Set(); // menus gone through here, before the sidecar says so
     let room = null;   // the scrolling box with room made at its end for the lit place to rise over the card
@@ -501,7 +502,7 @@
       // No steps at all (no content): the page of everything, with nothing started or closed.
       if (!list.length) { drop(); openCatalog(); return; }
       const step = nearest(CAT(), list, id) ?? list[0];
-      drawn = false; intro = null;
+      drawn = false; intro = null; closing = 0;
       send({ type: 'tour', action: 'start', mode, stepId: step.id });
       go(step.id, { report: false });
     }
@@ -514,6 +515,7 @@
     }
     function close(reason = 'x') {
       token++; open = false; away = false; pane = null; cur = null;
+      closing = Date.now() + 5000; seen = { active: false, stepId: null };
       hideRoot();
       send({ type: 'tour', action: 'close', reason, ...(reason === 'done' && !drawn ? { blank: true } : {}) });
       drawn = false;
@@ -671,13 +673,17 @@
       const tr = st?.tour ?? {};
       const wasFirst = first; first = false;
       if (tr.mode === 'new' || tr.mode === 'all') mode = tr.mode;
+      // Closed here, and the answer to the step before may still be on its way: not followed, or the card would come back and
+      // take the hint with it. Until the sidecar says it is closed; never for long, as its states are joined and that one may not come.
+      if (!tr.active) closing = 0;
+      const late = Date.now() < closing;
       // Opened or moved on from elsewhere (the other window, a restart, a language change): follow it.
-      if (tr.active && tr.stepId != null && (wasFirst || !seen.active || tr.stepId !== seen.stepId) && tr.stepId !== cur) {
+      if (!late && tr.active && tr.stepId != null && (wasFirst || !seen.active || tr.stepId !== seen.stepId) && tr.stepId !== cur) {
         offerDone = tr.offer ?? offerDone;
         if (wasFirst || !seen.active) intro = null;
         go(tr.stepId, { report: false, follow: true });
       } else if (!tr.active && seen.active && (open || away)) drop();
-      seen = { active: !!tr.active, stepId: tr.stepId ?? null };
+      if (!late) seen = { active: !!tr.active, stepId: tr.stepId ?? null };
       if (!tr.offer) offerDone = null;
       if (tr.offer && !tr.active && !open && pane !== 'resume' && offerDone !== tr.offer && win === 'panel') offerCard(tr.offer === 'update' ? 'update' : 'welcome');
       if (tr.hint && !hintShown && !tr.active && (!root || root.hidden)) showHint();
